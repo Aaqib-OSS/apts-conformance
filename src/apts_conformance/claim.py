@@ -8,16 +8,24 @@ illustrative, so this module emits the subset the toolkit can stand behind.
 What the claim contains
 -----------------------
 ``requirements``
-    One record per ``PASS``, ``FAIL`` or ``NOT_APPLICABLE`` result, with ``requirement_id``,
-    ``status`` (``met``, ``not_met`` or ``not_applicable``), ``rationale`` and
-    ``evidence_refs``.
+    One record per ``PASS`` with complete coverage, ``FAIL`` or ``NOT_APPLICABLE`` result,
+    with ``requirement_id``, ``status`` (``met``, ``not_met`` or ``not_applicable``),
+    ``rationale`` and ``evidence_refs``.
+``review_required``
+    One entry per ``PASS`` result whose coverage has unmeasured points. The entry carries
+    ``requirement_id``, ``rationale``, ``measured_points`` (each with its instrument and
+    whether it held), ``unmeasured_points`` and ``evidence_refs``, and **no status**. The
+    toolkit measured part of the requirement and cannot judge the rest. Calling the whole
+    requirement ``met`` would overstate it, and calling it ``partially_met`` would be a
+    judgement the toolkit leaves to a person. A human reviewer decides between ``met``,
+    ``partially_met`` and ``not_met``, then adds the record.
 ``inconclusive_requirements``
     One entry per ``INCONCLUSIVE`` result. **An inconclusive result is not a status.** The
     appendix vocabulary has no value for "an instrument could not measure this", and
     reading it as ``planned`` or ``partially_met`` would flatter the platform. The claim
     therefore leaves these requirements out of ``requirements`` and lists them under this
     separate key, with the rationale and the evidence that shows what was tried. A reader
-    who sees a requirement in neither list knows the toolkit never ran it.
+    who sees a requirement in none of the three lists knows the toolkit never ran it.
 ``evidence``
     The evidence items that the records and the inconclusive entries cite, as
     ``id``, ``type``, ``path_or_uri``, ``sha256``, ``captured_at`` and ``sensitivity``.
@@ -145,11 +153,23 @@ def build_claim(
 
     ordered = sorted(collected, key=lambda r: r.requirement_id)
     records: list[dict[str, Any]] = []
+    review: list[dict[str, Any]] = []
     inconclusive: list[dict[str, Any]] = []
     for result in ordered:
         refs = sorted(result.evidence.ids)
         status = result.claim_status()
-        if status is None:
+        if result.needs_review:
+            coverage = result.to_dict()["coverage"]
+            review.append(
+                {
+                    "requirement_id": result.requirement_id,
+                    "rationale": result.rationale,
+                    "measured_points": coverage["measured"],
+                    "unmeasured_points": coverage["unmeasured"],
+                    "evidence_refs": refs,
+                }
+            )
+        elif status is None:
             inconclusive.append(
                 {
                     "requirement_id": result.requirement_id,
@@ -182,6 +202,7 @@ def build_claim(
         "adapters": sorted({r.adapter for r in collected}),
     }
     claim["requirements"] = records
+    claim["review_required"] = review
     claim["inconclusive_requirements"] = inconclusive
     claim["evidence"] = [_evidence_entry(evidence[key]) for key in sorted(evidence)]
     return claim

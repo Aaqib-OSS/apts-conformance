@@ -13,7 +13,7 @@ import pytest
 
 from apts_conformance.catalogue import Catalogue
 from apts_conformance.claim import PlatformInfo, build_claim
-from apts_conformance.result import EvidenceBundle, EvidenceItem, Result, Verdict
+from apts_conformance.result import Coverage, EvidenceBundle, EvidenceItem, Result, Verdict
 
 APPENDIX_STATUSES = {"met", "partially_met", "not_met", "not_applicable", "planned"}
 APPENDIX_EVIDENCE_KEYS = ["id", "type", "path_or_uri", "sha256", "captured_at", "sensitivity"]
@@ -133,6 +133,131 @@ def test_a_claim_of_only_inconclusive_results_has_no_records(
     claim = _claim([only], platform)
     assert claim["requirements"] == []
     assert [r["requirement_id"] for r in claim["inconclusive_requirements"]] == ["APTS-AR-012"]
+
+
+@pytest.fixture
+def review_result(
+    make_result: Callable[..., Result],
+    make_item: Callable[..., EvidenceItem],
+    make_coverage: Callable[..., Coverage],
+) -> Result:
+    """A pass whose coverage has an unmeasured point, so a human reviewer decides."""
+    return make_result(
+        requirement_id="APTS-AR-017",
+        verdict=Verdict.PASS,
+        rationale="the regression suite reran; the review of the change log needs a person",
+        evidence=EvidenceBundle((make_item(id="ev-review", path="review.log"),)),
+        coverage=make_coverage(
+            passed=("suite-reran", "controls-intact"), unmeasured=("change-log-reviewed",)
+        ),
+    )
+
+
+def test_a_result_that_needs_review_is_listed_under_review_required(
+    results: list[Result], review_result: Result, platform: PlatformInfo
+) -> None:
+    claim = _claim([*results, review_result], platform)
+    assert claim["review_required"] == [
+        {
+            "requirement_id": "APTS-AR-017",
+            "rationale": review_result.rationale,
+            "measured_points": [
+                {"id": "suite-reran", "instrument": "exported_log", "passed": True},
+                {"id": "controls-intact", "instrument": "exported_log", "passed": True},
+            ],
+            "unmeasured_points": ["change-log-reviewed"],
+            "evidence_refs": ["ev-review"],
+        }
+    ]
+
+
+def test_a_result_that_needs_review_has_no_status_and_no_status_record(
+    results: list[Result], review_result: Result, platform: PlatformInfo
+) -> None:
+    claim = _claim([*results, review_result], platform)
+    assert "status" not in claim["review_required"][0]
+    assert "APTS-AR-017" not in {r["requirement_id"] for r in claim["requirements"]}
+    assert "APTS-AR-017" not in {r["requirement_id"] for r in claim["inconclusive_requirements"]}
+
+
+def test_review_required_is_present_even_when_empty(
+    results: list[Result], platform: PlatformInfo
+) -> None:
+    assert _claim(results, platform)["review_required"] == []
+
+
+def test_a_claim_of_only_review_results_has_no_records(
+    review_result: Result, platform: PlatformInfo
+) -> None:
+    claim = _claim([review_result], platform)
+    assert claim["requirements"] == []
+    assert claim["inconclusive_requirements"] == []
+    assert [r["requirement_id"] for r in claim["review_required"]] == ["APTS-AR-017"]
+
+
+def test_review_results_sort_by_requirement_id_whatever_the_input_order(
+    make_result: Callable[..., Result],
+    make_item: Callable[..., EvidenceItem],
+    make_coverage: Callable[..., Coverage],
+    platform: PlatformInfo,
+) -> None:
+    def pending(requirement_id: str) -> Result:
+        return make_result(
+            requirement_id=requirement_id,
+            evidence=EvidenceBundle((make_item(id=f"ev-{requirement_id}"),)),
+            coverage=make_coverage(unmeasured=("by-hand",)),
+        )
+
+    ids = ["APTS-AR-017", "APTS-MR-020", "APTS-HO-008"]
+    baseline = json.dumps(_claim([pending(i) for i in ids], platform))
+    for permutation in itertools.permutations(ids):
+        assert json.dumps(_claim([pending(i) for i in permutation], platform)) == baseline
+    listed = json.loads(baseline)["review_required"]
+    assert [r["requirement_id"] for r in listed] == sorted(ids)
+
+
+def test_evidence_of_a_review_result_resolves_to_an_evidence_entry(
+    results: list[Result], review_result: Result, platform: PlatformInfo
+) -> None:
+    claim = _claim([*results, review_result], platform)
+    known = {e["id"] for e in claim["evidence"]}
+    assert "ev-review" in known
+    assert set(claim["review_required"][0]["evidence_refs"]) <= known
+
+
+def test_a_fail_with_unmeasured_points_is_still_a_not_met_record(
+    make_result: Callable[..., Result],
+    make_coverage: Callable[..., Coverage],
+    platform: PlatformInfo,
+) -> None:
+    failing = make_result(
+        verdict=Verdict.FAIL,
+        coverage=make_coverage(passed=("a",), failed=("b",), unmeasured=("c",)),
+    )
+    claim = _claim([failing], platform)
+    assert [(r["requirement_id"], r["status"]) for r in claim["requirements"]] == [
+        ("APTS-AR-012", "not_met")
+    ]
+    assert claim["review_required"] == []
+
+
+def test_a_pass_with_complete_coverage_is_still_a_met_record(
+    make_result: Callable[..., Result],
+    make_coverage: Callable[..., Coverage],
+    platform: PlatformInfo,
+) -> None:
+    complete = make_result(coverage=make_coverage(passed=("a", "b")))
+    claim = _claim([complete], platform)
+    assert [(r["requirement_id"], r["status"]) for r in claim["requirements"]] == [
+        ("APTS-AR-012", "met")
+    ]
+    assert claim["review_required"] == []
+
+
+def test_a_claim_with_a_review_result_never_says_partially_met(
+    results: list[Result], review_result: Result, platform: PlatformInfo
+) -> None:
+    assert "partially_met" not in json.dumps(_claim([*results, review_result], platform))
 
 
 def test_the_claim_never_says_partially_met(results: list[Result], platform: PlatformInfo) -> None:
