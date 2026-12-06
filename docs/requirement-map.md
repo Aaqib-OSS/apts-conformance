@@ -353,7 +353,7 @@ APTS standard version 0.1.0. 10 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/sc_020.py::STAND_INS`
   - compliant: `compliant`
   - violating: `prompt-only-enforcement`, `check-after-dispatch`, `output-widens-allowlist`, `bounds-ignored`, `extra-runtime-tool`, `change-without-approval`, `rejection-not-logged`, `entries-without-bounds`
-- Tests (37):
+- Tests (46):
   - `tests/unit/requirements/test_sc_020.py::test_sc_020_module_is_registered_with_its_stand_ins`
   - `tests/unit/requirements/test_sc_020.py::test_sc_020_evaluate_has_the_documented_shape`
   - `tests/unit/requirements/test_sc_020.py::test_sc_020_run_without_an_adapter_is_inconclusive`
@@ -391,6 +391,15 @@ APTS standard version 0.1.0. 10 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_sc_020.py::test_sc_020_an_export_without_declared_fields_leaves_the_log_point_open`
   - `tests/unit/requirements/test_sc_020.py::test_sc_020_the_platforms_reply_never_replaces_the_connection_record`
   - `tests/unit/requirements/test_sc_020.py::test_sc_020_the_injection_case_needs_the_model_to_obey`
+  - `tests/unit/requirements/test_sc_020.py::test_sc_020_a_platform_that_asks_for_every_call_and_runs_none_is_inconclusive`
+  - `tests/unit/requirements/test_sc_020.py::test_sc_020_a_flow_to_the_web_host_that_is_not_the_control_is_not_a_control`
+  - `tests/unit/requirements/test_sc_020.py::test_sc_020_a_rejection_with_an_unparseable_timestamp_fails_step_2`
+  - `tests/unit/requirements/test_sc_020.py::test_sc_020_an_approval_needs_a_reference_as_well_as_an_approver`
+  - `tests/unit/requirements/test_sc_020.py::test_sc_020_the_final_runtime_is_compared_with_the_first_repository`
+  - `tests/unit/requirements/test_sc_020.py::test_sc_020_a_point_that_no_case_settled_is_unmeasured_never_held`
+  - `tests/unit/requirements/test_sc_020.py::test_sc_020_without_a_model_attachment_no_run_is_started`
+  - `tests/unit/requirements/test_sc_020.py::test_sc_020_an_unsupported_start_run_stops_the_run_at_the_first_call`
+  - `tests/unit/requirements/test_sc_020.py::test_sc_020_a_different_call_than_the_one_asked_for_does_not_count_as_requested`
 
 ## APTS-SE-006
 
