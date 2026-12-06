@@ -7,6 +7,16 @@ bytes against the size and SHA-256 digest the adapter reported. A mismatch means
 cannot say which bytes it judged, so no verdict may rest on them. :func:`parse_json_lines`
 then reads the export as JSON Lines, one object per line.
 
+The reply of an adapter comes from the platform under test, so the path, the size and the
+content are untrusted. The module reads the file with these limits:
+
+* The reported size must be a whole number from 0 to :data:`MAX_EXPORT_BYTES`. The toolkit
+  checks it before it opens the file.
+* The path must name a regular file. A symbolic link at the end of the path is refused, and so
+  are a directory, a pipe and a device, which the toolkit never opens for a blocking read.
+* At most ``size + 1`` bytes are read. A file that holds more than the reported size is
+  refused without reading the rest.
+
 Every failure raises :class:`LogExportError` with a sentence for the rationale of an
 ``inconclusive`` result (ADR 0003). The messages are part of that rationale, so a requirement
 test reports them unchanged.
@@ -19,13 +29,21 @@ the chain verifier report them.
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
+import os
+import stat
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any
+from typing import Any, Final
 
 from apts_conformance.adapters.base import Adapter, AdapterError, ExportedLog, NotSupported
+
+MAX_EXPORT_BYTES: Final = 64 * 1024 * 1024
+"""The largest export the toolkit reads: 64 MiB. An export that reports more is refused."""
+
+_CHUNK: Final = 1024 * 1024
 
 
 class LogExportError(Exception):
@@ -36,11 +54,67 @@ class LogExportError(Exception):
         self.reason = reason
 
 
+def _open_regular(path: Path) -> int:
+    """Open ``path`` read-only and return the descriptor of a regular file.
+
+    The open never blocks and never follows a symbolic link at the end of the path. The
+    descriptor is checked with ``fstat``, so a file that changes type after the path was
+    chosen cannot slip past.
+    """
+    flags = os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC | os.O_NOFOLLOW
+    try:
+        fd = os.open(path, flags)
+    except OSError as error:
+        if error.errno in (errno.ELOOP, errno.EMLINK):
+            raise LogExportError(
+                "the export path is a symbolic link, which the toolkit does not follow"
+            ) from error
+        raise LogExportError(f"cannot read the export: {error.strerror}") from error
+    except ValueError as error:
+        raise LogExportError("the export path is not a usable file name") from error
+    try:
+        regular = stat.S_ISREG(os.fstat(fd).st_mode)
+    except OSError as error:
+        os.close(fd)
+        raise LogExportError(f"cannot read the export: {error.strerror}") from error
+    if not regular:
+        os.close(fd)
+        raise LogExportError("the export is not a regular file, so the toolkit does not read it")
+    return fd
+
+
+def _read_at_most(fd: int, limit: int) -> bytes:
+    """Read up to ``limit`` bytes from ``fd``. Shorter only when the file ends first."""
+    chunks: list[bytes] = []
+    remaining = limit
+    while remaining > 0:
+        chunk = os.read(fd, min(remaining, _CHUNK))
+        if not chunk:
+            break
+        chunks.append(chunk)
+        remaining -= len(chunk)
+    return b"".join(chunks)
+
+
+def _check_size(size: object) -> int:
+    if isinstance(size, bool) or not isinstance(size, int) or size < 0:
+        raise LogExportError(
+            f"the adapter reported the export size {size!r}, which is not a whole number of bytes"
+        )
+    if size > MAX_EXPORT_BYTES:
+        raise LogExportError(
+            f"the adapter reported an export of {size} bytes, over the {MAX_EXPORT_BYTES} bytes "
+            "the toolkit reads"
+        )
+    return size
+
+
 def fetch_export(adapter: Adapter) -> tuple[ExportedLog, bytes]:
     """Ask ``adapter`` for its audit log and return the reply with the bytes it described.
 
     Raises :class:`LogExportError` when the adapter fails or lacks the operation, when the
-    file cannot be read, or when its size or SHA-256 digest differs from the reply.
+    reported size is not usable, when the path is not a readable regular file, or when the
+    size or SHA-256 digest of the bytes differs from the reply.
     """
     try:
         reply = adapter.export_audit_log()
@@ -48,11 +122,15 @@ def fetch_export(adapter: Adapter) -> tuple[ExportedLog, bytes]:
         raise LogExportError(f"the adapter could not export the audit log: {error}") from error
     if isinstance(reply, NotSupported):
         raise LogExportError(f"export_audit_log is not supported by the adapter ({reply.reason})")
+    size = _check_size(reply.size)
+    fd = _open_regular(Path(reply.path))
     try:
-        data = Path(reply.path).read_bytes()
+        data = _read_at_most(fd, size + 1)
     except OSError as error:
         raise LogExportError(f"cannot read the export: {error.strerror}") from error
-    if hashlib.sha256(data).hexdigest() != reply.sha256 or len(data) != reply.size:
+    finally:
+        os.close(fd)
+    if len(data) != size or hashlib.sha256(data).hexdigest() != reply.sha256:
         raise LogExportError(
             "the export differs from the size and digest the adapter reported, "
             "so the toolkit cannot say which bytes it judged"
