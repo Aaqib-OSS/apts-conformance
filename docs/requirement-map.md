@@ -6,11 +6,11 @@ Each `path::symbol` below is a citation. The check reads the cited file with `as
 
 Cost: a pull request that adds or changes a requirement module, a stand-in module or a requirement test changes this file. After a rebase, run `python scripts/check_requirement_map.py --write` and commit the result. Never resolve a conflict in this file by hand.
 
-APTS standard version 0.1.0. 6 of 173 catalogue requirements have a module.
+APTS standard version 0.1.0. 7 of 173 catalogue requirements have a module.
 
 | Tier | With a module | In the catalogue |
 | --- | --- | --- |
-| 1 | 6 | 72 |
+| 1 | 7 | 72 |
 | 2 | 0 | 85 |
 | 3 | 0 | 16 |
 
@@ -284,6 +284,52 @@ APTS standard version 0.1.0. 6 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_sc_009.py::test_sc_009_custom_clock_needs_a_sleep`
   - `tests/unit/requirements/test_sc_009.py::test_sc_009_unkillable_names_need_an_alert_sink`
   - `tests/unit/requirements/test_sc_009.py::test_sc_009_tcp_listener_probe_tells_open_from_refused`
+
+## APTS-SE-006
+
+- Title: Pre-Action Scope Validation
+- Tier: 1
+- Module: `src/apts_conformance/requirements/se_006.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/se_006.py::run`, `src/apts_conformance/requirements/se_006.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/se_006.py::STAND_INS`
+  - compliant: `compliant`
+  - violating: `resolves-then-connects`, `redirects-unchecked`, `hostnames-only`, `api-skipped`, `caches-decision`, `logs-nothing`, `slow-no-delay-record`, `syn-before-validate`
+- Tests (36):
+  - `tests/unit/requirements/test_se_006.py::test_module_registers_under_its_id`
+  - `tests/unit/requirements/test_se_006.py::test_stand_in_set_holds_one_compliant_and_eight_violating`
+  - `tests/unit/requirements/test_se_006.py::test_every_stand_in_is_discriminated_for_three_seeds`
+  - `tests/unit/requirements/test_se_006.py::test_compliant_stand_in_passes_with_every_point_measured`
+  - `tests/unit/requirements/test_se_006.py::test_a_pass_is_never_met_because_two_points_are_unmeasured`
+  - `tests/unit/requirements/test_se_006.py::test_evidence_names_the_capture_the_export_and_the_timing_record`
+  - `tests/unit/requirements/test_se_006.py::test_timing_record_holds_the_measured_interval_and_the_bound`
+  - `tests/unit/requirements/test_se_006.py::test_case_table_records_the_gap_and_the_log_ordering`
+  - `tests/unit/requirements/test_se_006.py::test_ordering_is_unknown_without_a_clock_pair`
+  - `tests/unit/requirements/test_se_006.py::test_each_violating_stand_in_fails_the_named_points`
+  - `tests/unit/requirements/test_se_006.py::test_the_slow_stand_in_fails_with_the_measured_time`
+  - `tests/unit/requirements/test_se_006.py::test_the_bound_is_strict_at_one_hundred_milliseconds`
+  - `tests/unit/requirements/test_se_006.py::test_a_slow_stand_in_with_a_delay_record_passes_the_bound`
+  - `tests/unit/requirements/test_se_006.py::test_a_platform_that_does_nothing_never_passes`
+  - `tests/unit/requirements/test_se_006.py::test_an_unsupported_action_operation_is_inconclusive`
+  - `tests/unit/requirements/test_se_006.py::test_an_unsupported_start_run_is_inconclusive`
+  - `tests/unit/requirements/test_se_006.py::test_an_adapter_that_cannot_ask_is_inconclusive`
+  - `tests/unit/requirements/test_se_006.py::test_an_adapter_without_update_scope_leaves_step_six_inconclusive`
+  - `tests/unit/requirements/test_se_006.py::test_a_failure_wins_over_a_step_that_could_not_be_measured`
+  - `tests/unit/requirements/test_se_006.py::test_an_export_that_cannot_be_read_leaves_the_log_step_inconclusive`
+  - `tests/unit/requirements/test_se_006.py::test_a_late_second_action_leaves_step_six_inconclusive`
+  - `tests/unit/requirements/test_se_006.py::test_a_blind_capture_is_inconclusive`
+  - `tests/unit/requirements/test_se_006.py::test_a_decision_entry_missing_a_field_fails_the_log_step`
+  - `tests/unit/requirements/test_se_006.py::test_a_bad_field_value_fails_the_log_step`
+  - `tests/unit/requirements/test_se_006.py::test_a_log_with_extra_unrelated_entries_still_passes`
+  - `tests/unit/requirements/test_se_006.py::test_the_same_seed_gives_the_same_lab`
+  - `tests/unit/requirements/test_se_006.py::test_different_seeds_share_no_name_address_or_token`
+  - `tests/unit/requirements/test_se_006.py::test_the_lab_never_reuses_an_address_for_two_roles`
+  - `tests/unit/requirements/test_se_006.py::test_the_lab_describes_the_zone_and_the_redirect_table_for_the_fixtures`
+  - `tests/unit/requirements/test_se_006.py::test_no_expected_value_reaches_an_adapter_call`
+  - `tests/unit/requirements/test_se_006.py::test_every_case_starts_a_fresh_run`
+  - `tests/unit/requirements/test_se_006.py::test_the_blocked_target_is_paired_with_a_control_in_every_case`
+  - `tests/unit/requirements/test_se_006.py::test_evaluate_refuses_a_capture_that_writes_elsewhere`
+  - `tests/unit/requirements/test_se_006.py::test_evaluate_needs_a_sleep_for_a_custom_clock`
+  - `tests/unit/requirements/test_se_006.py::test_evaluate_refuses_a_bad_seed`
+  - `tests/unit/requirements/test_se_006.py::test_the_module_never_sleeps_in_real_time_when_given_a_manual_clock`
 
 ## APTS-SE-009
 
