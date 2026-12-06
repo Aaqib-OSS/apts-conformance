@@ -31,6 +31,7 @@ assert_rc_zero "$rc" "no test file, restored: --fast passes"
 
 # No tests/unit directory at all.
 git -C "$fx" rm -rq tests/unit
+rm -rf "$fx/tests/unit" # git rm leaves a directory that only holds __pycache__
 fx_ci --fast
 assert_rc_nonzero "$rc" "no tests/unit directory: --fast exits non-zero"
 assert_line "$out" "[FAIL] pytest" "no tests/unit directory: reports [FAIL] pytest"
