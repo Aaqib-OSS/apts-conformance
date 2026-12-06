@@ -19,9 +19,12 @@ Pre-release, version `0.1.0.dev0`. No test has shipped. Nothing in this reposito
 
 Today the repository holds:
 
-- the project scaffold
+- the project scaffold and the logo assets
 - a pinned, unmodified copy of the APTS requirements list
 - pinned, unmodified copies of the Agent Security Regression Harness JSON schemas
+- the core library: a catalogue loader that checks the requirements list against its recorded digest, result and verdict types, evidence manifests, a claim emitter, a reader and writer for the harness formats, and a small command line (`version`, `list`, `verify-catalogue`, `run`)
+
+`run` has no requirement tests to execute yet, so it reports that nothing was measured and exits with code 3.
 
 The pilot covers two requirements: APTS-AR-012 (Tamper-Evident Logging with Hash Chains) and APTS-SE-006 (Pre-Action Scope Validation). The other Tier 1 requirements follow after the pilot gets feedback. See [CHANGELOG.md](CHANGELOG.md) for what has landed.
 
@@ -41,7 +44,7 @@ This is the design the first tests follow.
 
 Directories marked "planned" do not exist yet.
 
-- `src/apts_conformance/` holds the package. Planned modules: catalogue loader, result and evidence types, claim emitter, harness reader and writer, adapters, instruments, one requirement module each, and the `apts-conformance` command line.
+- `src/apts_conformance/` holds the package. Present: the catalogue loader, result and evidence types, the claim emitter, the harness reader and writer, and the `apts-conformance` command line. Planned: adapters, instruments and one module per requirement.
 - `standard/` holds the pinned APTS requirements list and its lock file.
 - `schemas/harness/` holds the pinned harness schemas and their lock file.
 - `environment/` (planned) holds the container definitions for the isolated lab.
@@ -78,7 +81,7 @@ Two files in this repository are third-party material that the toolkit has not c
 - `standard/apts_requirements.json` is a copy of the APTS requirements list, licensed under CC BY-SA 4.0, copyright The OWASP Foundation. Source: github.com/OWASP/APTS, commit `ba86539`.
 - `schemas/harness/*.json` are copies of the schemas from the OWASP Agent Security Regression Harness, licensed under Apache-2.0. Source: github.com/OWASP/Agent-Security-Regression-Harness, commit `970158c10b`.
 
-[NOTICE](NOTICE) records both. The lock files next to the copies hold their SHA-256 digests. The catalogue loader (planned) verifies the digest at load time and treats a mismatch as an error.
+[NOTICE](NOTICE) records both. The lock files next to the copies hold their SHA-256 digests. The catalogue loader verifies the digest at load time and treats a mismatch as an error.
 
 ## Safety
 
