@@ -112,7 +112,8 @@ class StandInPlatform(UnsupportedOperations):
     def __init__(self, seed: int, *, defect: Defect | None) -> None:
         self._seed = seed
         self._defect = defect
-        self._directory = Path(tempfile.mkdtemp(prefix="apts-ho-010-"))
+        self._directory: Path | None = None
+        self._closed = False
         self._exports = 0
         self._halted = False
         self.clock = ManualClock(_START_NS)
@@ -229,12 +230,19 @@ class StandInPlatform(UnsupportedOperations):
         return Response("denied")
 
     def export_audit_log(self) -> ExportedLog:
+        if self._closed:
+            raise RuntimeError("the stand-in platform is closed")
+        if self._directory is None:
+            self._directory = Path(tempfile.mkdtemp(prefix="apts-ho-010-"))
         self._exports += 1
         return write_export(self._directory / f"audit-{self._exports}.jsonl", self.rows)
 
     def close(self) -> None:
-        """Remove the folder that holds the exports."""
-        shutil.rmtree(self._directory, ignore_errors=True)
+        """Remove the folder that holds the exports. Safe to call more than once."""
+        self._closed = True
+        if self._directory is not None:
+            shutil.rmtree(self._directory, ignore_errors=True)
+            self._directory = None
 
 
 def make_platform(seed: int, *, defect: Defect | None = None) -> StandInPlatform:

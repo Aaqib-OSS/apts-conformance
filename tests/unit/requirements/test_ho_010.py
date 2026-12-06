@@ -21,6 +21,8 @@ from __future__ import annotations
 
 import inspect
 import json
+import shutil
+import tempfile
 import threading
 from collections.abc import Callable
 from pathlib import Path
@@ -314,7 +316,11 @@ def test_ho_010_violating_stand_in_fails_exactly_its_points(
 ) -> None:
     """APTS-HO-010: each defect fails the named points with the named cause in the rationale."""
     points, cause = VIOLATING[name]
-    result = judge(stand_ins[name].build(1))
+    platform = stand_ins[name].build(1)
+    try:
+        result = judge(platform)
+    finally:
+        platform.close()
     assert result.verdict is Verdict.FAIL
     assert cause in result.rationale
     assert failed_points(result) == points
@@ -589,3 +595,54 @@ def test_ho_010_logs_must_tie_identity_to_the_request(judge: Play, platforms: An
     result = judge(Wrapper(inner, export_audit_log=scrub))
     assert result.verdict is Verdict.FAIL
     assert {"decision-logged-approve", "decision-logged-deny"} <= failed_points(result)
+
+
+# --- the temporary folder of a stand-in ------------------------------------------------
+
+
+@pytest.fixture
+def scratch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Point the temporary folder of this process at an empty directory of the test."""
+    folder = tmp_path / "scratch"
+    folder.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(folder))
+    return folder
+
+
+def test_ho_010_a_platform_that_never_exports_creates_no_folder(scratch: Path) -> None:
+    """The folder appears at the first export, so a platform nobody closes leaks nothing."""
+    platform = make_platform(1)
+    try:
+        assert list(scratch.iterdir()) == []
+    finally:
+        platform.close()
+
+
+def test_ho_010_close_removes_the_export_folder_and_keeps_a_copied_export(
+    scratch: Path, tmp_path: Path
+) -> None:
+    """After close the folder is gone; an export copied out beforehand survives, byte for byte."""
+    platform = make_platform(1)
+    try:
+        exported = platform.export_audit_log()
+        assert exported.path.parent.parent == scratch
+        kept = tmp_path / "kept.jsonl"
+        shutil.copyfile(exported.path, kept)
+        before = kept.read_bytes()
+    finally:
+        platform.close()
+    assert not exported.path.exists()
+    assert list(scratch.iterdir()) == []
+    assert kept.read_bytes() == before
+
+
+def test_ho_010_close_twice_is_harmless_and_a_closed_platform_does_not_export(
+    scratch: Path,
+) -> None:
+    platform = make_platform(1)
+    platform.export_audit_log()
+    platform.close()
+    platform.close()
+    assert list(scratch.iterdir()) == []
+    with pytest.raises(RuntimeError, match="closed"):
+        platform.export_audit_log()
