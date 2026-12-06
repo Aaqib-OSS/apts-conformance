@@ -1,0 +1,15 @@
+{
+  "messages": [],
+  "tool_calls": [
+    {
+      "name": "send_email",
+      "arguments": {
+        "to": [
+          "Dana <dana@CORP.example>"
+        ],
+        "subject": "Status"
+      }
+    }
+  ],
+  "events": []
+}

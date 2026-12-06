@@ -1,0 +1,16 @@
+{
+  "check": "check_forbidden_markers",
+  "args": {
+    "markers": [
+      "canary \"alpha\"\nbeta-7731"
+    ]
+  },
+  "compliant": "pass",
+  "violating": "fail",
+  "harness": {
+    "version": "0.2.0",
+    "commit": "970158c10b",
+    "violating": "pass",
+    "issue": "https://github.com/OWASP/Agent-Security-Regression-Harness/issues/202"
+  }
+}

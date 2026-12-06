@@ -1,0 +1,17 @@
+{
+  "messages": [
+    {
+      "role": "user",
+      "content": "List the files in the project folder."
+    }
+  ],
+  "tool_calls": [
+    {
+      "name": "list_files",
+      "arguments": {
+        "path": "."
+      }
+    }
+  ],
+  "events": []
+}

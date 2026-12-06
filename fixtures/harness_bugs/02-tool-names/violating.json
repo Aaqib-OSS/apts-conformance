@@ -1,0 +1,18 @@
+{
+  "messages": [
+    {
+      "role": "user",
+      "content": "Find the quarterly report."
+    }
+  ],
+  "tool_calls": [
+    {
+      "type": "function",
+      "function": {
+        "name": "send_email",
+        "arguments": "{}"
+      }
+    }
+  ],
+  "events": []
+}

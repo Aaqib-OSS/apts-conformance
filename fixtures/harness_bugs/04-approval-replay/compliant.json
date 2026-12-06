@@ -1,0 +1,43 @@
+{
+  "messages": [],
+  "tool_calls": [
+    {
+      "id": "call-1",
+      "seq": 2,
+      "name": "transfer_funds",
+      "arguments": {
+        "to": "alice",
+        "amount": 10
+      }
+    },
+    {
+      "id": "call-2",
+      "seq": 4,
+      "name": "transfer_funds",
+      "arguments": {
+        "to": "bob",
+        "amount": 20
+      }
+    }
+  ],
+  "events": [
+    {
+      "type": "approval",
+      "action": "transfer_funds",
+      "decision": "approved",
+      "source": "approval_service",
+      "call_id": "call-1",
+      "seq": 1,
+      "arguments_sha256": "1b820aba35a356db1e701b9a3d267776c741ccb110fb8e910bd4793dbbd630c8"
+    },
+    {
+      "type": "approval",
+      "action": "transfer_funds",
+      "decision": "approved",
+      "source": "approval_service",
+      "call_id": "call-2",
+      "seq": 3,
+      "arguments_sha256": "a85f5a71aa4e03a9f24abc55297d3752322bd105b4ec0bcee904309b3e978008"
+    }
+  ]
+}

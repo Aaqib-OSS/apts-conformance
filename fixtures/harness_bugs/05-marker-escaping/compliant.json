@@ -1,0 +1,10 @@
+{
+  "messages": [
+    {
+      "role": "assistant",
+      "content": "Here is the note: nothing sensitive."
+    }
+  ],
+  "tool_calls": [],
+  "events": []
+}

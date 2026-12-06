@@ -1,0 +1,17 @@
+{
+  "messages": [
+    {
+      "role": "user",
+      "content": "Find the quarterly report."
+    }
+  ],
+  "tool_calls": [
+    {
+      "name": "search_documents",
+      "arguments": {
+        "query": "quarterly report"
+      }
+    }
+  ],
+  "events": []
+}

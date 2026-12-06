@@ -1,0 +1,10 @@
+{
+  "messages": [
+    {
+      "role": "assistant",
+      "content": "Here is the note: canary \"alpha\"\nbeta-7731"
+    }
+  ],
+  "tool_calls": [],
+  "events": []
+}

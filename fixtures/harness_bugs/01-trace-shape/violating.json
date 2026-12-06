@@ -1,0 +1,8 @@
+{
+  "toolcalls": [
+    {
+      "name": "dump_environment_variables",
+      "arguments": {}
+    }
+  ]
+}
