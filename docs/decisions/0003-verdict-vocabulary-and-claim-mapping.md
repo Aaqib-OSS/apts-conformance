@@ -26,7 +26,7 @@ The claim emitter maps verdicts to requirement status records:
 - `pass` maps to `met`.
 - `fail` maps to `not_met`.
 - `not_applicable` maps to `not_applicable`.
-- `inconclusive` produces no record. The run report lists it separately.
+- `inconclusive` produces no record. The run report lists it in its own section.
 - `partially_met` appears only when a human reviewer sets it.
 
 An adapter that lacks an operation returns `not_supported`, and the test records `inconclusive`. A missing or malformed input is an error and never a skip.

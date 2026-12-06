@@ -19,6 +19,6 @@ The platforms the toolkit tests differ in language, architecture and license. So
 ## Consequences
 
 - The toolkit carries no target code, so it stays under Apache-2.0 whatever license a target uses.
-- A test needs an interface the platform exposes. Where a platform exposes none, the test reports `inconclusive`.
+- A test needs an interface the platform exposes. If a platform exposes none, the test reports `inconclusive`.
 - Adapter authors write the mapping from a platform's interface to the contract, and that work stays outside the verdict logic.
 - Tests that need to act inside the agent runtime, such as those for APTS-AR-020, use the `exec_probe` operation. The platform's operator provides it.

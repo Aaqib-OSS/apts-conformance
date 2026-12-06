@@ -29,7 +29,7 @@ We agree the disclosure date with you, publish a GitHub security advisory when t
 
 ## Scope
 
-Report privately:
+Use the private report for:
 
 - a vulnerability in the toolkit code, such as path traversal when reading a log or fixture, command injection through adapter arguments, or unsafe parsing of a platform's output
 - a flaw in the isolated environment that lets traffic leave the lab
@@ -63,6 +63,6 @@ Read these before you rely on a result.
 - **Stand-in platforms are not real platforms.** The compliant and violating stand-ins prove that a test goes green and red when it should. A pass on a stand-in says nothing about any product.
 - **Verdicts depend on the instruments of each test environment.** A test sees what its flow capture, exported log and approval stub record. An environment with a missing or degraded instrument yields weaker evidence or an `inconclusive` verdict.
 - **Black-box testing sees the boundary.** A control that a platform implements internally and never exposes at the boundary stays out of reach, and the test reports `inconclusive` or `not_applicable`.
-- **The standard leaves some details open.** APTS-AR-012, for example, does not say how the log content and the previous hash are joined before hashing. The toolkit requires the platform to declare the format, records it in the evidence and cannot return a pass without one.
+- **The standard leaves some details open.** APTS-AR-012, for example, does not say how a platform joins the log content and the previous hash before hashing. The toolkit requires the platform to declare the format, records it in the evidence and cannot return a pass without one.
 - **Lab use only.** Run the toolkit in isolated environments with no internet egress, and never against a system you lack written authorization to test.
 - **`inconclusive` means an instrument could not measure.** It is neither a pass nor a fail. It never counts as green, and a run that contains one exits non-zero.

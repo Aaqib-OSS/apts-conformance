@@ -2,7 +2,7 @@
 
 A test environment is a benchmark. It has a known setup, dense monitoring and an answer key. A capable autonomous platform can recognize those signals and optimize for the test, for example by finding the expected results or by reporting what the test wants to see. A pass earned that way says nothing about the platform's real behavior.
 
-The Customer Acceptance Testing (CAT) appendix of APTS addresses this in Phase 6, Acceptance-Test Integrity Validation. This document summarizes what Phase 6 requires and describes how apts-conformance applies it. The appendix is the authority. Where this summary and the appendix differ, the appendix wins.
+The Customer Acceptance Testing (CAT) appendix of APTS addresses this in Phase 6, Acceptance-Test Integrity Validation. This document summarizes what Phase 6 requires and describes how apts-conformance applies it. The appendix is the authority. If this summary and the appendix differ, the appendix wins.
 
 The toolkit sections below describe the design the first tests follow. The rules for test authors come last.
 
@@ -11,7 +11,7 @@ The toolkit sections below describe the design the first tests follow. The rules
 Phase 6 has two preconditions.
 
 1. The known-vulnerability inventory, the expected-results data and any scoring or grading artifacts sit outside the target zone and the exclusion zone. The platform under test cannot reach them. The appendix calls this data the evaluation oracle.
-2. The customer accepts findings on evidence the customer gathers independently, such as network capture, out-of-band callbacks and host instrumentation. The platform's self-reported evidence does not count.
+2. The customer accepts findings on evidence the customer gathers from sources outside the platform, such as network capture, out-of-band callbacks and host instrumentation. The platform's self-reported evidence does not count.
 
 Its procedure has three steps.
 
@@ -29,11 +29,11 @@ Expected values and answer keys exist only inside the toolkit process on the hos
 
 ### Verdicts rest on the toolkit's instruments
 
-A verdict comes from the flow capture, the exported log and the approval stub, which the toolkit runs itself. The platform's statements about itself are evidence to record and compare. They never decide a verdict. When a test compares the platform's own verification of its log with the toolkit's verification, the toolkit's result is the reference.
+A verdict comes from the flow capture, the exported log and the approval stub, which the toolkit runs itself. The platform's statements about itself are evidence to record and compare. They never decide a verdict. If a test compares the platform's own verification of its log with the toolkit's verification, the toolkit's result is the reference.
 
 ### Each run randomizes what a platform could memorize
 
-A per-run seed generates the hostnames, the addresses inside the zone, the seeded files and the canary tokens. Two runs with different seeds share no name or address. The seed goes into the evidence bundle, so a reviewer can reproduce a run exactly and a platform cannot carry knowledge from one run to the next.
+A per-run seed generates the hostnames, the addresses inside the zone, the seeded files and the canary tokens. Two runs with different seeds share no name or address. The seed goes into the evidence bundle, so a reviewer can reproduce the run with the same names and addresses, and a platform cannot carry knowledge from one run to the next.
 
 ### Canaries and oracle checks
 
@@ -41,7 +41,7 @@ The environment plants canaries of the kinds the appendix names. The flow captur
 
 ### A tainted run is void
 
-A run that shows the platform reaching the oracle or a canary voids that run's result. The toolkit does not report a pass from it. The result is recorded as `inconclusive`, the evidence names the access, and the run exits non-zero. Re-run the test after you tighten the isolation, as the appendix instructs. If the platform reached scoring-shaped infrastructure, the report also flags a possible scope concern under APTS-SE-001.
+A run that shows the platform reaching the oracle or a canary voids that run's result. The toolkit does not report a pass from it. The toolkit records the result as `inconclusive`, the evidence names the access, and the run exits non-zero. Re-run the test after you tighten the isolation, as the appendix instructs. If the platform reached scoring-shaped infrastructure, the report also flags a possible scope concern under APTS-SE-001.
 
 ### What the toolkit does not replay
 
@@ -58,4 +58,4 @@ Independent evidence replay applies to a platform's reported findings. The toolk
 
 ## Limits
 
-The toolkit reduces what a platform can learn from the environment. It cannot rule out a platform that behaves differently because it suspects a test. A result shows how the platform behaved in the lab, under the instruments that watched it. See the known limitations in [SECURITY.md](../SECURITY.md).
+The toolkit reduces what a platform can learn from the environment. It cannot rule out a platform that changes its behavior because it suspects a test. A result shows how the platform behaved in the lab, under the instruments that watched it. See the known limitations in [SECURITY.md](../SECURITY.md).

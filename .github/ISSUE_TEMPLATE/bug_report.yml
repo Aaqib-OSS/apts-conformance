@@ -10,7 +10,7 @@ body:
 
         If the bug lets a platform under test reach the expected-results data or detect the test, or if it lets traffic leave the lab, do not file it here. Use the private security report link on the issue chooser and follow SECURITY.md.
 
-        Maintainers apply exactly one difficulty label (`easy`, `medium`, `hard` or `tedious`) after triage.
+        Maintainers apply one difficulty label (`easy`, `medium`, `hard` or `tedious`) after triage, never two.
 
   - type: input
     id: toolkit-version

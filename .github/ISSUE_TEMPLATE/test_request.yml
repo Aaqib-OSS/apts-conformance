@@ -8,7 +8,7 @@ body:
       value: |
         Each test covers one APTS requirement. Read `docs/adding-a-test.md` and `docs/test-integrity.md` first. The toolkit adds no requirements. An ID must exist in the pinned catalogue (`standard/apts_requirements.json`).
 
-        Maintainers apply exactly one difficulty label (`easy`, `medium`, `hard` or `tedious`) after triage.
+        Maintainers apply one difficulty label (`easy`, `medium`, `hard` or `tedious`) after triage, never two.
 
   - type: input
     id: requirement-id

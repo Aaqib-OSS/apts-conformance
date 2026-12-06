@@ -17,7 +17,7 @@ The toolkit turns selected APTS requirements into tests. Each test covers one re
 
 Pre-release, version `0.1.0.dev0`. No test has shipped. Nothing in this repository is a result, a conformance claim or evidence that any platform meets any requirement.
 
-What exists today:
+Today the repository holds:
 
 - the project scaffold
 - a pinned, unmodified copy of the APTS requirements list
@@ -67,7 +67,7 @@ scripts/ci-local.sh --install-hooks
 
 ## Contributing
 
-Read [CONTRIBUTING.md](CONTRIBUTING.md). To add a test, follow [docs/adding-a-test.md](docs/adding-a-test.md). Report vulnerabilities privately, as [SECURITY.md](SECURITY.md) describes. Everyone who takes part agrees to the [Code of Conduct](CODE_OF_CONDUCT.md).
+Read [CONTRIBUTING.md](CONTRIBUTING.md). To add a test, follow [docs/adding-a-test.md](docs/adding-a-test.md). Send vulnerability reports through the private channel in [SECURITY.md](SECURITY.md). Everyone who takes part agrees to the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## License and attribution
 

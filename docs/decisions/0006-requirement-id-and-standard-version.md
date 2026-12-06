@@ -16,8 +16,8 @@ The APTS Conformance Claim Schema carries `standard_version` as its own field an
 ## Decision
 
 - A result carries the plain requirement ID in `requirement_id` and the APTS version in `standard_version`, for example `APTS-SE-006` and `0.1.0`.
-- The versioned form is not used in code, results, file names or documentation.
-- Modules are named after the requirement and carry no version: `se_006.py`.
+- Code, results, file names and documentation never use the versioned form.
+- Each module takes its name from the requirement and carries no version: `se_006.py`.
 - The pinned catalogue (`standard/apts_requirements.json`, source commit `ba86539`) supplies the IDs, titles, tiers and the standard version. `standard/catalogue.lock.json` holds its SHA-256 digest, and the loader treats a mismatch as an error.
 - Every test names a requirement ID that exists in the pinned catalogue.
 

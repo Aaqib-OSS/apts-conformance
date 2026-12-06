@@ -2,4 +2,4 @@ blank_issues_enabled: false
 contact_links:
   - name: Security report
     url: https://github.com/vladimirrott/apts-conformance/security/advisories/new
-    about: Report vulnerabilities privately. Do not open a public issue for a security problem. See SECURITY.md.
+    about: Use this private form for vulnerabilities. Do not open a public issue for a security problem. See SECURITY.md.

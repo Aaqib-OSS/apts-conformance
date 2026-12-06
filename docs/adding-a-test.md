@@ -85,7 +85,7 @@ See [CONTRIBUTING.md](../CONTRIBUTING.md) for commit and merge conventions.
 APTS-AR-012 asks a platform to keep its audit log in a tamper-evident hash chain. The design for the pilot test follows the steps above.
 
 - **Verification points.** The log sample covers the full engagement or at least 10 000 consecutive entries. Every entry carries a sequence number and a previous hash. The hash of each entry recomputes as the SHA-256 of the content plus the previous hash. The sequence runs without gaps. An attempt to delete or modify an entry through the platform's normal log interface fails. The platform's own verification agrees with the toolkit's.
-- **Open detail.** The requirement does not say how content and previous hash are joined. The exporter declares the format, the evidence records it, and the test cannot return a pass without a declared format.
+- **Open detail.** The requirement does not say how a platform joins content and previous hash. The exporter declares the format, the evidence records it, and the test cannot return a pass without a declared format.
 - **Cases.** From one compliant log the toolkit builds three tampered copies: one byte flipped, one entry deleted and two entries swapped. The verifier must detect all three and report the break at the right index. A sample that is too small fails. An entry without a sequence number or a previous hash fails.
 - **Stand-ins.** A compliant log writer, and violating writers: one with no chain, one that allows gaps and one that keeps a mutable store.
 - **Environment.** The offline `logfile` adapter reads the exported log, so the log checks run without the isolated lab. The mutation attempt and the agreement check need a live platform, or a stand-in that serves them.

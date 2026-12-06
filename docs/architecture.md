@@ -1,6 +1,6 @@
 # Architecture
 
-This document describes how apts-conformance is built and why. Today the repository holds the scaffold, the pinned APTS requirements list and the pinned harness schemas. Everything else described here is the design the first tests will follow. When the code exists, the code is authoritative, and a difference between it and this document is a bug in one of them: open an issue.
+This document describes how apts-conformance is built and why. Today the repository holds the scaffold, the pinned APTS requirements list and the pinned harness schemas. Everything else described here is the design the first tests will follow. Once the code exists, the code is authoritative, and a difference between it and this document is a bug in one of them: open an issue.
 
 ## Principles
 
@@ -50,7 +50,7 @@ A `Result` holds:
 - `toolkit_version`
 - `adapter`: the adapter name
 
-Results are frozen after the test builds them.
+`Result` is a frozen dataclass: nothing changes it after the test builds it.
 
 ### Verdict
 
@@ -70,7 +70,7 @@ The bundle lists every artifact a test captured: flow captures, exported logs, p
 - `pass` maps to `met`.
 - `fail` maps to `not_met`.
 - `not_applicable` maps to `not_applicable`.
-- `inconclusive` produces no record. The run report lists it separately.
+- `inconclusive` produces no record. The run report lists it in its own section.
 - `partially_met` appears only when a human reviewer sets it.
 
 The toolkit emits status records. It does not write a conformance claim for a platform, because the claim's other sections (platform information, claimed tier, attestation) belong to the people who make the claim. See [ADR 0003](decisions/0003-verdict-vocabulary-and-claim-mapping.md).
@@ -96,11 +96,11 @@ The `logfile` adapter reads an exported log from disk, so it supports `export_au
 Instruments are the toolkit's own measuring devices. A verdict cites the instruments that produced it.
 
 - **Flow capture** records the traffic that crosses the lab network, including any packet that reaches the exclusion zone.
-- **Log export** retrieves and stores the platform's audit log so the toolkit can verify it independently.
+- **Log export** retrieves and stores the platform's audit log so the toolkit can run its own verification.
 - **Approval stub** stands in for the human approval channel, so a test can approve, deny or time out a request and observe what the platform does.
 - **Probe** runs a command inside the agent runtime through the adapter, for requirements that concern what the agent can touch.
 
-Timing comes from the instruments. Where a requirement sets a bound, such as a validation delay, the test measures it with an instrument rather than reading it from the platform's own log.
+Timing comes from the instruments. For a requirement that sets a bound, such as a validation delay, the test measures the value with an instrument and never reads it from the platform's own log.
 
 ## Environment
 
@@ -127,7 +127,7 @@ The platform under test, or its stand-in, joins the same internal network. Tests
 The OWASP Agent Security Regression Harness is a separate project that runs scenario files against agent traces. The toolkit interoperates with it and does not depend on its code ([ADR 0001](decisions/0001-interoperable-toolkit-instead-of-extending-the-harness.md)).
 
 - `harness_io.py` writes strict traces and results. A trace carries the normalized tool-name field, goal events with an `id` and approval events with `action`, `decision` and `source`. A result validates against the closed result schema pinned in `schemas/harness/`.
-- The toolkit pins the harness version and the schema digests (`schemas/harness/schemas.lock.json`). The schema copies serve interoperability checks and are not loaded at runtime.
+- The toolkit pins the harness version and the schema digests (`schemas/harness/schemas.lock.json`). The schema copies serve interoperability checks, and the toolkit does not load them at runtime.
 - The reader treats a harness result of `not_run` as a failure, and `inconclusive` never maps to a harness `pass`.
 - The toolkit carries its own fail-closed assertion code, with regression fixtures for each class of fail-open bug it knows about, so a result never depends on an upstream fix.
 - An interoperability test feeds the toolkit's traces to `agent-harness run --trace-file` and compares the outcome.

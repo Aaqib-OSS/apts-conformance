@@ -56,7 +56,7 @@ Maintainers squash-merge. The merged commit title is the pull request title plus
 
 ## Requirement IDs and standard version
 
-- Use the plain requirement ID from the catalogue, such as `APTS-SE-006`. The versioned form `APTS-v0.1.0-SE-006` is not used anywhere.
+- Use the plain requirement ID from the catalogue, such as `APTS-SE-006`. Never use the versioned form `APTS-v0.1.0-SE-006`.
 - A result carries the standard version in a separate `standard_version` field. The pinned catalogue sets its value.
 - Each test module covers one requirement. Name it after the ID: `ar_012.py` for APTS-AR-012.
 - Every test names a requirement ID that exists in the pinned catalogue. A test that cites an unknown ID fails the checks.
@@ -78,7 +78,7 @@ Issues follow one format:
 - **Where.** The file and line, plus the commit SHA you looked at.
 - **Why it matters.** The requirement ID and what goes wrong without the change.
 - **Scope.** What the change covers and what it leaves out.
-- **One difficulty label.** Maintainers apply exactly one of `easy`, `medium`, `hard` or `tedious`.
+- **One difficulty label.** Maintainers apply one of `easy`, `medium`, `hard` or `tedious`, never two.
 
 The issue forms under `.github/ISSUE_TEMPLATE/` ask for these fields. Say in the thread that you are taking an issue before you start, so two people do not build the same thing.
 

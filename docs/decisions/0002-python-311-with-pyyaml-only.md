@@ -13,7 +13,7 @@ The toolkit reads logs, captures and harness scenarios from systems we do not co
 - The package requires Python 3.11 or newer (`requires-python = ">=3.11"`).
 - PyYAML is the only runtime dependency. The toolkit uses it to read harness scenarios.
 - Everything else comes from the standard library: `hashlib` for digests, `json` for data, `subprocess` for command-line adapters, `urllib` and `http.client` for HTTP adapters, `argparse` for the CLI.
-- Development dependencies stay out of the runtime install: pytest, pytest-cov, ruff, mypy, jsonschema and types-PyYAML. The harness schemas are checked with `jsonschema` in tests only.
+- Development dependencies stay out of the runtime install: pytest, pytest-cov, ruff, mypy, jsonschema and types-PyYAML. Tests check results against the harness schemas with `jsonschema`, and the runtime never loads it.
 - Code style follows the harness: ruff with rules E, F, I, UP and B at line length 100, and mypy in strict mode.
 
 ## Consequences

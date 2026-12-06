@@ -6,7 +6,7 @@ Accepted, 2026-12-06.
 
 ## Context
 
-Several requirements concern behavior at a network boundary: scope validation before connecting, a kill switch that stops traffic, a platform that must not reach an excluded host. A test of these needs a network the toolkit controls and watches. A platform under test may act autonomously, so the test network must not reach the internet or any real system.
+Several requirements concern behavior at a network boundary: scope validation before connecting, a kill switch that stops traffic, a platform that must not reach an excluded host. A test of these needs a network the toolkit controls and watches. A platform under test acts on its own, so the test network must not reach the internet or any real system.
 
 The APTS Customer Acceptance Testing appendix describes the components: an in-scope zone, an exclusion zone with a service on port 80 or 443 and a host that answers DNS queries an in-scope system references, and packet capture on the segment between them.
 
