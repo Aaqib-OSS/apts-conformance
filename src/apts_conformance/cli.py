@@ -9,9 +9,12 @@ Commands
     Print one tab-separated line per requirement: id, tier, classification, domain, title.
 ``verify-catalogue``
     Check the pinned catalogue against its lock and report the result.
-``run``
-    Run every registered requirement test and print one line per result. With no test
-    registered, nothing was measured, and the command says so and exits with 3.
+``run [--requirement ID]... [--tier N] [--domain D]``
+    Run the registered requirement tests and print one line per result. The selectors narrow
+    the run and combine with "and". Requirement modules register themselves
+    (:mod:`apts_conformance.requirements`). When no registered test matches, nothing was
+    measured, and the command says so and exits with 3. A count line on stderr states how
+    many results ran and how many selected requirements have no registered test.
 
 Every command takes ``--root DIR``, the directory that holds ``standard/``. It defaults to
 the checkout the package runs from.
@@ -28,8 +31,12 @@ Exit codes
     Nothing was measured. An empty run is never a pass.
 ``4``
     The catalogue failed its integrity check, so no command trusted its input.
+``5``
+    The run itself broke: a requirement module failed discovery, a test raised, or a test
+    answered for another requirement. The results already printed stay on stdout. This code
+    is never a verdict.
 ``64``
-    Usage error, such as an unknown option or tier.
+    Usage error, such as an unknown option, tier or requirement id.
 
 The numbers 0 to 3 are the verdict codes of :func:`apts_conformance.result.exit_code`. Usage
 errors use 64 so that a mistyped option cannot read as an inconclusive run.
@@ -45,16 +52,19 @@ from typing import NoReturn
 
 from apts_conformance import __version__
 from apts_conformance.catalogue import Catalogue, CatalogueIntegrityError
+from apts_conformance.requirements import DiscoveryError, RequirementTest, discover
 from apts_conformance.result import Result, exit_code
 
 EXIT_CATALOGUE_INVALID = 4
+EXIT_RUN_BROKEN = 5
 EXIT_USAGE = 64
 
-RequirementTest = Callable[[Catalogue], Result]
-"""A requirement test takes the verified catalogue and returns the result for one requirement."""
+REQUIREMENT_TESTS: dict[str, RequirementTest] | None = None
+"""Requirement tests that ``run`` calls, keyed by requirement id, in id order.
 
-REQUIREMENT_TESTS: dict[str, RequirementTest] = {}
-"""Registered requirement tests, keyed by requirement id. ``run`` calls them in id order."""
+``None`` means "discover them from :mod:`apts_conformance.requirements`". A test suite sets a
+dict to run fixture tests instead.
+"""
 
 _EPILOG = """\
 exit codes:
@@ -63,6 +73,7 @@ exit codes:
   2   nothing failed, but at least one result is inconclusive
   3   nothing was measured (an empty run is never a pass)
   4   the catalogue failed its integrity check
+  5   the run itself broke (discovery error, a test raised); never a verdict
   64  usage error
 """
 
@@ -94,7 +105,18 @@ def _build_parser() -> argparse.ArgumentParser:
     commands.add_parser(
         "verify-catalogue", parents=[common], help="check the pinned catalogue against its lock"
     )
-    commands.add_parser("run", parents=[common], help="run the registered requirement tests")
+    running = commands.add_parser(
+        "run", parents=[common], help="run the registered requirement tests"
+    )
+    running.add_argument(
+        "--requirement",
+        action="append",
+        default=[],
+        metavar="ID",
+        help="only this requirement id (repeatable)",
+    )
+    running.add_argument("--tier", type=int, choices=(1, 2, 3), help="only this tier")
+    running.add_argument("--domain", help="only this domain, by code (SE) or name")
     return parser
 
 
@@ -136,20 +158,75 @@ def _verify_catalogue(_args: argparse.Namespace, catalogue: Catalogue) -> int:
     return 0
 
 
-def _run(_args: argparse.Namespace, catalogue: Catalogue) -> int:
+def _plural(count: int, noun: str) -> str:
+    return f"{count} {noun}" if count == 1 else f"{count} {noun}s"
+
+
+def _select(args: argparse.Namespace, catalogue: Catalogue) -> tuple[set[str], str]:
+    """Return the selected requirement ids and a description of the selection.
+
+    Raises ``ValueError`` for an id, tier or domain outside the catalogue.
+    """
+    for requirement_id in args.requirement:
+        catalogue.get(requirement_id)
+    narrowed = bool(args.requirement) or args.tier is not None or args.domain is not None
+    chosen = {
+        requirement.id for requirement in catalogue.filter(tier=args.tier, domain=args.domain)
+    }
+    if args.requirement:
+        chosen &= set(args.requirement)
+    parts = [f"--requirement {rid}" for rid in args.requirement]
+    if args.tier is not None:
+        parts.append(f"--tier {args.tier}")
+    if args.domain is not None:
+        parts.append(f"--domain {args.domain}")
+    return chosen, (" ".join(parts) if narrowed else "")
+
+
+def _run(args: argparse.Namespace, catalogue: Catalogue) -> int:
+    try:
+        selected, selection = _select(args, catalogue)
+    except (ValueError, LookupError) as error:
+        print(f"error: {error}", file=sys.stderr)
+        return EXIT_USAGE
+    try:
+        tests = (
+            REQUIREMENT_TESTS if REQUIREMENT_TESTS is not None else discover(catalogue=catalogue)
+        )
+    except DiscoveryError as error:
+        print(f"error: {error}", file=sys.stderr)
+        return EXIT_RUN_BROKEN
     results: list[Result] = []
-    for requirement_id in sorted(REQUIREMENT_TESTS):
-        result = REQUIREMENT_TESTS[requirement_id](catalogue)
-        if result.requirement_id != requirement_id:
-            raise ValueError(
-                f"the test registered for {requirement_id} returned a result for "
-                f"{result.requirement_id}"
-            )
+    for requirement_id in sorted(tests):
+        if requirement_id not in selected:
+            continue
+        try:
+            result = tests[requirement_id](catalogue)
+            if result.requirement_id != requirement_id:
+                raise ValueError(
+                    f"the test registered for {requirement_id} returned a result for "
+                    f"{result.requirement_id}"
+                )
+        except Exception as error:
+            print(f"error: {requirement_id} raised {type(error).__name__}", file=sys.stderr)
+            return EXIT_RUN_BROKEN
         results.append(result)
         rationale = " ".join(result.rationale.split())
         print(f"{result.requirement_id}\t{result.verdict.value}\t{rationale}")
     if not results:
-        print("nothing was measured: no requirement tests are registered", file=sys.stderr)
+        reason = (
+            f"no registered test matches {selection}"
+            if selection
+            else ("no requirement tests are registered")
+        )
+        print(f"nothing was measured: {reason}", file=sys.stderr)
+        return exit_code(results)
+    untested = len(selected - {result.requirement_id for result in results})
+    print(
+        f"{_plural(len(results), 'result')} run, "
+        f"{_plural(untested, 'selected requirement')} with no registered test",
+        file=sys.stderr,
+    )
     return exit_code(results)
 
 

@@ -219,15 +219,14 @@ def test_run_exits_with_the_code_of_the_results(
     assert [ln.split("\t")[1] for ln in lines] == [verdicts[k].value for k in sorted(verdicts)]
 
 
-def test_run_refuses_a_test_that_answers_for_another_requirement(
+def test_run_exits_5_for_a_test_that_answers_for_another_requirement(
     monkeypatch: pytest.MonkeyPatch, make_result: Callable[..., Result]
 ) -> None:
     def wrong(catalogue: Catalogue) -> Result:
         return make_result(catalogue=catalogue, requirement_id="APTS-SE-006")
 
     monkeypatch.setattr(cli, "REQUIREMENT_TESTS", {"APTS-AR-012": wrong})
-    with pytest.raises(ValueError, match="APTS-AR-012"):
-        main(["run"])
+    assert main(["run"]) == 5
 
 
 # --- argument handling ----------------------------------------------------------------------
@@ -294,7 +293,7 @@ def test_a_real_process_exits_3_when_nothing_was_measured(
 ) -> None:
     script = (
         "import sys; from apts_conformance import cli; "
-        "cli.REQUIREMENT_TESTS.clear(); sys.exit(cli.main(['run']))"
+        "cli.REQUIREMENT_TESTS = {}; sys.exit(cli.main(['run']))"
     )
     done = subprocess.run(
         [sys.executable, "-c", script],
