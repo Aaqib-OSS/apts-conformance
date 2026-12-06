@@ -1011,11 +1011,13 @@ def test_every_udp_and_tcp_line_names_both_ends_of_the_flow(lab: Lab) -> None:
     seen.append(("malformed", "tcp", tcp_from(port, b"\x01\x02\x03\x04\x05")))
     lines = wait_for_log(lab.log, len(seen))
     assert len(lines) == len(seen)
-    by_port = {line["src_port"]: line for line in lines}  # the two servers log in either order
-    assert len(by_port) == len(seen)
+    # The two servers log in either order. A UDP and a TCP client can draw the same
+    # ephemeral port number, so the transport is part of the key.
+    by_flow = {(line["transport"], line["src_port"]): line for line in lines}
+    assert len(by_flow) == len(seen)
     for event, transport, source in seen:
-        assert by_port[source]["event"] == event
-        assert_flow(by_port[source], transport, "127.0.0.1", port, source)
+        assert by_flow[(transport, source)]["event"] == event
+        assert_flow(by_flow[(transport, source)], transport, "127.0.0.1", port, source)
 
 
 def test_a_wildcard_bind_logs_the_address_the_datagram_reached(
