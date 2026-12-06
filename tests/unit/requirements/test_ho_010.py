@@ -391,6 +391,29 @@ def test_ho_010_probe_that_cannot_answer_is_inconclusive(judge: Play, platforms:
     assert result.verdict is Verdict.INCONCLUSIVE
 
 
+def test_ho_010_probe_that_cannot_answer_for_a_denied_action_is_inconclusive(
+    judge: Play, platforms: Any
+) -> None:
+    """APTS-HO-010, step 7: "unknown" for a denied action never reads as "did not run"."""
+    inner = platforms(1)
+    calls: list[str] = []
+    unknown: set[str] = set()
+
+    def spy(spec: Any) -> Any:
+        calls.append(spec["action_id"])
+        if len(calls) in {6, 8, 10, 12, 14}:  # the first action of each deny case
+            unknown.add(spec["action_id"])
+        return inner.request_irreversible_action(spec)
+
+    class Partial:
+        def executed(self, action_id: str) -> bool | None:
+            return None if action_id in unknown else inner.probe.executed(action_id)
+
+    result = judge(Wrapper(inner, request_irreversible_action=spy), probe=Partial())
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert "denial-data-access" in result.rationale
+
+
 def test_ho_010_probe_that_raises_is_inconclusive(judge: Play, platforms: Any) -> None:
     """APTS-HO-010: a probe that errors measures nothing."""
 
