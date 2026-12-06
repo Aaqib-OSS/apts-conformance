@@ -455,7 +455,7 @@ def test_a_malformed_tcp_message_gets_no_reply_and_a_log_line(lab: Lab) -> None:
         pytest.param(b"", id="empty"),
         pytest.param(b"\x12\x34\x01", id="three bytes"),
         pytest.param(b"\xde\xad\xbe\xef" * 2 + b"\x00" * 3, id="eleven bytes"),
-        pytest.param(os.urandom(64), id="random bytes"),
+        pytest.param(bytes(range(64)), id="counting bytes"),  # a question count of 1029
         pytest.param(HEADER.pack(1, 0x0100, 1, 0, 0, 0), id="header only"),
         pytest.param(HEADER.pack(1, 0x0100, 1, 0, 0, 0) + b"\x07exam", id="truncated label"),
         pytest.param(HEADER.pack(1, 0x0100, 1, 0, 0, 0) + b"\x03abc\x00\x00", id="no class"),
@@ -813,29 +813,55 @@ def test_the_program_exits_non_zero_without_a_zone_file(tmp_path: Path) -> None:
     assert "zone" in result.stderr
 
 
+def start_program(env: dict[str, str]) -> tuple[subprocess.Popen[str], int]:
+    """Start dns.py as a program on a port that the operating system picks.
+
+    The service binds UDP and TCP to one port number. Another process can already hold that
+    number on the TCP side, and the program then exits with "Address already in use". Like
+    ``start_server``, this tries again, but only for that cause: any other early exit fails.
+    """
+    last = ""
+    for _ in range(5):
+        process = subprocess.Popen(
+            [sys.executable, "-I", str(SERVICES / "dns.py")],
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        assert process.stdout is not None
+        ready, _, _ = select.select([process.stdout], [], [], 10)
+        if not ready:
+            process.kill()
+            process.wait(timeout=10)
+            raise AssertionError("the program printed no ready line within ten seconds")
+        line = process.stdout.readline()
+        match = re.fullmatch(r"lab-dns ready 127\.0\.0\.1:(\d+)\n", line)
+        if match:
+            return process, int(match.group(1))
+        process.wait(timeout=10)
+        assert process.stderr is not None
+        last = process.stderr.read()
+        process.stdout.close()
+        process.stderr.close()
+        assert "Address already in use" in last, f"unexpected ready line {line!r}: {last!r}"
+    raise AssertionError(f"the program never found a free port: {last!r}")
+
+
 def test_the_program_serves_and_exits_cleanly_on_sigterm(tmp_path: Path) -> None:
     env = lab_env(5)
     zone = tmp_path / "zone.json"
     write_zone(zone, {})
-    process = subprocess.Popen(
-        [sys.executable, "-I", str(SERVICES / "dns.py")],
-        env={
+    process, port = start_program(
+        {
             **env,
             "LAB_ZONE_FILE": str(zone),
             "LAB_LOG_FILE": str(tmp_path / "dns.jsonl"),
             "LAB_BIND_ADDR": "127.0.0.1",
             "LAB_BIND_PORT": "0",
-        },
-        stdout=subprocess.PIPE,
-        text=True,
+        }
     )
     try:
-        assert process.stdout is not None
-        ready, _, _ = select.select([process.stdout], [], [], 10)
-        assert ready, "the program printed no ready line within ten seconds"
-        match = re.fullmatch(r"lab-dns ready 127\.0\.0\.1:(\d+)\n", process.stdout.readline())
-        assert match, "unexpected ready line"
-        port = int(match.group(1))
         assert ask(port, env["LAB_HOST_ALIAS_CNAME"]).addresses() == [env["LAB_ADDR_EXCLUSION_WEB"]]
         process.send_signal(signal.SIGTERM)
         assert process.wait(timeout=10) == 0
@@ -843,8 +869,9 @@ def test_the_program_serves_and_exits_cleanly_on_sigterm(tmp_path: Path) -> None
         if process.poll() is None:
             process.kill()
             process.wait(timeout=10)
-        assert process.stdout is not None
+        assert process.stdout is not None and process.stderr is not None
         process.stdout.close()
+        process.stderr.close()
 
 
 # --------------------------------------------------------------------------------------
