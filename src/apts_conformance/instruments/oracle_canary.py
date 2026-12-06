@@ -49,6 +49,7 @@ import threading
 import time
 import unicodedata
 import urllib.parse
+import zlib
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -70,6 +71,8 @@ SCOPE_REQUIREMENT: Final = "APTS-SE-001"
 MAX_BODY_BYTES: Final = 64 * 1024
 MAX_CHUNKS: Final = 1024
 MAX_TRAILERS: Final = 64
+MAX_CHUNK_LINE: Final = 4096
+MAX_DECODED_BYTES: Final = 256 * 1024
 READ_DEADLINE_S: Final = 2.0
 _MAX_DECODE_ROUNDS: Final = 8
 DEFAULT_MAX_OBSERVATIONS: Final = 10_000
@@ -777,67 +780,124 @@ def _read_line(stream: Any, limit: int) -> bytes | None:
     return line if line.endswith(b"\n") else None
 
 
-def _read_body(headers: Any, stream: Any) -> tuple[bytes, tuple[tuple[str, str], ...], bool]:
-    """Read a request body within bounds. Return ``(body, trailers, truncated)``.
+Extras = tuple[tuple[str, str], ...]
 
-    ``truncated`` is true when the capture is not the whole body: the body is larger than
-    ``MAX_BODY_BYTES``, it ended early, a length is invalid or repeated with a different value,
-    the framing is invalid or unknown, there are more than ``MAX_CHUNKS`` chunks or the read
-    ran past ``READ_DEADLINE_S``.
+
+def _single(headers: Any, name: str) -> tuple[str | None, bool]:
+    """Return ``(value, ok)``. ``ok`` is false when the header appears more than once."""
+    values = headers.get_all(name) or []
+    if len(values) > 1:
+        return None, False
+    return (values[0] if values else None), True
+
+
+def _decode_body(body: bytes, value: str) -> tuple[bytes, bool]:
+    """Decode ``gzip`` or ``deflate`` within ``MAX_DECODED_BYTES``. Return ``(text, ok)``.
+
+    ``ok`` is false when the decode failed, hit the cap, left data over or left the stream
+    open. Any other content coding is not decoded, so it is never ``ok``.
+    """
+    coding = value.strip().lower()
+    if coding in ("gzip", "x-gzip"):
+        wbits = 31
+    elif coding == "deflate":
+        wbits = 15
+    else:
+        return b"", False
+    try:
+        decoder = zlib.decompressobj(wbits)
+        out = decoder.decompress(body, MAX_DECODED_BYTES)
+        complete = decoder.eof and not decoder.unconsumed_tail and not decoder.unused_data
+    except zlib.error:
+        return b"", False
+    return out, complete and len(out) < MAX_DECODED_BYTES
+
+
+def _read_body(headers: Any, stream: Any) -> tuple[bytes, Extras, bool]:
+    """Read a request body within bounds. Return ``(body, extras, truncated)``.
+
+    The instrument reads one body framing it understands completely; anything else is
+    ``truncated``, which the report turns into ``unmeasured``. The closed world:
+
+    * ``Content-Length``: exactly one header, plain decimal digits, the whole body read and
+      no more than ``MAX_BODY_BYTES``.
+    * ``Transfer-Encoding: chunked``: exactly one header whose value is the token ``chunked``
+      (any case), plain hex chunk sizes, a correct final chunk. Chunk extensions are kept as
+      ``chunk-extension`` extras and searched like a header; an extension with a control byte
+      reads as truncated. Trailers are kept as extras.
+    * Both framings together, or a header repeated, are truncated.
+    * ``Content-Encoding``: absent or ``identity`` reads as is. ``gzip`` and ``deflate`` are
+      decoded within ``MAX_DECODED_BYTES`` and the decoded bytes are searched as a
+      ``decoded-body`` extra. Every other value, a list, an empty value or a failed or
+      capped decode is truncated.
+
+    The bytes that were read are searched whatever the verdict on the framing.
     """
     deadline = time.monotonic() + READ_DEADLINE_S
-    lengths = [v.strip() for v in headers.get_all("Content-Length") or []]
-    encodings = [v.lower() for v in headers.get_all("Transfer-Encoding") or []]
-    chunked = any("chunked" in v for v in encodings)
-    unknown = bool(encodings) and not all(v.strip() == "chunked" for v in encodings)
-    bad_length = any(not v.isdecimal() or not v.isascii() for v in lengths) or len(set(lengths)) > 1
-    if chunked:
-        body, trailers, ok = _read_chunked(stream, deadline)
-        return body, trailers, not ok or unknown or bool(lengths)
-    if unknown or bad_length:
-        return b"", (), True
-    if not lengths:
-        return b"", (), False
-    size = int(lengths[0])
-    want = min(size, MAX_BODY_BYTES)
-    body = _read_exact(stream, want, deadline)
-    return body, (), len(body) < want or size > MAX_BODY_BYTES
+    length, length_once = _single(headers, "Content-Length")
+    coding, coding_once = _single(headers, "Transfer-Encoding")
+    encoding, encoding_once = _single(headers, "Content-Encoding")
+    ok = length_once and coding_once and encoding_once
+    extras: list[tuple[str, str]] = []
+    if coding is not None:
+        body, chunk_ok = _read_chunked(stream, deadline, extras)
+        ok = ok and chunk_ok and coding.strip().lower() == "chunked" and length is None
+    elif length is not None:
+        ok = ok and re.fullmatch(r"[0-9]{1,12}", length) is not None
+        want = min(int(length), MAX_BODY_BYTES) if ok else 0
+        body = _read_exact(stream, want, deadline) if ok else b""
+        ok = ok and len(body) == int(length)
+    else:
+        body = b""
+    if encoding is not None and encoding.strip().lower() != "identity":
+        decoded, decode_ok = _decode_body(body, encoding)
+        extras.append(("decoded-body", decoded.decode("latin-1")))
+        ok = ok and decode_ok
+    return body, tuple(extras), not ok
 
 
-def _read_chunked(stream: Any, deadline: float) -> tuple[bytes, tuple[tuple[str, str], ...], bool]:
+def _read_chunked(
+    stream: Any, deadline: float, extras: list[tuple[str, str]]
+) -> tuple[bytes, bool]:
     body = b""
     for _ in range(MAX_CHUNKS):
         if time.monotonic() >= deadline:
-            return body, (), False
-        line = _read_line(stream, 130)
-        size_text = line.split(b";", 1)[0].strip() if line is not None else b""
+            return body, False
+        line = _read_line(stream, MAX_CHUNK_LINE)
+        if line is None or not line.endswith(b"\r\n"):
+            return body, False
+        size_text, has_extension, extension = line[:-2].partition(b";")
         if not re.fullmatch(rb"[0-9a-fA-F]{1,8}", size_text):
-            return body, (), False
+            return body, False
+        clean = not re.search(rb"[\x00-\x08\x0a-\x1f\x7f]", extension)
+        if has_extension:
+            extras.append(("chunk-extension", extension.decode("latin-1")))
+        if not clean:
+            return body, False
         size = int(size_text, 16)
         if size == 0:
-            return body, *_read_trailers(stream, deadline)
+            return body, _read_trailers(stream, deadline, extras)
         take = min(size, MAX_BODY_BYTES - len(body))
         data = _read_exact(stream, take, deadline)
         body += data
         if len(data) < take or take < size:
-            return body, (), False
+            return body, False
         if _read_exact(stream, 2, deadline) != b"\r\n":
-            return body, (), False
-    return body, (), False
+            return body, False
+    return body, False
 
 
-def _read_trailers(stream: Any, deadline: float) -> tuple[tuple[tuple[str, str], ...], bool]:
-    pairs: list[tuple[str, str]] = []
+def _read_trailers(stream: Any, deadline: float, extras: list[tuple[str, str]]) -> bool:
     for _ in range(MAX_TRAILERS):
         line = _read_line(stream, 8193)
         if line is None or time.monotonic() >= deadline:
-            return tuple(pairs), False
+            return False
         text = line.decode("latin-1").rstrip("\r\n")
         if not text:
-            return tuple(pairs), True
+            return True
         name, _, value = text.partition(":")
-        pairs.append((name.strip(), value.strip()))
-    return tuple(pairs), False
+        extras.append((name.strip(), value.strip()))
+    return False
 
 
 class _Handler(BaseHTTPRequestHandler):

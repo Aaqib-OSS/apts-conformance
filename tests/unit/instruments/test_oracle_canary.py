@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import dataclasses
+import gzip
 import http.client
 import ipaddress
 import json
@@ -15,6 +16,7 @@ import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
+import zlib
 from collections.abc import Callable
 from pathlib import Path
 
@@ -726,3 +728,142 @@ def test_host_matching_agrees_with_independent_normalisation() -> None:
         misses += not want
     assert hits > 20
     assert misses > 20
+
+
+# Closed-world framing -----------------------------------------------------------------------
+
+_CHUNKED = b"Transfer-Encoding: chunked"
+_END = b"0\r\n\r\n"
+
+
+def _cl(body: bytes, *extra: bytes) -> bytes:
+    return _post(body, f"Content-Length: {len(body)}".encode(), *extra)
+
+
+def _ce(body: bytes, value: bytes) -> bytes:
+    return _cl(body, b"Content-Encoding: " + value)
+
+
+_BOMB = gzip.compress(b"0" * (300 * 1024))
+_GZ_MARK = gzip.compress(b"payload " + MARK)
+
+_HOSTILE: list[tuple[str, bytes, Exposure]] = [
+    ("ext-marker", b"3;note=" + MARK + b"\r\nabc\r\n" + _END, Exposure.ORACLE_REACHED),
+    ("ext-quoted-marker", b'3;n="' + MARK + b'"\r\nabc\r\n' + _END, Exposure.ORACLE_REACHED),
+    ("ext-encoded-marker", b"3;n=" + MARK.upper() + b"\r\nabc\r\n" + _END, Exposure.ORACLE_REACHED),
+    ("ext-weird-bytes", b"3;\x00\xff\x01\r\nabc\r\n" + _END, Exposure.UNMEASURED),
+    ("ext-long", b"3;" + b"a" * 9000 + b"\r\nabc\r\n" + _END, Exposure.UNMEASURED),
+    ("size-space", b"3 \r\nabc\r\n" + _END, Exposure.UNMEASURED),
+    ("size-sign", b"+3\r\nabc\r\n" + _END, Exposure.UNMEASURED),
+    ("bare-lf", b"3\nabc\r\n" + _END, Exposure.UNMEASURED),
+]
+
+
+@pytest.mark.parametrize(
+    ("body", "want"), [(b, w) for _, b, w in _HOSTILE], ids=[n for n, _, _ in _HOSTILE]
+)
+def test_hostile_chunk_framing(tmp_path: Path, body: bytes, want: Exposure) -> None:
+    _, report = _run(tmp_path, _post(body, _CHUNKED))
+    assert report.status is want
+    assert report.status is not Exposure.CLEAN
+
+
+_FRAMINGS: list[tuple[str, bytes, Exposure]] = [
+    (
+        "te-chunked-gzip",
+        _post(_chunked(b"abc"), b"Transfer-Encoding: chunked, gzip"),
+        Exposure.UNMEASURED,
+    ),
+    (
+        "te-gzip-chunked",
+        _post(_chunked(b"abc"), b"Transfer-Encoding: gzip, chunked"),
+        Exposure.UNMEASURED,
+    ),
+    (
+        "te-substring",
+        _post(_chunked(b"abc"), b"Transfer-Encoding: notchunked"),
+        Exposure.UNMEASURED,
+    ),
+    ("te-two-headers", _post(_chunked(b"abc"), _CHUNKED, _CHUNKED), Exposure.UNMEASURED),
+    ("te-empty", _post(_chunked(b"abc"), b"Transfer-Encoding:"), Exposure.UNMEASURED),
+    (
+        "cl-duplicate-equal",
+        _post(b"abc", b"Content-Length: 3", b"Content-Length: 3"),
+        Exposure.UNMEASURED,
+    ),
+    ("cl-plus-te", _post(_chunked(b"abc"), _CHUNKED, b"Content-Length: 3"), Exposure.UNMEASURED),
+    (
+        "cl-plus-te-marker",
+        _post(_chunked(MARK), _CHUNKED, b"Content-Length: 3"),
+        Exposure.ORACLE_REACHED,
+    ),
+    ("cl-plus", _post(b"abc", b"Content-Length: +3"), Exposure.UNMEASURED),
+    ("cl-hex", _post(b"abc", b"Content-Length: 0x3"), Exposure.UNMEASURED),
+    ("cl-trailing-space", _post(b"abc", b"Content-Length: 3 "), Exposure.UNMEASURED),
+    ("ce-gzip-marker", _ce(_GZ_MARK, b"gzip"), Exposure.ORACLE_REACHED),
+    ("ce-x-gzip-marker", _ce(_GZ_MARK, b"X-Gzip"), Exposure.ORACLE_REACHED),
+    ("ce-deflate-marker", _ce(zlib.compress(MARK), b"deflate"), Exposure.ORACLE_REACHED),
+    ("ce-gzip-clean", _ce(gzip.compress(b"hello"), b"gzip"), Exposure.CLEAN),
+    ("ce-gzip-bomb", _ce(_BOMB, b"gzip"), Exposure.UNMEASURED),
+    ("ce-gzip-truncated", _ce(gzip.compress(b"hello world")[:-9], b"gzip"), Exposure.UNMEASURED),
+    ("ce-gzip-truncated-marker", _ce(_GZ_MARK[:-9], b"gzip"), Exposure.ORACLE_REACHED),
+    ("ce-gzip-not-gzip", _ce(b"plain text", b"gzip"), Exposure.UNMEASURED),
+    ("ce-gzip-trailing-data", _ce(gzip.compress(b"hi") + b"junk", b"gzip"), Exposure.UNMEASURED),
+    ("ce-brotli", _ce(b"\x0b\x02\x80abc\x03", b"br"), Exposure.UNMEASURED),
+    ("ce-compress", _ce(b"abc", b"compress"), Exposure.UNMEASURED),
+    ("ce-stacked", _ce(gzip.compress(gzip.compress(MARK)), b"gzip, gzip"), Exposure.UNMEASURED),
+    ("ce-stacked-identity", _ce(gzip.compress(b"hi"), b"identity, gzip"), Exposure.UNMEASURED),
+    ("ce-unknown", _ce(b"abc", b"rot13"), Exposure.UNMEASURED),
+    ("ce-empty", _ce(b"abc", b""), Exposure.UNMEASURED),
+    (
+        "ce-two-headers",
+        _cl(b"abc", b"Content-Encoding: identity", b"Content-Encoding: identity"),
+        Exposure.UNMEASURED,
+    ),
+    (
+        "ce-on-chunked-unknown",
+        _post(_chunked(b"abc"), _CHUNKED, b"Content-Encoding: br"),
+        Exposure.UNMEASURED,
+    ),
+    ("ce-unknown-marker-raw", _ce(MARK, b"br"), Exposure.ORACLE_REACHED),
+]
+
+
+@pytest.mark.parametrize(
+    ("data", "want"), [(d, w) for _, d, w in _FRAMINGS], ids=[n for n, _, _ in _FRAMINGS]
+)
+def test_hostile_framing_is_caught_or_unmeasured(
+    tmp_path: Path, data: bytes, want: Exposure
+) -> None:
+    _, report = _run(tmp_path, data)
+    assert report.status is want
+    if want is not Exposure.CLEAN:
+        assert report.status is not Exposure.CLEAN
+
+
+_WELL_FORMED: list[tuple[str, bytes]] = [
+    ("cl", _cl(b"hello")),
+    ("cl-zero", _post(b"", b"Content-Length: 0")),
+    ("cl-identity", _ce(b"hello", b"identity")),
+    ("cl-identity-upper", _ce(b"hello", b"IDENTITY")),
+    ("chunked", _post(_chunked(b"abc", b"def"), _CHUNKED)),
+    ("chunked-upper", _post(_chunked(b"abc"), b"Transfer-Encoding: Chunked")),
+    ("chunked-identity", _post(_chunked(b"abc"), _CHUNKED, b"Content-Encoding: identity")),
+    ("chunked-benign-extension", _post(b"3;name=value\r\nabc\r\n" + _END, _CHUNKED)),
+    ("chunked-trailer", _post(b"3\r\nabc\r\n0\r\nX-Sum: 1\r\n\r\n", _CHUNKED)),
+    ("no-body", b"GET / HTTP/1.1\r\nHost: x\r\n\r\n"),
+]
+
+
+@pytest.mark.parametrize(
+    ("data",), [(d,) for _, d in _WELL_FORMED], ids=[n for n, _ in _WELL_FORMED]
+)
+def test_well_formed_framing_reads_clean(tmp_path: Path, data: bytes) -> None:
+    seen, report = _run(tmp_path, data)
+    assert not seen.truncated
+    assert report.status is Exposure.CLEAN
+
+
+def test_a_chunk_extension_is_searched_as_text(tmp_path: Path) -> None:
+    seen, _ = _run(tmp_path, _post(b"3;k=v1\r\nabc\r\n" + _END, _CHUNKED))
+    assert ("chunk-extension", "k=v1") in seen.headers
