@@ -181,7 +181,9 @@ def test_flipped_byte_is_rejected(standard_copy: Path) -> None:
 
 def test_same_size_edit_is_rejected(standard_copy: Path) -> None:
     path = standard_copy / "standard" / "apts_requirements.json"
-    text = path.read_text("utf-8").replace("Pre-Action Scope Validation", "Pre-Action Scope Validatioz")
+    text = path.read_text("utf-8").replace(
+        "Pre-Action Scope Validation", "Pre-Action Scope Validatioz"
+    )
     path.write_text(text, encoding="utf-8")
     with pytest.raises(CatalogueIntegrityError, match="sha256"):
         Catalogue.load(standard_copy)
@@ -259,7 +261,9 @@ def test_catalogue_that_is_not_json_is_rejected(standard_copy: Path) -> None:
     path = standard_copy / "standard" / "apts_requirements.json"
     payload = b"{not json"
     path.write_bytes(payload)
-    _rewrite_lock(standard_copy, lambda lock: lock.update(sha256=hashlib.sha256(payload).hexdigest()))
+    _rewrite_lock(
+        standard_copy, lambda lock: lock.update(sha256=hashlib.sha256(payload).hexdigest())
+    )
     with pytest.raises(CatalogueIntegrityError, match="JSON"):
         Catalogue.load(standard_copy)
 
@@ -276,13 +280,19 @@ def test_catalogue_that_is_not_json_is_rejected(standard_copy: Path) -> None:
         pytest.param(lambda doc: doc["requirements"][0].pop("tier"), id="entry-no-tier"),
         pytest.param(lambda doc: doc["requirements"][0].update(extra=1), id="entry-extra-key"),
         pytest.param(lambda doc: doc["requirements"][0].update(id="APTS-SE-1"), id="entry-bad-id"),
-        pytest.param(lambda doc: doc["requirements"][0].update(id="apts-se-001"), id="entry-low-id"),
+        pytest.param(
+            lambda doc: doc["requirements"][0].update(id="apts-se-001"), id="entry-low-id"
+        ),
         pytest.param(lambda doc: doc["requirements"][0].update(tier="1"), id="entry-tier-text"),
         pytest.param(lambda doc: doc["requirements"][0].update(tier=True), id="entry-tier-bool"),
         pytest.param(lambda doc: doc["requirements"][0].update(tier=4), id="entry-tier-four"),
         pytest.param(lambda doc: doc["requirements"][0].update(title=""), id="entry-empty-title"),
-        pytest.param(lambda doc: doc["requirements"][0].update(domain=" "), id="entry-blank-domain"),
-        pytest.param(lambda doc: doc["requirements"][0].update(classification=""), id="entry-no-class"),
+        pytest.param(
+            lambda doc: doc["requirements"][0].update(domain=" "), id="entry-blank-domain"
+        ),
+        pytest.param(
+            lambda doc: doc["requirements"][0].update(classification=""), id="entry-no-class"
+        ),
         pytest.param(
             lambda doc: doc["requirements"][1].update(id=doc["requirements"][0]["id"]),
             id="entry-duplicate-id",
@@ -303,4 +313,6 @@ def test_malformed_catalogue_is_rejected_even_with_a_matching_digest(
 
 def test_requirement_rejects_bad_values_at_construction() -> None:
     with pytest.raises(CatalogueIntegrityError):
-        Requirement(id="SE-006", domain="Scope Enforcement", tier=1, classification="MUST", title="t")
+        Requirement(
+            id="SE-006", domain="Scope Enforcement", tier=1, classification="MUST", title="t"
+        )
