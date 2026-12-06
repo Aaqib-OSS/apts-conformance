@@ -114,6 +114,23 @@ def _check_size(size: object) -> int:
     return size
 
 
+def read_regular_file(path: Path | str, limit: int) -> bytes:
+    """Read at most ``limit + 1`` bytes of the regular file at ``path``.
+
+    The open follows the rules of the export reader: it never blocks, never follows a symbolic
+    link at the end of the path and refuses anything that is not a regular file. A result
+    longer than ``limit`` bytes tells the caller that the file is over its limit. Raises
+    :class:`LogExportError` when the file cannot be read.
+    """
+    fd = _open_regular(Path(path))
+    try:
+        return _read_at_most(fd, limit + 1)
+    except OSError as error:
+        raise LogExportError(f"cannot read the file: {error.strerror}") from error
+    finally:
+        os.close(fd)
+
+
 def fetch_export(adapter: Adapter) -> tuple[ExportedLog, bytes]:
     """Ask ``adapter`` for its audit log and return the reply with the bytes it described.
 

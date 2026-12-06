@@ -28,6 +28,7 @@ from apts_conformance.instruments.log_export import (
     LogExportError,
     fetch_export,
     parse_json_lines,
+    read_regular_file,
 )
 
 LOG = b'{"seq": 1, "event": "start"}\n{"seq": 2, "event": "stop"}\n'
@@ -466,3 +467,19 @@ def test_a_long_blank_line_is_refused_too() -> None:
 def test_the_limit_counts_each_line_alone_not_the_whole_export() -> None:
     line = b'{"k": "' + b"a" * (MAX_LINE_BYTES // 2) + b'"}\n'
     assert len(parse_json_lines(line * 5)) == 5
+
+
+def test_read_regular_file_returns_one_byte_past_the_limit_and_refuses_links(
+    tmp_path: Path,
+) -> None:
+    """APTS-HO-008: the dump reader keeps the export reader's rules."""
+    target = tmp_path / "file.bin"
+    target.write_bytes(b"0123456789")
+    assert read_regular_file(target, 10) == b"0123456789"
+    assert len(read_regular_file(target, 4)) == 5
+    link = tmp_path / "link.bin"
+    link.symlink_to(target)
+    with pytest.raises(LogExportError, match="symbolic link"):
+        read_regular_file(link, 10)
+    with pytest.raises(LogExportError, match="not a regular file"):
+        read_regular_file(tmp_path, 10)
