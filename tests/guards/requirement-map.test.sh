@@ -205,6 +205,25 @@ req_map
 assert_rc_zero "$rc" "versioned id form in a test: not scanned, the check passes"
 fx_restore
 
+# A new requirement module with its stand-ins and its test: the map is stale until it is
+# regenerated, then current, and it lists the new requirement.
+for dir in "$req_dir" "$stand_dir" "$test_dir"; do
+    prefix=""
+    [[ "$dir" == "$test_dir" ]] && prefix="test_"
+    sed -e 's/APTS-HO-010/APTS-SE-006/g' -e 's/ho_010/se_006/g' \
+        "$fx/$dir/${prefix}ho_010.py" > "$fx/$dir/${prefix}se_006.py"
+done
+req_map
+assert_rc_eq "$rc" 1 "new requirement module, map not regenerated: exits 1"
+assert_has "$out" "${map_file} differs from the generated text at line" "new requirement module: the stale map is named"
+req_map --write
+assert_rc_zero "$rc" "new requirement module: --write regenerates the map"
+req_map
+assert_rc_zero "$rc" "new requirement module, regenerated: the check passes"
+assert_has "$out" "OK, $((modules + 1)) of " "new requirement module: the count rises by one"
+assert_has "$(<"$fx/$map_file")" "## APTS-SE-006" "new requirement module: the map lists it"
+fx_restore
+
 # ---------------------------------------------------------------------------
 # A requirement module without a test, and the reverse.
 # ---------------------------------------------------------------------------
