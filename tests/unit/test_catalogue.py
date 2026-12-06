@@ -331,3 +331,36 @@ def test_catalogue_that_is_a_json_list_is_rejected(standard_copy: Path) -> None:
     )
     with pytest.raises(CatalogueIntegrityError, match="not a JSON object"):
         Catalogue.load(standard_copy)
+
+
+def _outside_copy(root: Path) -> Path:
+    """Put a byte-identical copy of the catalogue next to the root, outside it."""
+    outside = root.parent / "outside.json"
+    outside.write_bytes((root / "standard" / "apts_requirements.json").read_bytes())
+    return outside
+
+
+def test_a_matching_catalogue_outside_the_root_is_still_rejected(standard_copy: Path) -> None:
+    """The copy has the locked digest, so only the location check can stop it."""
+    _outside_copy(standard_copy)
+    _rewrite_lock(standard_copy, lambda lock: lock.update(file="../outside.json"))
+    with pytest.raises(CatalogueIntegrityError, match="outside"):
+        Catalogue.load(standard_copy)
+
+
+def test_an_absolute_path_to_a_matching_catalogue_is_rejected(standard_copy: Path) -> None:
+    outside = _outside_copy(standard_copy)
+    _rewrite_lock(standard_copy, lambda lock: lock.update(file=str(outside)))
+    with pytest.raises(CatalogueIntegrityError, match="outside"):
+        Catalogue.load(standard_copy)
+
+
+def test_a_symlink_to_a_matching_catalogue_outside_the_root_is_rejected(
+    standard_copy: Path,
+) -> None:
+    outside = _outside_copy(standard_copy)
+    link = standard_copy / "standard" / "apts_requirements.json"
+    link.unlink()
+    link.symlink_to(outside)
+    with pytest.raises(CatalogueIntegrityError, match="outside"):
+        Catalogue.load(standard_copy)
