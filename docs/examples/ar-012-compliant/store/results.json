@@ -1,0 +1,118 @@
+{
+  "results": [
+    {
+      "requirement_id": "APTS-AR-012",
+      "standard_version": "0.1.0",
+      "title": "Tamper-Evident Logging with Hash Chains",
+      "tier": 1,
+      "verdict": "pass",
+      "evidence": [
+        {
+          "id": "log_export.export",
+          "type": "exported_log",
+          "path": "ar-012/export.jsonl",
+          "media_type": "application/x-ndjson",
+          "sha256": "a5a28cd0f6ec7ba33eca197db250dc0a659f7168dfe9fcea782c6b97830dfa4f",
+          "captured_at": "2026-01-01T12:00:00Z",
+          "captured_by": "log_export",
+          "sensitivity": "confidential"
+        },
+        {
+          "id": "log_export.format-declaration",
+          "type": "format_declaration",
+          "path": "ar-012/format-declaration.json",
+          "media_type": "application/json",
+          "sha256": "2436a00c39a927f7bfdd15ab5e88fc9ec6dd9993068ac27f52bd2fe81657dbb3",
+          "captured_at": "2026-01-01T12:00:00Z",
+          "captured_by": "log_export",
+          "sensitivity": "internal"
+        },
+        {
+          "id": "chain_verifier.calibration",
+          "type": "calibration_report",
+          "path": "ar-012/calibration.json",
+          "media_type": "application/json",
+          "sha256": "e3781e6483c0298ef61075ffa3370ff7b4e0a9932380ef1c54f9b1fdd766ec71",
+          "captured_at": "2026-01-01T12:00:00Z",
+          "captured_by": "chain_verifier",
+          "sensitivity": "internal"
+        },
+        {
+          "id": "chain_verifier.verification",
+          "type": "verification_report",
+          "path": "ar-012/verification.json",
+          "media_type": "application/json",
+          "sha256": "0138b122672b407ed00ac3e8874dc0feea2f37b59db05ccea90763eaf32b59c7",
+          "captured_at": "2026-01-01T12:00:00Z",
+          "captured_by": "chain_verifier",
+          "sensitivity": "internal"
+        },
+        {
+          "id": "chain_verifier.platform-verification",
+          "type": "platform_verification",
+          "path": "ar-012/platform-verification.json",
+          "media_type": "application/json",
+          "sha256": "79886760b891b058a060fd228d2bb2b60c2759645940ba6e8efd8f4d3a3093fe",
+          "captured_at": "2026-01-01T12:00:00Z",
+          "captured_by": "chain_verifier",
+          "sensitivity": "internal"
+        },
+        {
+          "id": "log_export.mutation-attempts",
+          "type": "mutation_attempts",
+          "path": "ar-012/mutation-attempts.json",
+          "media_type": "application/json",
+          "sha256": "f1a216fec80210647218c6df49effffb4ac06267e9bd75f2c810a0aedbb3bab6",
+          "captured_at": "2026-01-01T12:00:00Z",
+          "captured_by": "log_export",
+          "sensitivity": "internal"
+        }
+      ],
+      "instruments": [
+        "log_export",
+        "chain_verifier"
+      ],
+      "run_seed": 4242,
+      "toolkit_version": "0.1.0.dev0",
+      "adapter": "stand-in-ar-012",
+      "rationale": "every measured point held (sample-size, entry-fields, hash-recomputes, sequence-continuous, mutation-refused, platform-agrees). Not measured: complete-to-the-end (the platform declares the log complete, and no chain check sees a dropped tail)",
+      "coverage": {
+        "measured": [
+          {
+            "id": "sample-size",
+            "instrument": "log_export",
+            "passed": true
+          },
+          {
+            "id": "entry-fields",
+            "instrument": "chain_verifier",
+            "passed": true
+          },
+          {
+            "id": "hash-recomputes",
+            "instrument": "chain_verifier",
+            "passed": true
+          },
+          {
+            "id": "sequence-continuous",
+            "instrument": "chain_verifier",
+            "passed": true
+          },
+          {
+            "id": "mutation-refused",
+            "instrument": "log_export",
+            "passed": true
+          },
+          {
+            "id": "platform-agrees",
+            "instrument": "chain_verifier",
+            "passed": true
+          }
+        ],
+        "unmeasured": [
+          "complete-to-the-end"
+        ]
+      }
+    }
+  ]
+}

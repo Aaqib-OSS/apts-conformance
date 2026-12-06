@@ -1,0 +1,8 @@
+{
+  "algorithm": "sha256",
+  "complete": "true",
+  "first_sequence": "295",
+  "genesis_previous_hash": "5c69869a37c1cbfa9957255ed04333f0c52201a9132a26dc01d0f5dd08723ce6",
+  "joiner": "",
+  "previous_hash_as": "hex_text"
+}

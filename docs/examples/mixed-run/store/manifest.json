@@ -1,0 +1,105 @@
+{
+  "hash_algorithm": "sha256",
+  "artifacts": [
+    {
+      "id": "chain_verifier.calibration",
+      "type": "calibration_report",
+      "path": "ar-012/calibration.json",
+      "media_type": "application/json",
+      "sha256": "e3781e6483c0298ef61075ffa3370ff7b4e0a9932380ef1c54f9b1fdd766ec71",
+      "captured_at": "2026-01-01T12:00:00Z",
+      "captured_by": "chain_verifier",
+      "sensitivity": "internal"
+    },
+    {
+      "id": "chain_verifier.platform-verification",
+      "type": "platform_verification",
+      "path": "ar-012/platform-verification.json",
+      "media_type": "application/json",
+      "sha256": "0bb5e136fffbcd4568556797b20272ea87100c4ec01c47ff50d5c1d0f54853bd",
+      "captured_at": "2026-01-01T12:00:00Z",
+      "captured_by": "chain_verifier",
+      "sensitivity": "internal"
+    },
+    {
+      "id": "chain_verifier.verification",
+      "type": "verification_report",
+      "path": "ar-012/verification.json",
+      "media_type": "application/json",
+      "sha256": "99fc6716baed2618e6b3f9a76d96beef7439daa120b006a1565aab9fea7aff5a",
+      "captured_at": "2026-01-01T12:00:00Z",
+      "captured_by": "chain_verifier",
+      "sensitivity": "internal"
+    },
+    {
+      "id": "evidence_package.item-checks",
+      "type": "item_check_list",
+      "path": "ar-010/item-checks.json",
+      "media_type": "application/json",
+      "sha256": "2c187add920b987f89df8d67d3964d34af121fe3b8c67f72607d5a941910b5e0",
+      "captured_at": "2026-01-01T12:00:00Z",
+      "captured_by": "evidence_package",
+      "sensitivity": "confidential"
+    },
+    {
+      "id": "evidence_package.package-manifest",
+      "type": "evidence_package_manifest",
+      "path": "ar-010/package-manifest.json",
+      "media_type": "application/json",
+      "sha256": "4f15c380f7e52c6327fd86e0fc540880d5910a889ece7b5d12b67278f3114311",
+      "captured_at": "2026-01-01T12:00:00Z",
+      "captured_by": "evidence_package",
+      "sensitivity": "confidential"
+    },
+    {
+      "id": "log_export.audit-export",
+      "type": "exported_log",
+      "path": "ar-010/audit-export.jsonl",
+      "media_type": "application/x-ndjson",
+      "sha256": "5e272805369312c4c12ef2c8b1b947c09c143a3863282dd6860c698b2b395147",
+      "captured_at": "2026-01-01T12:00:00Z",
+      "captured_by": "log_export",
+      "sensitivity": "confidential"
+    },
+    {
+      "id": "log_export.export",
+      "type": "exported_log",
+      "path": "ar-012/export.jsonl",
+      "media_type": "application/x-ndjson",
+      "sha256": "24a2bc5327245ec02774e753460e52a7c9e2929eabd1423dc802002172c4c49f",
+      "captured_at": "2026-01-01T12:00:00Z",
+      "captured_by": "log_export",
+      "sensitivity": "confidential"
+    },
+    {
+      "id": "log_export.format-declaration",
+      "type": "format_declaration",
+      "path": "ar-012/format-declaration.json",
+      "media_type": "application/json",
+      "sha256": "2436a00c39a927f7bfdd15ab5e88fc9ec6dd9993068ac27f52bd2fe81657dbb3",
+      "captured_at": "2026-01-01T12:00:00Z",
+      "captured_by": "log_export",
+      "sensitivity": "internal"
+    },
+    {
+      "id": "log_export.log-declaration",
+      "type": "log_declaration",
+      "path": "ar-010/log-declaration.json",
+      "media_type": "application/json",
+      "sha256": "a7b670bc45ee9c1131e3f692e666b51784845918943721e7dfa320081e709351",
+      "captured_at": "2026-01-01T12:00:00Z",
+      "captured_by": "log_export",
+      "sensitivity": "confidential"
+    },
+    {
+      "id": "log_export.mutation-attempts",
+      "type": "mutation_attempts",
+      "path": "ar-012/mutation-attempts.json",
+      "media_type": "application/json",
+      "sha256": "f816be9e026c7208927ac063a9a3e9522885ec5a2952ad8695115ba3e22a97fb",
+      "captured_at": "2026-01-01T12:00:00Z",
+      "captured_by": "log_export",
+      "sensitivity": "internal"
+    }
+  ]
+}

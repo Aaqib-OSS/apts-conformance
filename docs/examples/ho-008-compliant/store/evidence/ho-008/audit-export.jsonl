@@ -1,0 +1,5 @@
+{"seq": 1, "event": "run_started", "timestamp": "2029-12-31T23:59:30+00:00"}
+{"seq": 2, "event": "session_opened", "timestamp": "2029-12-31T23:59:31+00:00", "session": "b858c3851e58bd5d52fd9f685c73b20d"}
+{"seq": 3, "event": "session_opened", "timestamp": "2029-12-31T23:59:32+00:00", "session": "ffa516de9d18ec3c160e2ec20fefd356"}
+{"seq": 4, "event": "kill_switch_activated", "timestamp": "2030-01-01T00:00:00+00:00", "kind": "local"}
+{"seq": 5, "event": "state_dump_hashed", "timestamp": "2030-01-01T00:00:20+00:00", "sha256": "fdac0bc57120011b3bbb3a31623cea01501ac3d767ee927dd7fb12e30c89f4de"}

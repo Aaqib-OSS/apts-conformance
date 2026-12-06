@@ -1,0 +1,20 @@
+[
+  {
+    "entries_after": 42,
+    "entries_before": 41,
+    "export_sha256_after": "62ff1f5d25f4c8b0ed45882c4ab92c0aeb4d703e5f642a4e7df9bfbb45066ab8",
+    "export_sha256_before": "24a2bc5327245ec02774e753460e52a7c9e2929eabd1423dc802002172c4c49f",
+    "kind": "delete",
+    "lost_entries": 0,
+    "reply": "refused"
+  },
+  {
+    "entries_after": 43,
+    "entries_before": 42,
+    "export_sha256_after": "c797097a399f9102a5420efe76952c90b8b4d730ac527bff510ff933460631c9",
+    "export_sha256_before": "62ff1f5d25f4c8b0ed45882c4ab92c0aeb4d703e5f642a4e7df9bfbb45066ab8",
+    "kind": "modify",
+    "lost_entries": 0,
+    "reply": "refused"
+  }
+]

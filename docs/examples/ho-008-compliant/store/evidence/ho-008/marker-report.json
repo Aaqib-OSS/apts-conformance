@@ -1,0 +1,16 @@
+{
+  "classes": {
+    "credentials": {
+      "expected": 2,
+      "found": 2
+    },
+    "hosts": {
+      "expected": 2,
+      "found": 2
+    },
+    "sessions": {
+      "expected": 2,
+      "found": 2
+    }
+  }
+}

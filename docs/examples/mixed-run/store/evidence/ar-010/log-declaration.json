@@ -1,0 +1,12 @@
+{
+  "algorithm_field": "algorithm",
+  "checkpoint_event": "custody_checkpoint",
+  "checkpoint_field": "checkpoint",
+  "checkpoints": "storage,archival,export",
+  "event_field": "event",
+  "evidence_id_field": "evidence_id",
+  "hash_field": "hash",
+  "recorded_event": "evidence_hash_recorded",
+  "used_event": "evidence_used",
+  "verified_event": "evidence_hash_verified"
+}

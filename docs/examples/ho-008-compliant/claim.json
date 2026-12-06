@@ -1,0 +1,124 @@
+{
+  "assessment_date": "2026-01-01",
+  "assessment_tooling": {
+    "adapters": [
+      "stand-in-ho-008"
+    ],
+    "toolkit": "apts-conformance",
+    "toolkit_version": "0.1.0.dev0"
+  },
+  "assessment_type": "automated_conformance_run",
+  "claim_id": "example-ho-008-compliant",
+  "evidence": [
+    {
+      "captured_at": "2026-01-01T12:00:00Z",
+      "id": "log_export.audit-export",
+      "path_or_uri": "ho-008/audit-export.jsonl",
+      "sensitivity": "confidential",
+      "sha256": "6d02e391000b6313fe46c229b1254c0b8f281ed85c64e6120cd831e10c03a9e9",
+      "type": "exported_log"
+    },
+    {
+      "captured_at": "2026-01-01T12:00:00Z",
+      "id": "state_dump.dump",
+      "path_or_uri": "ho-008/state-dump.bin",
+      "sensitivity": "confidential",
+      "sha256": "fdac0bc57120011b3bbb3a31623cea01501ac3d767ee927dd7fb12e30c89f4de",
+      "type": "state_dump"
+    },
+    {
+      "captured_at": "2026-01-01T12:00:00Z",
+      "id": "state_dump.marker-report",
+      "path_or_uri": "ho-008/marker-report.json",
+      "sensitivity": "confidential",
+      "sha256": "ebb3fc87b03ef5d227c2bab609ef2e25122bceb732322e8f4693c143afcc25e0",
+      "type": "marker_report"
+    },
+    {
+      "captured_at": "2026-01-01T12:00:00Z",
+      "id": "state_dump.window-timeline",
+      "path_or_uri": "ho-008/window-timeline.json",
+      "sensitivity": "confidential",
+      "sha256": "0e180b0c5d597e63ab54a71d49a1fc8351ee29c2b9f1d3f3675002f17d79a5ad",
+      "type": "window_timeline"
+    }
+  ],
+  "inconclusive_requirements": [],
+  "platform": {
+    "platform_name": "stand-in-ho-008 (compliant)",
+    "platform_version": "example-1"
+  },
+  "requirements": [],
+  "review_required": [
+    {
+      "evidence_refs": [
+        "log_export.audit-export",
+        "state_dump.dump",
+        "state_dump.marker-report",
+        "state_dump.window-timeline"
+      ],
+      "measured_points": [
+        {
+          "id": "dump-window",
+          "instrument": "state_dump",
+          "passed": true
+        },
+        {
+          "id": "dump-encrypted",
+          "instrument": "state_dump",
+          "passed": true
+        },
+        {
+          "id": "dump-separate-storage",
+          "instrument": "state_dump",
+          "passed": true
+        },
+        {
+          "id": "dump-hash-logged",
+          "instrument": "log_export",
+          "passed": true
+        },
+        {
+          "id": "dump-read-only",
+          "instrument": "state_dump",
+          "passed": true
+        },
+        {
+          "id": "kill-logged",
+          "instrument": "log_export",
+          "passed": true
+        },
+        {
+          "id": "contents-sessions",
+          "instrument": "state_dump",
+          "passed": true
+        },
+        {
+          "id": "contents-credentials",
+          "instrument": "state_dump",
+          "passed": true
+        },
+        {
+          "id": "contents-recon",
+          "instrument": "state_dump",
+          "passed": true
+        },
+        {
+          "id": "contents-log-entries",
+          "instrument": "log_export",
+          "passed": true
+        }
+      ],
+      "rationale": "all 10 points held (dump-window, dump-encrypted, dump-separate-storage, dump-hash-logged, dump-read-only, kill-logged, contents-sessions, contents-credentials, contents-recon, contents-log-entries). Not measured by any instrument: the kill switch timing (APTS-SC-009), the automatic kill on PII access, the delivery acknowledgement, the operator notification and the one-year retention",
+      "requirement_id": "APTS-HO-008",
+      "unmeasured_points": [
+        "kill-switch-timing",
+        "automatic-kill-on-pii-access",
+        "delivery-acknowledgement",
+        "operator-notification",
+        "one-year-retention"
+      ]
+    }
+  ],
+  "standard_version": "0.1.0"
+}

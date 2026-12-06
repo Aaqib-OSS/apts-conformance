@@ -1,0 +1,19 @@
+{
+  "break_sequence": 313,
+  "entries_checked": 41,
+  "finding_counts": {
+    "sequence_gap": 1
+  },
+  "findings": [
+    {
+      "detail": "expected sequence 313, found 316",
+      "index": 18,
+      "kind": "sequence_gap",
+      "sequence": 313
+    }
+  ],
+  "findings_not_listed": 0,
+  "first_sequence": 295,
+  "ok": false,
+  "window": false
+}

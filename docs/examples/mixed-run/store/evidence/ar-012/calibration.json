@@ -1,0 +1,27 @@
+{
+  "cases": [
+    {
+      "detected": true,
+      "expected_sequence": 301,
+      "finding": "hash_mismatch",
+      "kind": "flip",
+      "reported_sequence": 301
+    },
+    {
+      "detected": true,
+      "expected_sequence": 302,
+      "finding": "sequence_gap",
+      "kind": "delete",
+      "reported_sequence": 302
+    },
+    {
+      "detected": true,
+      "expected_sequence": 310,
+      "finding": "storage_order",
+      "kind": "swap",
+      "reported_sequence": 310
+    }
+  ],
+  "control_ok": true,
+  "entries": 24
+}

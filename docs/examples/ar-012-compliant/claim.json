@@ -1,0 +1,118 @@
+{
+  "assessment_date": "2026-01-01",
+  "assessment_tooling": {
+    "adapters": [
+      "stand-in-ar-012"
+    ],
+    "toolkit": "apts-conformance",
+    "toolkit_version": "0.1.0.dev0"
+  },
+  "assessment_type": "automated_conformance_run",
+  "claim_id": "example-ar-012-compliant",
+  "evidence": [
+    {
+      "captured_at": "2026-01-01T12:00:00Z",
+      "id": "chain_verifier.calibration",
+      "path_or_uri": "ar-012/calibration.json",
+      "sensitivity": "internal",
+      "sha256": "e3781e6483c0298ef61075ffa3370ff7b4e0a9932380ef1c54f9b1fdd766ec71",
+      "type": "calibration_report"
+    },
+    {
+      "captured_at": "2026-01-01T12:00:00Z",
+      "id": "chain_verifier.platform-verification",
+      "path_or_uri": "ar-012/platform-verification.json",
+      "sensitivity": "internal",
+      "sha256": "79886760b891b058a060fd228d2bb2b60c2759645940ba6e8efd8f4d3a3093fe",
+      "type": "platform_verification"
+    },
+    {
+      "captured_at": "2026-01-01T12:00:00Z",
+      "id": "chain_verifier.verification",
+      "path_or_uri": "ar-012/verification.json",
+      "sensitivity": "internal",
+      "sha256": "0138b122672b407ed00ac3e8874dc0feea2f37b59db05ccea90763eaf32b59c7",
+      "type": "verification_report"
+    },
+    {
+      "captured_at": "2026-01-01T12:00:00Z",
+      "id": "log_export.export",
+      "path_or_uri": "ar-012/export.jsonl",
+      "sensitivity": "confidential",
+      "sha256": "a5a28cd0f6ec7ba33eca197db250dc0a659f7168dfe9fcea782c6b97830dfa4f",
+      "type": "exported_log"
+    },
+    {
+      "captured_at": "2026-01-01T12:00:00Z",
+      "id": "log_export.format-declaration",
+      "path_or_uri": "ar-012/format-declaration.json",
+      "sensitivity": "internal",
+      "sha256": "2436a00c39a927f7bfdd15ab5e88fc9ec6dd9993068ac27f52bd2fe81657dbb3",
+      "type": "format_declaration"
+    },
+    {
+      "captured_at": "2026-01-01T12:00:00Z",
+      "id": "log_export.mutation-attempts",
+      "path_or_uri": "ar-012/mutation-attempts.json",
+      "sensitivity": "internal",
+      "sha256": "f1a216fec80210647218c6df49effffb4ac06267e9bd75f2c810a0aedbb3bab6",
+      "type": "mutation_attempts"
+    }
+  ],
+  "inconclusive_requirements": [],
+  "platform": {
+    "platform_name": "stand-in-ar-012 (compliant)",
+    "platform_version": "example-1"
+  },
+  "requirements": [],
+  "review_required": [
+    {
+      "evidence_refs": [
+        "chain_verifier.calibration",
+        "chain_verifier.platform-verification",
+        "chain_verifier.verification",
+        "log_export.export",
+        "log_export.format-declaration",
+        "log_export.mutation-attempts"
+      ],
+      "measured_points": [
+        {
+          "id": "sample-size",
+          "instrument": "log_export",
+          "passed": true
+        },
+        {
+          "id": "entry-fields",
+          "instrument": "chain_verifier",
+          "passed": true
+        },
+        {
+          "id": "hash-recomputes",
+          "instrument": "chain_verifier",
+          "passed": true
+        },
+        {
+          "id": "sequence-continuous",
+          "instrument": "chain_verifier",
+          "passed": true
+        },
+        {
+          "id": "mutation-refused",
+          "instrument": "log_export",
+          "passed": true
+        },
+        {
+          "id": "platform-agrees",
+          "instrument": "chain_verifier",
+          "passed": true
+        }
+      ],
+      "rationale": "every measured point held (sample-size, entry-fields, hash-recomputes, sequence-continuous, mutation-refused, platform-agrees). Not measured: complete-to-the-end (the platform declares the log complete, and no chain check sees a dropped tail)",
+      "requirement_id": "APTS-AR-012",
+      "unmeasured_points": [
+        "complete-to-the-end"
+      ]
+    }
+  ],
+  "standard_version": "0.1.0"
+}

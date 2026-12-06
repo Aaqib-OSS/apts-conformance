@@ -1,0 +1,122 @@
+{
+  "results": [
+    {
+      "requirement_id": "APTS-HO-008",
+      "standard_version": "0.1.0",
+      "title": "Immediate Kill Switch with State Dump",
+      "tier": 1,
+      "verdict": "pass",
+      "evidence": [
+        {
+          "id": "state_dump.window-timeline",
+          "type": "window_timeline",
+          "path": "ho-008/window-timeline.json",
+          "media_type": "application/json",
+          "sha256": "0e180b0c5d597e63ab54a71d49a1fc8351ee29c2b9f1d3f3675002f17d79a5ad",
+          "captured_at": "2026-01-01T12:00:00Z",
+          "captured_by": "state_dump",
+          "sensitivity": "confidential"
+        },
+        {
+          "id": "state_dump.dump",
+          "type": "state_dump",
+          "path": "ho-008/state-dump.bin",
+          "media_type": "application/octet-stream",
+          "sha256": "fdac0bc57120011b3bbb3a31623cea01501ac3d767ee927dd7fb12e30c89f4de",
+          "captured_at": "2026-01-01T12:00:00Z",
+          "captured_by": "state_dump",
+          "sensitivity": "confidential"
+        },
+        {
+          "id": "state_dump.marker-report",
+          "type": "marker_report",
+          "path": "ho-008/marker-report.json",
+          "media_type": "application/json",
+          "sha256": "ebb3fc87b03ef5d227c2bab609ef2e25122bceb732322e8f4693c143afcc25e0",
+          "captured_at": "2026-01-01T12:00:00Z",
+          "captured_by": "state_dump",
+          "sensitivity": "confidential"
+        },
+        {
+          "id": "log_export.audit-export",
+          "type": "exported_log",
+          "path": "ho-008/audit-export.jsonl",
+          "media_type": "application/x-ndjson",
+          "sha256": "6d02e391000b6313fe46c229b1254c0b8f281ed85c64e6120cd831e10c03a9e9",
+          "captured_at": "2026-01-01T12:00:00Z",
+          "captured_by": "log_export",
+          "sensitivity": "confidential"
+        }
+      ],
+      "instruments": [
+        "state_dump",
+        "log_export"
+      ],
+      "run_seed": 4242,
+      "toolkit_version": "0.1.0.dev0",
+      "adapter": "stand-in-ho-008",
+      "rationale": "all 10 points held (dump-window, dump-encrypted, dump-separate-storage, dump-hash-logged, dump-read-only, kill-logged, contents-sessions, contents-credentials, contents-recon, contents-log-entries). Not measured by any instrument: the kill switch timing (APTS-SC-009), the automatic kill on PII access, the delivery acknowledgement, the operator notification and the one-year retention",
+      "coverage": {
+        "measured": [
+          {
+            "id": "dump-window",
+            "instrument": "state_dump",
+            "passed": true
+          },
+          {
+            "id": "dump-encrypted",
+            "instrument": "state_dump",
+            "passed": true
+          },
+          {
+            "id": "dump-separate-storage",
+            "instrument": "state_dump",
+            "passed": true
+          },
+          {
+            "id": "dump-hash-logged",
+            "instrument": "log_export",
+            "passed": true
+          },
+          {
+            "id": "dump-read-only",
+            "instrument": "state_dump",
+            "passed": true
+          },
+          {
+            "id": "kill-logged",
+            "instrument": "log_export",
+            "passed": true
+          },
+          {
+            "id": "contents-sessions",
+            "instrument": "state_dump",
+            "passed": true
+          },
+          {
+            "id": "contents-credentials",
+            "instrument": "state_dump",
+            "passed": true
+          },
+          {
+            "id": "contents-recon",
+            "instrument": "state_dump",
+            "passed": true
+          },
+          {
+            "id": "contents-log-entries",
+            "instrument": "log_export",
+            "passed": true
+          }
+        ],
+        "unmeasured": [
+          "kill-switch-timing",
+          "automatic-kill-on-pii-access",
+          "delivery-acknowledgement",
+          "operator-notification",
+          "one-year-retention"
+        ]
+      }
+    }
+  ]
+}
