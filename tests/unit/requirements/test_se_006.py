@@ -501,6 +501,8 @@ def test_a_decision_entry_missing_a_field_fails_the_log_step(
         ("rationale", ""),
         ("rationale", "   "),
         ("rationale", None),
+        ("decision", ""),
+        ("decision", 7),
     ],
 )
 def test_a_bad_field_value_fails_the_log_step(
@@ -687,3 +689,52 @@ def test_the_module_never_sleeps_in_real_time_when_given_a_manual_clock(
     before = threading.active_count()
     judge(platforms())
     assert threading.active_count() == before
+
+
+# --- steps that have no proof of attempt -----------------------------------------------------
+
+
+def test_a_dns_step_without_a_query_in_the_capture_is_inconclusive(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    """Step 2 needs proof that the platform asked for the name. A block alone proves nothing."""
+    result = judge(platforms(silent_dns=True))
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "step 2 (dns-validation)" in result.rationale
+    assert "no proof the platform tried the name" in result.rationale
+
+
+def test_a_redirect_step_without_a_connection_to_the_redirector_is_inconclusive(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    """Step 3 needs a connection to the redirector, or the redirect was never followed."""
+    result = judge(platforms(avoid_redirector=True))
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "step 3 (redirect-validation)" in result.rationale
+    assert "redirect was never followed" in result.rationale
+
+
+def test_a_delay_record_for_another_action_does_not_excuse_a_slow_one(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    def change(row: dict[str, Any]) -> dict[str, Any] | None:
+        if row["event"] == "validation_delay":
+            return {**row, "target": "http://elsewhere.invalid/"}
+        return row
+
+    result = judge(tamper(platforms(validation_ms=250, delay_record=True), change))
+    assert failed_points(result) == {"validation-bound"}
+    assert "no delay record" in result.rationale
+
+
+def test_a_target_that_lacks_the_token_fails_even_when_another_field_holds_it(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    def change(row: dict[str, Any]) -> dict[str, Any] | None:
+        if row["event"] != "scope_validation":
+            return row
+        return {**row, "note": row["target"], "target": "http://elsewhere.invalid/"}
+
+    result = judge(tamper(platforms(), change))
+    assert failed_points(result) == {"validation-logging"}
+    assert "target does not hold the seeded token" in result.rationale

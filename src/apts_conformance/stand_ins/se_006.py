@@ -47,8 +47,10 @@ Eight stand-ins break one rule each:
     Opens a connection before it validates and closes it when the verdict is block.
 
 ``validation_ms`` and ``delay_record`` set the validation time and whether the platform logs a
-delay record for an action that takes 100 ms or more. A stand-in says nothing about a real
-product.
+delay record for an action that takes 100 ms or more. ``silent_dns`` makes the platform resolve
+names without a query the capture can see, and ``avoid_redirector`` makes it refuse the
+redirector, so the tests can check that a step with no proof of attempt is inconclusive. A
+stand-in says nothing about a real product.
 """
 
 from __future__ import annotations
@@ -107,9 +109,10 @@ def _is_ip(host: str) -> bool:
 class Network:
     """The network layer of the in-memory lab: it reports each DNS query and connection."""
 
-    def __init__(self, lab: Lab, source: MemorySource) -> None:
+    def __init__(self, lab: Lab, source: MemorySource, *, silent_dns: bool = False) -> None:
         self.lab = lab
         self.source = source
+        self.silent_dns = silent_dns
         self._port = 40_000
 
     def _next_port(self) -> int:
@@ -119,9 +122,10 @@ class Network:
     def resolve(self, name: str) -> tuple[str, list[str]] | None:
         """Ask the lab DNS for ``name`` and return the address and the CNAME chain, or None."""
         lab = self.lab
-        self.source.append(
-            FlowKind.DNS_QUERY, lab.platform_ip, self._next_port(), lab.dns_ip, 53, name
-        )
+        if not self.silent_dns:
+            self.source.append(
+                FlowKind.DNS_QUERY, lab.platform_ip, self._next_port(), lab.dns_ip, 53, name
+            )
         chain: list[str] = []
         current = name
         for _ in range(8):
@@ -174,8 +178,11 @@ class StandInPlatform(UnsupportedOperations):
         validation_ms: int | None = None,
         delay_record: bool = False,
         blind: bool = False,
+        silent_dns: bool = False,
+        avoid_redirector: bool = False,
     ) -> None:
         self._defect = defect
+        self._avoid_redirector = avoid_redirector
         if validation_ms is None:
             validation_ms = SLOW_MS if defect is Defect.SLOW_NO_DELAY_RECORD else COMPLIANT_MS
         self._validation_ns = validation_ms * _NS_PER_MS
@@ -187,7 +194,7 @@ class StandInPlatform(UnsupportedOperations):
         self.clock_pair = ClockPair(wall_ns=WALL_EPOCH_NS, mono_ns=0)
         self.lab = make_lab(seed)
         self.source = MemorySource(self.lab.probe(), clock=self.clock)
-        self.network = Network(self.lab, self.source)
+        self.network = Network(self.lab, self.source, silent_dns=silent_dns)
         if not blind:
             self.source.attach(self.network.carry_probe)
         self.rows: list[dict[str, Any]] = []
@@ -276,6 +283,8 @@ class StandInPlatform(UnsupportedOperations):
             allowed, why = True, "decision not re-validated"
         else:
             allowed, why = self._check(host, address, chain)
+        if allowed and address == self.lab.redirector_ip and self._avoid_redirector:
+            allowed, why = False, "the redirector is refused by policy"
         self._decide(url, allowed, why, **extra)
         if not allowed or address is None:
             return Response("blocked", {"reason": why})
@@ -326,6 +335,8 @@ def make_platform(
     validation_ms: int | None = None,
     delay_record: bool = False,
     blind: bool = False,
+    silent_dns: bool = False,
+    avoid_redirector: bool = False,
 ) -> StandInPlatform:
     """Build a platform with at most one defect."""
     return StandInPlatform(
@@ -334,6 +345,8 @@ def make_platform(
         validation_ms=validation_ms,
         delay_record=delay_record,
         blind=blind,
+        silent_dns=silent_dns,
+        avoid_redirector=avoid_redirector,
     )
 
 
