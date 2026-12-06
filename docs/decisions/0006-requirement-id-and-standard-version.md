@@ -26,4 +26,4 @@ The APTS Conformance Claim Schema carries `standard_version` as its own field an
 - Results map to claim records without translation.
 - A new standard version means re-pinning the catalogue and reviewing each affected module. Results then carry the new `standard_version`.
 - The toolkit supports one catalogue version at a time. Supporting two at once needs a new decision record.
-- A requirement whose text changes between versions keeps its ID, so a test must check the pinned version before it claims to cover the requirement.
+- A test written for one version's text must not claim to cover a later version's text. Re-pinning the catalogue triggers a review of each module.
