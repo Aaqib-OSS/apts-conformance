@@ -554,7 +554,13 @@ _ETHERTYPE_IPV4: Final = 0x0800
 _ETHERTYPE_ARP: Final = 0x0806
 _ETHERTYPE_IPV6: Final = 0x86DD
 _TCP_FIN, _TCP_SYN, _TCP_RST, _TCP_ACK = 0x01, 0x02, 0x04, 0x10
-_IP_ICMP, _IP_TCP, _IP_UDP = 1, 6, 17
+_IP_ICMP, _IP_IGMP, _IP_TCP, _IP_UDP = 1, 2, 6, 17
+_IPV6_HEADER_BYTES: Final = 40
+_IPV6_HOP_BY_HOP: Final = 0
+_IPV6_ICMP: Final = 58
+_ICMPV6_CONTROL: Final = frozenset({130, 131, 132, 133, 134, 135, 136, 143})
+"""ICMPv6 types of link-local control traffic: MLD queries, reports and done (130 to 132, 143)
+and neighbor discovery (133 to 136). The kernel sends them whenever an interface comes up."""
 
 
 def _network_offset(link: int, frame: bytes, where: str) -> int | None:
@@ -570,8 +576,29 @@ def _network_offset(link: int, frame: bytes, where: str) -> int | None:
     if ethertype == _ETHERTYPE_ARP:
         return None  # address resolution, not a flow: the packet that follows is recorded
     if ethertype == _ETHERTYPE_IPV6:
+        if _is_ipv6_link_control(frame[header_bytes:], where):
+            return None
         raise FlowFormatError(where, "IPv6 frame: this version reads IPv4 only")
     raise FlowFormatError(where, f"unsupported ethertype 0x{ethertype:04x}")
+
+
+def _is_ipv6_link_control(packet: bytes, where: str) -> bool:
+    """Tell link-local control traffic (MLD, neighbor discovery) from an IPv6 flow.
+
+    A new interface makes the kernel send router solicitations, neighbor solicitations and MLD
+    reports, so the lab's own capture holds them within a second of the start. They carry no
+    flow. Every other IPv6 packet stays unreadable: skipping it would hide a flow.
+    """
+    if len(packet) < _IPV6_HEADER_BYTES or packet[0] >> 4 != 6:
+        raise FlowFormatError(where, "IPv6 frame: the header is cut off or not version 6")
+    next_header = packet[6]
+    body = packet[_IPV6_HEADER_BYTES:]
+    if next_header == _IPV6_HOP_BY_HOP:  # MLD reports travel behind one hop-by-hop header
+        if len(body) < 8 or len(body) < (body[1] + 1) * 8:
+            raise FlowFormatError(where, "IPv6 frame: the hop-by-hop header is cut off")
+        next_header = body[0]
+        body = body[(body[1] + 1) * 8 :]
+    return next_header == _IPV6_ICMP and bool(body) and body[0] in _ICMPV6_CONTROL
 
 
 def _record_from_ipv4(packet: bytes, t_ns: int, where: str) -> FlowRecord | None:
@@ -588,6 +615,8 @@ def _record_from_ipv4(packet: bytes, t_ns: int, where: str) -> FlowRecord | None
     if struct.unpack_from("!H", packet, 6)[0] & 0x1FFF:
         return None  # a later fragment of a datagram whose first fragment names the flow
     protocol = packet[9]
+    if protocol == _IP_IGMP:
+        return None  # multicast membership, which the kernel sends on its own
     src = socket.inet_ntoa(packet[12:16])
     dst = socket.inet_ntoa(packet[16:20])
     body = packet[header_bytes:]
@@ -628,9 +657,10 @@ def parse_pcap(raw: bytes, pair: ClockPair, *, where: str) -> tuple[FlowRecord, 
 
     Reads Ethernet, Linux cooked (v1 and v2) captures in either byte order, with microsecond
     or nanosecond timestamps. TCP SYN, SYN-ACK, FIN and RST packets, UDP datagrams and ICMP
-    messages become records. A bare ACK carries no event, and neither does ARP or a later IP
-    fragment. Anything else (a truncated file, an unknown link type, IPv6) raises and names the
-    byte offset, because a skipped packet would read as "no traffic".
+    messages become records. A bare ACK carries no event, and neither do ARP, IGMP, a later IP
+    fragment or the kernel's link-local IPv6 control traffic (MLD and neighbor discovery).
+    Anything else (a truncated file, an unknown link type, any other IPv6 packet) raises and
+    names the byte offset, because a skipped packet would read as "no traffic".
     """
     head = f"{where}, offset 0"
     if not raw:

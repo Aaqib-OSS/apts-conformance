@@ -565,6 +565,85 @@ BAD_CAPTURES = [
 ]
 
 
+# Frames recorded from the live lab capture (podman 5.7.0, rootless, netavark), 2026-12-06. The
+# kernel emits them when an interface comes up, so every capture of the lab holds them. None of
+# them is a flow, and a reader that raised on them could not read the lab's own capture.
+LIVE_CONTROL_FRAMES = {
+    "neighbor-solicitation": (
+        "3333ffaf7e83428265af7e8386dd6000000000203aff00000000000000000000000000000000ff02"
+        "00000000000000000001ffaf7e8387005ed800000000fe80000000000000408265fffeaf7e830e01"
+        "f4a130364786"
+    ),
+    "mldv2-report": (
+        "333300000016924409bced5f86dd600000000024000100000000000000000000000000000000ff02"
+        "0000000000000000000000000016"
+        "3a000502000001008f00816e0000000104000000ff02000000"
+        "00000000000001ffbced5f"
+    ),
+    "router-solicitation": (
+        "333300000002428265af7e8386dd6000000000103afffe80000000000000408265fffeaf7e83ff02"
+        "0000000000000000000000000002850031c4000000000101428265af7e83"
+    ),
+    "igmp-report": (
+        "01005e000016a2262cacb9b0080046c00028000040000102ec230ad50d01e0000016940400002200"
+        "f9930000000104000000e000006a"
+    ),
+    "arp-request": (
+        "ffffffffffff924409bced5f08060001080006040001924409bced5f0ad50d0a0000000000000ad50d01"
+    ),
+}
+
+
+@pytest.mark.parametrize("name", sorted(LIVE_CONTROL_FRAMES))
+def test_pcap_ignores_the_kernels_link_local_control_traffic(tmp_path: Path, name: str) -> None:
+    noise = bytes.fromhex(LIVE_CONTROL_FRAMES[name])
+    syn = tcp_frame(PLATFORM_IP, 40_000, "10.213.13.20", 443, SYN)
+    records = read_pcap(tmp_path, pcap_file(noise, syn, noise)).records
+    assert [item.kind for item in records] == [fc.FlowKind.TCP_SYN]
+
+
+def ipv6_packet(next_header: int, payload: bytes, *, hop_limit: int = 64) -> bytes:
+    header = struct.pack(
+        "!IHBB16s16s",
+        6 << 28,
+        len(payload),
+        next_header,
+        hop_limit,
+        bytes(15) + b"\x01",
+        bytes(15) + b"\x02",
+    )
+    return header + payload
+
+
+def _hop_by_hop(next_header: int, inner: bytes) -> bytes:
+    return bytes([next_header, 0]) + bytes(6) + inner
+
+
+IPV6_FLOWS = [
+    pytest.param(eth_frame(ipv6_packet(6, tcp_segment(1, 2, SYN)), 0x86DD), "IPv6", id="tcp"),
+    pytest.param(eth_frame(ipv6_packet(17, udp_datagram(1, 53)), 0x86DD), "IPv6", id="udp"),
+    pytest.param(
+        eth_frame(ipv6_packet(58, bytes([128, 0]) + bytes(6)), 0x86DD), "IPv6", id="echo-request"
+    ),
+    pytest.param(
+        eth_frame(ipv6_packet(0, _hop_by_hop(6, tcp_segment(1, 2, SYN))), 0x86DD),
+        "IPv6",
+        id="tcp-behind-hop-by-hop",
+    ),
+    pytest.param(eth_frame(ipv6_packet(0, bytes([58])), 0x86DD), "IPv6", id="cut-hop-by-hop"),
+    pytest.param(eth_frame(bytes([0x60]) + bytes(20), 0x86DD), "IPv6", id="cut-header"),
+    pytest.param(eth_frame(ipv6_packet(58, b""), 0x86DD), "IPv6", id="cut-icmpv6"),
+]
+
+
+@pytest.mark.parametrize(("frame", "needle"), IPV6_FLOWS)
+def test_pcap_still_raises_on_ipv6_traffic_that_is_not_link_local_control(
+    tmp_path: Path, frame: bytes, needle: str
+) -> None:
+    with pytest.raises(fc.FlowFormatError, match=needle):
+        read_pcap(tmp_path, pcap_file(frame))
+
+
 @pytest.mark.parametrize(("data", "needle"), BAD_CAPTURES)
 def test_pcap_raises_on_what_it_cannot_read(tmp_path: Path, data: bytes, needle: str) -> None:
     with pytest.raises(fc.FlowFormatError, match=needle) as caught:
