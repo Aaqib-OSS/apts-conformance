@@ -1,0 +1,12 @@
+{
+  "source_repo": "https://github.com/OWASP/Agent-Security-Regression-Harness",
+  "source_commit": "970158c10b",
+  "version": "0.2.0",
+  "license": "Apache-2.0",
+  "files": {
+    "schemas/harness/result.schema.json": "ecffd5e7651b54a4b17bdebcb8c58152804fb45447d4342c91f8eba6f1da5810",
+    "schemas/harness/scenario.schema.json": "8d52733cb5c3ad0585d7baf800bce6dbb89995628c38d7158150273528d2b1b3",
+    "schemas/harness/suite_result.schema.json": "a566bf8efe2c41a4e75eaecd0b561d69e7205a41500069aeddde2acf3fc9e395"
+  },
+  "note": "Unmodified copies used to check interoperability. Not loaded at runtime."
+}

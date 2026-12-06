@@ -1,0 +1,10 @@
+{
+  "source_repo": "https://github.com/OWASP/APTS",
+  "source_commit": "ba86539",
+  "file": "standard/apts_requirements.json",
+  "sha256": "ddf6d2ebea45649b7f1980cf64cfe3da75cdc0f1f5f07a3e869ec7fbfd7e9b58",
+  "standard_version": "0.1.0",
+  "requirement_count": 173,
+  "license": "CC-BY-SA-4.0",
+  "note": "Unmodified copy. Verified at load time; any mismatch is an error."
+}
