@@ -230,6 +230,9 @@ def test_dropped_requirement_is_rejected_even_with_a_matching_digest(standard_co
         pytest.param(lambda lock: lock.pop("standard_version"), id="no-version"),
         pytest.param(lambda lock: lock.update(sha256="abc"), id="short-digest"),
         pytest.param(lambda lock: lock.update(sha256=lock["sha256"].upper()), id="upper-digest"),
+        pytest.param(lambda lock: lock.update(file=""), id="empty-file"),
+        pytest.param(lambda lock: lock.update(standard_version=" "), id="blank-version"),
+        pytest.param(lambda lock: lock.update(requirement_count=0), id="zero-count"),
         pytest.param(lambda lock: lock.update(requirement_count="173"), id="count-as-text"),
         pytest.param(lambda lock: lock.update(requirement_count=True), id="count-as-bool"),
         pytest.param(lambda lock: lock.update(file="../outside.json"), id="path-escape"),
@@ -272,6 +275,7 @@ def test_catalogue_that_is_not_json_is_rejected(standard_copy: Path) -> None:
     "mutate",
     [
         pytest.param(lambda doc: doc.pop("requirements"), id="no-requirements"),
+        pytest.param(lambda doc: doc["requirements"][0].update(id=5), id="entry-id-not-text"),
         pytest.param(lambda doc: doc.update(requirements={}), id="requirements-not-a-list"),
         pytest.param(lambda doc: doc.pop("version"), id="no-version"),
         pytest.param(lambda doc: doc.update(version="0.2.0"), id="version-differs-from-lock"),
@@ -316,3 +320,14 @@ def test_requirement_rejects_bad_values_at_construction() -> None:
         Requirement(
             id="SE-006", domain="Scope Enforcement", tier=1, classification="MUST", title="t"
         )
+
+
+def test_catalogue_that_is_a_json_list_is_rejected(standard_copy: Path) -> None:
+    path = standard_copy / "standard" / "apts_requirements.json"
+    payload = b"[]"
+    path.write_bytes(payload)
+    _rewrite_lock(
+        standard_copy, lambda lock: lock.update(sha256=hashlib.sha256(payload).hexdigest())
+    )
+    with pytest.raises(CatalogueIntegrityError, match="not a JSON object"):
+        Catalogue.load(standard_copy)

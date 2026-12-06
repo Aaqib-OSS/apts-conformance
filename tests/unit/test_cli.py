@@ -324,3 +324,8 @@ def test_a_real_process_lists_the_catalogue(repo_root: Path, child_env: dict[str
     assert all(re.fullmatch(r"APTS-[A-Z]{2}-[0-9]{3}\t1\t.*", row) for row in rows)
     raw = json.loads((repo_root / "standard" / "apts_requirements.json").read_text("utf-8"))
     assert len(rows) == sum(1 for r in raw["requirements"] if r["tier"] == 1)
+
+
+@pytest.mark.parametrize(("request_code", "expected"), [(None, 0), (0, 0), (5, 5), ("message", 64)])
+def test_exit_status_of_a_system_exit(request_code: object, expected: int) -> None:
+    assert cli._exit_status(SystemExit(request_code)) == expected

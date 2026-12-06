@@ -396,3 +396,16 @@ def test_problems_describe_themselves(evidence_root: Path, items: list[EvidenceI
     assert "notes.txt" in str(problem)
     assert problem.expected_sha256 == items[2].sha256
     assert problem.actual_sha256 == sha256_bytes(b"changed\n")
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads files whatever their mode")
+def test_an_unreadable_file_is_reported(evidence_root: Path, items: list[EvidenceItem]) -> None:
+    target = evidence_root / "notes.txt"
+    target.chmod(0o000)
+    try:
+        report = verify_manifest(_manifest(items), evidence_root)
+    finally:
+        target.chmod(0o600)
+    assert [(p.artifact_id, p.kind) for p in report.problems] == [
+        ("ev-notes", ProblemKind.UNREADABLE)
+    ]
