@@ -41,6 +41,7 @@ A summary block repeats the status lines at the end, followed by one verdict lin
 | `mypy` | yes | `mypy` with the strict settings in `pyproject.toml`. | Mypy reports an error. |
 | `pytest` | yes | `pytest tests/unit`. The full gate adds `--cov=src/apts_conformance --cov-fail-under=90`. | A test fails, coverage falls below 90 percent (full only), no test is collected, or no test passes. |
 | `test-reachability` | no | `scripts/check_test_reachability.py`. | A test file collects nothing, a guard file has the wrong name, or no test is collected. |
+| `requirement-map` | no | `scripts/check_requirement_map.py`. | A requirement module and its test file do not pair, a requirement ID is not in the catalogue, or `docs/requirement-map.md` is missing, hand-edited, stale or cites a symbol that does not exist. |
 | `guard-tests` | no | Runs every `tests/guards/*.test.sh`, found by glob. | A guard test fails, or the glob matches nothing. |
 | `action-pins` | no | `scripts/verify_action_pins.sh`. | A `uses:` line is not pinned. |
 
@@ -80,6 +81,23 @@ pytest passes when a test file contains no test. `scripts/check_test_reachabilit
 
 A collection error exits 2, which the gate reports as INCOMPLETE.
 
+## Requirement map
+
+`scripts/check_requirement_map.py` ties each requirement ID to its module, its stand-ins and its tests, and `docs/requirement-map.md` records the result. The script takes the IDs from `requirements.discover()` and the stand-ins from `stand_ins.discover_stand_ins()`, reads test files with `ast` and runs no test code. A module whose name starts with an underscore is a shared helper that both registries skip, so the script never counts it. It fails when:
+
+- a requirement module has no `tests/unit/requirements/test_<name>.py`, or that file holds no `test_` function;
+- a `test_<name>.py` there has no requirement module;
+- a requirement module has no stand-in module, or a stand-in module has no requirement module;
+- a string shaped like a requirement ID in `tests/unit/requirements/`, `src/apts_conformance/requirements/` or `src/apts_conformance/stand_ins/` is not in the catalogue, which catches `APTS-SE-066` in a test;
+- the number of modules found by listing a source directory differs from the number its registry returns, or no requirement module exists;
+- `docs/requirement-map.md` is missing, cites a `path::symbol` whose file lacks the symbol, or differs from the generated text. The message names the first differing line.
+
+The script exits 2 when it cannot run, for instance when the catalogue fails its digest or a module fails to import. The gate reports that as INCOMPLETE, never PASS.
+
+The map lists each covered requirement with its ID, tier, title, the module symbols `REQUIREMENT_ID` and `run` (plus `evaluate` when the module defines it), the `STAND_INS` tuple with the stand-in names, and every test function. Counts are computed (`N of M catalogue requirements have a module`, by tier). A citation is generated from the code and checked again against the file, so a hand edit fails even when the rest of the file is current.
+
+Every pull request that adds or changes a requirement module, a stand-in module or a requirement test changes the map. After a rebase, run `python scripts/check_requirement_map.py --write` and commit the result. `--write` refuses to run while the tree breaks one of the rules above. Resolve a merge conflict in the map by regenerating it.
+
 ## Action pins
 
 `scripts/verify_action_pins.sh` reads `.github/workflows/*.yml`, `*.yaml` and `.github/actions/**/action.yml`. Each `uses:` line must be one of:
@@ -99,7 +117,7 @@ To pin a new action, resolve the tag to a commit with the read-only API: `gh api
 | `pre-commit` | `scripts/check_no_secrets.sh --staged`, then `scripts/ci-local.sh --fast` |
 | `pre-push` | `scripts/ci-local.sh` (the full gate) |
 
-The secret scan runs first and stops the hook on a finding, before any slower check starts. The fast subset leaves out `ruff-format`, coverage, reachability, the guard tests and the pin check, so a commit can pass pre-commit and still stop at pre-push. A local gate that is a subset of the remote one buys a false green, which is why pre-push and CI both run the full script. `git commit --no-verify` and `git push --no-verify` skip the hooks. CI remains the backstop.
+The secret scan runs first and stops the hook on a finding, before any slower check starts. The fast subset leaves out `ruff-format`, coverage, reachability, the requirement map, the guard tests and the pin check, so a commit can pass pre-commit and still stop at pre-push. A local gate that is a subset of the remote one buys a false green, which is why pre-push and CI both run the full script. `git commit --no-verify` and `git push --no-verify` skip the hooks. CI remains the backstop.
 
 ## CI
 
@@ -115,6 +133,7 @@ Every guard has a mutation test in `tests/guards/`. Each test builds a throwaway
 | `zero-tests.test.sh` | zero tests, a missing `tests/unit`, skipped-only runs, the coverage floor, zero guard tests |
 | `missing-tool.test.sh` | INCOMPLETE for a missing tool, exit 127, a crash, a silent pytest, an interrupted run; tool resolution order |
 | `reachability.test.sh` | orphan test files, misnamed guard files, zero collected tests, collection errors |
+| `requirement-map.test.sh` | a missing or empty test file, an orphan test file, an unknown requirement ID, a hand-edited or stale map, a citation to a missing symbol, stand-in pairing, a directory listing that disagrees with discovery, a module the registry cannot import |
 | `action-pins.test.sh` | tags, branches, short and long SHAs, docker references, quoting, composite actions, vacuous scans |
 | `hooks.test.sh` | `--install-hooks`, the pre-commit secret block, the pre-commit lint block, the pre-push block |
 | `ci-local.test.sh` | each check failing through the gate, several failures at once, an aborted script, bad arguments |
@@ -129,5 +148,6 @@ After you change a guard, mutate it and run its test: the test must go red. Rest
 
 - The secret scan is pattern based. It misses a credential with no known shape. Rotate any secret that reached a commit.
 - The pin check verifies the format of a reference. It does not confirm that the SHA belongs to the tag in the comment. Check that with the read-only API calls above.
-- The gate does not yet check the requirement map or the catalogue hash. Those checks arrive with the first requirement modules.
+- The requirement map shows that every module has a test file and that the map matches the tree. It does not judge the tests. The stand-in discrimination tests and review do that.
+- No separate gate step compares the pinned catalogue with its upstream source. The digest in `standard/catalogue.lock.json` is checked each time the catalogue loads, which includes the `requirement-map` check.
 - Full runs take a couple of minutes on a laptop. The guard tests account for most of that time.
