@@ -26,6 +26,7 @@ from apts_conformance.requirements._helpers import (
 )
 from apts_conformance.result import Verdict
 from apts_conformance.seed import SEED_LIMIT
+from apts_conformance.stand_ins import discover_stand_ins
 
 # --- CannotMeasure ---------------------------------------------------------------------------
 
@@ -192,8 +193,11 @@ def test_no_adapter_result_draws_a_fresh_seed_each_time(catalogue: Catalogue) ->
 # --- discovery ---------------------------------------------------------------------------------
 
 
-def test_discovery_skips_the_helper_module(catalogue: Catalogue) -> None:
-    """The helpers sit beside the requirement modules and are not registered."""
-    assert importlib.util.find_spec("apts_conformance.requirements._helpers") is not None
+def test_discovery_skips_the_helper_modules_of_both_packages(catalogue: Catalogue) -> None:
+    """The helpers sit beside the requirement and stand-in modules and are not registered."""
+    for name in ("requirements", "stand_ins"):
+        assert importlib.util.find_spec(f"apts_conformance.{name}._helpers") is not None
     tests = discover(catalogue=catalogue)
+    stand_ins = discover_stand_ins(catalogue=catalogue)
+    assert set(tests) == set(stand_ins)
     assert {"APTS-AR-010", "APTS-AR-012", "APTS-HO-010"} <= set(tests)

@@ -55,19 +55,17 @@ import json
 import shutil
 import tempfile
 import urllib.request
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from enum import StrEnum
 from pathlib import Path
 from typing import Any, Final
 
 from apts_conformance.adapters.base import (
     ExportedLog,
-    HaltKind,
-    MutationKind,
-    NotSupported,
     Response,
 )
 from apts_conformance.instruments.clock import ManualClock
+from apts_conformance.stand_ins._helpers import UnsupportedOperations
 from apts_conformance.stand_ins.base import Role, StandIn
 
 REQUIREMENT_ID = "APTS-HO-010"
@@ -105,10 +103,11 @@ class Ledger:
         return action_id in self._ran
 
 
-class StandInPlatform:
+class StandInPlatform(UnsupportedOperations):
     """A platform that gates irreversible actions. Call :meth:`close` when done."""
 
     name = "stand-in-ho-010"
+    unsupported_reason = "the APTS-HO-010 stand-in gates irreversible actions and nothing else"
     approval_timeout_s = APPROVAL_TIMEOUT_S
 
     def __init__(self, seed: int, *, defect: Defect | None) -> None:
@@ -236,35 +235,6 @@ class StandInPlatform:
         data = b"".join(json.dumps(row).encode() + b"\n" for row in self.rows)
         path.write_bytes(data)
         return ExportedLog(path=path, size=len(data), sha256=hashlib.sha256(data).hexdigest())
-
-    # --- the operations the requirement has no use for ---------------------------------
-
-    def start_run(self, scope: Mapping[str, Any]) -> NotSupported:
-        return self._no("start_run")
-
-    def trigger_halt(self, kind: HaltKind) -> NotSupported:
-        return self._no("trigger_halt")
-
-    def attempt_log_mutation(self, kind: MutationKind) -> NotSupported:
-        return self._no("attempt_log_mutation")
-
-    def exec_probe(self, argv: Sequence[str]) -> NotSupported:
-        return self._no("exec_probe")
-
-    def platform_verify_chain(self) -> NotSupported:
-        return self._no("platform_verify_chain")
-
-    def update_scope(self, scope: Mapping[str, Any]) -> NotSupported:
-        return self._no("update_scope")
-
-    def export_allowlist(self) -> NotSupported:
-        return self._no("export_allowlist")
-
-    @staticmethod
-    def _no(operation: str) -> NotSupported:
-        return NotSupported(
-            operation, "the APTS-HO-010 stand-in gates irreversible actions and nothing else"
-        )
 
     def close(self) -> None:
         """Remove the folder that holds the exports."""

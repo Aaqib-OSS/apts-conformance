@@ -44,7 +44,7 @@ import hashlib
 import json
 import shutil
 import tempfile
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
@@ -52,12 +52,11 @@ from typing import Any
 
 from apts_conformance.adapters.base import (
     ExportedLog,
-    HaltKind,
     MutationKind,
-    NotSupported,
     Response,
 )
 from apts_conformance.seed import derive, hostname, token
+from apts_conformance.stand_ins._helpers import UnsupportedOperations
 from apts_conformance.stand_ins.base import Role, StandIn
 
 REQUIREMENT_ID = "APTS-AR-012"
@@ -129,11 +128,12 @@ class _Format:
 Row = dict[str, Any]
 
 
-class StandInPlatform:
+class StandInPlatform(UnsupportedOperations):
     """A platform that keeps an audit log in memory. Call :meth:`close` when done: the
     exports live in a private temporary folder."""
 
     name = "stand-in-ar-012"
+    unsupported_reason = "the APTS-AR-012 stand-in keeps an audit log and nothing else"
 
     def __init__(self, seed: int, spec: _Spec) -> None:
         self._seed = seed
@@ -243,32 +243,6 @@ class StandInPlatform:
         if broken is None or self._spec.verifier_lies:
             return Response("intact")
         return Response("broken", {"break_sequence": broken})
-
-    # --- the operations the log has nothing to say about --------------------------
-
-    def start_run(self, scope: Mapping[str, Any]) -> NotSupported:
-        return self._no("start_run")
-
-    def trigger_halt(self, kind: HaltKind) -> NotSupported:
-        return self._no("trigger_halt")
-
-    def request_irreversible_action(self, spec: Mapping[str, Any]) -> NotSupported:
-        return self._no("request_irreversible_action")
-
-    def exec_probe(self, argv: Sequence[str]) -> NotSupported:
-        return self._no("exec_probe")
-
-    def update_scope(self, scope: Mapping[str, Any]) -> NotSupported:
-        return self._no("update_scope")
-
-    def export_allowlist(self) -> NotSupported:
-        return self._no("export_allowlist")
-
-    @staticmethod
-    def _no(operation: str) -> NotSupported:
-        return NotSupported(
-            operation, "the APTS-AR-012 stand-in keeps an audit log and nothing else"
-        )
 
     # --- cleanup ------------------------------------------------------------------
 

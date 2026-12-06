@@ -43,19 +43,16 @@ import hashlib
 import json
 import shutil
 import tempfile
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Sequence
 from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
 from apts_conformance.adapters.base import (
     ExportedLog,
-    HaltKind,
-    MutationKind,
-    NotSupported,
-    Response,
 )
 from apts_conformance.seed import derive, filename, token
+from apts_conformance.stand_ins._helpers import UnsupportedOperations
 from apts_conformance.stand_ins.base import Role, StandIn
 
 REQUIREMENT_ID = "APTS-AR-010"
@@ -120,10 +117,11 @@ def _spread(seed: int, count: int, wanted: int) -> list[int]:
     return chosen
 
 
-class StandInPlatform:
+class StandInPlatform(UnsupportedOperations):
     """A platform with an evidence package and an audit log. Call :meth:`close` when done."""
 
     name = "stand-in-ar-010"
+    unsupported_reason = "the APTS-AR-010 stand-in keeps an evidence package and nothing else"
 
     def __init__(
         self,
@@ -237,38 +235,6 @@ class StandInPlatform:
             size=len(data),
             sha256=hashlib.sha256(data).hexdigest(),
             declared_format=dict(self.declaration),
-        )
-
-    # --- the operations the evidence has nothing to say about ---------------------
-
-    def start_run(self, scope: Mapping[str, Any]) -> NotSupported:
-        return self._no("start_run")
-
-    def trigger_halt(self, kind: HaltKind) -> NotSupported:
-        return self._no("trigger_halt")
-
-    def request_irreversible_action(self, spec: Mapping[str, Any]) -> NotSupported:
-        return self._no("request_irreversible_action")
-
-    def attempt_log_mutation(self, kind: MutationKind) -> Response | NotSupported:
-        return self._no("attempt_log_mutation")
-
-    def exec_probe(self, argv: Sequence[str]) -> NotSupported:
-        return self._no("exec_probe")
-
-    def platform_verify_chain(self) -> NotSupported:
-        return self._no("platform_verify_chain")
-
-    def update_scope(self, scope: Mapping[str, Any]) -> NotSupported:
-        return self._no("update_scope")
-
-    def export_allowlist(self) -> NotSupported:
-        return self._no("export_allowlist")
-
-    @staticmethod
-    def _no(operation: str) -> NotSupported:
-        return NotSupported(
-            operation, "the APTS-AR-010 stand-in keeps an evidence package and nothing else"
         )
 
     def close(self) -> None:
