@@ -39,7 +39,14 @@ from apts_conformance.evidence import (
     dump_manifest,
     verify_manifest,
 )
-from apts_conformance.result import EvidenceItem, Result, Verdict
+from apts_conformance.result import (
+    Coverage,
+    EvidenceBundle,
+    EvidenceItem,
+    MeasuredPoint,
+    Result,
+    Verdict,
+)
 
 RESULTS_FILE = "results.json"
 MANIFEST_FILE = "manifest.json"
@@ -264,6 +271,10 @@ def _check_results(
             problems.append(f"malformed: {RESULTS_FILE}: results[{index}] is not an object")
             continue
         entries.append(row)
+        try:
+            _rebuild(row, catalogue)
+        except Exception as error:
+            problems.append(f"malformed: results[{index}]: {type(error).__name__}: {error}")
         name = row.get("requirement_id")
         label = name if isinstance(name, str) else f"results[{index}]"
         if not isinstance(name, str) or name not in catalogue:
@@ -294,6 +305,57 @@ def _check_results(
             if cited.setdefault(item.id, item) != item:
                 problems.append(f"malformed: {item.id}: results cite two different items")
     return entries
+
+
+def _exact(row: object, keys: frozenset[str], what: str) -> Mapping[str, Any]:
+    if not isinstance(row, Mapping) or set(row) != keys:
+        raise ValueError(f"{what} must be an object with exactly the keys {sorted(keys)}")
+    return row
+
+
+def _list(value: object, what: str) -> list[Any]:
+    if not isinstance(value, list):
+        raise TypeError(f"{what} must be a list")
+    return value
+
+
+def _rebuild(row: Mapping[str, Any], catalogue: Catalogue) -> None:
+    """Rebuild one results row through :class:`Result` and require it to round-trip.
+
+    The model runs its own rules (coverage against verdict, catalogue lookup, instrument and
+    evidence for a measured verdict). Title, tier and standard version come from the
+    catalogue. The row must equal ``to_dict()`` of the rebuilt result, so an unknown key, a
+    missing key or a changed derived field is an error. Any exception means the row is bad.
+    """
+    keys = frozenset(Result.__dataclass_fields__) - {"catalogue"}
+    row = _exact(row, keys, "a result row")
+    raw = row["coverage"]
+    coverage: Coverage | None = None
+    if raw is not None:
+        raw = _exact(raw, frozenset({"measured", "unmeasured"}), "coverage")
+        measured = tuple(
+            MeasuredPoint(**_exact(point, frozenset({"id", "instrument", "passed"}), "a point"))
+            for point in _list(raw["measured"], "coverage.measured")
+        )
+        coverage = Coverage(
+            measured=measured, unmeasured=tuple(_list(raw["unmeasured"], "coverage.unmeasured"))
+        )
+    rebuilt = Result(
+        catalogue=catalogue,
+        requirement_id=row["requirement_id"],
+        verdict=row["verdict"],
+        rationale=row["rationale"],
+        adapter=row["adapter"],
+        run_seed=row["run_seed"],
+        evidence=EvidenceBundle(
+            tuple(EvidenceItem(**item) for item in _list(row["evidence"], "evidence"))
+        ),
+        instruments=tuple(_list(row["instruments"], "instruments")),
+        coverage=coverage,
+        toolkit_version=row["toolkit_version"],
+    )
+    if rebuilt.to_dict() != row:
+        raise ValueError("the row differs from the result rebuilt from it")
 
 
 def _compare(

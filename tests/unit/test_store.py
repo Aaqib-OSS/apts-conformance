@@ -359,6 +359,60 @@ def _no_evidence_at_all(run: RunDirectory) -> None:
     _edit(run.path / "manifest.json", lambda data: data.update(artifacts=[]))
 
 
+def _row(change: Callable[[dict[str, Any]], None]) -> Callable[[RunDirectory], None]:
+    """Damage ``results[0]``, the passing AR-012 row, through ``change``."""
+
+    def damage(run: RunDirectory) -> None:
+        _edit(run.path / "results.json", lambda data: change(data["results"][0]))
+
+    damage.__name__ = getattr(change, "__name__", "row")
+    return damage
+
+
+def _failed_point_under_pass(row: dict[str, Any]) -> None:
+    row["coverage"]["measured"][0]["passed"] = False
+
+
+def _pass_without_coverage(row: dict[str, Any]) -> None:
+    row["coverage"] = None
+
+
+def _fail_without_failed_point(row: dict[str, Any]) -> None:
+    row["verdict"] = "fail"
+
+
+def _changed_title(row: dict[str, Any]) -> None:
+    row["title"] = "A title the catalogue does not hold"
+
+
+def _changed_tier(row: dict[str, Any]) -> None:
+    row["tier"] = 3
+
+
+def _changed_standard_version(row: dict[str, Any]) -> None:
+    row["standard_version"] = "9.9.9"
+
+
+def _extra_key(row: dict[str, Any]) -> None:
+    row["approved_by"] = "nobody"
+
+
+def _coverage_wrong_type(row: dict[str, Any]) -> None:
+    row["coverage"] = "complete"
+
+
+def _point_wrong_type(row: dict[str, Any]) -> None:
+    row["coverage"]["measured"][0]["passed"] = "yes"
+
+
+def _seed_wrong_type(row: dict[str, Any]) -> None:
+    row["run_seed"] = "7"
+
+
+def _missing_key(row: dict[str, Any]) -> None:
+    del row["rationale"]
+
+
 VIOLATIONS: list[tuple[Callable[[RunDirectory], None], str]] = [
     (_flip_byte, "digest_mismatch"),
     (_delete_file, "missing"),
@@ -389,6 +443,22 @@ VIOLATIONS: list[tuple[Callable[[RunDirectory], None], str]] = [
     (_wrong_catalogue, "catalogue"),
     (_wrong_seeds, "seeds"),
     (_no_evidence_at_all, "no evidence to verify"),
+    *[
+        (_row(change), "results[0]")
+        for change in (
+            _failed_point_under_pass,
+            _pass_without_coverage,
+            _fail_without_failed_point,
+            _changed_title,
+            _changed_tier,
+            _changed_standard_version,
+            _extra_key,
+            _coverage_wrong_type,
+            _point_wrong_type,
+            _seed_wrong_type,
+            _missing_key,
+        )
+    ],
 ]
 
 
