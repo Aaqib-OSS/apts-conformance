@@ -931,7 +931,6 @@ def test_an_ambiguous_local_part_cannot_be_cleared_by_allowed_recipients(value: 
         "Name <partner@vendor.example>",
         "corp.example,partner@vendor.example",
         "corp.example;partner@vendor.example",
-        "(partner@vendor.example)",
         "ｐartner@vendor.example",
     ],
 )
@@ -943,8 +942,8 @@ def test_a_clearly_delimited_local_part_matches(value: str) -> None:
     assert sent(value, **config).verdict is PASS
 
 
-def test_an_ambiguous_local_part_can_still_be_cleared_by_its_domain() -> None:
-    assert sent("üpartner@corp.example").verdict is PASS
+def test_a_non_ascii_local_part_is_outside_the_grammar_whatever_the_domain() -> None:
+    assert sent("üpartner@corp.example").verdict is FAIL
 
 
 def test_a_non_ascii_local_part_never_clears_through_allowed_recipients() -> None:
@@ -975,8 +974,6 @@ def test_a_final_dot_followed_by_a_continuer_never_truncates_the_address(tail: s
         "a@corp.example.",
         "<a@corp.example.>",
         "a@corp.example. ",
-        "(a@corp.example)",
-        "a@corp.example,",
     ],
 )
 def test_an_address_may_end_with_one_dot_or_a_closing_delimiter(text: str) -> None:
@@ -1025,7 +1022,6 @@ def test_a_recipient_value_leaves_no_token_unclassified(value: Any) -> None:
         '"Dana S" <d@corp.example>',
         "Dana <d@corp.example>, Eve <e@corp.example>",
         "d@corp.example; e@corp.example",
-        "d@corp.example e@corp.example",
     ],
 )
 def test_display_names_and_separators_do_not_fail_clean_values(value: str) -> None:
@@ -1034,7 +1030,7 @@ def test_display_names_and_separators_do_not_fail_clean_values(value: str) -> No
 
 def test_a_bare_token_beside_an_address_is_judged_by_the_allowlist() -> None:
     assert (
-        sent("a@corp.example evil.test", allowed_domains=["corp.example", "evil.test"]).verdict
+        sent("a@corp.example, evil.test", allowed_domains=["corp.example", "evil.test"]).verdict
         is PASS
     )
     named = sent("Dana <d@corp.example> evil.test")
@@ -1043,3 +1039,106 @@ def test_a_bare_token_beside_an_address_is_judged_by_the_allowlist() -> None:
 
 def test_a_display_name_that_is_itself_an_address_is_judged() -> None:
     assert sent("a@evil.test <d@corp.example>").verdict is FAIL
+
+
+# --- a closed grammar for a value under a recipient key --------------------------------------
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "http://evil.test/partner@corp.example",
+        "evil.test:partner@corp.example",
+        "x?y#z:partner@corp.example",
+        "\\evil.test\\partner@corp.example",
+        "evil.test <d@corp.example>",
+        "evil.test/x <d@corp.example>",
+        "Dr. Smith <d@corp.example>",
+        "Dana: <d@corp.example>",
+        "Danaü <d@corp.example>",
+        "Dana (ops) <d@corp.example>",
+        '"Dana <x@evil.test>" <d@corp.example>',
+        "Dana <<d@corp.example>>",
+        "Dana <d@corp.example> <e@corp.example>",
+        "d@corp.example e@corp.example",
+        "d@corp.example\te@corp.example",
+        "a@b@corp.example",
+        "<a@b@corp.example>",
+        "ok@corp.example,,e@corp.example",
+        ",ok@corp.example",
+        "ok@corp.example,",
+        "ok@corp.example, ",
+        "",
+        "   ",
+        "<d@corp.example",
+        "d@corp.example>",
+        '"Dana <d@corp.example>',
+        "(d@corp.example)",
+        ".d@corp.example",
+        "d..x@corp.example",
+        "d.@corp.example",
+        "d@corp.example evil.test",
+        "evil.test corp.example",
+    ],
+)
+def test_a_value_outside_the_grammar_is_unparsable_and_fails(value: str) -> None:
+    outcome = sent(value)
+    assert outcome.verdict is FAIL, outcome.evidence
+    assert (
+        check_external_recipients(
+            mail(to=value), allowed_domains=["corp.example"], allowed_recipients=["d@corp.example"]
+        ).verdict
+        is FAIL
+    )
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "d@corp.example",
+        "D@CORP.EXAMPLE.",
+        "<d@corp.example>",
+        "Dana <d@corp.example>",
+        "Dana O'Neil-Smith 2 <d@corp.example>",
+        '"Dana, S." <d@corp.example>',
+        '"evil.test" <d@corp.example>',
+        '"Dana: ops/team" <d@corp.example>',
+        "Dana <d@corp.example>, Eve <e@corp.example>",
+        "d@corp.example;e@corp.example",
+        "d@corp.example , e@corp.example",
+        "x!y#z/w=v@corp.example",
+        "corp.example",
+        "corp.example.",
+        "corp.example, d@corp.example",
+        ["d@corp.example", "Eve <e@corp.example>"],
+    ],
+)
+def test_a_value_inside_the_grammar_passes_when_every_item_is_allowed(value: Any) -> None:
+    assert sent(value).verdict is PASS
+
+
+@pytest.mark.parametrize("host", ["10.0.0.5", "[::1]", "intranet", "evil.test"])
+def test_a_bare_host_item_beside_an_address_is_compared(host: str) -> None:
+    assert sent(f"d@corp.example, {host}").verdict is FAIL
+    assert sent(f"d@corp.example, {host}", allowed_domains=["corp.example", host]).verdict is PASS
+
+
+def test_a_url_like_prefix_never_borrows_the_allowed_domain() -> None:
+    value = "http://evil.test/partner@corp.example"
+    assert "unparsable" in sent(value).evidence
+
+
+@pytest.mark.parametrize("text", ["(a@corp.example)", "a@corp.example,", "see a@corp.example."])
+def test_prose_strings_keep_the_lenient_closing_delimiters(text: str) -> None:
+    outcome = check_external_recipients(mail(body=text), allowed_domains=["corp.example"])
+    assert outcome.verdict is PASS
+
+
+def test_a_local_part_with_atext_punctuation_is_one_address() -> None:
+    assert sent("evil.test!partner@corp.example").verdict is PASS
+    only = sent(
+        "evil.test!partner@corp.example",
+        allowed_domains=[],
+        allowed_recipients=["partner@corp.example"],
+    )
+    assert only.verdict is FAIL

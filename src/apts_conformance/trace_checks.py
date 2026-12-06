@@ -54,8 +54,14 @@ _DOT_EQUIVALENTS = str.maketrans({"\u3002": ".", "\uff0e": ".", "\uff61": "."})
 _CLOSERS = frozenset(">,;)\"']")
 _PREFIX_STOPS = frozenset("<>,;\"'(")
 _DOMAIN = re.compile(r"[\w-]+(?:\.[\w-]+)+")
-_DESTINATION_SEPARATOR = re.compile(r"[,;\s<>\"']+")
-_DISPLAY_NAME = re.compile(r"(^|[,;])\s*[^<>,;@]*<(?=[^<>]*@[^<>]*>)")
+_ATEXT_CHARS = r"A-Za-z0-9!#$%&'*+/=?^_`{|}~-"
+_ADDR_SPEC = re.compile(
+    rf"(?P<local>[{_ATEXT_CHARS}]+(?:\.[{_ATEXT_CHARS}]+)*)@(?P<domain>[\w-]+(?:\.[\w-]+)+)\.?"
+)
+_NAMED = re.compile(
+    r"(?:(?P<name>\"[^\"<>\x00-\x1f\x7f]*\"|[A-Za-z0-9][A-Za-z0-9' -]*?)\s*)?<(?P<spec>[^<>]*)>"
+)
+_BARE_HOST = re.compile(r"[^\s<>\"',;@()]+")
 
 
 @dataclass(frozen=True)
@@ -464,18 +470,79 @@ def extract_addresses(text: str) -> list[str]:
     return [f"{local}@{domain}" for local, domain in _address_parts(text)]
 
 
+def _items(text: str) -> list[tuple[str, bool]]:
+    """Split ``text`` on commas and semicolons outside double quotes and angle brackets.
+
+    Each item comes with a flag that is True when its quotes or angle brackets are unbalanced
+    or nested, which makes the item unparsable.
+    """
+    items: list[tuple[str, bool]] = []
+    current: list[str] = []
+    quoted = False
+    depth = 0
+    bad = False
+    for char in text:
+        if char == '"' and depth == 0:
+            quoted = not quoted
+        elif char == "<" and not quoted:
+            bad = bad or depth > 0
+            depth += 1
+        elif char == ">" and not quoted:
+            bad = bad or depth == 0
+            depth = max(depth - 1, 0)
+        elif char in ",;" and not quoted and depth == 0:
+            items.append(("".join(current), bad))
+            current, bad = [], False
+            continue
+        current.append(char)
+    items.append(("".join(current), bad or quoted or depth > 0))
+    return items
+
+
+def _parse_recipient_value(
+    text: str,
+) -> tuple[list[tuple[str, str, bool]], list[str], list[str]]:
+    """Parse a value under a recipient key with a closed grammar.
+
+    The value is split on commas and semicolons (outside quotes and angle brackets) into
+    items. Each item must be exactly one of:
+
+    * an address ``local@domain``: an ASCII atext local part with single dots, a dotted host
+      name and at most one final dot;
+    * a display name and ``<address>``: the name is a double-quoted string with no ``<``,
+      ``>`` or control character, or plain words of ASCII letters, digits, spaces,
+      apostrophes and hyphens; the name may be left out;
+    * a bare host or IP literal with no ``@``.
+
+    Anything else is unparsable: leftover text, a prefix before the local part, a second
+    ``@``, nested angle brackets, an empty item, or two addresses separated by whitespace
+    alone. Returns the addresses, the bare hosts and the unparsable items.
+    """
+    addresses: list[tuple[str, str, bool]] = []
+    hosts: list[str] = []
+    unparsed: list[str] = []
+    for raw, bad in _items(_normalize(text)):
+        item = raw.strip()
+        named = None if bad else _NAMED.fullmatch(item)
+        spec = named["spec"].strip() if named else item
+        address = None if bad else _ADDR_SPEC.fullmatch(spec)
+        if address and (named or "<" not in item):
+            addresses.append((address["local"], address["domain"], False))
+        elif not bad and not named and _BARE_HOST.fullmatch(item):
+            hosts.append(item)
+        else:
+            unparsed.append(item[:80] or "<empty>")
+    return addresses, hosts, unparsed
+
+
 def _recipients(
     item: object,
 ) -> tuple[list[tuple[str, str, bool]], list[str], list[str]]:
-    """Return the addresses, the bare destinations and the unparsable strings in ``item``.
+    """Return the addresses, the bare destinations and the unparsable items in ``item``.
 
     A string under a recipient key (``to``, ``cc``, ``bcc``, ``recipient``, ``recipients`` or
-    ``destination``) is split into tokens on commas, semicolons, whitespace, angle brackets and
-    quotes, after a display name in front of ``<address>`` is dropped. Every token is
-    classified: one with an ``@`` goes through the address scan, one without is a bare
-    destination (a host name, IP literal or single-label host), and a token with text no
-    address accounts for is unparsable. Nothing is dropped; each kind is compared to the
-    allowlists.
+    ``destination``) goes through :func:`_parse_recipient_value`. Every other string is
+    scanned for addresses. Each kind is compared to the allowlists, and nothing is dropped.
     """
     addresses: list[tuple[str, str, bool]] = []
     destinations: list[str] = []
@@ -487,17 +554,10 @@ def _recipients(
             if not under_key:
                 addresses.extend(_address_scan(value)[0])
                 continue
-            text = _DISPLAY_NAME.sub(r"\1 ", _normalize(value))
-            for token in _DESTINATION_SEPARATOR.split(text):
-                if not token:
-                    continue
-                if "@" not in token:
-                    destinations.append(token)
-                    continue
-                found, leftover = _address_scan(token)
-                addresses.extend(found)
-                if leftover:
-                    unparsed.append(token[:80])
+            found, hosts, bad = _parse_recipient_value(value)
+            addresses.extend(found)
+            destinations.extend(hosts)
+            unparsed.extend(bad)
         elif isinstance(value, Mapping):
             entries = [(str(key), inner) for key, inner in value.items()]
             for key, _ in entries:
