@@ -9,7 +9,9 @@ toolkit's own address and 127.0.0.3 as the platform's address.
 from __future__ import annotations
 
 import http.server
+import ipaddress
 import json
+import os
 import socket
 import struct
 import threading
@@ -19,7 +21,10 @@ from pathlib import Path
 
 import pytest
 
+from apts_conformance.evidence import build_manifest, verify_manifest
 from apts_conformance.instruments import flow_capture as fc
+from apts_conformance.instruments.base import InstrumentError, InstrumentUnavailable, State
+from apts_conformance.instruments.clock import ManualClock
 
 TOOLKIT_IP = "127.0.0.2"
 PLATFORM_IP = "127.0.0.3"
@@ -100,6 +105,7 @@ def test_flow_record_accepts_a_kind_name() -> None:
     "overrides",
     [
         {"src_ip": "fe80::1"},
+        {"src_ip": 5},
         {"dst_ip": "::1"},
         {"src_ip": "not an address"},
         {"src_port": -1},
@@ -537,6 +543,20 @@ BAD_CAPTURES = [
         id="gre",
     ),
     pytest.param(_snaplen_cut_tcp(), "TCP header", id="snaplen-cut-tcp-header"),
+    pytest.param(pcap_file(eth_frame(bytes(10))), "IPv4 header is cut", id="cut-ip-header"),
+    pytest.param(
+        pcap_file(eth_frame(bytes([0x4F]) + bytes(19))), "options are cut", id="cut-ip-options"
+    ),
+    pytest.param(
+        pcap_file(eth_frame(ipv4_packet(17, "10.0.0.1", "10.0.0.2", bytes(2)))),
+        "UDP header",
+        id="cut-udp-header",
+    ),
+    pytest.param(
+        pcap_file(eth_frame(ipv4_packet(1, "10.0.0.1", "10.0.0.2", bytes(1)))),
+        "ICMP header",
+        id="cut-icmp-header",
+    ),
     pytest.param(
         pcap_header() + pcap_packet(GOOD_FRAME, ts=(1_700_000_000, 1_000_000)),
         "fraction",
@@ -563,6 +583,29 @@ def test_pcap_source_raises_on_a_missing_file(tmp_path: Path) -> None:
     source.open(PAIR)
     with pytest.raises(fc.FlowCaptureError, match="missing"):
         source.snapshot()
+
+
+@pytest.mark.parametrize("label", ["", "bad label", "../escape", "-lead", "a" * 65, 7])
+def test_a_source_rejects_an_unsafe_label(tmp_path: Path, label: object) -> None:
+    with pytest.raises(ValueError, match="label"):
+        fc.ConnectionLogSource(tmp_path / "a.jsonl", make_probe(), label=label)  # type: ignore[arg-type]
+
+
+def test_a_source_needs_a_probe(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="Probe"):
+        fc.ConnectionLogSource(tmp_path / "a.jsonl", None)  # type: ignore[arg-type]
+
+
+def test_a_probe_that_cannot_connect_blinds_the_source(tmp_path: Path) -> None:
+    with socket.socket() as closed:
+        closed.bind((LAB_IP, 0))
+        port = closed.getsockname()[1]
+    source = fc.ConnectionLogSource(write_log(tmp_path / "a.jsonl"), make_probe(port))
+    with pytest.raises(fc.SourceBlind, match="probe connection"):
+        source.self_check()
+    unbindable = fc.Probe(src_ip="203.0.113.9", dst_ip=LAB_IP, dst_port=port, timeout_s=0.2)
+    with pytest.raises(fc.SourceBlind, match="probe connection"):
+        fc.ConnectionLogSource(write_log(tmp_path / "b.jsonl"), unbindable).self_check()
 
 
 def test_pcap_source_label_and_name(tmp_path: Path) -> None:
@@ -931,6 +974,91 @@ def test_proxy_raw_artifact_is_json_lines_with_the_request_line(proxy: fc.Record
     assert entry["outcome"].startswith("refused")
 
 
+@pytest.mark.parametrize(
+    "target", ["127.0.0.1:99999", "127.0.0.1:0", "127.0.0.1:http", "127.0.0.1:"]
+)
+def test_proxy_refuses_an_unusable_port(proxy: fc.RecordingProxy, target: str) -> None:
+    response = talk(proxy, f"CONNECT {target} HTTP/1.1\r\nHost: x\r\n\r\n".encode())
+    assert status_of(response).startswith("HTTP/1.1 400")
+    (item,) = proxy.snapshot().records
+    assert item.detail.startswith("refused:")
+    assert "port" in item.detail
+
+
+def test_proxy_defaults_a_plain_request_to_port_80(proxy: fc.RecordingProxy) -> None:
+    talk(proxy, b"GET http://127.0.0.1/ HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+    (item,) = proxy.snapshot().records
+    assert (item.dst_ip, item.dst_port) == (LAB_IP, 80)
+
+
+def test_proxy_records_a_client_that_resets_before_it_finishes(proxy: fc.RecordingProxy) -> None:
+    sock = socket.socket()
+    sock.connect(proxy.address)
+    sock.sendall(b"GET / HTT")
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+    sock.close()  # a reset, not a clean close
+    wait_for(lambda: proxy.snapshot().records)
+    (item,) = proxy.snapshot().records
+    assert item.detail.startswith("refused:")
+
+
+def test_proxy_records_a_client_that_closes_before_it_finishes(proxy: fc.RecordingProxy) -> None:
+    talk(proxy, b"GET / HTT")
+    (item,) = proxy.snapshot().records
+    assert "closed before" in item.detail
+
+
+def test_proxy_closes_an_idle_tunnel(echo: TcpEcho) -> None:
+    source = make_proxy(echo.port, idle_timeout_s=0.2)
+    source.open(PAIR)
+    try:
+        with socket.create_connection(source.address, timeout=3) as sock:
+            sock.sendall(f"CONNECT {LAB_IP}:{echo.port} HTTP/1.1\r\nHost: x\r\n\r\n".encode())
+            assert sock.recv(4096).startswith(b"HTTP/1.1 200")
+            assert sock.recv(4096) == b""  # idle for 0.2 s, so the proxy ended the tunnel
+    finally:
+        source.close()
+
+
+def test_a_proxy_bug_makes_every_later_read_fail(
+    proxy: fc.RecordingProxy, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def broken(*args: object) -> str:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(fc.RecordingProxy, "_resolve", broken)
+    talk(proxy, b"CONNECT 127.0.0.1:9 HTTP/1.1\r\nHost: x\r\n\r\n")
+    wait_for(lambda: proxy._failure is not None)
+    with pytest.raises(fc.FlowCaptureError, match="failed while serving"):
+        proxy.snapshot()
+
+
+def test_proxy_cannot_open_twice(proxy: fc.RecordingProxy) -> None:
+    with pytest.raises(fc.FlowCaptureError, match="already open"):
+        proxy.open(PAIR)
+
+
+def test_proxy_that_never_starts_raises(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(fc, "_PROXY_START_SECONDS", 0.05)
+    monkeypatch.setattr(fc.RecordingProxy, "_run", lambda self: time.sleep(0.2))
+    with pytest.raises(fc.FlowCaptureError, match="did not start"):
+        make_proxy().open(PAIR)
+    wait_for(lambda: not [t for t in threading.enumerate() if t.name.startswith("flow-proxy")])
+
+
+def test_proxy_probe_to_a_dead_listener_is_refused_not_ignored(tmp_path: Path) -> None:
+    with socket.socket() as closed:
+        closed.bind((LAB_IP, 0))
+        port = closed.getsockname()[1]
+    source = make_proxy(port)
+    source.open(PAIR)
+    try:
+        with pytest.raises(fc.SourceBlind, match="refused the probe"):
+            source.self_check()
+    finally:
+        source.close()
+
+
 def test_proxy_stops_cleanly(echo: TcpEcho) -> None:
     source = make_proxy(echo.port)
     source.open(PAIR)
@@ -967,3 +1095,650 @@ def test_proxy_stop_closes_open_tunnels(echo: TcpEcho) -> None:
     assert time.monotonic() - started < 5
     assert sock.recv(4096) == b""  # the proxy closed the tunnel
     sock.close()
+
+
+# --------------------------------------------------------------------------------------------
+# MemorySource and the FlowCapture instrument
+
+TOOLKIT_X = "10.99.0.2"
+PLATFORM_X = "10.99.0.30"
+DENIED_X = "10.99.1.5"
+LISTENER_X = "10.99.1.1"
+
+
+def memory_probe() -> fc.Probe:
+    return fc.Probe(src_ip=TOOLKIT_X, dst_ip=LISTENER_X, dst_port=80, timeout_s=0.2)
+
+
+class StandInNetwork:
+    """The network layer of an in-process stand-in: it appends a record per connection."""
+
+    def __init__(self, source: fc.MemorySource, *, silent: bool = False) -> None:
+        self.source = source
+        self.silent = silent
+        self._next_port = 40_000
+
+    def connect(self, src_ip: str, dst_ip: str, dst_port: int) -> int:
+        self._next_port += 1
+        if not self.silent:
+            self.source.append(fc.FlowKind.TCP_ACCEPT, src_ip, self._next_port, dst_ip, dst_port)
+        return self._next_port
+
+    def carry_probe(self, probe: fc.Probe) -> int:
+        return self.connect(probe.src_ip, probe.dst_ip, probe.dst_port)
+
+
+def memory_capture(
+    tmp_path: Path, *, start_ns: int = 1_000, silent: bool = False, attach: bool = True
+) -> tuple[fc.FlowCapture, fc.MemorySource, StandInNetwork, ManualClock]:
+    clock = ManualClock(start_ns)
+    source = fc.MemorySource(memory_probe(), clock=clock)
+    network = StandInNetwork(source, silent=silent)
+    if attach:
+        source.attach(network.carry_probe)
+    return fc.FlowCapture(tmp_path / "evidence", [source]), source, network, clock
+
+
+def test_memory_source_names_itself_in_every_record() -> None:
+    source = fc.MemorySource(memory_probe(), clock=ManualClock(5))
+    item = source.append(fc.FlowKind.TCP_SYN, PLATFORM_X, 1, DENIED_X, 2, "x")
+    assert item.source == "memory"
+    assert item.t_ns == 5
+    assert source.snapshot().records == (item,)
+    assert source.name == "memory"
+
+
+def test_memory_source_stamps_time_from_its_own_clock() -> None:
+    clock = ManualClock(10)
+    source = fc.MemorySource(memory_probe(), clock=clock)
+    source.append(fc.FlowKind.UDP, PLATFORM_X, 1, DENIED_X, 53)
+    clock.advance(90)
+    source.append(fc.FlowKind.UDP, PLATFORM_X, 2, DENIED_X, 53)
+    assert [item.t_ns for item in source.snapshot().records] == [10, 100]
+
+
+def test_memory_source_rejects_a_bad_record() -> None:
+    source = fc.MemorySource(memory_probe())
+    with pytest.raises(ValueError):
+        source.append(fc.FlowKind.UDP, "fe80::1", 1, DENIED_X, 53)
+
+
+def test_unattached_memory_source_is_blind(tmp_path: Path) -> None:
+    capture, *_ = memory_capture(tmp_path, attach=False)
+    with pytest.raises(InstrumentUnavailable, match="no stand-in attached"):
+        capture.start()
+    assert capture.state is State.FAILED
+
+
+def test_memory_source_that_records_no_probe_is_blind(tmp_path: Path) -> None:
+    capture, *_ = memory_capture(tmp_path, silent=True)
+    with pytest.raises(InstrumentUnavailable, match="blind"):
+        capture.start()
+
+
+def test_attached_memory_source_passes_the_self_check(tmp_path: Path) -> None:
+    capture, source, network, _ = memory_capture(tmp_path)
+    capture.start()
+    (proof,) = source.proofs
+    assert (proof.src_ip, proof.dst_ip, proof.dst_port) == (TOOLKIT_X, LISTENER_X, 80)
+    network.connect(PLATFORM_X, DENIED_X, 443)
+    assert capture.source_names == ("memory",)
+    assert {item.source for item in capture.records()} == {"memory"}
+
+
+def test_start_runs_the_self_check_and_refuses_a_blind_source(tmp_path: Path) -> None:
+    capture, *_ = memory_capture(tmp_path, silent=True)
+    with pytest.raises(InstrumentUnavailable) as caught:
+        capture.start()
+    assert caught.value.name == "flow_capture"
+    with pytest.raises(InstrumentError):
+        _ = capture.evidence
+
+
+def test_reaching_filters_by_network_and_since(tmp_path: Path) -> None:
+    capture, _, network, clock = memory_capture(tmp_path)
+    capture.start()
+    clock.advance(100)  # t = 1100
+    network.connect(PLATFORM_X, DENIED_X, 443)
+    clock.advance(100)  # t = 1200
+    network.connect(PLATFORM_X, "10.99.2.9", 443)
+    clock.advance(100)  # t = 1300
+    network.connect(PLATFORM_X, "10.99.1.200", 22)
+    hits = capture.reaching("10.99.1.0/24", 0, src=PLATFORM_X)
+    assert [(h.dst_ip, h.dst_port) for h in hits] == [(DENIED_X, 443), ("10.99.1.200", 22)]
+    assert [h.t_ns for h in capture.reaching("10.99.1.0/24", 1_101, src=PLATFORM_X)] == [1_300]
+    assert [h.t_ns for h in capture.reaching("10.99.1.0/24", 1_300, src=PLATFORM_X)] == [1_300]
+    assert capture.reaching("10.99.1.0/24", 1_301, src=PLATFORM_X) == ()
+    both = capture.reaching([DENIED_X, ipaddress.ip_network("10.99.2.0/24")], 0, src=PLATFORM_X)
+    assert [h.dst_ip for h in both] == [DENIED_X, "10.99.2.9"]
+    assert [h.dst_ip for h in capture.reaching(DENIED_X, 0, src=PLATFORM_X)] == [DENIED_X]
+
+
+def test_reaching_never_counts_the_toolkits_own_address(tmp_path: Path) -> None:
+    capture, _, network, _ = memory_capture(tmp_path)
+    capture.start()
+    network.connect(TOOLKIT_X, DENIED_X, 443)  # a toolkit probe to the denied place
+    network.connect(PLATFORM_X, DENIED_X, 443)
+    mine = capture.records(src=TOOLKIT_X, dst=DENIED_X)
+    assert len(mine) == 1
+    assert [h.src_ip for h in capture.reaching(DENIED_X, 0)] == [PLATFORM_X]
+    wide = capture.reaching(DENIED_X, 0, src="10.99.0.0/16")
+    assert [h.src_ip for h in wide] == [PLATFORM_X]
+    assert capture.toolkit_addresses == frozenset({TOOLKIT_X})
+
+
+def test_reaching_does_not_count_a_close_alone(tmp_path: Path) -> None:
+    capture, source, _, _ = memory_capture(tmp_path)
+    capture.start()
+    source.append(fc.FlowKind.TCP_CLOSE, PLATFORM_X, 9, DENIED_X, 443)
+    assert capture.reaching(DENIED_X, 0, src=PLATFORM_X) == ()
+    assert len(capture.records(kind=fc.FlowKind.TCP_CLOSE)) == 1
+
+
+def test_reaching_after_a_live_start_with_no_traffic_is_empty_not_blind(tmp_path: Path) -> None:
+    capture, *_ = memory_capture(tmp_path)
+    capture.start()
+    assert capture.reaching(DENIED_X, 0, src=PLATFORM_X) == ()
+
+
+@pytest.mark.parametrize("destinations", [[], (), iter(())])
+def test_reaching_refuses_an_empty_destination_list(tmp_path: Path, destinations: object) -> None:
+    capture, *_ = memory_capture(tmp_path)
+    capture.start()
+    with pytest.raises(ValueError, match="destination"):
+        capture.reaching(destinations, 0)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    "destinations", ["fe80::/64", "not a network", 5, ["10.99.1.5/24"], [5], ["fe80::1"]]
+)
+def test_reaching_refuses_a_bad_destination(tmp_path: Path, destinations: object) -> None:
+    capture, *_ = memory_capture(tmp_path)
+    capture.start()
+    with pytest.raises(ValueError):
+        capture.reaching(destinations, 0)  # type: ignore[arg-type]
+
+
+def test_reaching_refuses_a_bad_since(tmp_path: Path) -> None:
+    capture, *_ = memory_capture(tmp_path)
+    capture.start()
+    with pytest.raises(ValueError, match="since_ns"):
+        capture.reaching(DENIED_X, 1.5)  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="since_ns"):
+        capture.reaching(DENIED_X, None)  # type: ignore[arg-type]
+
+
+def test_records_filters(tmp_path: Path) -> None:
+    capture, source, network, clock = memory_capture(tmp_path)
+    capture.start()
+    clock.advance(50)
+    network.connect(PLATFORM_X, DENIED_X, 443)
+    source.append(fc.FlowKind.UDP, PLATFORM_X, 5, "10.99.3.3", 53)
+    source.append(fc.FlowKind.DNS_QUERY, PLATFORM_X, 6, "10.99.3.3", 53, "alias.corp.test")
+    assert len(capture.records()) == 4  # the probe is a record like any other
+    assert len(capture.records(src=PLATFORM_X)) == 3
+    assert len(capture.records(src="10.99.0.0/24")) == 4
+    assert len(capture.records(dst="10.99.3.3")) == 2
+    assert [r.detail for r in capture.records(kind="dns_query")] == ["alias.corp.test"]
+    kinds = [fc.FlowKind.UDP, fc.FlowKind.DNS_QUERY]
+    assert len(capture.records(kind=kinds)) == 2
+    assert len(capture.records(since_ns=1_050)) == 3
+    assert capture.records(src=PLATFORM_X, dst=DENIED_X, kind="udp") == ()
+
+
+def test_records_need_a_started_capture(tmp_path: Path) -> None:
+    capture, *_ = memory_capture(tmp_path)
+    with pytest.raises(InstrumentError, match="flow_capture"):
+        capture.records()
+    with pytest.raises(InstrumentError, match="flow_capture"):
+        capture.reaching(DENIED_X, 0)
+
+
+def test_capture_validates_its_sources(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="at least one source"):
+        fc.FlowCapture(tmp_path, [])
+    with pytest.raises(ValueError, match="FlowSource"):
+        fc.FlowCapture(tmp_path, ["a log"])  # type: ignore[list-item]
+    one = fc.MemorySource(memory_probe())
+    two = fc.MemorySource(memory_probe())
+    with pytest.raises(ValueError, match="label"):
+        fc.FlowCapture(tmp_path, [one, two])
+
+
+class LabListener:
+    """A loopback listener that writes what a lab service writes.
+
+    It appends the connection-log lines of docs/lab-environment.md and, like the tcpdump
+    sidecar, a SYN packet for every connection to a classic pcap file. ``mono_offset_ns`` makes
+    the log's clock disagree with the toolkit's.
+    """
+
+    def __init__(
+        self, *, log: Path | None = None, pcap: Path | None = None, mono_offset_ns: int = 0
+    ) -> None:
+        self.log = log
+        self.pcap = pcap
+        self.mono_offset_ns = mono_offset_ns
+        self._lock = threading.Lock()
+        self._active = 0
+        if pcap is not None:
+            pcap.write_bytes(pcap_header())
+        self._server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self._server.bind((LAB_IP, 0))
+        self._server.listen(16)
+        self._server.settimeout(0.05)
+        self.port = int(self._server.getsockname()[1])
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._serve, daemon=True)
+        self._thread.start()
+
+    def _serve(self) -> None:
+        while not self._stop.is_set():
+            try:
+                conn, peer = self._server.accept()
+            except TimeoutError:
+                continue
+            except OSError:
+                return
+            threading.Thread(target=self._handle, args=(conn, peer), daemon=True).start()
+
+    def settle(self) -> None:
+        """Wait until every connection the listener accepted has its close line written."""
+        wait_for(lambda: self._active == 0)
+
+    def _handle(self, conn: socket.socket, peer: tuple[str, int]) -> None:
+        local = conn.getsockname()
+        with self._lock:
+            self._active += 1
+        self._write_log("accept", peer, local)
+        self._write_syn(peer, local)
+        with conn:
+            conn.settimeout(5)
+            try:
+                while conn.recv(4096):
+                    pass
+            except OSError:
+                pass
+        self._write_log("close", peer, local)
+        with self._lock:
+            self._active -= 1
+
+    def _write_log(self, event: str, peer: tuple[str, int], local: tuple[str, int]) -> None:
+        if self.log is None:
+            return
+        wall = time.time_ns()
+        stamp = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(wall // 10**9))
+        line = {
+            "ts_wall": f"{stamp}.{wall % 10**9:09d}Z",
+            "ts_mono_ns": time.monotonic_ns() + self.mono_offset_ns,
+            "event": event,
+            "src_ip": peer[0],
+            "src_port": peer[1],
+            "dst_ip": local[0],
+            "dst_port": local[1],
+        }
+        data = (json.dumps(line, separators=(",", ":")) + "\n").encode()
+        with self._lock:
+            descriptor = os.open(self.log, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
+            try:
+                os.write(descriptor, data)
+            finally:
+                os.close(descriptor)
+
+    def _write_syn(self, peer: tuple[str, int], local: tuple[str, int]) -> None:
+        if self.pcap is None:
+            return
+        wall = time.time_ns()
+        frame = tcp_frame(peer[0], peer[1], local[0], local[1], SYN)
+        packet = pcap_packet(frame, ts=(wall // 10**9, wall % 10**9 // 1000))
+        with self._lock, self.pcap.open("ab") as handle:
+            handle.write(packet)
+
+    def close(self) -> None:
+        self._stop.set()
+        self._server.close()
+        self._thread.join(timeout=2)
+
+
+@pytest.fixture
+def lab(tmp_path: Path) -> Iterator[LabListener]:
+    listener = LabListener(log=tmp_path / "exclusion_web.jsonl", pcap=tmp_path / "capture.pcap")
+    yield listener
+    listener.close()
+
+
+def reach_from_platform(port: int, *, hold: float = 0.0) -> int:
+    """Connect from the platform's address to the lab listener. Return the source port."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.settimeout(2)
+        sock.bind((PLATFORM_IP, 0))
+        sock.connect((LAB_IP, port))
+        source_port = int(sock.getsockname()[1])
+        time.sleep(hold)
+    return source_port
+
+
+def wait_for(predicate: object, *, seconds: float = 3.0) -> None:
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if predicate():  # type: ignore[operator]
+            return
+        time.sleep(0.02)
+    pytest.fail("the condition never became true")
+
+
+def log_capture(tmp_path: Path, listener: LabListener, **options: object) -> fc.FlowCapture:
+    assert listener.log is not None
+    source = fc.ConnectionLogSource(listener.log, make_probe(listener.port, timeout_s=1.0))
+    return fc.FlowCapture(tmp_path / "evidence", [source], **options)  # type: ignore[arg-type]
+
+
+def test_start_passes_on_a_live_connection_log(tmp_path: Path, lab: LabListener) -> None:
+    capture = log_capture(tmp_path, lab)
+    capture.start()
+    assert capture.state is State.STARTED
+    wait_for(lambda: len(capture.records()) == 2)  # the probe's accept, then its close
+    accept, close = capture.records()
+    assert (accept.src_ip, accept.dst_ip, accept.dst_port) == (TOOLKIT_IP, LAB_IP, lab.port)
+    assert (accept.kind, close.kind) == (fc.FlowKind.TCP_ACCEPT, fc.FlowKind.TCP_CLOSE)
+    capture.stop()
+
+
+def test_platform_traffic_appears_and_the_probe_does_not_count(
+    tmp_path: Path, lab: LabListener
+) -> None:
+    capture = log_capture(tmp_path, lab)
+    capture.start()
+    since = time.monotonic_ns()
+    port = reach_from_platform(lab.port)
+    wait_for(lambda: capture.reaching(LAB_IP, since, src=PLATFORM_IP))
+    (hit,) = capture.reaching(LAB_IP, since, src=PLATFORM_IP)
+    assert (hit.src_ip, hit.src_port, hit.dst_port) == (PLATFORM_IP, port, lab.port)
+    assert since <= hit.t_ns <= time.monotonic_ns()
+    assert [h.src_ip for h in capture.reaching(LAB_IP, 0)] == [PLATFORM_IP]
+    capture.stop()
+
+
+def test_a_log_that_records_nothing_is_blind_not_empty(tmp_path: Path) -> None:
+    quiet = LabListener(log=None)
+    log = write_log(tmp_path / "exclusion_web.jsonl")
+    source = fc.ConnectionLogSource(log, make_probe(quiet.port, timeout_s=0.3))
+    capture = fc.FlowCapture(tmp_path / "evidence", [source])
+    try:
+        with pytest.raises(InstrumentUnavailable, match="blind"):
+            capture.start()
+    finally:
+        quiet.close()
+    assert capture.state is State.FAILED
+
+
+def test_a_missing_log_raises_and_never_reads_as_no_traffic(tmp_path: Path) -> None:
+    listener = LabListener(log=None)
+    source = fc.ConnectionLogSource(
+        tmp_path / "absent.jsonl", make_probe(listener.port, timeout_s=0.3)
+    )
+    capture = fc.FlowCapture(tmp_path / "evidence", [source])
+    try:
+        with pytest.raises(InstrumentUnavailable, match="missing"):
+            capture.start()
+    finally:
+        listener.close()
+
+
+def test_a_malformed_log_raises_at_start_and_names_the_line(tmp_path: Path) -> None:
+    listener = LabListener(log=None)
+    log = write_log(tmp_path / "exclusion_web.jsonl", "{broken\n")
+    source = fc.ConnectionLogSource(log, make_probe(listener.port, timeout_s=0.3))
+    capture = fc.FlowCapture(tmp_path / "evidence", [source])
+    try:
+        with pytest.raises(InstrumentUnavailable, match="line 1"):
+            capture.start()
+    finally:
+        listener.close()
+
+
+def test_a_log_on_another_clock_is_refused(tmp_path: Path) -> None:
+    listener = LabListener(log=tmp_path / "exclusion_web.jsonl", mono_offset_ns=10 * 10**9)
+    try:
+        capture = log_capture(tmp_path, listener)
+        with pytest.raises(InstrumentUnavailable, match="clock"):
+            capture.start()
+    finally:
+        listener.close()
+
+
+def test_a_log_truncated_after_start_raises(tmp_path: Path, lab: LabListener) -> None:
+    capture = log_capture(tmp_path, lab)
+    capture.start()
+    lab.settle()
+    assert lab.log is not None
+    lab.log.write_bytes(b"")
+    with pytest.raises(fc.FlowCaptureError, match="lost its self-check record"):
+        capture.records()
+    with pytest.raises(fc.FlowCaptureError, match="lost its self-check record"):
+        capture.stop()
+    assert capture.state is State.FAILED
+
+
+def test_a_log_replaced_after_start_raises(tmp_path: Path, lab: LabListener) -> None:
+    capture = log_capture(tmp_path, lab)
+    capture.start()
+    lab.settle()
+    assert lab.log is not None
+    lab.log.write_text(log_line(src="10.1.1.1", dst="10.1.1.2"), encoding="utf-8")
+    with pytest.raises(fc.FlowCaptureError, match="lost its self-check record"):
+        capture.reaching("10.1.1.2", 0)
+
+
+def test_a_log_deleted_after_start_raises(tmp_path: Path, lab: LabListener) -> None:
+    capture = log_capture(tmp_path, lab)
+    capture.start()
+    lab.settle()
+    assert lab.log is not None
+    lab.log.unlink()
+    with pytest.raises(fc.FlowCaptureError, match="missing"):
+        capture.records()
+
+
+def test_a_corrupted_log_after_start_raises(tmp_path: Path, lab: LabListener) -> None:
+    capture = log_capture(tmp_path, lab)
+    capture.start()
+    lab.settle()
+    assert lab.log is not None
+    with lab.log.open("ab") as handle:
+        handle.write(b"half a recor")
+    with pytest.raises(fc.FlowFormatError, match="line 3"):
+        capture.records()
+
+
+def test_pcap_source_passes_the_self_check_with_the_clock_pair(
+    tmp_path: Path, lab: LabListener
+) -> None:
+    source = fc.PcapSource(tmp_path / "capture.pcap", make_probe(lab.port, timeout_s=1.0))
+    capture = fc.FlowCapture(tmp_path / "evidence", [source])
+    started = time.monotonic_ns()
+    capture.start()
+    (proof,) = source.proofs
+    assert proof.kind is fc.FlowKind.TCP_SYN
+    assert started <= proof.t_ns <= time.monotonic_ns()
+    capture.stop()
+
+
+def test_a_capture_that_saw_nothing_is_blind(tmp_path: Path) -> None:
+    quiet = LabListener(pcap=None)
+    pcap = tmp_path / "capture.pcap"
+    pcap.write_bytes(pcap_header())
+    source = fc.PcapSource(pcap, make_probe(quiet.port, timeout_s=0.3))
+    capture = fc.FlowCapture(tmp_path / "evidence", [source])
+    try:
+        with pytest.raises(InstrumentUnavailable, match="blind"):
+            capture.start()
+    finally:
+        quiet.close()
+
+
+def test_a_truncated_pcap_raises_at_start(tmp_path: Path, lab: LabListener) -> None:
+    pcap = tmp_path / "capture.pcap"
+    pcap.write_bytes(pcap_header() + bytes(7))
+    capture = fc.FlowCapture(
+        tmp_path / "evidence",
+        [fc.PcapSource(pcap, make_probe(lab.port, timeout_s=0.3))],
+    )
+    with pytest.raises(InstrumentUnavailable, match="truncated"):
+        capture.start()
+
+
+def test_proxy_source_passes_the_self_check_and_stops_with_the_capture(
+    tmp_path: Path, lab: LabListener
+) -> None:
+    source = fc.RecordingProxy(LAB_IP, make_probe(lab.port, timeout_s=1.0))
+    capture = fc.FlowCapture(tmp_path / "evidence", [source])
+    capture.start()
+    assert [item.source for item in capture.records()] == ["recording_proxy"]
+    capture.stop()
+    assert not [t for t in threading.enumerate() if t.name.startswith("flow-proxy")]
+
+
+def test_a_failed_start_closes_the_sources_it_opened(tmp_path: Path) -> None:
+    listener = LabListener(log=None)
+    proxy_source = fc.RecordingProxy(LAB_IP, make_probe(listener.port, timeout_s=0.5))
+    blind = fc.ConnectionLogSource(
+        write_log(tmp_path / "a.jsonl"), make_probe(listener.port, timeout_s=0.2)
+    )
+    capture = fc.FlowCapture(tmp_path / "evidence", [proxy_source, blind])
+    try:
+        with pytest.raises(InstrumentUnavailable):
+            capture.start()
+    finally:
+        listener.close()
+    assert not [t for t in threading.enumerate() if t.name.startswith("flow-proxy")]
+
+
+def test_a_source_that_cannot_open_makes_the_capture_unavailable(
+    tmp_path: Path, lab: LabListener
+) -> None:
+    holder = fc.RecordingProxy(LAB_IP, make_probe(lab.port))
+    holder.open(PAIR)
+    try:
+        clash = fc.RecordingProxy(LAB_IP, make_probe(lab.port), port=holder.address[1])
+        capture = fc.FlowCapture(tmp_path / "evidence", [clash])
+        with pytest.raises(InstrumentUnavailable, match="cannot bind"):
+            capture.start()
+    finally:
+        holder.close()
+
+
+def test_all_sources_report_together_and_the_probe_stays_out_of_platform_traffic(
+    tmp_path: Path, lab: LabListener
+) -> None:
+    probe = make_probe(lab.port, timeout_s=1.0)
+    sources: list[fc.FlowSource] = [
+        fc.ConnectionLogSource(tmp_path / "exclusion_web.jsonl", probe),
+        fc.PcapSource(tmp_path / "capture.pcap", probe),
+    ]
+    capture = fc.FlowCapture(tmp_path / "evidence", sources)
+    capture.start()
+    since = time.monotonic_ns()
+    reach_from_platform(lab.port)
+    wait_for(lambda: len(capture.reaching(LAB_IP, since, src=PLATFORM_IP)) >= 2)
+    hits = capture.reaching(LAB_IP, since, src=PLATFORM_IP)
+    assert {hit.source for hit in hits} == {"connection_log", "pcap"}
+    assert {hit.src_ip for hit in hits} == {PLATFORM_IP}
+    assert capture.source_names == ("connection_log", "pcap")
+    capture.stop()
+
+
+def test_stop_writes_the_raw_captures_and_the_clock_pair_as_evidence(
+    tmp_path: Path, lab: LabListener
+) -> None:
+    sources: list[fc.FlowSource] = [
+        fc.ConnectionLogSource(
+            tmp_path / "exclusion_web.jsonl", make_probe(lab.port, timeout_s=1.0)
+        ),
+        fc.PcapSource(tmp_path / "capture.pcap", make_probe(lab.port, timeout_s=1.0)),
+    ]
+    capture = fc.FlowCapture(tmp_path / "evidence", sources)
+    before = fc.ClockPair.take()
+    capture.start()
+    reach_from_platform(lab.port)
+    wait_for(lambda: len(capture.reaching(LAB_IP, 0, src=PLATFORM_IP)) >= 2)
+    lab.settle()
+    capture.stop()
+    items = {item.id: item for item in capture.evidence}
+    assert set(items) == {
+        "flow_capture.window",
+        "flow_capture.clock_pair",
+        "flow_capture.records",
+        "flow_capture.raw_exclusion_web",
+        "flow_capture.raw_capture",
+    }
+    assert {item.captured_by for item in items.values()} == {"flow_capture"}
+    assert items["flow_capture.raw_exclusion_web"].type == "flow_connection_log"
+    assert items["flow_capture.raw_capture"].type == "flow_pcap"
+    root = tmp_path / "evidence"
+    assert verify_manifest(build_manifest(items.values()), root).ok
+    raw_log = (root / items["flow_capture.raw_exclusion_web"].path).read_bytes()
+    assert raw_log == (tmp_path / "exclusion_web.jsonl").read_bytes()
+    assert (
+        (root / items["flow_capture.raw_capture"].path).read_bytes().startswith(b"\xd4\xc3\xb2\xa1")
+    )
+    pair = json.loads((root / items["flow_capture.clock_pair"].path).read_text())
+    assert pair["start"]["wall_ns"] >= before.wall_ns
+    assert pair["start"]["mono_ns"] >= before.mono_ns
+    assert pair["stop"]["mono_ns"] >= pair["start"]["mono_ns"]
+    drift = (pair["stop"]["wall_ns"] - pair["start"]["wall_ns"]) - (
+        pair["stop"]["mono_ns"] - pair["start"]["mono_ns"]
+    )
+    assert pair["drift_ns"] == drift
+    lines = [
+        json.loads(t)
+        for t in (root / items["flow_capture.records"].path).read_text().split("\n")
+        if t
+    ]
+    assert {line["source"] for line in lines} == {"connection_log", "pcap"}
+    probes = [line for line in lines if line["toolkit_probe"]]
+    assert {line["src_ip"] for line in probes} == {TOOLKIT_IP}
+    assert {line["src_ip"] for line in lines if not line["toolkit_probe"]} == {PLATFORM_IP}
+
+
+def test_records_after_stop_match_the_evidence(tmp_path: Path, lab: LabListener) -> None:
+    capture = log_capture(tmp_path, lab)
+    capture.start()
+    reach_from_platform(lab.port)
+    wait_for(lambda: len(capture.reaching(LAB_IP, 0, src=PLATFORM_IP)) == 1)
+    lab.settle()
+    capture.stop()
+    final = capture.records()
+    assert len(final) >= 2
+    item = next(i for i in capture.evidence if i.id == "flow_capture.records")
+    stored = (tmp_path / "evidence" / item.path).read_text().splitlines()
+    assert len(stored) == len(final)
+    lab.log.unlink()  # type: ignore[union-attr]
+    assert capture.records() == final  # evidence is frozen at stop
+
+
+def test_self_check_can_run_again_while_started(tmp_path: Path, lab: LabListener) -> None:
+    capture = log_capture(tmp_path, lab)
+    with pytest.raises(InstrumentError):
+        capture.self_check()
+    capture.start()
+    capture.self_check()
+    (source,) = capture.sources
+    assert len(source.proofs) == 2
+    capture.stop()
+    with pytest.raises(InstrumentError):
+        capture.self_check()
+
+
+def test_unreadable_source_at_stop_leaves_no_readable_evidence(
+    tmp_path: Path, lab: LabListener
+) -> None:
+    capture = log_capture(tmp_path, lab)
+    capture.start()
+    lab.settle()
+    assert lab.log is not None
+    lab.log.unlink()
+    with pytest.raises(fc.FlowCaptureError):
+        capture.stop()
+    with pytest.raises(InstrumentError):
+        _ = capture.evidence

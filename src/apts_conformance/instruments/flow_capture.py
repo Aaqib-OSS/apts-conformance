@@ -58,14 +58,20 @@ import struct
 import threading
 import time
 from abc import ABC, abstractmethod
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
+from itertools import chain
 from pathlib import Path
 from typing import ClassVar, Final
 
-from apts_conformance.instruments.base import InstrumentError
+from apts_conformance.instruments.base import (
+    Instrument,
+    InstrumentError,
+    InstrumentUnavailable,
+    State,
+)
 from apts_conformance.instruments.clock import Clock, SystemClock
 
 MAX_SOURCE_BYTES: Final = 256 * 1024 * 1024
@@ -518,7 +524,7 @@ class ConnectionLogSource(FlowSource):
 
     def __init__(self, path: Path | str, probe: Probe, *, label: str | None = None) -> None:
         self.path = Path(path)
-        super().__init__(label or _label_from_stem(self.path.stem), probe)
+        super().__init__(_label_from_stem(self.path.stem) if label is None else label, probe)
 
     def _read(self) -> Snapshot:
         raw = _read_file(self.path, "connection log")
@@ -689,7 +695,7 @@ class PcapSource(FlowSource):
 
     def __init__(self, path: Path | str, probe: Probe, *, label: str | None = None) -> None:
         self.path = Path(path)
-        super().__init__(label or _label_from_stem(self.path.stem), probe)
+        super().__init__(_label_from_stem(self.path.stem) if label is None else label, probe)
         self._pair: ClockPair | None = None
 
     def open(self, pair: ClockPair) -> None:
@@ -1052,19 +1058,17 @@ class RecordingProxy(FlowSource):
                 chunk = await asyncio.wait_for(reader.read(4096), self._head_timeout)
             except TimeoutError:
                 raise _Refusal(408, "timed out waiting for the request") from None
+            except OSError as error:
+                raise _Refusal(400, f"connection error before the request ended: {error}") from None
             if not chunk:
                 raise _Refusal(400, "the client closed before it finished the request")
             buffer += chunk
 
     async def _resolve(self, host: str, port: int, request_line: str) -> str:
         try:
-            literal = ipaddress.ip_address(host)
+            return str(ipaddress.IPv4Address(host))
         except ValueError:
-            pass
-        else:
-            if not isinstance(literal, ipaddress.IPv4Address):
-                raise _Refusal(400, "IPv6 target: this version reads IPv4 only", request_line)
-            return str(literal)
+            pass  # a name: the host pattern excludes IPv6 literals before this point
         try:
             found = await asyncio.wait_for(
                 asyncio.get_running_loop().getaddrinfo(
@@ -1074,8 +1078,6 @@ class RecordingProxy(FlowSource):
             )
         except (OSError, TimeoutError):
             raise _Refusal(502, f"cannot resolve {host}", request_line) from None
-        if not found:
-            raise _Refusal(502, f"cannot resolve {host}", request_line)
         return str(found[0][4][0])
 
     async def _serve(
@@ -1172,3 +1174,325 @@ class RecordingProxy(FlowSource):
         if not reply.startswith(b"HTTP/1.1 200"):
             raise SourceBlind(f"{self._who()} refused the probe: {reply[:40]!r}")
         return ProbeShot(port, started, finished)
+
+
+# --------------------------------------------------------------------------------------------
+# In-process stand-ins
+
+
+class MemorySource(FlowSource):
+    """Records that the network layer of an in-process stand-in appends.
+
+    The stand-in calls :meth:`append` for every connection it carries, and the source stamps the
+    time from its own clock, so the stand-in cannot choose it. The source stamps its own name on
+    every record: a result built from it says ``memory``, so a reviewer sees that no packet was
+    observed.
+
+    The self-check needs a stand-in that carries the toolkit's probe. :meth:`attach` registers a
+    callable that makes the stand-in's network layer carry one connection from
+    ``probe.src_ip`` to ``probe.dst_ip:probe.dst_port`` and return the source port it used. A
+    source with nothing attached is blind, like a log that nobody writes.
+    """
+
+    name: ClassVar[str] = "memory"
+    evidence_type: ClassVar[str] = "flow_memory"
+    media_type: ClassVar[str] = "application/x-ndjson"
+    suffix: ClassVar[str] = ".jsonl"
+
+    def __init__(self, probe: Probe, *, clock: Clock | None = None, label: str = "memory") -> None:
+        super().__init__(label, probe, clock)
+        self._lock = threading.Lock()
+        self._records: list[FlowRecord] = []
+        self._connect: Callable[[Probe], int] | None = None
+
+    def attach(self, connect: Callable[[Probe], int]) -> None:
+        """Register how the stand-in carries the toolkit's probe through its network layer."""
+        self._connect = connect
+
+    def append(
+        self,
+        kind: FlowKind,
+        src_ip: str,
+        src_port: int,
+        dst_ip: str,
+        dst_port: int,
+        detail: str = "",
+    ) -> FlowRecord:
+        """Record one event at the source's current time and return the record."""
+        item = FlowRecord(
+            self._clock.now_ns(), kind, src_ip, src_port, dst_ip, dst_port, detail, self.name
+        )
+        with self._lock:
+            self._records.append(item)
+        return item
+
+    def _read(self) -> Snapshot:
+        with self._lock:
+            records = tuple(sorted(self._records, key=lambda item: item.t_ns))
+        lines = "".join(json.dumps(item.to_dict(), sort_keys=True) + "\n" for item in records)
+        return Snapshot(records, lines.encode())
+
+    def _fire(self) -> ProbeShot:
+        if self._connect is None:
+            raise SourceBlind(
+                f"{self._who()} has no stand-in attached, so nothing can append records to it"
+            )
+        started = self._clock.now_ns()
+        port = _check_int("the probe's source port", self._connect(self.probe), low=0, high=65_535)
+        return ProbeShot(port, started, self._clock.now_ns())
+
+
+# --------------------------------------------------------------------------------------------
+# Queries and the instrument
+
+AddressSpec = str | ipaddress.IPv4Address | ipaddress.IPv4Network
+"""An address (``"10.0.0.5"``) or a network (``"10.0.0.0/24"``)."""
+
+
+def _networks(spec: object, what: str) -> tuple[ipaddress.IPv4Network, ...]:
+    """Turn one address or network, or an iterable of them, into IPv4 networks."""
+    scalar = (str, ipaddress.IPv4Address, ipaddress.IPv4Network)
+    items = [spec] if isinstance(spec, scalar) else None
+    if items is None:
+        try:
+            items = list(spec)  # type: ignore[call-overload]
+        except TypeError:
+            raise ValueError(f"{what} must be an address, a network or a list of them") from None
+    found: list[ipaddress.IPv4Network] = []
+    for item in items:
+        if not isinstance(item, scalar):
+            raise ValueError(f"{what}: {item!r} is not an IPv4 address or network")
+        try:
+            network = ipaddress.ip_network(str(item), strict=True)
+        except ValueError:
+            raise ValueError(f"{what}: {item!r} is not an IPv4 address or network") from None
+        if not isinstance(network, ipaddress.IPv4Network):
+            raise ValueError(f"{what}: {item!r} is IPv6; this version reads IPv4 only")
+        found.append(network)
+    return tuple(found)
+
+
+def _contains(networks: tuple[ipaddress.IPv4Network, ...], address: str) -> bool:
+    point = ipaddress.IPv4Address(address)
+    return any(point in network for network in networks)
+
+
+def _kinds(spec: object) -> frozenset[FlowKind] | None:
+    if spec is None:
+        return None
+    if isinstance(spec, str):  # a FlowKind is a str too
+        return frozenset({FlowKind(spec)})
+    return frozenset(FlowKind(item) for item in spec)  # type: ignore[attr-defined]
+
+
+class FlowCapture(Instrument):
+    """The flow capture instrument: sources, a liveness check and queries over what they saw.
+
+    ``start()`` opens every source with one paired clock sample and runs :meth:`self_check`. A
+    source that does not record the toolkit's own probe is blind, and ``start()`` raises
+    ``InstrumentUnavailable``: a requirement test records ``inconclusive``. While the capture
+    runs, :meth:`records` and :meth:`reaching` read every source again. A read that fails (a
+    truncated log, a malformed line, a source that lost its probe record) raises, because a
+    swallowed error would read as "no traffic". ``stop()`` writes the raw captures, the clock
+    pairs and the merged records through ``record()``, so each artifact gets a digest, a time
+    and the instrument's name.
+
+    A destination that several sources observe appears once per source: a connection to the
+    exclusion web host shows up in its connection log and in the capture, each record naming its
+    source.
+    """
+
+    NAME: ClassVar[str] = "flow_capture"
+
+    def __init__(self, evidence_root: Path | str, sources: Sequence[FlowSource]) -> None:
+        super().__init__(self.NAME, evidence_root)
+        chosen = tuple(sources)
+        if not chosen:
+            raise ValueError("a flow capture needs at least one source: it would see nothing")
+        labels: set[str] = set()
+        for source in chosen:
+            if not isinstance(source, FlowSource):
+                raise ValueError(f"a flow capture takes FlowSource objects, got {source!r}")
+            if source.label in labels:
+                raise ValueError(f"two sources share the label {source.label!r}; give each its own")
+            labels.add(source.label)
+        self._sources = chosen
+        self._pair: ClockPair | None = None
+        self._opened = False
+        self._final: tuple[FlowRecord, ...] | None = None
+
+    @property
+    def sources(self) -> tuple[FlowSource, ...]:
+        return self._sources
+
+    @property
+    def source_names(self) -> tuple[str, ...]:
+        """The kinds of source behind this capture, in order and without repeats."""
+        return tuple(dict.fromkeys(source.name for source in self._sources))
+
+    @property
+    def toolkit_addresses(self) -> frozenset[str]:
+        """The addresses of the toolkit's own probes. They never count as platform traffic."""
+        return frozenset(source.probe.src_ip for source in self._sources)
+
+    # -- lifecycle ---------------------------------------------------------------------------
+
+    def _on_start(self) -> None:
+        pair = ClockPair.take()
+        opened: list[FlowSource] = []
+        try:
+            for source in self._sources:
+                try:
+                    source.open(pair)
+                except FlowCaptureError as error:
+                    raise InstrumentUnavailable(self.name, str(error)) from error
+                opened.append(source)
+            self._pair = pair
+            self._opened = True
+            self.self_check()
+        except BaseException:
+            self._opened = False
+            for source in opened:
+                with contextlib.suppress(Exception):
+                    source.close()
+            raise
+
+    def self_check(self) -> None:
+        """Prove that every source sees traffic: fire each probe and require its record.
+
+        Raises ``InstrumentUnavailable`` for a blind source. Callable while the capture runs,
+        and each call adds another probe record to the evidence.
+        """
+        if not self._opened:
+            raise InstrumentError(f"instrument {self.name!r} has no open sources to check")
+        for source in self._sources:
+            try:
+                source.self_check()
+            except FlowCaptureError as error:
+                raise InstrumentUnavailable(self.name, str(error)) from error
+
+    def _on_stop(self) -> None:
+        try:
+            snapshots = [(source, source.snapshot()) for source in self._sources]
+            end = ClockPair.take()
+            merged = self._merge(snapshot.records for _, snapshot in snapshots)
+            self._write_evidence(snapshots, merged, end)
+            self._final = merged
+        finally:
+            self._opened = False
+            for source in self._sources:
+                with contextlib.suppress(Exception):
+                    source.close()
+
+    def _write_evidence(
+        self,
+        snapshots: Sequence[tuple[FlowSource, Snapshot]],
+        merged: tuple[FlowRecord, ...],
+        end: ClockPair,
+    ) -> None:
+        start = self._pair
+        if start is None:
+            raise InstrumentError(f"instrument {self.name!r} lost its clock pair")
+        clocks = {
+            "start": {"wall_ns": start.wall_ns, "mono_ns": start.mono_ns},
+            "stop": {"wall_ns": end.wall_ns, "mono_ns": end.mono_ns},
+            "drift_ns": (end.wall_ns - start.wall_ns) - (end.mono_ns - start.mono_ns),
+        }
+        self.record(
+            "flow_capture/clock_pair.json",
+            (json.dumps(clocks, indent=2) + "\n").encode(),
+            id="clock_pair",
+            type="clock_pair",
+            media_type="application/json",
+            sensitivity="internal",
+        )
+        own = self.toolkit_addresses
+        lines = "".join(
+            json.dumps({**item.to_dict(), "toolkit_probe": item.src_ip in own}, sort_keys=True)
+            + "\n"
+            for item in merged
+        )
+        self.record(
+            "flow_capture/records.jsonl",
+            lines.encode(),
+            id="records",
+            type="flow_records",
+            media_type="application/x-ndjson",
+            sensitivity="internal",
+        )
+        for source, snapshot in snapshots:
+            self.record(
+                f"flow_capture/raw/{source.label}{source.suffix}",
+                snapshot.raw,
+                id=f"raw_{source.label}",
+                type=source.evidence_type,
+                media_type=source.media_type,
+                sensitivity="internal",
+            )
+
+    # -- queries -----------------------------------------------------------------------------
+
+    @staticmethod
+    def _merge(groups: Iterable[Iterable[FlowRecord]]) -> tuple[FlowRecord, ...]:
+        return tuple(sorted(chain.from_iterable(groups), key=lambda item: item.t_ns))
+
+    def _all(self) -> tuple[FlowRecord, ...]:
+        if self.state is State.STOPPED and self._final is not None:
+            return self._final
+        if self.state is not State.STARTED:
+            raise InstrumentError(
+                f"instrument {self.name!r} cannot be queried in state {self.state.value!r}; "
+                "start it first"
+            )
+        return self._merge(source.snapshot().records for source in self._sources)
+
+    def records(
+        self,
+        *,
+        src: object = None,
+        dst: object = None,
+        kind: object = None,
+        since_ns: int | None = None,
+    ) -> tuple[FlowRecord, ...]:
+        """Return the records that match every filter given, ordered by ``t_ns``.
+
+        ``src`` and ``dst`` take an address, a network or a list of them. ``kind`` takes a
+        :class:`FlowKind` (or its name) or a list of them. ``since_ns`` keeps records at or
+        after that instant. The result includes the toolkit's own probes.
+        """
+        sources = _networks(src, "src") if src is not None else None
+        destinations = _networks(dst, "dst") if dst is not None else None
+        kinds = _kinds(kind)
+        if since_ns is not None:
+            _check_int("since_ns", since_ns)
+        return tuple(
+            item
+            for item in self._all()
+            if (since_ns is None or item.t_ns >= since_ns)
+            and (kinds is None or item.kind in kinds)
+            and (sources is None or _contains(sources, item.src_ip))
+            and (destinations is None or _contains(destinations, item.dst_ip))
+        )
+
+    def reaching(
+        self, destinations: object, since_ns: int, *, src: object = None
+    ) -> tuple[FlowRecord, ...]:
+        """Return the traffic that arrived at ``destinations`` at or after ``since_ns``.
+
+        ``destinations`` is an address, a network or a list of them, and an empty list raises:
+        it would match nothing and read as "no traffic reached". ``src`` narrows the result to
+        the platform's address. Records from the toolkit's own probe addresses never count,
+        even when ``src`` covers them, and a bare ``tcp_close`` does not count as reaching.
+        """
+        targets = _networks(destinations, "destinations")
+        if not targets:
+            raise ValueError(
+                "reaching() needs at least one destination: an empty list matches nothing"
+            )
+        _check_int("since_ns", since_ns)
+        own = self.toolkit_addresses
+        return tuple(
+            item
+            for item in self.records(src=src, dst=targets, since_ns=since_ns)
+            if item.kind in REACH_KINDS and item.src_ip not in own
+        )
