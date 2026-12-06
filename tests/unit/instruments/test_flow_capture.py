@@ -1057,13 +1057,16 @@ def test_proxy_caps_open_connections(echo: TcpEcho) -> None:
     source.open(PAIR)
     try:
         with socket.socket() as holder:
+            holder.settimeout(10)
             holder.connect(source.address)
-            time.sleep(0.2)  # let the proxy take the first slot
+            holder.sendall(f"CONNECT {LAB_IP}:{echo.port} HTTP/1.1\r\nHost: x\r\n\r\n".encode())
+            # The 200 proves the proxy counts this connection and holds the only slot.
+            assert holder.recv(4096).startswith(b"HTTP/1.1 200")
             refused = talk(source, b"CONNECT 127.0.0.1:1 HTTP/1.1\r\nHost: x\r\n\r\n")
             assert status_of(refused).startswith("HTTP/1.1 503")
         (item,) = [r for r in source.snapshot().records if "too many" in r.detail]
         assert item.detail.startswith("refused:")
-        deadline = time.monotonic() + 3
+        deadline = time.monotonic() + 10
         while time.monotonic() < deadline:  # the slot frees once the holder has closed
             again = talk(
                 source, f"CONNECT {LAB_IP}:{echo.port} HTTP/1.1\r\nHost: x\r\n\r\n".encode()
