@@ -550,7 +550,7 @@ def test_up_starts_the_lab_and_runs_the_isolation_check(box: Sandbox) -> None:
 
 def test_up_passes_every_service_file_to_compose_in_order(box: Sandbox) -> None:
     services = box.env_dir / "services"
-    services.mkdir()
+    services.mkdir(exist_ok=True)
     for name in ("compose.dns.yaml", "compose.alias.yaml", "readme.md"):
         (services / name).write_text("services: {}\n", encoding="utf-8")
     done = box.run("up.sh", str(box.env_file))
