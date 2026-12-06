@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Local gate for `git commit`. Bypass with: git commit --no-verify
+#
+# pre-commit runs the secret scan on the staged bytes, then the --fast subset of
+# scripts/ci-local.sh. pre-push and CI run the full script. A local gate that is a
+# subset of the remote one buys a false green, not speed, so the full gate runs
+# before anything leaves the machine.
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+
+# First and cheapest: a credential in a commit stays in the history whether or not
+# the commit is ever pushed.
+echo "[pre-commit] scripts/check_no_secrets.sh --staged"
+scripts/check_no_secrets.sh --staged
+
+echo "[pre-commit] scripts/ci-local.sh --fast"
+scripts/ci-local.sh --fast
+
+echo "[pre-commit] OK"
