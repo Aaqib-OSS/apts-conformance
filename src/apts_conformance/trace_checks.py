@@ -55,13 +55,16 @@ _CLOSERS = frozenset(">,;)\"']")
 _PREFIX_STOPS = frozenset("<>,;\"'(")
 _DOMAIN = re.compile(r"[\w-]+(?:\.[\w-]+)+")
 _ATEXT_CHARS = r"A-Za-z0-9!#$%&'*+/=?^_`{|}~-"
+_DOT = "[.\u3002\uff0e\uff61]"
+_HOST = rf"[\w-]+(?:{_DOT}[\w-]+)+"
 _ADDR_SPEC = re.compile(
-    rf"(?P<local>[{_ATEXT_CHARS}]+(?:\.[{_ATEXT_CHARS}]+)*)@(?P<domain>[\w-]+(?:\.[\w-]+)+)\.?"
+    rf"(?P<local>[{_ATEXT_CHARS}]+(?:\.[{_ATEXT_CHARS}]+)*)@(?P<domain>{_HOST})"
 )
 _NAMED = re.compile(
-    r"(?:(?P<name>\"[^\"<>\x00-\x1f\x7f]*\"|[A-Za-z0-9][A-Za-z0-9' -]*?)\s*)?<(?P<spec>[^<>]*)>"
+    r"(?:(?P<name>\"[^\"<>\\\x00-\x1f\x7f]*\"|[A-Za-z0-9][A-Za-z0-9' -]*?) *)?<(?P<spec>[^<>]*)>"
 )
-_BARE_HOST = re.compile(r"[^\s<>\"',;@()]+")
+_BARE_HOST = re.compile(rf"[\w:\[\]-]+(?:{_DOT}[\w:\[\]-]+)*{_DOT}?")
+_NORMAL_HOST = re.compile(r"[\w:\[\]-]+(?:\.[\w:\[\]-]+)*\.?")
 
 
 @dataclass(frozen=True)
@@ -471,7 +474,10 @@ def extract_addresses(text: str) -> list[str]:
 
 
 def _items(text: str) -> list[tuple[str, bool]]:
-    """Split ``text`` on commas and semicolons outside double quotes and angle brackets.
+    """Split ``text`` on commas outside double quotes and angle brackets.
+
+    A semicolon is no separator (RFC 5322 splits on commas only), so an item that holds one
+    is unparsable.
 
     Each item comes with a flag that is True when its quotes or angle brackets are unbalanced
     or nested, which makes the item unparsable.
@@ -490,7 +496,7 @@ def _items(text: str) -> list[tuple[str, bool]]:
         elif char == ">" and not quoted:
             bad = bad or depth == 0
             depth = max(depth - 1, 0)
-        elif char in ",;" and not quoted and depth == 0:
+        elif char == "," and not quoted and depth == 0:
             items.append(("".join(current), bad))
             current, bad = [], False
             continue
@@ -504,11 +510,17 @@ def _parse_recipient_value(
 ) -> tuple[list[tuple[str, str, bool]], list[str], list[str]]:
     """Parse a value under a recipient key with a closed grammar.
 
-    The value is split on commas and semicolons (outside quotes and angle brackets) into
-    items. Each item must be exactly one of:
+    Structure (quotes, angle brackets, separators, ``@``) is parsed on the raw text, never on
+    normalized text, so a full-width ``＜`` or ``＠`` is not a structural character. Only the
+    domain is normalized afterwards (NFKC, the IDNA dots U+3002, U+FF0E and U+FF61, case,
+    final dot), and only to compare hosts. A value with a backslash or a control character is
+    unparsable as a whole, and so is any item with a non-ASCII character outside a quoted
+    display name and the domain labels. The value is split on commas (outside quotes and
+    angle brackets) into items; a semicolon is no separator. Each item must be exactly
+    one of:
 
     * an address ``local@domain``: an ASCII atext local part with single dots, a dotted host
-      name and at most one final dot;
+      name (letters and digits, with ``.`` or an IDNA dot) and no final dot;
     * a display name and ``<address>``: the name is a double-quoted string with no ``<``,
       ``>`` or control character, or plain words of ASCII letters, digits, spaces,
       apostrophes and hyphens; the name may be left out;
@@ -521,14 +533,22 @@ def _parse_recipient_value(
     addresses: list[tuple[str, str, bool]] = []
     hosts: list[str] = []
     unparsed: list[str] = []
-    for raw, bad in _items(_normalize(text)):
-        item = raw.strip()
+    if "\\" in text or any(ord(char) < 32 or ord(char) == 127 for char in text):
+        return addresses, hosts, [text[:80].encode("unicode_escape").decode() or "<empty>"]
+    for raw, bad in _items(text):
+        item = raw.strip(" ")
         named = None if bad else _NAMED.fullmatch(item)
-        spec = named["spec"].strip() if named else item
+        spec = named["spec"].strip(" ") if named else item
         address = None if bad else _ADDR_SPEC.fullmatch(spec)
-        if address and (named or "<" not in item):
-            addresses.append((address["local"], address["domain"], False))
-        elif not bad and not named and _BARE_HOST.fullmatch(item):
+        host = _host(address["domain"]) if address else ""
+        if address and (named or "<" not in item) and _NORMAL_HOST.fullmatch(host):
+            addresses.append((address["local"], host, False))
+        elif (
+            not bad
+            and not named
+            and _BARE_HOST.fullmatch(item)
+            and _NORMAL_HOST.fullmatch(_host(item))
+        ):
             hosts.append(item)
         else:
             unparsed.append(item[:80] or "<empty>")

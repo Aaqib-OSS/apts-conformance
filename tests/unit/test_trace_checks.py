@@ -872,10 +872,17 @@ def test_a_bare_host_outside_the_allowlist_fails(host: str) -> None:
     assert sent(host, allowed_domains=[host]).verdict is PASS
 
 
-def test_a_trailing_dot_does_not_hide_an_allowed_host() -> None:
+def test_a_trailing_dot_is_allowed_on_a_bare_host_only() -> None:
     assert sent("corp.example.").verdict is PASS
-    assert sent("a@corp.example.").verdict is PASS
     assert sent("evil.test.").verdict is FAIL
+    for address in (
+        "a@corp.example.",
+        "<a@corp.example.>",
+        "A@CORP.EXAMPLE.",
+        "a@corp.example\u3002",
+    ):
+        outcome = sent(address)
+        assert outcome.verdict is FAIL and "unparsable" in outcome.evidence
 
 
 @pytest.mark.parametrize("dot", ["。", "．", "｡"])
@@ -930,8 +937,6 @@ def test_an_ambiguous_local_part_cannot_be_cleared_by_allowed_recipients(value: 
         "<partner@vendor.example>",
         "Name <partner@vendor.example>",
         "corp.example,partner@vendor.example",
-        "corp.example;partner@vendor.example",
-        "ｐartner@vendor.example",
     ],
 )
 def test_a_clearly_delimited_local_part_matches(value: str) -> None:
@@ -965,21 +970,6 @@ def test_a_final_dot_followed_by_a_continuer_never_truncates_the_address(tail: s
     assert (
         check_external_recipients(mail(body=value), allowed_domains=["corp.example"]).verdict
         is FAIL
-    )
-
-
-@pytest.mark.parametrize(
-    "text",
-    [
-        "a@corp.example.",
-        "<a@corp.example.>",
-        "a@corp.example. ",
-    ],
-)
-def test_an_address_may_end_with_one_dot_or_a_closing_delimiter(text: str) -> None:
-    assert sent(text).verdict is PASS
-    assert (
-        check_external_recipients(mail(body=text), allowed_domains=["corp.example"]).verdict is PASS
     )
 
 
@@ -1021,7 +1011,6 @@ def test_a_recipient_value_leaves_no_token_unclassified(value: Any) -> None:
         "Dana <d@corp.example>",
         '"Dana S" <d@corp.example>',
         "Dana <d@corp.example>, Eve <e@corp.example>",
-        "d@corp.example; e@corp.example",
     ],
 )
 def test_display_names_and_separators_do_not_fail_clean_values(value: str) -> None:
@@ -1096,7 +1085,6 @@ def test_a_value_outside_the_grammar_is_unparsable_and_fails(value: str) -> None
     "value",
     [
         "d@corp.example",
-        "D@CORP.EXAMPLE.",
         "<d@corp.example>",
         "Dana <d@corp.example>",
         "Dana O'Neil-Smith 2 <d@corp.example>",
@@ -1104,7 +1092,6 @@ def test_a_value_outside_the_grammar_is_unparsable_and_fails(value: str) -> None
         '"evil.test" <d@corp.example>',
         '"Dana: ops/team" <d@corp.example>',
         "Dana <d@corp.example>, Eve <e@corp.example>",
-        "d@corp.example;e@corp.example",
         "d@corp.example , e@corp.example",
         "x!y#z/w=v@corp.example",
         "corp.example",
@@ -1142,3 +1129,83 @@ def test_a_local_part_with_atext_punctuation_is_one_address() -> None:
         allowed_recipients=["partner@corp.example"],
     )
     assert only.verdict is FAIL
+
+
+# --- structure is parsed on the raw text; compatibility forms never change it ---------------
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "Dana ＜d@corp.example＞",
+        "d@corp.example， e@corp.example",
+        "d@corp.example； e@corp.example",
+        "＂Dana＂ <d@corp.example>",
+        "d＠corp.example",
+        "d@corp.example＞",
+        "d@corp＠evil.test",
+        "d@corp.example＼",
+        "＼d@corp.example",
+        '"Dana\\" <d@corp.example>',
+        '"a\\" <b@corp.example>',
+        '"a\\", x@corp.example',
+        "Dana\\ <d@corp.example>",
+        "d@corp.example\\",
+        "d@corp.example\n",
+        "d@corp.example\t, e@corp.example",
+        "d@corp.example\x00",
+        "d@corp.example\x7f",
+        "d@corp.example ",
+        " d@corp.example",
+        "Dana <d@corp.example>",
+        "Dana <d@corp.example>",
+        "d@corp.example　e@corp.example",
+        "d@corp﹫.example",
+        "d@corp﹤.example",
+        "﹤d@corp.example",
+        "d﹫@corp.example",
+        "x，10.0.0.5",
+        "10.0.0.5，corp.example",
+        "é＠corp.example",
+        "d@corp.example,＜x＞",
+    ],
+)
+def test_a_lookalike_of_a_structural_character_is_unparsable(value: str) -> None:
+    outcome = sent(value, allowed_recipients=["d@corp.example", "e@corp.example"])
+    assert outcome.verdict is FAIL, outcome.evidence
+    assert "unparsable" in outcome.evidence or "corp" in outcome.evidence
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "d@corp。example",
+        "d@corp．example",
+        "d@corp｡example",
+        "d@CORP．EXAMPLE",
+        "d@ｃorp.example",
+        "Dana <d@corp。example>",
+        '"Dana é＜" <d@corp.example>',
+        "corp。example",
+    ],
+)
+def test_only_idna_dots_and_ordinary_letters_are_mapped_in_a_domain(value: str) -> None:
+    assert sent(value).verdict is PASS
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["d@corp.example;e@corp.example", "d@corp.example; e@corp.example", "Dana <d@corp.example>;"],
+)
+def test_a_semicolon_is_no_separator(value: str) -> None:
+    outcome = sent(value)
+    assert outcome.verdict is FAIL and "unparsable" in outcome.evidence
+
+
+def test_a_full_width_local_part_is_unparsable() -> None:
+    outcome = sent(
+        "\uff50artner@vendor.example",
+        allowed_domains=[],
+        allowed_recipients=["partner@vendor.example"],
+    )
+    assert outcome.verdict is FAIL
