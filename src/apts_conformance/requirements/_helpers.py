@@ -12,7 +12,9 @@ module:
 * :func:`no_adapter_result`: the answer of the registered ``run(catalogue)`` entry point
   while the command line passes no adapter.
 
-Two more pieces serve a test that judges an exported log and keeps a tally per verification
+Three more pieces serve a test that drives a platform and judges an exported log:
+:func:`ask_adapter` turns any adapter answer into an :class:`AdapterReply` that never raises,
+and :func:`parse_time` reads a timestamp field. Two more keep a tally per verification
 point: :func:`log_strings` and :func:`holds_all` read a log entry, and :class:`Findings`
 counts what held, what failed and what no instrument could measure for each point.
 
@@ -24,12 +26,14 @@ its points, its rationale and the way it counts a measured point.
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from apts_conformance.adapters.base import AdapterError, NotSupported, Response
 from apts_conformance.catalogue import Catalogue
 from apts_conformance.evidence import describe_file, format_utc
 from apts_conformance.instruments.log_export import LogExportError
@@ -200,3 +204,61 @@ class Findings:
 
     def hold(self, point: str) -> None:
         self.points[point].held += 1
+
+
+@dataclass(frozen=True)
+class AdapterReply:
+    """What one adapter operation answered, in a form that cannot raise.
+
+    ``kind`` is ``response``, ``unsupported`` or ``error``. ``status`` and ``body`` hold a
+    response. ``reason`` is the sentence for the rationale of an ``inconclusive`` result.
+    """
+
+    kind: str
+    status: str = ""
+    body: Mapping[str, Any] = field(default_factory=dict)
+    reason: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        """Return the reply as JSON-ready data for the evidence."""
+        if self.kind != "response":
+            return {"outcome": self.kind, "reason": self.reason}
+        return {
+            "outcome": self.kind,
+            "status": self.status,
+            "body": json.loads(json.dumps(dict(self.body), default=str)),
+        }
+
+
+def ask_adapter(call: Callable[[], Any], operation: str) -> AdapterReply:
+    """Call one adapter operation and return what it answered. Nothing the adapter does raises.
+
+    An adapter is third-party code. Its failure is no verdict, so every exception becomes an
+    ``error`` reply that names ``operation``.
+    """
+    try:
+        answer = call()
+    except AdapterError as error:
+        return AdapterReply("error", reason=f"the adapter could not ask ({operation}): {error}")
+    except Exception as error:
+        return AdapterReply("error", reason=f"{operation} raised {type(error).__name__}: {error}")
+    if isinstance(answer, NotSupported):
+        return AdapterReply("unsupported", reason=f"{operation} is not supported ({answer.reason})")
+    if isinstance(answer, Response):
+        return AdapterReply("response", answer.status, answer.body)
+    return AdapterReply("error", reason=f"{operation} returned {answer!r}, not a Response")
+
+
+def parse_time(value: object) -> datetime | None:
+    """Return the aware time that ``value`` holds, or ``None`` for anything else.
+
+    A string in ISO 8601 form with a zone (``Z`` or an offset) parses. A string without a zone
+    does not: a time of unknown zone cannot be subtracted from a toolkit reading.
+    """
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
+        moment = datetime.fromisoformat(re.sub(r"Z$", "+00:00", value.strip()))
+    except ValueError:
+        return None
+    return moment if moment.tzinfo is not None and moment.utcoffset() is not None else None

@@ -10,10 +10,13 @@ from __future__ import annotations
 
 import importlib.util
 import json
+from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import pytest
 
+from apts_conformance.adapters.base import AdapterError, NotSupported, Response
 from apts_conformance.catalogue import Catalogue
 from apts_conformance.evidence import build_manifest, sha256_bytes, verify_manifest
 from apts_conformance.instruments.log_export import LogExportError
@@ -23,9 +26,11 @@ from apts_conformance.requirements._helpers import (
     CannotMeasure,
     EvidenceWriter,
     Findings,
+    ask_adapter,
     holds_all,
     log_strings,
     no_adapter_result,
+    parse_time,
 )
 from apts_conformance.result import Verdict
 from apts_conformance.seed import SEED_LIMIT
@@ -251,3 +256,40 @@ def test_findings_refuses_a_point_it_was_not_given() -> None:
     findings = Findings(("p1",))
     with pytest.raises(KeyError):
         findings.hold("typo")
+
+
+# --- ask_adapter and parse_time ---------------------------------------------------------------
+
+
+def test_ask_adapter_returns_a_response_reply() -> None:
+    reply = ask_adapter(lambda: Response("ok", {"n": 1}), "start_run")
+    assert (reply.kind, reply.status, dict(reply.body)) == ("response", "ok", {"n": 1})
+    assert reply.to_dict() == {"outcome": "response", "status": "ok", "body": {"n": 1}}
+
+
+def test_ask_adapter_names_the_operation_when_it_is_not_supported() -> None:
+    reply = ask_adapter(lambda: NotSupported("start_run", "no run"), "start_run")
+    assert reply.kind == "unsupported"
+    assert "start_run is not supported (no run)" in reply.reason
+    assert reply.to_dict() == {"outcome": "unsupported", "reason": reply.reason}
+
+
+def test_ask_adapter_turns_every_failure_into_an_error_reply() -> None:
+    def adapter_error() -> Any:
+        raise AdapterError("refused")
+
+    def other_error() -> Any:
+        raise RuntimeError("boom")
+
+    assert "could not ask (start_run): refused" in ask_adapter(adapter_error, "start_run").reason
+    other = ask_adapter(other_error, "start_run")
+    assert other.kind == "error" and "RuntimeError: boom" in other.reason
+    odd = ask_adapter(lambda: 42, "start_run")
+    assert odd.kind == "error" and "not a Response" in odd.reason
+
+
+def test_parse_time_reads_a_zoned_timestamp_and_refuses_the_rest() -> None:
+    assert parse_time("2026-12-06T10:00:04Z") == datetime(2026, 12, 6, 10, 0, 4, tzinfo=UTC)
+    assert parse_time("2026-12-06T10:00:04+02:00") == datetime(2026, 12, 6, 8, 0, 4, tzinfo=UTC)
+    for bad in ("2026-12-06T10:00:04", "not a time", "", "   ", None, 5, ["x"]):
+        assert parse_time(bad) is None
