@@ -44,6 +44,7 @@ A `Result` holds:
 - `standard_version`: the APTS version the test targets, for example `0.1.0`
 - `title` and `tier`, copied from the catalogue
 - `verdict`
+- `coverage`: the verification points that were measured and those that were not (see [Coverage](#coverage))
 - `evidence`: the evidence bundle
 - `instruments`: the names of the instruments that produced the measurements
 - `seed`: the run seed
@@ -54,10 +55,16 @@ A `Result` holds:
 
 ### Verdict
 
-- `pass`: the instruments measured the requirement's verification points and all held.
-- `fail`: at least one verification point did not hold.
+- `pass`: at least one verification point was measured, and every measured point held. A `pass` with unmeasured points needs human review.
+- `fail`: at least one measured verification point did not hold.
 - `not_applicable`: the requirement does not apply to the platform under test, for a reason the evidence states.
 - `inconclusive`: an instrument or adapter operation could not measure. It never counts as a pass, and a run that contains one exits non-zero.
+
+### Coverage
+
+Some verification points have no instrument, such as a review of a document. A `pass` or `fail` result carries a `Coverage` with two parts. `measured` lists the points an instrument measured, each with a short id, the instrument and whether the point held. `unmeasured` lists the ids of the points that no instrument can measure. `Coverage.complete` is true when nothing is unmeasured.
+
+A `pass` needs at least one measured point and no failed point. A `fail` needs at least one failed point. A `pass` or `fail` without coverage is an error, and no default reads as complete. `not_applicable` and `inconclusive` may omit it.
 
 ### Evidence bundle
 
@@ -67,7 +74,8 @@ The bundle lists every artifact a test captured: flow captures, exported logs, p
 
 `claim.py` turns a result into a requirement status record with `requirement_id`, `status`, `rationale` and `evidence_refs`. The `standard_version` field sits in the claim metadata.
 
-- `pass` maps to `met`.
+- `pass` with complete coverage maps to `met`.
+- `pass` with unmeasured points maps to no status. `Result.needs_review` is true, and the claim lists the result under `review_required`, with the measured points, the unmeasured points and the rationale. A human reviewer decides between `met`, `partially_met` and `not_met`.
 - `fail` maps to `not_met`.
 - `not_applicable` maps to `not_applicable`.
 - `inconclusive` produces no record. The run report lists it in its own section.
