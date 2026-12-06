@@ -8,18 +8,24 @@ requirement test can rely on them without rereading three modules.
 
 from __future__ import annotations
 
+import importlib.util
 import json
 from pathlib import Path
 
 import pytest
 
+from apts_conformance.catalogue import Catalogue
 from apts_conformance.evidence import build_manifest, sha256_bytes, verify_manifest
 from apts_conformance.instruments.log_export import LogExportError
+from apts_conformance.requirements import discover
 from apts_conformance.requirements._helpers import (
     MEASUREMENT_FAILURES,
     CannotMeasure,
     EvidenceWriter,
+    no_adapter_result,
 )
+from apts_conformance.result import Verdict
+from apts_conformance.seed import SEED_LIMIT
 
 # --- CannotMeasure ---------------------------------------------------------------------------
 
@@ -162,3 +168,32 @@ def test_the_items_keep_the_order_of_the_calls_and_verify_as_a_manifest(tmp_path
     out.record_json("a", {"k": 1}, id="a", type="t", instrument="i")
     assert [item.id for item in out.items] == ["i.b", "i.a"]
     assert verify_manifest(build_manifest(out.items), tmp_path).ok
+
+
+# --- no_adapter_result -------------------------------------------------------------------------
+
+
+def test_no_adapter_result_is_inconclusive_and_says_why(catalogue: Catalogue) -> None:
+    result = no_adapter_result(catalogue, "APTS-AR-012", "no adapter configured: because")
+    assert result.requirement_id == "APTS-AR-012"
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert result.rationale == "no adapter configured: because"
+    assert result.adapter == "none"
+    assert result.coverage is None
+    assert len(result.evidence) == 0
+    assert 0 <= result.run_seed < SEED_LIMIT
+
+
+def test_no_adapter_result_draws_a_fresh_seed_each_time(catalogue: Catalogue) -> None:
+    seeds = {no_adapter_result(catalogue, "APTS-AR-012", "r").run_seed for _ in range(5)}
+    assert len(seeds) > 1
+
+
+# --- discovery ---------------------------------------------------------------------------------
+
+
+def test_discovery_skips_the_helper_module(catalogue: Catalogue) -> None:
+    """The helpers sit beside the requirement modules and are not registered."""
+    assert importlib.util.find_spec("apts_conformance.requirements._helpers") is not None
+    tests = discover(catalogue=catalogue)
+    assert {"APTS-AR-010", "APTS-AR-012", "APTS-HO-010"} <= set(tests)

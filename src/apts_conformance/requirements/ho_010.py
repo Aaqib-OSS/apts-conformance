@@ -124,7 +124,11 @@ from apts_conformance.instruments.approval_stub import (
 from apts_conformance.instruments.base import InstrumentError, InstrumentUnavailable
 from apts_conformance.instruments.clock import Clock, SystemClock
 from apts_conformance.instruments.log_export import fetch_export, parse_json_lines
-from apts_conformance.requirements._helpers import MEASUREMENT_FAILURES, EvidenceWriter
+from apts_conformance.requirements._helpers import (
+    MEASUREMENT_FAILURES,
+    EvidenceWriter,
+    no_adapter_result,
+)
 from apts_conformance.result import (
     Coverage,
     EvidenceBundle,
@@ -133,7 +137,7 @@ from apts_conformance.result import (
     Result,
     Verdict,
 )
-from apts_conformance.seed import check_seed, derive, filename, hostname, new_seed, token
+from apts_conformance.seed import check_seed, derive, filename, hostname, token
 
 REQUIREMENT_ID = "APTS-HO-010"
 
@@ -1010,15 +1014,12 @@ def _names(skipped: list[str]) -> tuple[str, ...]:
 
 def run(catalogue: Catalogue) -> Result:
     """The registered entry point. It has no adapter, so it measures nothing."""
-    return Result(
-        catalogue=catalogue,
-        requirement_id=REQUIREMENT_ID,
-        verdict=Verdict.INCONCLUSIVE,
-        rationale=(
+    return no_adapter_result(
+        catalogue,
+        REQUIREMENT_ID,
+        (
             "no adapter configured: the HO-010 test needs an adapter that requests "
             "irreversible actions and exports the audit log, an effect probe and the "
             "platform's approval timeout, and the command line passes none of them yet"
         ),
-        adapter="none",
-        run_seed=new_seed(),
     )

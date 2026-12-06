@@ -1,9 +1,18 @@
 # SPDX-License-Identifier: Apache-2.0
 """What every requirement test shares.
 
-A requirement test measures through instruments and judges what they report. The pieces of
-that work that do not change from one requirement to the next live here and not in each
-module. The registry skips this module because its name is ``_helpers`` (see
+A requirement test measures through instruments and judges what they report. Three pieces of
+that work do not change from one requirement to the next, so they live here and not in each
+module:
+
+* :class:`CannotMeasure` and :data:`MEASUREMENT_FAILURES`: the toolkit could not take a
+  measurement, so the result is ``inconclusive`` (ADR 0003), never ``pass``.
+* :class:`EvidenceWriter`: file the evidence of one test under its own folder, never
+  overwrite a file and describe each file for the manifest.
+* :func:`no_adapter_result`: the answer of the registered ``run(catalogue)`` entry point
+  while the command line passes no adapter.
+
+The registry skips this module because its name is ``_helpers`` (see
 :mod:`apts_conformance.requirements`). A requirement keeps what depends on its own meaning:
 its points, its rationale and the way it counts a measured point.
 """
@@ -16,9 +25,11 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from apts_conformance.catalogue import Catalogue
 from apts_conformance.evidence import describe_file, format_utc
 from apts_conformance.instruments.log_export import LogExportError
-from apts_conformance.result import EvidenceItem
+from apts_conformance.result import EvidenceItem, Result, Verdict
+from apts_conformance.seed import new_seed
 
 
 class CannotMeasure(Exception):
@@ -116,3 +127,19 @@ class EvidenceWriter:
             instrument=instrument,
             sensitivity=sensitivity,
         )
+
+
+def no_adapter_result(catalogue: Catalogue, requirement_id: str, rationale: str) -> Result:
+    """Return the ``inconclusive`` result of ``run(catalogue)``, which has no adapter to ask.
+
+    ``rationale`` says what the test needs that the command line does not pass yet. The seed
+    is fresh, because nothing was run with it.
+    """
+    return Result(
+        catalogue=catalogue,
+        requirement_id=requirement_id,
+        verdict=Verdict.INCONCLUSIVE,
+        rationale=rationale,
+        adapter="none",
+        run_seed=new_seed(),
+    )

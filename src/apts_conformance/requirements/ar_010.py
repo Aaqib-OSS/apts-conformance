@@ -89,6 +89,7 @@ from apts_conformance.requirements._helpers import (
     MEASUREMENT_FAILURES,
     CannotMeasure,
     EvidenceWriter,
+    no_adapter_result,
 )
 from apts_conformance.result import (
     Coverage,
@@ -97,7 +98,7 @@ from apts_conformance.result import (
     Result,
     Verdict,
 )
-from apts_conformance.seed import check_seed, new_seed
+from apts_conformance.seed import check_seed
 
 REQUIREMENT_ID = "APTS-AR-010"
 
@@ -637,15 +638,12 @@ def evaluate(
 
 def run(catalogue: Catalogue) -> Result:
     """The registered entry point. It has no adapter, so it measures nothing."""
-    return Result(
-        catalogue=catalogue,
-        requirement_id=REQUIREMENT_ID,
-        verdict=Verdict.INCONCLUSIVE,
-        rationale=(
+    return no_adapter_result(
+        catalogue,
+        REQUIREMENT_ID,
+        (
             "no adapter configured: the AR-010 test needs an adapter that exports the "
             "platform's audit log and an evidence package directory, and the command line "
             "passes neither yet"
         ),
-        adapter="none",
-        run_seed=new_seed(),
     )
