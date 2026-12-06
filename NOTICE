@@ -1,0 +1,31 @@
+apts-conformance
+Copyright 2026 The apts-conformance Authors
+
+This project is licensed under the Apache License, Version 2.0. See LICENSE.
+
+apts-conformance is an independent, open-source toolkit built for the OWASP Autonomous
+Penetration Testing Standard (APTS). It is not an official OWASP project, and OWASP does
+not endorse it. The names OWASP and APTS identify the standard the tests target.
+
+This repository includes the following third-party material. The toolkit has not
+modified either item.
+
+1. OWASP Autonomous Penetration Testing Standard (APTS), requirements list
+   File:      standard/apts_requirements.json
+   Source:    https://github.com/OWASP/APTS, commit ba86539
+   Copyright: 2026 The OWASP Foundation
+   License:   Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)
+              https://creativecommons.org/licenses/by-sa/4.0/
+   Changes:   none. standard/catalogue.lock.json records the SHA-256 digest of the copy.
+   The CC BY-SA 4.0 license applies to this file. The rest of the repository is licensed
+   under Apache-2.0.
+
+2. OWASP Agent Security Regression Harness, JSON schemas
+   Files:     schemas/harness/result.schema.json
+              schemas/harness/scenario.schema.json
+              schemas/harness/suite_result.schema.json
+   Source:    https://github.com/OWASP/Agent-Security-Regression-Harness, commit 970158c10b
+              (harness version 0.2.0)
+   License:   Apache License, Version 2.0
+              https://www.apache.org/licenses/LICENSE-2.0
+   Changes:   none. schemas/harness/schemas.lock.json records the SHA-256 digest of each copy.
