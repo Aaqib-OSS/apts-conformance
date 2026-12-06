@@ -20,8 +20,10 @@ Claim Schema.
 from __future__ import annotations
 
 import hashlib
+import importlib.metadata
 import json
 import re
+import sysconfig
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -36,6 +38,9 @@ VALID_TIERS = (1, 2, 3)
 LOCK_RELATIVE_PATH = Path("standard") / "catalogue.lock.json"
 """Location of the lock file, relative to the repository root."""
 
+_INSTALLED_FOLDER = ("share", "apts-conformance")
+"""Folder under the installation prefix that holds ``standard/`` in an installed wheel."""
+
 _SHA256_PATTERN = re.compile(r"[0-9a-f]{64}")
 _REQUIREMENT_KEYS = frozenset({"id", "domain", "tier", "classification", "title"})
 
@@ -49,8 +54,33 @@ class UnknownRequirement(LookupError):
 
 
 def default_root() -> Path:
-    """Return the repository root that holds ``standard/`` when the toolkit runs from a checkout."""
-    return Path(__file__).resolve().parents[2]
+    """Return the directory that holds ``standard/``.
+
+    A checkout wins: when ``pyproject.toml`` and the lock file sit two levels above this
+    module, that directory is the root, so a developer never reads a stale installed copy.
+    Otherwise the root is the ``share/apts-conformance`` folder the wheel installs its data
+    files into, which the package metadata locates wherever the installer put it. When
+    neither holds the data, the result is the folder where an installation puts it, so the
+    error names where the data should be.
+    """
+    checkout = Path(__file__).resolve().parents[2]
+    if (checkout / "pyproject.toml").is_file() and (checkout / LOCK_RELATIVE_PATH).is_file():
+        return checkout
+    return _installed_root() or Path(sysconfig.get_path("data")).joinpath(*_INSTALLED_FOLDER)
+
+
+def _installed_root() -> Path | None:
+    """Return the data folder the installed wheel recorded, or None when it recorded none."""
+    try:
+        distribution = importlib.metadata.distribution("apts-conformance")
+    except importlib.metadata.PackageNotFoundError:
+        return None
+    lock_parts = (*_INSTALLED_FOLDER, *LOCK_RELATIVE_PATH.parts)
+    for entry in distribution.files or ():
+        if tuple(entry.parts[-len(lock_parts) :]) == lock_parts:
+            lock = Path(str(distribution.locate_file(entry))).resolve()
+            return lock.parents[len(LOCK_RELATIVE_PATH.parts) - 1]
+    return None
 
 
 def _text(value: object) -> bool:

@@ -12,13 +12,19 @@ license = { text = "Apache-2.0" }
 dependencies = ["PyYAML>=6.0"]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "pytest-cov>=5", "ruff>=0.6", "mypy>=1.10", "jsonschema>=4.20", "types-PyYAML"]
+dev = ["pytest>=8", "pytest-cov>=5", "ruff>=0.6", "mypy>=1.10", "jsonschema>=4.20", "types-PyYAML", "setuptools>=70.1"]
 
 [project.scripts]
 apts-conformance = "apts_conformance.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+# The pinned catalogue and schemas install under <prefix>/share/apts-conformance/, where
+# apts_conformance.catalogue.default_root() finds them through the package metadata.
+[tool.setuptools.data-files]
+"share/apts-conformance/standard" = ["standard/*.json"]
+"share/apts-conformance/schemas/harness" = ["schemas/harness/*.json"]
 
 [tool.ruff]
 line-length = 100
@@ -35,4 +41,4 @@ files = ["src"]
 [tool.pytest.ini_options]
 testpaths = ["tests/unit"]
 pythonpath = ["src"]
-addopts = "-ra --strict-markers"
+addopts = "-ra --strict-markers --import-mode=importlib"

@@ -1,0 +1,3 @@
+none
+
+pytest runs with `--import-mode=importlib`, so test files in different folders may share a base name. The `dev` extra adds `setuptools>=70.1` for the offline wheel build in `tests/unit/test_packaging.py`. Part of #8.
