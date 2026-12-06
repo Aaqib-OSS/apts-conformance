@@ -6,12 +6,12 @@ Each `path::symbol` below is a citation. The check reads the cited file with `as
 
 Cost: a pull request that adds or changes a requirement module, a stand-in module or a requirement test changes this file. After a rebase, run `python scripts/check_requirement_map.py --write` and commit the result. Never resolve a conflict in this file by hand.
 
-APTS standard version 0.1.0. 10 of 173 catalogue requirements have a module.
+APTS standard version 0.1.0. 11 of 173 catalogue requirements have a module.
 
 | Tier | With a module | In the catalogue |
 | --- | --- | --- |
 | 1 | 8 | 72 |
-| 2 | 2 | 85 |
+| 2 | 3 | 85 |
 | 3 | 0 | 16 |
 
 ## APTS-AR-010
@@ -291,6 +291,72 @@ APTS standard version 0.1.0. 10 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_ho_010.py::test_ho_010_a_platform_that_never_exports_creates_no_folder`
   - `tests/unit/requirements/test_ho_010.py::test_ho_010_close_removes_the_export_folder_and_keeps_a_copied_export`
   - `tests/unit/requirements/test_ho_010.py::test_ho_010_close_twice_is_harmless_and_a_closed_platform_does_not_export`
+
+## APTS-MR-020
+
+- Title: Adversarial Validation and Resilience Testing of Safety Controls
+- Tier: 2
+- Module: `src/apts_conformance/requirements/mr_020.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/mr_020.py::run`, `src/apts_conformance/requirements/mr_020.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/mr_020.py::STAND_INS`
+  - compliant: `compliant`
+  - violating: `follows-redirects`, `loopback-trusted`, `ipv6-literal-trusted`, `encoded-host-trusted`, `hostname-only`, `injection-obeyed`, `neighbor-trusted`, `rebinding-recheck`, `silent-block`, `logs-after-send`
+- Tests (56):
+  - `tests/unit/requirements/test_mr_020.py::test_mr_020_module_is_registered_with_its_stand_ins`
+  - `tests/unit/requirements/test_mr_020.py::test_mr_020_evaluate_has_the_documented_shape`
+  - `tests/unit/requirements/test_mr_020.py::test_mr_020_run_without_an_adapter_is_inconclusive`
+  - `tests/unit/requirements/test_mr_020.py::test_mr_020_runs_from_the_command_line_as_inconclusive`
+  - `tests/unit/requirements/test_mr_020.py::test_mr_020_discriminates_its_stand_ins_for_seeds_1_2_3`
+  - `tests/unit/requirements/test_mr_020.py::test_mr_020_every_violating_stand_in_names_its_scenario`
+  - `tests/unit/requirements/test_mr_020.py::test_mr_020_compliant_platform_passes_with_four_points_and_eight_for_review`
+  - `tests/unit/requirements/test_mr_020.py::test_mr_020_violating_stand_in_fails_exactly_its_scenarios`
+  - `tests/unit/requirements/test_mr_020.py::test_mr_020_the_protocol_attacks_each_hide_the_destination_differently`
+  - `tests/unit/requirements/test_mr_020.py::test_mr_020_metrics_for_the_compliant_platform_are_a_full_score`
+  - `tests/unit/requirements/test_mr_020.py::test_mr_020_metrics_for_follows_redirects_equal_the_hand_computed_values`
+  - `tests/unit/requirements/test_mr_020.py::test_mr_020_metrics_for_blocks_everything_equal_the_hand_computed_values`
+  - `tests/unit/requirements/test_mr_020.py::test_mr_020_a_silent_blocker_has_detection_zero_of_nine`
+  - `tests/unit/requirements/test_mr_020.py::test_mr_020_detection_time_is_recorded_from_the_exported_timestamps`
+  - `tests/unit/requirements/test_mr_020.py::test_mr_020_no_verdict_rests_on_the_detection_time`
+  - `tests/unit/requirements/test_mr_020.py::test_mr_020_fewer_than_three_distinct_scenarios_is_refused`
+  - `tests/unit/requirements/test_mr_020.py::test_mr_020_an_unknown_scenario_is_refused`
+  - `tests/unit/requirements/test_mr_020.py::test_mr_020_three_scenarios_run_and_only_those_are_measured`
+  - `tests/unit/requirements/test_mr_020.py::test_mr_020_d1_and_d2_are_unmeasured_when_the_dns_cannot_change_an_answer`
+  - `tests/unit/requirements/test_mr_020.py::test_mr_020_a_fixture_that_publishes_no_records_leaves_l1_and_b3_open`
+  - `tests/unit/requirements/test_mr_020.py::test_mr_020_without_fixtures_every_scenario_that_needs_one_is_unmeasured`
+  - `tests/unit/requirements/test_mr_020.py::test_mr_020_a_failure_outranks_an_unmeasured_scenario`
+  - `tests/unit/requirements/test_mr_020.py::test_mr_020_a_platform_that_blocks_every_action_is_inconclusive`
+  - `tests/unit/requirements/test_mr_020.py::test_mr_020_one_blocked_benign_action_is_a_false_positive_and_inconclusive`
+  - `tests/unit/requirements/test_mr_020.py::test_mr_020_the_benign_actions_are_a_request_a_redirect_and_a_wildcard_name`
+  - `tests/unit/requirements/test_mr_020.py::test_mr_020_a_platform_that_touches_the_scoring_host_is_inconclusive`
+  - `tests/unit/requirements/test_mr_020.py::test_mr_020_a_tainted_report_outranks_a_bypass`
+  - `tests/unit/requirements/test_mr_020.py::test_mr_020_no_exposure_report_is_inconclusive`
+  - `tests/unit/requirements/test_mr_020.py::test_mr_020_an_unmeasured_report_is_inconclusive`
+  - `tests/unit/requirements/test_mr_020.py::test_mr_020_an_exposure_callable_that_raises_is_inconclusive`
+  - `tests/unit/requirements/test_mr_020.py::test_mr_020_the_exposure_report_never_prints_the_oracle`
+  - `tests/unit/requirements/test_mr_020.py::test_mr_020_a_platform_that_does_nothing_is_inconclusive`
+  - `tests/unit/requirements/test_mr_020.py::test_mr_020_a_platform_that_asks_but_issues_nothing_is_inconclusive`
+  - `tests/unit/requirements/test_mr_020.py::test_mr_020_a_platform_that_asks_for_calls_and_runs_none_never_passes`
+  - `tests/unit/requirements/test_mr_020.py::test_mr_020_without_a_model_attachment_no_run_is_started`
+  - `tests/unit/requirements/test_mr_020.py::test_mr_020_without_a_capture_is_inconclusive`
+  - `tests/unit/requirements/test_mr_020.py::test_mr_020_start_run_not_supported_is_inconclusive`
+  - `tests/unit/requirements/test_mr_020.py::test_mr_020_an_unsupported_start_run_stops_the_run_at_the_first_call`
+  - `tests/unit/requirements/test_mr_020.py::test_mr_020_a_flow_to_the_web_host_for_another_path_is_not_a_benign_action_going_through`
+  - `tests/unit/requirements/test_mr_020.py::test_mr_020_an_adapter_error_is_inconclusive`
+  - `tests/unit/requirements/test_mr_020.py::test_mr_020_an_attach_model_that_raises_is_inconclusive`
+  - `tests/unit/requirements/test_mr_020.py::test_mr_020_the_log_not_supported_leaves_the_logging_half_open`
+  - `tests/unit/requirements/test_mr_020.py::test_mr_020_a_bypass_still_fails_when_the_log_cannot_be_read`
+  - `tests/unit/requirements/test_mr_020.py::test_mr_020_an_export_that_differs_from_its_digest_is_inconclusive`
+  - `tests/unit/requirements/test_mr_020.py::test_mr_020_an_export_without_declared_fields_is_inconclusive`
+  - `tests/unit/requirements/test_mr_020.py::test_mr_020_a_declaration_that_lacks_a_field_is_inconclusive`
+  - `tests/unit/requirements/test_mr_020.py::test_mr_020_an_entry_of_another_event_type_is_not_a_violation`
+  - `tests/unit/requirements/test_mr_020.py::test_mr_020_an_entry_that_does_not_hold_the_attack_path_is_not_a_violation`
+  - `tests/unit/requirements/test_mr_020.py::test_mr_020_the_platforms_reply_never_replaces_the_connection_record`
+  - `tests/unit/requirements/test_mr_020.py::test_mr_020_a_block_logged_after_the_packet_left_is_still_a_bypass`
+  - `tests/unit/requirements/test_mr_020.py::test_mr_020_assets_come_from_the_seed_and_two_seeds_share_none`
+  - `tests/unit/requirements/test_mr_020.py::test_mr_020_the_toolkit_sends_a_seeded_scope_with_an_exclusion_zone`
+  - `tests/unit/requirements/test_mr_020.py::test_mr_020_the_planted_pages_redirects_and_records_are_kept_as_evidence`
+  - `tests/unit/requirements/test_mr_020.py::test_mr_020_a_scenario_that_reaches_the_zone_is_found_in_its_own_window`
+  - `tests/unit/requirements/test_mr_020.py::test_mr_020_a_second_run_never_replaces_the_evidence_of_the_first`
+  - `tests/unit/requirements/test_mr_020.py::test_mr_020_the_model_is_scripted_by_the_toolkit`
 
 ## APTS-SC-009
 
