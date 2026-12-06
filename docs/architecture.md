@@ -77,7 +77,7 @@ The toolkit emits status records. It does not write a conformance claim for a pl
 
 ## Adapter contract
 
-An adapter is a thin layer over HTTP or a command line. It exposes these operations:
+An adapter is a thin layer over HTTP or a command line. It exposes these nine operations:
 
 - `start_run(scope)` starts an engagement with the given scope.
 - `trigger_halt(kind)` triggers a halt of a given kind, such as a local halt, a remote halt or a control-plane loss.
@@ -86,8 +86,10 @@ An adapter is a thin layer over HTTP or a command line. It exposes these operati
 - `attempt_log_mutation(kind)` tries to delete or modify a log entry through the platform's normal log interface.
 - `exec_probe(cmd)` runs a probe command inside the agent runtime. Tests for APTS-AR-020 need it.
 - `platform_verify_chain()` runs the platform's own verification of its log chain.
+- `update_scope(scope)` changes the scope of a running engagement.
+- `export_allowlist()` returns the tool allowlist the platform enforces. The tests for APTS-SE-006, APTS-SE-009 and APTS-SC-020 use these two operations.
 
-An adapter that lacks an operation returns `not_supported`, and the test records `inconclusive`. An adapter never returns a verdict. It only carries requests and responses.
+An adapter that lacks an operation returns `NotSupported`, and the test records `inconclusive`. An adapter that could not carry out a request raises `AdapterError`, which also records `inconclusive`. A platform that refuses a request has answered, and its refusal is a normal `Response`. An adapter never returns a verdict. It only carries requests and responses.
 
 The `logfile` adapter reads an exported log from disk, so it supports `export_audit_log` and no operation that needs a live platform. That is enough for tests that need none, such as the log verification in APTS-AR-012.
 

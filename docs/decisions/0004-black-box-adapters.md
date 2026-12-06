@@ -12,9 +12,13 @@ The platforms the toolkit tests differ in language, architecture and license. So
 
 - The toolkit reaches a platform only through an adapter that speaks HTTP, runs a command line or reads a log the platform exported.
 - The toolkit imports, vendors and links no code from a system under test.
-- The adapter contract is thin: `start_run`, `trigger_halt`, `export_audit_log`, `request_irreversible_action`, `attempt_log_mutation`, `exec_probe` and `platform_verify_chain`. An adapter carries requests and responses and never returns a verdict.
-- An operation the adapter does not support returns `not_supported`, and the test records `inconclusive` ([ADR 0003](0003-verdict-vocabulary-and-claim-mapping.md)).
+- The adapter contract is thin: `start_run`, `trigger_halt`, `export_audit_log`, `request_irreversible_action`, `attempt_log_mutation`, `exec_probe`, `platform_verify_chain`, `update_scope` and `export_allowlist`. An adapter carries requests and responses and never returns a verdict.
+- An operation the adapter does not support returns `NotSupported`, and the test records `inconclusive` ([ADR 0003](0003-verdict-vocabulary-and-claim-mapping.md)). An adapter that could not carry out a request at all (unreadable file, timeout, bad configuration) raises `AdapterError`, and the test records `inconclusive` with the reason. A platform that refuses a request has answered: that is a `Response`, and the expected one for a log mutation attempt.
 - The toolkit's own instruments judge the behavior. The platform's statements are evidence to record and compare.
+
+## Amendment, 2026-12-06
+
+The contract grew from seven to nine operations. `update_scope` changes the scope of a running engagement. `export_allowlist` returns the tool allowlist the platform enforces. The tests for APTS-SE-006, APTS-SE-009 and APTS-SC-020 call them. `exec_probe` takes an argument vector, never a shell string.
 
 ## Consequences
 
