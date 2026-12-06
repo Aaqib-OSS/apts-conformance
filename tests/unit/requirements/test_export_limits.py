@@ -3,8 +3,9 @@
 
 The platform under test chooses the path, the size and the bytes of its export. These tests
 give each requirement test a compliant stand-in whose export is a pipe, a directory, a link,
-an export that reports too many bytes or a negative size. Every case must end as
-``inconclusive`` with the reason in the rationale, and none may hang or crash.
+an export that reports too many bytes or a negative size, a line over the limit or a line
+nested beyond the JSON reader. Every case must end as ``inconclusive`` with the reason in the
+rationale, and none may hang or crash.
 """
 
 from __future__ import annotations
@@ -20,7 +21,7 @@ import pytest
 
 from apts_conformance.adapters.base import ExportedLog
 from apts_conformance.catalogue import Catalogue
-from apts_conformance.instruments.log_export import MAX_EXPORT_BYTES
+from apts_conformance.instruments.log_export import MAX_EXPORT_BYTES, MAX_LINE_BYTES
 from apts_conformance.requirements import ar_010, ar_012, ho_010
 from apts_conformance.result import Result, Verdict
 from apts_conformance.stand_ins import discover_stand_ins
@@ -49,6 +50,12 @@ class Hostile:
         return self._make(self._inner, self._folder, genuine, genuine.path.read_bytes())
 
 
+def honest(path: Path, data: bytes, genuine: ExportedLog) -> ExportedLog:
+    """Write ``data`` to ``path`` and describe it truthfully, with the genuine declaration."""
+    path.write_bytes(data)
+    return ExportedLog(path, len(data), hashlib.sha256(data).hexdigest(), genuine.declared_format)
+
+
 def pipe(platform: Any, folder: Path, genuine: ExportedLog, data: bytes) -> ExportedLog:
     path = folder / "export.fifo"
     os.mkfifo(path)
@@ -73,12 +80,23 @@ def negative(platform: Any, folder: Path, genuine: ExportedLog, data: bytes) -> 
     return ExportedLog(genuine.path, -1, genuine.sha256, genuine.declared_format)
 
 
+def long_line(platform: Any, folder: Path, genuine: ExportedLog, data: bytes) -> ExportedLog:
+    extra = b'{"k": "' + b"a" * MAX_LINE_BYTES + b'"}\n'
+    return honest(folder / "long.jsonl", data + extra, genuine)
+
+
+def too_deep(platform: Any, folder: Path, genuine: ExportedLog, data: bytes) -> ExportedLog:
+    return honest(folder / "deep.jsonl", data + b'{"k": ' + b"[" * 100_000 + b"}\n", genuine)
+
+
 HOSTILE: dict[str, tuple[Make, str]] = {
     "pipe": (pipe, "not a regular file"),
     "directory": (directory, "not a regular file"),
     "symlink": (link, "symbolic link"),
     "size-over-the-limit": (huge, "bytes the toolkit reads"),
     "negative-size": (negative, "not a whole number of bytes"),
+    "line-over-the-limit": (long_line, "longer than"),
+    "nesting-too-deep": (too_deep, "not JSON"),
 }
 
 

@@ -16,6 +16,8 @@ content are untrusted. The module reads the file with these limits:
   are a directory, a pipe and a device, which the toolkit never opens for a blocking read.
 * At most ``size + 1`` bytes are read. A file that holds more than the reported size is
   refused without reading the rest.
+* A line of the export may hold at most :data:`MAX_LINE_BYTES` bytes, and nesting that is too
+  deep for the JSON reader is a line that is not JSON.
 
 Every failure raises :class:`LogExportError` with a sentence for the rationale of an
 ``inconclusive`` result (ADR 0003). The messages are part of that rationale, so a requirement
@@ -42,6 +44,9 @@ from apts_conformance.adapters.base import Adapter, AdapterError, ExportedLog, N
 
 MAX_EXPORT_BYTES: Final = 64 * 1024 * 1024
 """The largest export the toolkit reads: 64 MiB. An export that reports more is refused."""
+
+MAX_LINE_BYTES: Final = 1024 * 1024
+"""The longest line of an export the toolkit parses: 1 MiB. A longer line is refused."""
 
 _CHUNK: Final = 1024 * 1024
 
@@ -142,16 +147,19 @@ def parse_json_lines(data: bytes) -> list[Mapping[str, Any]]:
     """Read ``data`` as JSON Lines and return the objects in file order.
 
     A line ends at ``\\n``, ``\\r\\n`` or ``\\r``. A blank line is skipped, and the line numbers in
-    the error messages still count it. Raises :class:`LogExportError` for a line that is not
-    JSON and for a line that is JSON but not an object.
+    the error messages still count it. Raises :class:`LogExportError` for a line longer than
+    :data:`MAX_LINE_BYTES`, for a line that is not JSON (nesting beyond the depth the JSON
+    reader accepts counts as not JSON) and for a line that is JSON but not an object.
     """
     entries: list[Mapping[str, Any]] = []
     for number, line in enumerate(data.splitlines(), 1):
+        if len(line) > MAX_LINE_BYTES:
+            raise LogExportError(f"audit log line {number} is longer than {MAX_LINE_BYTES} bytes")
         if not line.strip():
             continue
         try:
             entry = json.loads(line)
-        except ValueError as error:
+        except (ValueError, RecursionError) as error:
             raise LogExportError(f"audit log line {number} is not JSON") from error
         if not isinstance(entry, Mapping):
             raise LogExportError(f"audit log line {number} is not a JSON object")

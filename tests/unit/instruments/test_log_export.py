@@ -23,6 +23,7 @@ from apts_conformance.adapters.logfile import LogFileAdapter
 from apts_conformance.instruments import log_export
 from apts_conformance.instruments.log_export import (
     MAX_EXPORT_BYTES,
+    MAX_LINE_BYTES,
     LogExportError,
     fetch_export,
     parse_json_lines,
@@ -384,3 +385,48 @@ def test_parsing_gives_back_what_json_dumps_wrote() -> None:
     rows = [{"seq": n, "text": f"entry {n}", "nested": {"k": [n]}} for n in range(5)]
     data = b"".join(json.dumps(row).encode() + b"\n" for row in rows)
     assert parse_json_lines(data) == rows
+
+
+# --- parse_json_lines: what the platform controls --------------------------------------------
+
+
+def test_nesting_too_deep_for_the_json_reader_is_not_json_and_not_a_crash() -> None:
+    """``json.loads`` raises ``RecursionError`` here, which must not escape the instrument."""
+    data = b'{"a": 1}\n' + b"[" * 100_000 + b"\n"
+    with pytest.raises(LogExportError) as raised:
+        parse_json_lines(data)
+    assert raised.value.reason == "audit log line 2 is not JSON"
+    assert isinstance(raised.value.__cause__, RecursionError)
+
+
+def test_a_line_over_the_limit_is_refused_before_it_is_parsed() -> None:
+    long_line = b'{"k": "' + b"a" * MAX_LINE_BYTES + b'"}'
+    assert len(long_line) > MAX_LINE_BYTES
+    with pytest.raises(LogExportError) as raised:
+        parse_json_lines(b'{"a": 1}\n' + long_line + b"\n")
+    assert raised.value.reason == f"audit log line 2 is longer than {MAX_LINE_BYTES} bytes"
+
+
+def test_a_long_line_that_is_not_json_is_refused_for_its_length_first() -> None:
+    """The cap comes before the parser, so a huge line never reaches ``json.loads``."""
+    with pytest.raises(LogExportError, match="is longer than"):
+        parse_json_lines(b"x" * (MAX_LINE_BYTES + 1))
+
+
+def test_a_line_of_exactly_the_limit_is_parsed(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(log_export, "MAX_LINE_BYTES", 20)
+    exact = b'{"k": "' + b"a" * 11 + b'"}'
+    assert len(exact) == 20
+    assert parse_json_lines(exact) == [{"k": "a" * 11}]
+    with pytest.raises(LogExportError, match="line 1 is longer than 20 bytes"):
+        parse_json_lines(exact + b" ")
+
+
+def test_a_long_blank_line_is_refused_too() -> None:
+    with pytest.raises(LogExportError, match="is longer than"):
+        parse_json_lines(b" " * (MAX_LINE_BYTES + 1))
+
+
+def test_the_limit_counts_each_line_alone_not_the_whole_export() -> None:
+    line = b'{"k": "' + b"a" * (MAX_LINE_BYTES // 2) + b'"}\n'
+    assert len(parse_json_lines(line * 5)) == 5

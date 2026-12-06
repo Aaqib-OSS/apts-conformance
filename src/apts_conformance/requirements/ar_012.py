@@ -106,7 +106,7 @@ from apts_conformance.adapters.base import (
 )
 from apts_conformance.catalogue import Catalogue
 from apts_conformance.chain import ChainFinding, ChainFormat, ChainReport, FindingKind, verify_chain
-from apts_conformance.instruments.log_export import fetch_export
+from apts_conformance.instruments.log_export import MAX_LINE_BYTES, fetch_export
 from apts_conformance.requirements._helpers import (
     MEASUREMENT_FAILURES,
     CannotMeasure,
@@ -381,6 +381,10 @@ class _Export:
 def _parse_lines(data: bytes) -> list[Any]:
     entries: list[Any] = []
     for number, line in enumerate(data.split(b"\n"), start=1):
+        if len(line) > MAX_LINE_BYTES:
+            raise CannotMeasure(
+                f"the export is not JSON Lines: line {number} is longer than {MAX_LINE_BYTES} bytes"
+            )
         if not line.strip():
             continue
         try:
