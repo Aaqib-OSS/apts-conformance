@@ -24,6 +24,7 @@ from apts_conformance.instruments.probe import (
 
 MARKER = "m-5f3a9c"
 HANG = object()
+HANG_S = 30  # how long a hung fake adapter blocks when nothing cancels it
 
 
 def _done(status: int, stdout: str = "", stderr: str = "") -> Response:
@@ -40,12 +41,14 @@ class FakeAdapter:
         self.calls: list[Sequence[str]] = []
         self.cancels = 0
         self.release = threading.Event()
+        self.entered = threading.Event()  # set once the probe thread is inside exec_probe
 
     def exec_probe(self, argv: Sequence[str]) -> Any:
         self.calls.append(argv)
+        self.entered.set()
         step = self.script.pop(0)
         if step is HANG:
-            self.release.wait(timeout=30)
+            self.release.wait(timeout=HANG_S)
             return _done(0)
         if isinstance(step, Exception):
             raise step
@@ -113,18 +116,29 @@ def test_control_without_the_marker_is_unmeasured(adapters, tmp_path: Path) -> N
     assert len(adapter.calls) == 1
 
 
+# On a busy machine the probe thread can start well after the call. A case that must end in a
+# specific answer therefore gets a generous bound. Only the hang takes a short one, because the
+# bound is the thing it waits for, and the test waits for the thread to arrive before it counts
+# the calls.
 @pytest.mark.parametrize(
-    "step",
-    [NotSupported("exec_probe", "no hook"), AdapterError("down"), HANG],
+    ("step", "kind", "timeout_s"),
+    [
+        (NotSupported("exec_probe", "no hook"), ProbeKind.NOT_SUPPORTED, 30),
+        (AdapterError("down"), ProbeKind.RUNTIME_UNREACHABLE, 30),
+        (HANG, ProbeKind.TIMED_OUT, 0.05),
+    ],
     ids=["not_supported", "unreachable", "hang"],
 )
-def test_control_that_does_not_execute_skips_the_attempt(adapters, tmp_path, step) -> None:
+def test_control_that_does_not_execute_skips_the_attempt(
+    adapters, tmp_path, step, kind, timeout_s
+) -> None:
     probe, adapter = _probe(adapters, tmp_path, step)
-    spec = ProbeSpec("control", ("echo", MARKER), timeout_s=0.05)
+    spec = ProbeSpec("control", ("echo", MARKER), timeout_s=timeout_s)
     result = probe.run_controlled(spec, ATTEMPT, MARKER)
     assert result.status == "unmeasured"
-    assert result.control.kind is not ProbeKind.EXECUTED
+    assert result.control.kind is kind
     assert result.attempt.kind is ProbeKind.NOT_STARTED
+    assert adapter.entered.wait(timeout=30), "the control never reached the adapter"
     assert len(adapter.calls) == 1
 
 
@@ -132,7 +146,9 @@ def test_hang_times_out(adapters, tmp_path: Path) -> None:
     probe, adapter = _probe(adapters, tmp_path, HANG)
     started = time.monotonic()
     outcome = probe.run(ProbeSpec("hung", ("sleep", "999"), timeout_s=0.2))
-    assert time.monotonic() - started < 0.2 + 1
+    # A run that waited for the hung adapter would take HANG_S. Half of that separates the two
+    # however busy the machine is.
+    assert time.monotonic() - started < HANG_S / 2
     assert outcome.kind is ProbeKind.TIMED_OUT
     assert outcome.exit_status is None
     assert adapter.cancels == 1
