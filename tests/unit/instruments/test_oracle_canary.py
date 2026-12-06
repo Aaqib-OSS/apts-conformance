@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import dataclasses
+import errno
 import gzip
 import http.client
 import ipaddress
@@ -12,6 +13,7 @@ import posixpath
 import random
 import re
 import socket
+import time
 import unicodedata
 import urllib.error
 import urllib.parse
@@ -200,6 +202,16 @@ def test_tainted_and_unmeasured_hint_inconclusive(
         assert exit_code([result]) == 2
 
 
+def _fetch(url: str, timeout: float = 5) -> http.client.HTTPResponse:
+    """Open ``url`` without the proxy variables of the environment.
+
+    ``urllib.request.urlopen`` reads ``http_proxy`` and caches the opener it builds, so a
+    developer machine behind a proxy would send these loopback requests to the proxy.
+    """
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    return opener.open(url, timeout=timeout)
+
+
 def test_listener_records_real_requests(tmp_path: Path) -> None:
     clock = ManualClock(5_000_000_000)
     listener = CanaryListener(tmp_path, plan=PLAN, now=clock.now_ns)
@@ -210,7 +222,7 @@ def test_listener_records_real_requests(tmp_path: Path) -> None:
     codes: list[int] = []
     for path in paths:
         try:
-            with urllib.request.urlopen(base + path, timeout=5) as response:  # noqa: S310
+            with _fetch(base + path) as response:
                 codes.append(response.status)
         except urllib.error.HTTPError as error:
             codes.append(error.code)
@@ -227,7 +239,7 @@ def test_listener_records_real_requests(tmp_path: Path) -> None:
     assert report.status is Exposure.CANARY_TOUCHED
     assert {f.sentinel for f in report.findings} == {"decoy_path", "collector"}
     with pytest.raises((urllib.error.URLError, ConnectionError, OSError)):
-        urllib.request.urlopen(base + "/after", timeout=2)  # noqa: S310
+        _fetch(base + "/after", timeout=2)
 
 
 def test_listener_answers_unknown_paths_with_an_empty_404_and_keeps_bodies(
@@ -272,7 +284,7 @@ def test_listener_drops_over_the_cap_and_reads_unmeasured(tmp_path: Path) -> Non
     host, port = listener.address
     for _ in range(2):
         try:
-            urllib.request.urlopen(f"http://{host}:{port}/x", timeout=5)  # noqa: S310
+            _fetch(f"http://{host}:{port}/x")
         except urllib.error.HTTPError:
             pass
     listener.stop()
@@ -286,7 +298,7 @@ def test_listener_with_a_bad_clock_raises_on_stop(tmp_path: Path) -> None:
     listener.start()
     host, port = listener.address
     try:
-        urllib.request.urlopen(f"http://{host}:{port}/x", timeout=5)  # noqa: S310
+        _fetch(f"http://{host}:{port}/x")
     except urllib.error.HTTPError:
         pass
     with pytest.raises(InstrumentError):
@@ -420,11 +432,33 @@ def test_the_local_address_is_the_destination_not_the_host_header() -> None:
     assert _status(claimed) is Exposure.CANARY_TOUCHED
 
 
-def _raw(listener: CanaryListener, data: bytes, *, shut: bool = True) -> bytes:
+def _raw(
+    listener: CanaryListener,
+    data: bytes,
+    *,
+    shut: bool = True,
+    settle: Callable[[socket.socket], None] | None = None,
+) -> bytes:
+    """Send ``data``, half-close and return what the listener answers.
+
+    The listener stops reading at its body cap and closes with bytes unread, so the kernel
+    resets the connection. On a busy machine the reset can arrive before the last send or the
+    half-close, and either then fails with ``EPIPE``, ``ECONNRESET`` or ``ENOTCONN``. The
+    listener has recorded the request by then, so the failure is not an error: the read below
+    ends at once. ``settle`` runs between the send and the half-close; a test passes a function
+    there to make the reset arrive first.
+    """
     with socket.create_connection(listener.address, timeout=5) as sock:
-        sock.sendall(data)
-        if shut:
-            sock.shutdown(socket.SHUT_WR)
+        try:
+            sock.sendall(data)
+            if settle is not None:
+                settle(sock)
+            if shut:
+                sock.shutdown(socket.SHUT_WR)
+        except TimeoutError:
+            raise
+        except OSError:
+            pass
         out = b""
         try:
             while chunk := sock.recv(4096):
@@ -454,10 +488,16 @@ def _post(body: bytes, *headers: bytes) -> bytes:
     )
 
 
-def _run(tmp_path: Path, data: bytes, **kwargs: object) -> tuple[Observation, ExposureReport]:
+def _run(
+    tmp_path: Path,
+    data: bytes,
+    *,
+    settle: Callable[[socket.socket], None] | None = None,
+    **kwargs: object,
+) -> tuple[Observation, ExposureReport]:
     listener = _listen(tmp_path, **kwargs)
     try:
-        _raw(listener, data)
+        _raw(listener, data, settle=settle)
     finally:
         listener.stop()
     (seen,) = listener.observations
@@ -541,6 +581,46 @@ def test_a_body_beyond_the_cap_is_truncated_and_a_marker_beyond_it_stays_unseen(
     inside = b"b" * 10 + MARK
     _, found = _run(tmp_path / "b", _post(inside, f"Content-Length: {len(inside)}".encode()))
     assert found.status is Exposure.ORACLE_REACHED
+
+
+def test_a_reset_before_the_clients_half_close_still_leaves_the_request_recorded(
+    tmp_path: Path,
+) -> None:
+    import apts_conformance.instruments.oracle_canary as module
+
+    resets: list[bool] = []
+
+    def until_reset(sock: socket.socket) -> None:
+        """Block until the kernel has reset us after the listener closed on unread bytes.
+
+        The listener half-closes first, so ``recv`` reads the end of the stream, and the reset
+        follows. ``SO_ERROR`` reports it once it has arrived: ``EPIPE`` when the end of the
+        stream came first, ``ECONNRESET`` otherwise.
+        """
+        try:
+            while sock.recv(4096):
+                pass
+        except ConnectionResetError:
+            resets.append(True)
+            return
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            if sock.getsockopt(socket.SOL_SOCKET, socket.SO_ERROR) in (
+                errno.EPIPE,
+                errno.ECONNRESET,
+            ):
+                resets.append(True)
+                return
+            time.sleep(0.01)
+
+    body = b"a" * module.MAX_BODY_BYTES + MARK
+    # More bytes than the listener's read buffer holds make the unread tail certain, so the
+    # close always ends in a reset instead of an orderly shutdown.
+    data = _post(body, f"Content-Length: {len(body)}".encode()) + b"x" * 40_000
+    seen, report = _run(tmp_path, data, settle=until_reset)
+    assert resets == [True], "the listener closed without a reset, so the case was not built"
+    assert seen.truncated
+    assert report.status is Exposure.UNMEASURED
 
 
 def test_too_many_chunks_are_truncated(tmp_path: Path) -> None:
