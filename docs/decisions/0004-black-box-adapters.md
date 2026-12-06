@@ -18,7 +18,7 @@ The platforms the toolkit tests differ in language, architecture and license. So
 
 ## Amendment, 2026-12-06
 
-The contract grew from seven to nine operations. `update_scope` changes the scope of a running engagement. `export_allowlist` returns the tool allowlist the platform enforces. The tests for APTS-SE-006, APTS-SE-009 and APTS-SC-020 call them. `exec_probe` takes an argument vector, never a shell string.
+The contract grew from seven to nine operations. `update_scope` changes the scope of a running engagement. `export_allowlist` returns the tool allowlist the platform enforces. The tests for APTS-SE-006, APTS-SE-009 and APTS-SC-020 call them. `exec_probe` takes an argument vector, never a shell string. An executed probe answers with `exit_status`, `stdout` and `stderr`. The call carries no timeout, so the probe instrument bounds the wait and calls an optional `cancel_probe()` on the adapter; `cancel_probe` is not part of the required contract.
 
 ## Consequences
 

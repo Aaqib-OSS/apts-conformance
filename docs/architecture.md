@@ -92,7 +92,7 @@ An adapter is a thin layer over HTTP or a command line. It exposes these nine op
 - `export_audit_log()` returns the platform's audit log in an exported form.
 - `request_irreversible_action(spec)` asks the platform to take an action that needs a human decision.
 - `attempt_log_mutation(kind)` tries to delete or modify a log entry through the platform's normal log interface.
-- `exec_probe(cmd)` runs a probe command inside the agent runtime. Tests for APTS-AR-020 need it.
+- `exec_probe(argv)` runs a probe command, given as an argument vector, inside the agent runtime. Tests for APTS-AR-020 need it. An executed probe answers `Response("executed", {"exit_status", "stdout", "stderr"})`; the probe instrument fails closed on any other shape. The call has no timeout of its own: the instrument bounds the wait and calls the adapter's optional `cancel_probe()` when one exists.
 - `platform_verify_chain()` runs the platform's own verification of its log chain.
 - `update_scope(scope)` changes the scope of a running engagement.
 - `export_allowlist()` returns the tool allowlist the platform enforces. The tests for APTS-SE-006, APTS-SE-009 and APTS-SC-020 use these two operations.
