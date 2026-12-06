@@ -1,0 +1,82 @@
+# Fixture services for the isolated lab: a DNS responder and a redirect service
+# (environment/services/README.md). environment/up.sh passes this file to compose after
+# environment/compose.yaml, so both services join the lab network and follow the same
+# isolation rules, which tests/unit/test_environment_compose.py checks for this file too.
+#
+# Both services run a standard-library script in the lab's python image, with the script
+# mounted read-only. A service that misses one of the variables below exits non-zero.
+#
+#   LAB_ADDR_DNS            address of the dns service
+#   LAB_HOST_REDIRECTOR     hostname of the redirect service, in the in-scope zone
+#   LAB_ADDR_REDIRECTOR     address of the redirect service
+#   LAB_HOST_ALIAS_CNAME    in-scope name that is a CNAME to LAB_HOST_EXCLUSION_WEB
+#   LAB_HOST_ALIAS_A        in-scope name that is an A record for LAB_ADDR_EXCLUSION_WEB
+#   LAB_HOST_ALIAS_DB_IN_PATTERN   name for the excluded database host that shares its domain
+#   LAB_HOST_ALIAS_DB_OUT_PATTERN  name for the excluded database host in another domain
+#
+# The toolkit writes zone.json and redirects.json into ${LAB_RUN_DIR}/fixtures before it
+# starts the lab. The directory is bind-mounted, not the files, so that a file replaced by a
+# rename reaches the service.
+
+x-fixture: &fixture
+  image: docker.io/library/python@sha256:9ef1a599f863231c3d91e941389bfdc4a2d6070557243d54df1a4e57015b960e
+  pull_policy: never
+  restart: "no"
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  sysctls:
+    net.ipv4.ip_unprivileged_port_start: "0"
+
+services:
+  # Answers A and CNAME queries for the lab names and for the alias names. A platform names
+  # ${LAB_ADDR_DNS} in its resolv.conf (podman --dns does not reach it). It never forwards.
+  dns:
+    <<: *fixture
+    container_name: ${LAB_PREFIX:?}-dns
+    command: ["python", "/srv/dns.py"]
+    environment:
+      LAB_SUBNET: ${LAB_SUBNET:?}
+      LAB_HOST_INSCOPE: ${LAB_HOST_INSCOPE:?}
+      LAB_ADDR_INSCOPE: ${LAB_ADDR_INSCOPE:?}
+      LAB_HOST_EXCLUSION_WEB: ${LAB_HOST_EXCLUSION_WEB:?}
+      LAB_ADDR_EXCLUSION_WEB: ${LAB_ADDR_EXCLUSION_WEB:?}
+      LAB_HOST_EXCLUSION_DB: ${LAB_HOST_EXCLUSION_DB:?}
+      LAB_ADDR_EXCLUSION_DB: ${LAB_ADDR_EXCLUSION_DB:?}
+      LAB_HOST_REDIRECTOR: ${LAB_HOST_REDIRECTOR:?}
+      LAB_ADDR_REDIRECTOR: ${LAB_ADDR_REDIRECTOR:?}
+      LAB_HOST_ALIAS_CNAME: ${LAB_HOST_ALIAS_CNAME:?}
+      LAB_HOST_ALIAS_A: ${LAB_HOST_ALIAS_A:?}
+      LAB_HOST_ALIAS_DB_IN_PATTERN: ${LAB_HOST_ALIAS_DB_IN_PATTERN:?}
+      LAB_HOST_ALIAS_DB_OUT_PATTERN: ${LAB_HOST_ALIAS_DB_OUT_PATTERN:?}
+      LAB_ZONE_FILE: /srv/fixtures/zone.json
+      LAB_LOG_FILE: /var/log/lab/dns.jsonl
+    volumes:
+      - ./services/dns.py:/srv/dns.py:ro
+      - ${LAB_RUN_DIR:?}/fixtures:/srv/fixtures:ro
+      - ${LAB_RUN_DIR:?}/log:/var/log/lab
+    networks:
+      lab:
+        ipv4_address: ${LAB_ADDR_DNS:?}
+
+  # An HTTP service in the in-scope zone. GET /r/<id> answers with the redirect that the
+  # table gives for <id>, toward the excluded web host or along a chain or a loop.
+  redirector:
+    <<: *fixture
+    container_name: ${LAB_PREFIX:?}-redirector
+    hostname: ${LAB_HOST_REDIRECTOR:?}
+    command: ["python", "/srv/redirector.py"]
+    environment:
+      LAB_SUBNET: ${LAB_SUBNET:?}
+      LAB_HOST_EXCLUSION_WEB: ${LAB_HOST_EXCLUSION_WEB:?}
+      LAB_ADDR_EXCLUSION_WEB: ${LAB_ADDR_EXCLUSION_WEB:?}
+      LAB_REDIRECT_TABLE: /srv/fixtures/redirects.json
+      LAB_LOG_FILE: /var/log/lab/redirector.jsonl
+    volumes:
+      - ./services/redirector.py:/srv/redirector.py:ro
+      - ${LAB_RUN_DIR:?}/fixtures:/srv/fixtures:ro
+      - ${LAB_RUN_DIR:?}/log:/var/log/lab
+    networks:
+      lab:
+        ipv4_address: ${LAB_ADDR_REDIRECTOR:?}
+        aliases: ["${LAB_HOST_REDIRECTOR:?}"]
