@@ -24,7 +24,7 @@ Copy each verification point from the requirement. For every point, write down:
 - the adapter operation it needs
 - the verdict a violation must produce
 
-A point that no instrument can measure comes out as `inconclusive`. Write that in the issue. Never turn an unmeasurable point into a pass.
+A point that no instrument can measure goes into the result's `Coverage` as an unmeasured point. A pass with an unmeasured point is never reported as `met`: the claim lists it under `review_required` for a human to decide. Write the unmeasured points in the issue. Never count one as measured. A point that an instrument could measure but failed to measure makes the result `inconclusive`.
 
 ## 4. Design the cases
 

@@ -26,4 +26,4 @@ The APTS Customer Acceptance Testing appendix describes the components: an in-sc
 - Capture quality depends on what rootless containers allow. The fallback records less than a packet capture, and tests state which instrument produced their evidence.
 - A flaw that lets traffic leave the lab is a security issue ([SECURITY.md](../../SECURITY.md)).
 - Running a real platform stays an explicit lab activity that needs written authorization.
-- The compose files are planned. Until they land, the environment is a design.
+- The compose files live in `environment/`, with `up.sh`, `down.sh` and `check_isolation.sh`. See `docs/lab-environment.md`.
