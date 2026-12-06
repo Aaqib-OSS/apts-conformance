@@ -90,7 +90,16 @@ for file in "${compose_files[@]}"; do
     compose_args+=(-f "$file")
 done
 lab_say "starting lab ${LAB_PREFIX}"
-if ! podman compose --env-file "$lab_env_file" "${compose_args[@]}" up -d --pull never; then
+# Compose lets a variable of the calling shell beat the env file. Start it with a clean
+# environment so that it reads only the values that lab_load_env checked, and pin the project
+# name to the checked prefix.
+clean_env=("PATH=${PATH}" "HOME=${HOME}")
+for name in XDG_RUNTIME_DIR DBUS_SESSION_BUS_ADDRESS TMPDIR; do
+    if [[ -n "${!name:-}" ]]; then
+        clean_env+=("${name}=${!name}")
+    fi
+done
+if ! env -i "${clean_env[@]}" podman compose --env-file "$lab_env_file" -p "$LAB_PREFIX" "${compose_args[@]}" up -d --pull never; then
     printf '%s: compose could not start the lab; tearing it down\n' "$lab_tool" >&2
     teardown
     exit 1

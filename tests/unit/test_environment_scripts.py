@@ -39,6 +39,10 @@ FAKE_PODMAN = r"""#!/usr/bin/env bash
 #   containers/<name>/{running,networks,pid,logs,flags}   networks/<name>   volumes/<name>
 #   images  probe.out  probe.rc  compose_rc  compose_version_rc  creates/ (what "up" adds)
 set -u
+# up.sh starts compose with a clean environment, so the paths come from files next to the fake.
+here="$(dirname "$0")"
+FAKE_PODMAN_STATE="$(cat "$here/state_path")"
+FAKE_PODMAN_LOG="$(cat "$here/log_path")"
 state="$FAKE_PODMAN_STATE"
 args="$*"
 printf '%s\n' "${args//$'\n'/\\n}" >>"$FAKE_PODMAN_LOG"
@@ -99,6 +103,7 @@ case "$cmd" in
             exit "$(cat "$state/compose_version_rc")"
         fi
         has up "$@" || fail "fake podman: unsupported compose call: $*" 99
+        env | grep '^LAB_' >"${FAKE_PODMAN_LOG}.env" || : >"${FAKE_PODMAN_LOG}.env"
         if [[ -d "$state/creates" ]]; then
             cp -a "$state/creates/." "$state/"
         fi
@@ -343,6 +348,10 @@ class Sandbox:
         extra_env: dict[str, str] | None = None,
     ) -> subprocess.CompletedProcess[str]:
         self.save()
+        (self.root / "fakebin" / "state_path").write_text(str(self.state_dir), encoding="utf-8")
+        (self.root / "fakebin" / "log_path").write_text(
+            str(self.root / "podman.log"), encoding="utf-8"
+        )
         path = f"{self.root / 'fakebin'}:{self.root / 'toolbin'}"
         if not with_podman:
             path = str(self.root / "toolbin")
@@ -350,8 +359,6 @@ class Sandbox:
             "PATH": path,
             "HOME": str(self.root),
             "TMPDIR": str(self.root),
-            "FAKE_PODMAN_STATE": str(self.state_dir),
-            "FAKE_PODMAN_LOG": str(self.root / "podman.log"),
             "APTS_LAB_READY_SECONDS": "0",
             **(extra_env or {}),
         }
@@ -941,3 +948,43 @@ def test_the_env_file_accepts_quotes_comments_and_blank_lines(box: Sandbox) -> N
     running_lab(box)
     done = box.run("check_isolation.sh", str(box.env_file))
     assert done.returncode == 0, done.stdout + done.stderr
+
+
+# --------------------------------------------------------------------------------------
+# Compose reads only the values that the scripts validated
+# --------------------------------------------------------------------------------------
+
+
+def test_up_hides_the_callers_lab_variables_from_compose(box: Sandbox) -> None:
+    # Compose lets a variable of the calling shell beat the env file. A caller-set LAB_PREFIX
+    # would name the lab's resources outside the prefix that down.sh and the check act on.
+    done = box.run(
+        "up.sh",
+        str(box.env_file),
+        extra_env={"LAB_PREFIX": "aptsconf-foreign", "LAB_RUN_DIR": "/elsewhere"},
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+    seen = (box.root / "podman.log.env").read_text(encoding="utf-8")
+    assert seen == "", seen
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        pytest.param("export LAB_PREFIX=aptsconf-other", id="export"),
+        pytest.param("LAB_PREFIX = aptsconf-other", id="spaces"),
+        pytest.param("  LAB_PREFIX=aptsconf-other", id="indent"),
+        pytest.param("lab_prefix=aptsconf-other", id="lower-case"),
+        pytest.param("LAB_PREFIX", id="bare-key"),
+    ],
+)
+@pytest.mark.parametrize("script", ["up.sh", "down.sh", "check_isolation.sh"])
+def test_the_env_file_refuses_a_line_that_compose_reads_and_the_scripts_skip(
+    box: Sandbox, script: str, line: str
+) -> None:
+    with box.env_file.open("a", encoding="utf-8") as handle:
+        handle.write(line + "\n")
+    done = box.run(script, str(box.env_file))
+    assert done.returncode == 2, done.stdout + done.stderr
+    assert "env file" in done.stderr
+    assert not any(c.startswith(("compose", "rm ")) for c in box.calls)

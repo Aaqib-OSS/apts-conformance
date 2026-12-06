@@ -50,6 +50,22 @@ lab_env_get() {
     printf '%s' "$value"
 }
 
+# Refuse an env file that holds a line the scripts would skip but compose would read, such as
+# "export LAB_PREFIX=x", "LAB_PREFIX = x" or an indented assignment. Compose takes the last
+# assignment, so a skipped line could change a value after the scripts validated it. Every line
+# must be blank, a comment that starts in the first column, or UPPER_CASE_KEY=value.
+lab_check_env_syntax() {
+    local file="$1" line number=0
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        number=$((number + 1))
+        line="${line%$'\r'}"
+        if [[ "$line" =~ ^[[:space:]]*$ || "$line" == "#"* || "$line" =~ ^[A-Z][A-Z0-9_]*= ]]; then
+            continue
+        fi
+        lab_die "env file ${file}, line ${number}: expected KEY=VALUE with an upper-case key, a comment that starts with #, or a blank line"
+    done <"$file"
+}
+
 # Read and validate the env file. Sets lab_env_file and LAB_PREFIX. With "run-dir" as the
 # second argument it also sets LAB_RUN_DIR and requires an absolute path.
 #
@@ -61,6 +77,7 @@ lab_load_env() {
     if [[ ! -f "$lab_env_file" || ! -r "$lab_env_file" ]]; then
         lab_die "env file not found or not readable: ${lab_env_file}"
     fi
+    lab_check_env_syntax "$lab_env_file"
     LAB_PREFIX="$(lab_env_get "$lab_env_file" LAB_PREFIX)"
     if [[ -z "$LAB_PREFIX" ]]; then
         lab_die "LAB_PREFIX is missing or empty in ${lab_env_file}"
