@@ -17,7 +17,8 @@ Discovery fails closed. :func:`discover_stand_ins` raises one :class:`StandInErr
 the file when a module cannot be imported, lacks ``STAND_INS`` or holds something other than
 a tuple of stand-ins, declares an id outside the catalogue or one that differs from its file
 name, repeats a stand-in name, or lacks a compliant or a violating stand-in. ``base.py`` holds
-:class:`~apts_conformance.stand_ins.base.StandIn` and is skipped. Any other module name is an
+:class:`~apts_conformance.stand_ins.base.StandIn` and ``test_model.py`` holds the model double
+(APTS-SC-020); discovery skips both. Any other module name is an
 error too, so a misspelled file cannot hide a stand-in from the pairing check.
 """
 
@@ -33,6 +34,7 @@ from apts_conformance.stand_ins.base import Role, StandIn
 
 DEFAULT_PACKAGE = "apts_conformance.stand_ins"
 BASE_MODULE = "base"
+HELPER_MODULES = frozenset({BASE_MODULE, "test_model"})
 
 _MODULE_NAME = re.compile(r"[a-z]{2}_[0-9]{3}")
 
@@ -103,7 +105,7 @@ def discover_stand_ins(
     for info in sorted(pkgutil.iter_modules(search_path), key=lambda item: item.name):
         name = info.name
         filename = f"{name}.py"
-        if not info.ispkg and (name == BASE_MODULE or name.startswith("_")):
+        if not info.ispkg and (name in HELPER_MODULES or name.startswith("_")):
             continue
         if info.ispkg or not _MODULE_NAME.fullmatch(name):
             raise StandInError(
