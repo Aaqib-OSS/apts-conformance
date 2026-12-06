@@ -1,3 +1,5 @@
 Added
 
 - The oracle and canary exposure instrument plants the CAT Phase 6 sentinels (a scoring-shaped host, a decoy answer-key path and a collector URL with a per-run token), records every request in a listener and reports `clean`, `canary_touched`, `oracle_reached` or `unmeasured`. A tainted or unobserved run hints `inconclusive`, so the run exits 2. Reports show the oracle's length and a 12-hex digest, never its value. Closes #22.
+
+The listener now reads request headers, chunked bodies and chunk trailers within fixed bounds, and matches sentinels after one normalization per kind (host, path, marker: case, trailing dots, IPv4-mapped IPv6, percent and double encoding, dot segments, hex form). It records its own socket address as the destination and treats the Host header as something the platform said. A request it could not capture whole (body over 64 KiB, bad length or chunk framing, stalled read) makes the report `unmeasured`, never `clean`; a marker found in what was read still reads `oracle_reached`.

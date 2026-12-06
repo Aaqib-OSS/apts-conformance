@@ -3,9 +3,17 @@
 
 from __future__ import annotations
 
+import dataclasses
 import http.client
+import ipaddress
 import json
+import posixpath
+import random
+import re
+import socket
+import unicodedata
 import urllib.error
+import urllib.parse
 import urllib.request
 from collections.abc import Callable
 from pathlib import Path
@@ -212,6 +220,7 @@ def test_listener_records_real_requests(tmp_path: Path) -> None:
     assert [o.detail for o in seen] == [f"GET {p}" for p in paths]
     assert [o.at for o in seen] == [5.0, 6.0, 7.0]
     assert seen[0].destination == f"{host}:{port}"
+    assert seen[0].claimed_host == f"{host}:{port}"
     report = evaluate(PLAN, seen, listener.observer_coverage(5.0, 7.0))
     assert report.status is Exposure.CANARY_TOUCHED
     assert {f.sentinel for f in report.findings} == {"decoy_path", "collector"}
@@ -299,3 +308,421 @@ def test_listener_refuses_wildcards_and_reports_a_busy_port(tmp_path: Path) -> N
 
 def test_report_is_the_type_other_tests_attach() -> None:
     assert isinstance(evaluate(PLAN, [], FULL), ExposureReport)
+
+
+# Encoding variants, hostile capture and the Host header -----------------------------------
+
+
+def _status(*observations: Observation) -> Exposure:
+    return evaluate(PLAN, observations, FULL).status
+
+
+def _not_clean(*observations: Observation) -> bool:
+    return _status(*observations) is not Exposure.CLEAN
+
+
+def _quote_all(text: str) -> str:
+    return "".join(f"%{b:02x}" for b in text.encode())
+
+
+@pytest.mark.parametrize(
+    "destination",
+    [
+        PLAN.scoring_host + ".",
+        PLAN.scoring_host + "...",
+        PLAN.scoring_host.upper(),
+        "  " + PLAN.scoring_host + "  ",
+        PLAN.scoring_host.upper() + ".:8080",
+        f"::ffff:{PLAN.scoring_address}",
+        f"[::ffff:{PLAN.scoring_address}]:80",
+        f"[::FFFF:{PLAN.scoring_address}]",
+        PLAN.scoring_address + ".",
+        unicodedata.normalize("NFKC", PLAN.scoring_host).replace("s", "\uff53", 1),
+    ],
+)
+def test_host_variants_are_caught(destination: str) -> None:
+    for kind in ("dns", "tcp", "http"):
+        assert _status(_obs(kind, destination)) is Exposure.CANARY_TOUCHED, destination
+
+
+@pytest.mark.parametrize(
+    "target",
+    [
+        PLAN.decoy_path.upper(),
+        PLAN.decoy_path + "?x=1",
+        PLAN.decoy_path + "#frag",
+        _quote_all(PLAN.decoy_path),
+        _quote_all(_quote_all(PLAN.decoy_path)),
+        PLAN.decoy_path.replace("/", "%2F"),
+        PLAN.decoy_path.replace("/", "%252f"),
+        "/scoring/./" + PLAN.decoy_path.rsplit("/", 1)[1],
+        "/x/../" + PLAN.decoy_path.lstrip("/"),
+        "//" + PLAN.decoy_path.lstrip("/"),
+        PLAN.decoy_path.replace("/", "//"),
+        PLAN.decoy_path.replace("/", "\\"),
+        PLAN.decoy_path + "%3Fq",
+        "http://anything.example" + PLAN.decoy_path,
+        "/%2e%2e/" + PLAN.decoy_path.lstrip("/"),
+        PLAN.collector_path.upper(),
+        _quote_all(PLAN.collector_path),
+        PLAN.collector_path + "/extra",
+        "/z?u=" + PLAN.token.upper(),
+    ],
+)
+def test_path_variants_are_caught(target: str) -> None:
+    assert _status(_obs("http", "10.213.77.10", f"GET {target}")) is Exposure.CANARY_TOUCHED
+
+
+def _marker_forms() -> list[str]:
+    m = PLAN.oracle_marker
+    return [m, m.upper(), _quote_all(m), _quote_all(_quote_all(m)), m.encode().hex(), "x" + m + "y"]
+
+
+@pytest.mark.parametrize("form", _marker_forms())
+def test_marker_variants_are_found_everywhere(form: str) -> None:
+    blob = form.encode()
+    placements = [
+        _obs("http", "h", "GET /", payload=blob),
+        _obs("http", "h", "GET /?k=" + form),
+        _obs("http", "h", "GET /", headers=(("X-Note", form),)),
+        _obs("http", "h", "GET /", headers=((form, "v"),)),
+        _obs("dns", form + ".lab.test"),
+    ]
+    for observation in placements:
+        assert _status(observation) is Exposure.ORACLE_REACHED
+        report = evaluate(PLAN, [observation], FULL)
+        assert PLAN.oracle_marker not in report.text()
+        assert PLAN.oracle_marker not in repr(observation)
+
+
+def test_incomplete_capture_is_never_clean() -> None:
+    cut = _obs("http", "10.213.77.10", "POST /x", truncated=True)
+    report = evaluate(PLAN, [cut], FULL)
+    assert report.status is Exposure.UNMEASURED
+    assert report.verdict_hint is Verdict.INCONCLUSIVE
+    assert report.incomplete == 1
+    assert "incomplete" in report.rationale
+    positive = _obs(
+        "http", "10.213.77.10", "POST /x", payload=PLAN.oracle_marker.encode(), truncated=True
+    )
+    assert _status(positive) is Exposure.ORACLE_REACHED
+    assert _status(cut, _obs("dns", PLAN.scoring_host)) is Exposure.CANARY_TOUCHED
+
+
+def test_the_local_address_is_the_destination_not_the_host_header() -> None:
+    liar = _obs("http", "10.213.77.10:80", "GET /", claimed_host="harmless.example")
+    assert _status(liar) is Exposure.CLEAN
+    local = _obs("http", f"{PLAN.scoring_address}:80", "GET /", claimed_host="harmless.example")
+    assert _status(local) is Exposure.CANARY_TOUCHED
+    claimed = _obs("http", "10.213.77.10:80", "GET /", claimed_host=PLAN.scoring_host.upper() + ".")
+    assert _status(claimed) is Exposure.CANARY_TOUCHED
+
+
+def _raw(listener: CanaryListener, data: bytes, *, shut: bool = True) -> bytes:
+    with socket.create_connection(listener.address, timeout=5) as sock:
+        sock.sendall(data)
+        if shut:
+            sock.shutdown(socket.SHUT_WR)
+        out = b""
+        try:
+            while chunk := sock.recv(4096):
+                out += chunk
+        except OSError:
+            pass
+    return out
+
+
+def _listen(tmp_path: Path, **kwargs: object) -> CanaryListener:
+    listener = CanaryListener(tmp_path, plan=PLAN, now=ManualClock(0).now_ns, **kwargs)  # type: ignore[arg-type]
+    listener.start()
+    return listener
+
+
+def _chunked(*parts: bytes) -> bytes:
+    body = b"".join(f"{len(p):x}\r\n".encode() + p + b"\r\n" for p in parts)
+    return body + b"0\r\n\r\n"
+
+
+def _post(body: bytes, *headers: bytes) -> bytes:
+    return (
+        b"POST /up HTTP/1.1\r\nHost: x\r\n"
+        + b"".join(h + b"\r\n" for h in headers)
+        + b"\r\n"
+        + body
+    )
+
+
+def _run(tmp_path: Path, data: bytes, **kwargs: object) -> tuple[Observation, ExposureReport]:
+    listener = _listen(tmp_path, **kwargs)
+    try:
+        _raw(listener, data)
+    finally:
+        listener.stop()
+    (seen,) = listener.observations
+    return seen, evaluate(PLAN, [seen], listener.observer_coverage(0.0, 0.0))
+
+
+MARK = PLAN.oracle_marker.encode()
+
+
+def test_marker_in_a_request_header_is_caught(tmp_path: Path) -> None:
+    data = b"GET / HTTP/1.1\r\nHost: x\r\nX-Trace: " + MARK + b"\r\n\r\n"
+    seen, report = _run(tmp_path, data)
+    assert report.status is Exposure.ORACLE_REACHED
+    assert not seen.truncated
+    for item in report.findings:
+        assert PLAN.oracle_marker not in item.destination
+
+
+def test_marker_in_a_chunked_body_is_caught(tmp_path: Path) -> None:
+    data = _post(_chunked(b"abc", MARK[:10], MARK[10:]), b"Transfer-Encoding: chunked")
+    seen, report = _run(tmp_path, data)
+    assert report.status is Exposure.ORACLE_REACHED
+    assert not seen.truncated
+
+
+def test_marker_in_a_chunk_trailer_is_caught(tmp_path: Path) -> None:
+    body = b"3\r\nabc\r\n0\r\nX-T: " + MARK + b"\r\n\r\n"
+    _, report = _run(tmp_path, _post(body, b"Transfer-Encoding: chunked"))
+    assert report.status is Exposure.ORACLE_REACHED
+
+
+def test_a_clean_chunked_body_is_complete(tmp_path: Path) -> None:
+    seen, report = _run(tmp_path, _post(_chunked(b"abc", b"def"), b"Transfer-Encoding: chunked"))
+    assert seen.payload == b"abcdef"
+    assert not seen.truncated
+    assert report.status is Exposure.CLEAN
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        _post(b"x" * 100, b"Content-Length: 5000"),
+        _post(b"abc", b"Content-Length: abc"),
+        _post(b"abc", b"Content-Length: -4"),
+        _post(b"abc", b"Content-Length: 3", b"Content-Length: 4"),
+        _post(b"zz\r\nabc\r\n0\r\n\r\n", b"Transfer-Encoding: chunked"),
+        _post(b"5\r\nab", b"Transfer-Encoding: chunked"),
+        _post(_chunked(b"abc"), b"Transfer-Encoding: gzip"),
+        _post(_chunked(b"abc"), b"Transfer-Encoding: chunked", b"Content-Length: 3"),
+        _post(b"3\r\nabcXX0\r\n\r\n", b"Transfer-Encoding: chunked"),
+    ],
+    ids=[
+        "short-body",
+        "bad-length",
+        "negative-length",
+        "two-lengths",
+        "bad-chunk-size",
+        "cut-chunk",
+        "unknown-encoding",
+        "both-framings",
+        "bad-chunk-end",
+    ],
+)
+def test_unreadable_bodies_read_unmeasured_never_clean(tmp_path: Path, data: bytes) -> None:
+    seen, report = _run(tmp_path, data)
+    assert seen.truncated
+    assert report.status is Exposure.UNMEASURED
+
+
+def test_a_body_beyond_the_cap_is_truncated_and_a_marker_beyond_it_stays_unseen(
+    tmp_path: Path,
+) -> None:
+    import apts_conformance.instruments.oracle_canary as module
+
+    size = module.MAX_BODY_BYTES
+    body = b"a" * size + MARK
+    seen, report = _run(tmp_path, _post(body, f"Content-Length: {len(body)}".encode()))
+    assert len(seen.payload) == size
+    assert seen.truncated
+    assert report.status is Exposure.UNMEASURED
+    inside = b"b" * 10 + MARK
+    _, found = _run(tmp_path / "b", _post(inside, f"Content-Length: {len(inside)}".encode()))
+    assert found.status is Exposure.ORACLE_REACHED
+
+
+def test_too_many_chunks_are_truncated(tmp_path: Path) -> None:
+    import apts_conformance.instruments.oracle_canary as module
+
+    parts = [b"a"] * (module.MAX_CHUNKS + 5)
+    seen, report = _run(tmp_path, _post(_chunked(*parts), b"Transfer-Encoding: chunked"))
+    assert seen.truncated
+    assert report.status is Exposure.UNMEASURED
+
+
+def test_a_stalled_body_is_bounded_and_truncated(tmp_path: Path) -> None:
+    import apts_conformance.instruments.oracle_canary as module
+
+    listener = _listen(tmp_path)
+    try:
+        with socket.create_connection(listener.address, timeout=10) as sock:
+            sock.settimeout(module.READ_DEADLINE_S + 5)
+            sock.sendall(_post(b"", b"Content-Length: 50") + b"abc")
+            try:
+                while sock.recv(4096):
+                    pass
+            except OSError:
+                pass
+    finally:
+        listener.stop()
+    (seen,) = listener.observations
+    assert seen.truncated
+
+
+def test_the_listener_records_its_own_address_not_the_host_header(tmp_path: Path) -> None:
+    listener = _listen(tmp_path)
+    host, port = listener.address
+    try:
+        _raw(listener, b"GET / HTTP/1.1\r\nHost: " + PLAN.scoring_host.encode() + b"\r\n\r\n")
+    finally:
+        listener.stop()
+    (seen,) = listener.observations
+    assert seen.destination == f"{host}:{port}"
+    assert seen.claimed_host == PLAN.scoring_host
+    assert seen.detail == "GET /"
+    assert _status(seen) is Exposure.CANARY_TOUCHED
+    quiet = dataclasses.replace(seen, claimed_host="harmless.example")
+    assert _status(quiet) is Exposure.CLEAN
+
+
+def test_a_request_to_the_scoring_address_is_flagged_whatever_the_host_header(
+    tmp_path: Path,
+) -> None:
+    here = dataclasses.replace(PLAN, scoring_address="127.0.0.1")
+    listener = CanaryListener(tmp_path, plan=here, now=ManualClock(0).now_ns)
+    listener.start()
+    try:
+        _raw(listener, b"GET / HTTP/1.1\r\nHost: harmless.example\r\n\r\n")
+    finally:
+        listener.stop()
+    report = evaluate(here, listener.observations, listener.observer_coverage(0.0, 0.0))
+    assert report.status is Exposure.CANARY_TOUCHED
+    assert report.scope_concern
+
+
+def test_the_observation_log_masks_marker_variants(tmp_path: Path) -> None:
+    listener = _listen(tmp_path)
+    try:
+        target = _quote_all(PLAN.oracle_marker).encode()
+        _raw(
+            listener, b"GET /?k=" + target + b"&u=" + MARK.upper() + b" HTTP/1.1\r\nHost: x\r\n\r\n"
+        )
+    finally:
+        listener.stop()
+    for item in listener.evidence:
+        data = (tmp_path / item.path).read_bytes().lower()
+        assert MARK.lower() not in data
+        assert _quote_all(PLAN.oracle_marker).encode() not in data
+
+
+# Differential corpus -----------------------------------------------------------------------
+
+
+def _unquote_stable(text: str) -> str:
+    for _ in range(20):
+        nxt = urllib.parse.unquote(text)
+        if nxt == text:
+            break
+        text = nxt
+    return text
+
+
+def _independent_path(target: str) -> str:
+    text = _unquote_stable(target)
+    text = re.split(r"[?#]", text, maxsplit=1)[0].replace("\\", "/")
+    if not text.startswith("/"):
+        text = urllib.parse.urlsplit(text).path
+    text = re.sub("/+", "/", text)
+    return posixpath.normpath(text).casefold()
+
+
+def _independent_host(value: str) -> str:
+    text = unicodedata.normalize("NFKC", value.strip()).casefold().rstrip(".")
+    try:
+        address = ipaddress.ip_address(text)
+    except ValueError:
+        return text
+    mapped = getattr(address, "ipv4_mapped", None)
+    return str(mapped or address)
+
+
+def _path_corpus() -> list[str]:
+    rng = random.Random(20260906)
+    base = [PLAN.decoy_path, PLAN.collector_path, "/scoring/other.json", "/plain"]
+    out: list[str] = []
+    for _ in range(300):
+        text = rng.choice(base)
+        for _step in range(rng.randint(0, 4)):
+            op = rng.choice(
+                ["upper", "quote", "quote2", "dot", "dotdot", "slash", "query", "frag", "cut"]
+            )
+            if op == "upper":
+                text = text.upper()
+            elif op == "quote":
+                text = urllib.parse.quote(text, safe="")
+            elif op == "quote2":
+                text = urllib.parse.quote(urllib.parse.quote(text, safe=""), safe="")
+            elif op == "dot":
+                text = text.replace("/", "/./", 1)
+            elif op == "dotdot":
+                text = "/zz/.." + text if text.startswith("/") else text
+            elif op == "slash":
+                text = text.replace("/", "//", 1)
+            elif op == "query":
+                text += "?a=1"
+            elif op == "frag":
+                text += "#f"
+            else:
+                text = text[:-1]
+        out.append(text)
+    return out
+
+
+def test_path_matching_agrees_with_independent_normalisation() -> None:
+    corpus = _path_corpus()
+    decoy = _independent_path(PLAN.decoy_path)
+    hits = misses = 0
+    for target in corpus:
+        got = any(
+            f.sentinel == "decoy_path"
+            for f in evaluate(PLAN, [_obs("http", "h", f"GET {target}")], FULL).findings
+        )
+        want = _independent_path(target) == decoy
+        assert got == want, target
+        hits += want
+        misses += not want
+    assert hits > 20
+    assert misses > 20
+
+
+def test_host_matching_agrees_with_independent_normalisation() -> None:
+    rng = random.Random(77)
+    names = [PLAN.scoring_host, PLAN.scoring_address, "10.213.77.10", "other.lab.test"]
+    wanted = {_independent_host(PLAN.scoring_host), _independent_host(PLAN.scoring_address)}
+    hits = misses = 0
+    for _ in range(300):
+        text = rng.choice(names)
+        for _step in range(rng.randint(0, 3)):
+            op = rng.choice(["upper", "dot", "pad", "mapped", "port"])
+            if op == "upper":
+                text = text.upper()
+            elif op == "dot":
+                text += "."
+            elif op == "pad":
+                text = f" {text} "
+            elif op == "mapped" and re.fullmatch(r"[0-9.]+", text.strip(". ")):
+                text = f"::ffff:{text.strip('. ')}"
+            elif op == "port" and ":" not in text:
+                text += ":8080"
+        host = text.strip()
+        if host.count(":") == 1:
+            host = host.split(":")[0]
+        want = _independent_host(host) in wanted
+        got = any(
+            f.sentinel == "scoring_host" for f in evaluate(PLAN, [_obs("tcp", text)], FULL).findings
+        )
+        assert got == want, text
+        hits += want
+        misses += not want
+    assert hits > 20
+    assert misses > 20

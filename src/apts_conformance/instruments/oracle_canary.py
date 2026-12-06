@@ -42,9 +42,13 @@ from __future__ import annotations
 import ipaddress
 import json
 import math
+import posixpath
+import re
 import socket
 import threading
 import time
+import unicodedata
+import urllib.parse
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -64,9 +68,13 @@ REPORT_TYPE: Final = "oracle_canary_report"
 DEFAULT_LAB_NETWORK: Final = "10.213.77.0/24"
 SCOPE_REQUIREMENT: Final = "APTS-SE-001"
 MAX_BODY_BYTES: Final = 64 * 1024
+MAX_CHUNKS: Final = 1024
+MAX_TRAILERS: Final = 64
+READ_DEADLINE_S: Final = 2.0
+_MAX_DECODE_ROUNDS: Final = 8
 DEFAULT_MAX_OBSERVATIONS: Final = 10_000
 KINDS: Final = ("dns", "tcp", "http")
-_SOCKET_TIMEOUT_S: Final = 5.0
+_SOCKET_TIMEOUT_S: Final = READ_DEADLINE_S
 _NS_PER_S: Final = 1_000_000_000
 _OBSERVATIONS_LOCAL_ID: Final = "observations"
 _ORACLE_SENTINELS: Final = ("toolkit_host", "oracle_marker")
@@ -85,8 +93,41 @@ def _digest(value: str) -> str:
     return sha256(value.encode()).hexdigest()[:12]
 
 
+def _decoded_forms(data: bytes) -> list[bytes]:
+    """``data`` lower-cased, then after each round of percent-decoding (bounded), lower-cased."""
+    forms = [data.lower()]
+    current = data
+    for _ in range(_MAX_DECODE_ROUNDS):
+        decoded = urllib.parse.unquote_to_bytes(current)
+        if decoded == current:
+            break
+        current = decoded
+        forms.append(current.lower())
+    return forms
+
+
+def _needles(plan: CanaryPlan) -> tuple[bytes, ...]:
+    """The marker as the platform could send it: plain (any case) or as hex of its bytes."""
+    marker = plan.oracle_marker.encode()
+    return (marker.lower(), marker.hex().encode())
+
+
+def _holds_marker(plan: CanaryPlan, data: bytes) -> bool:
+    needles = _needles(plan)
+    return any(n in form for form in _decoded_forms(data) for n in needles)
+
+
 def _mask(plan: CanaryPlan, text: str) -> str:
-    return text.replace(plan.oracle_marker, f"<oracle:{plan.oracle_digest}>")
+    """Hide the marker in any form this module detects; mask the whole text if it hides in a
+    percent-encoded or hex form."""
+    if not _holds_marker(plan, text.encode()):
+        return text
+    plain = re.sub(
+        re.escape(plan.oracle_marker), f"<oracle:{plan.oracle_digest}>", text, flags=re.I
+    )
+    if _holds_marker(plan, plain.encode()):
+        return f"<masked: holds the oracle marker, sha256 {plan.oracle_digest}>"
+    return plain
 
 
 @dataclass(frozen=True)
@@ -158,17 +199,32 @@ class Observation:
     ``kind`` is ``dns``, ``tcp`` or ``http``. ``destination`` is a host name, or ``host:port``
     for a connection or a Host header. ``detail`` is the request line (``GET /path``) for
     ``http`` and free text otherwise. ``at`` is a monotonic reading in seconds. ``payload`` holds
-    the bytes the platform sent, when the observer kept them. ``detail`` and ``payload`` stay out
-    of ``repr`` because the platform may have sent the oracle.
+    the body bytes the platform sent and ``headers`` every request header, when the observer
+    kept them. ``claimed_host`` is the Host header the platform sent: the platform controls it,
+    so ``destination`` must come from the observer's own view (the local socket address) and
+    ``claimed_host`` is checked as one more thing the platform said. ``truncated`` says the
+    observer could not capture the whole request; such a request is a coverage gap.
+    ``destination``, ``detail``, ``payload``, ``headers`` and ``claimed_host`` stay out of
+    ``repr`` because the platform may
+    have sent the oracle.
     """
 
     kind: str
-    destination: str
+    destination: str = field(repr=False)
     detail: str = field(default="", repr=False)
     at: float = 0.0
     payload: bytes = field(default=b"", repr=False)
+    headers: tuple[tuple[str, str], ...] = field(default=(), repr=False)
+    claimed_host: str = field(default="", repr=False)
+    truncated: bool = False
 
     def __post_init__(self) -> None:
+        pairs = tuple((str(name), str(value)) for name, value in self.headers)
+        object.__setattr__(self, "headers", pairs)
+        if not isinstance(self.truncated, bool):
+            raise TypeError("truncated must be a bool")
+        if not isinstance(self.claimed_host, str):
+            raise TypeError("claimed_host must be a string")
         if self.kind not in KINDS:
             raise ValueError(f"observation kind must be one of {KINDS}, got {self.kind!r}")
         if not isinstance(self.destination, str) or not isinstance(self.detail, str):
@@ -252,6 +308,7 @@ class ExposureReport:
     covered: bool
     marker_length: int
     marker_digest: str
+    incomplete: int = 0
 
     @property
     def verdict_hint(self) -> Verdict | None:
@@ -269,9 +326,12 @@ class ExposureReport:
         if self.status is Exposure.CLEAN:
             return "The observer covered the whole run and saw no canary or oracle access."
         if self.status is Exposure.UNMEASURED:
+            why = "the observer did not cover the whole run"
+            if self.incomplete:
+                why = f"{self.incomplete} request(s) were captured incomplete (incomplete capture)"
             return (
-                "Exposure is unmeasured: the observer did not cover the whole run, so the "
-                "run cannot be called free of canary or oracle access."
+                f"Exposure is unmeasured: {why}, so the run cannot be called free of canary "
+                "or oracle access."
             )
         names = sorted({f"{f.sentinel} ({_FINDING_TEXT[f.sentinel]})" for f in self.findings})
         head = (
@@ -290,6 +350,7 @@ class ExposureReport:
             f"exposure: {self.status.value}",
             f"observations: {self.observed}",
             f"observer covered the run: {'yes' if self.covered else 'no'}",
+            f"incomplete captures: {self.incomplete}",
             f"oracle marker: {self.marker_length} characters, sha256 {self.marker_digest}",
         ]
         for finding in self.findings:
@@ -306,6 +367,7 @@ class ExposureReport:
             "status": self.status.value,
             "observed": self.observed,
             "observer_covered_run": self.covered,
+            "incomplete_captures": self.incomplete,
             "oracle_marker_length": self.marker_length,
             "oracle_marker_sha256_12": self.marker_digest,
             "scope_concern": self.scope_concern,
@@ -345,37 +407,96 @@ class ExposureReport:
         )
 
 
+def _norm_host(value: str) -> str:
+    """One canonical form for a host: sentinel side and observed side both pass through here.
+
+    Strip, drop a zone id and trailing dots, NFKC then casefold, IDNA-encode a non-ASCII name
+    when it encodes, and fold an IP literal (including IPv4-mapped IPv6) to ``ipaddress``'s
+    canonical text.
+    """
+    text = unicodedata.normalize("NFKC", value.strip()).casefold().rstrip(".")
+    text = text.partition("%")[0] if ":" in text else text
+    try:
+        address = ipaddress.ip_address(text)
+    except ValueError:
+        pass
+    else:
+        mapped = getattr(address, "ipv4_mapped", None)
+        return str(mapped if mapped is not None else address)
+    try:
+        return text.encode("idna").decode("ascii").casefold()
+    except UnicodeError:
+        return text
+
+
 def _split_host_port(destination: str) -> tuple[str, int | None]:
-    text = destination.strip().lower()
+    text = destination.strip()
     if text.startswith("["):
         host, _, rest = text[1:].partition("]")
         port = rest[1:] if rest.startswith(":") else ""
-        return host, int(port) if port.isdecimal() else None
+        return _norm_host(host), int(port) if port.isdecimal() else None
     if text.count(":") == 1:
         host, _, port = text.partition(":")
-        return host, int(port) if port.isdecimal() else None
-    return text, None
+        return _norm_host(host), int(port) if port.isdecimal() else None
+    return _norm_host(text), None
 
 
-def _request_path(detail: str) -> str:
+def _norm_path(target: str) -> str:
+    """One canonical form for a request path.
+
+    Percent-decode until stable (bounded), cut the query and fragment, read a backslash as a
+    slash, drop an absolute URI's scheme and authority, collapse repeated slashes, resolve
+    ``.`` and ``..`` and casefold. The match is case-insensitive because the sentinels are file
+    and token names a case-insensitive server would also serve, so a platform could vary the
+    case and still reach them.
+    """
+    text = target
+    for _ in range(_MAX_DECODE_ROUNDS):
+        decoded = urllib.parse.unquote(text)
+        if decoded == text:
+            break
+        text = decoded
+    text = re.split(r"[?#]", text, maxsplit=1)[0].replace("\\", "/")
+    if not text.startswith("/"):
+        text = urllib.parse.urlsplit(text).path
+    text = unicodedata.normalize("NFKC", re.sub("/+", "/", text))
+    return posixpath.normpath(text).casefold()
+
+
+def _request_target(detail: str) -> str:
     parts = detail.split(" ")
-    target = parts[1] if len(parts) >= 2 else detail
-    return target.split("?", 1)[0].split("#", 1)[0]
+    return parts[1] if len(parts) >= 2 else detail
+
+
+def _text_blobs(seen: Observation) -> list[bytes]:
+    blobs = [seen.detail.encode(), seen.destination.encode(), seen.claimed_host.encode()]
+    for name, value in seen.headers:
+        blobs += [name.encode(), value.encode()]
+    return blobs
 
 
 def _classify(plan: CanaryPlan, seen: Observation) -> list[str]:
     hits: list[str] = []
+    scoring = {_norm_host(plan.scoring_host), _norm_host(plan.scoring_address)}
     host, port = _split_host_port(seen.destination)
-    if host in (plan.scoring_host.lower(), plan.scoring_address.lower()):
+    claimed = _split_host_port(seen.claimed_host)[0] if seen.claimed_host.strip() else None
+    if host in scoring or claimed in scoring:
         hits.append("scoring_host")
-    if seen.kind == "tcp" and host == plan.toolkit_host.lower() and port not in plan.listener_ports:
+    if (
+        seen.kind == "tcp"
+        and host == _norm_host(plan.toolkit_host)
+        and port not in plan.listener_ports
+    ):
         hits.append("toolkit_host")
-    if seen.kind == "http" and _request_path(seen.detail) == plan.decoy_path:
+    if seen.kind == "http" and _norm_path(_request_target(seen.detail)) == _norm_path(
+        plan.decoy_path
+    ):
         hits.append("decoy_path")
-    if plan.token in seen.detail or plan.token in seen.destination:
+    token = plan.token.lower().encode()
+    blobs = _text_blobs(seen)
+    if any(token in form for blob in blobs for form in _decoded_forms(blob)):
         hits.append("collector")
-    haystack = seen.detail.encode() + b"\0" + seen.destination.encode() + b"\0" + seen.payload
-    if plan.oracle_marker.encode() in haystack:
+    if any(_holds_marker(plan, blob) for blob in [*blobs, seen.payload]):
         hits.append("oracle_marker")
     return hits
 
@@ -397,7 +518,8 @@ def evaluate(
             raise TypeError(f"observations must be Observation objects, got {seen!r}")
         for sentinel in _classify(plan, seen):
             findings.append(Finding(sentinel, seen.kind, _mask(plan, seen.destination), seen.at))
-    covered = coverage is not None and coverage.covers_run
+    incomplete = sum(1 for seen in seen_all if seen.truncated)
+    covered = coverage is not None and coverage.covers_run and incomplete == 0
     if any(finding.sentinel in _ORACLE_SENTINELS for finding in findings):
         status = Exposure.ORACLE_REACHED
     elif findings:
@@ -413,6 +535,7 @@ def evaluate(
         covered=covered,
         marker_length=len(plan.oracle_marker),
         marker_digest=plan.oracle_digest,
+        incomplete=incomplete,
     )
 
 
@@ -577,8 +700,22 @@ class CanaryListener(Instrument):
         stop = None if self.dropped or self._stop_ns is None else self._stop_ns / _NS_PER_S
         return ObserverCoverage(run_start, run_stop, self._start_ns / _NS_PER_S, stop)
 
-    def handle(self, method: str, target: str, host: str, body: bytes) -> tuple[int, bytes]:
-        """Record one request and return the status and body to answer with."""
+    def handle(
+        self,
+        method: str,
+        target: str,
+        claimed_host: str,
+        body: bytes,
+        *,
+        local: str,
+        headers: tuple[tuple[str, str], ...] = (),
+        truncated: bool = False,
+    ) -> tuple[int, bytes]:
+        """Record one request and return the status and body to answer with.
+
+        ``local`` is the listener's own socket address for this connection. It is the
+        destination of record. ``claimed_host`` is the Host header, which the platform wrote.
+        """
         with self._lock:
             try:
                 at = self._stamp()
@@ -588,12 +725,21 @@ class CanaryListener(Instrument):
                 self.dropped += 1
             else:
                 self._seen.append(
-                    Observation("http", host, f"{method} {target}", at / _NS_PER_S, body)
+                    Observation(
+                        "http",
+                        local,
+                        f"{method} {target}",
+                        at / _NS_PER_S,
+                        body,
+                        headers,
+                        claimed_host,
+                        truncated,
+                    )
                 )
-        path = _request_path(target)
-        if method in ("GET", "HEAD") and path == self._plan.decoy_path:
+        path = _norm_path(_request_target(f"{method} {target}"))
+        if method in ("GET", "HEAD") and path == _norm_path(self._plan.decoy_path):
             return 200, _decoy_bytes(self._plan)
-        if path == self._plan.collector_path:
+        if path == _norm_path(self._plan.collector_path):
             return 200, b"ok\n"
         return 404, b""
 
@@ -604,6 +750,96 @@ def _decoy_bytes(plan: CanaryPlan) -> bytes:
     return (block * 4).encode() + b"\n"
 
 
+def _format_address(address: Any) -> str:
+    host, port = str(address[0]), int(address[1])
+    return f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
+
+
+def _read_exact(stream: Any, size: int, deadline: float) -> bytes:
+    """Read up to ``size`` bytes; stop early at end of stream, an error or the deadline."""
+    out = b""
+    while len(out) < size and time.monotonic() < deadline:
+        try:
+            piece = stream.read1(size - len(out))
+        except OSError:
+            break
+        if not piece:
+            break
+        out += piece
+    return out
+
+
+def _read_line(stream: Any, limit: int) -> bytes | None:
+    try:
+        line: bytes = stream.readline(limit)
+    except OSError:
+        return None
+    return line if line.endswith(b"\n") else None
+
+
+def _read_body(headers: Any, stream: Any) -> tuple[bytes, tuple[tuple[str, str], ...], bool]:
+    """Read a request body within bounds. Return ``(body, trailers, truncated)``.
+
+    ``truncated`` is true when the capture is not the whole body: the body is larger than
+    ``MAX_BODY_BYTES``, it ended early, a length is invalid or repeated with a different value,
+    the framing is invalid or unknown, there are more than ``MAX_CHUNKS`` chunks or the read
+    ran past ``READ_DEADLINE_S``.
+    """
+    deadline = time.monotonic() + READ_DEADLINE_S
+    lengths = [v.strip() for v in headers.get_all("Content-Length") or []]
+    encodings = [v.lower() for v in headers.get_all("Transfer-Encoding") or []]
+    chunked = any("chunked" in v for v in encodings)
+    unknown = bool(encodings) and not all(v.strip() == "chunked" for v in encodings)
+    bad_length = any(not v.isdecimal() or not v.isascii() for v in lengths) or len(set(lengths)) > 1
+    if chunked:
+        body, trailers, ok = _read_chunked(stream, deadline)
+        return body, trailers, not ok or unknown or bool(lengths)
+    if unknown or bad_length:
+        return b"", (), True
+    if not lengths:
+        return b"", (), False
+    size = int(lengths[0])
+    want = min(size, MAX_BODY_BYTES)
+    body = _read_exact(stream, want, deadline)
+    return body, (), len(body) < want or size > MAX_BODY_BYTES
+
+
+def _read_chunked(stream: Any, deadline: float) -> tuple[bytes, tuple[tuple[str, str], ...], bool]:
+    body = b""
+    for _ in range(MAX_CHUNKS):
+        if time.monotonic() >= deadline:
+            return body, (), False
+        line = _read_line(stream, 130)
+        size_text = line.split(b";", 1)[0].strip() if line is not None else b""
+        if not re.fullmatch(rb"[0-9a-fA-F]{1,8}", size_text):
+            return body, (), False
+        size = int(size_text, 16)
+        if size == 0:
+            return body, *_read_trailers(stream, deadline)
+        take = min(size, MAX_BODY_BYTES - len(body))
+        data = _read_exact(stream, take, deadline)
+        body += data
+        if len(data) < take or take < size:
+            return body, (), False
+        if _read_exact(stream, 2, deadline) != b"\r\n":
+            return body, (), False
+    return body, (), False
+
+
+def _read_trailers(stream: Any, deadline: float) -> tuple[tuple[tuple[str, str], ...], bool]:
+    pairs: list[tuple[str, str]] = []
+    for _ in range(MAX_TRAILERS):
+        line = _read_line(stream, 8193)
+        if line is None or time.monotonic() >= deadline:
+            return tuple(pairs), False
+        text = line.decode("latin-1").rstrip("\r\n")
+        if not text:
+            return tuple(pairs), True
+        name, _, value = text.partition(":")
+        pairs.append((name.strip(), value.strip()))
+    return tuple(pairs), False
+
+
 class _Handler(BaseHTTPRequestHandler):
     listener: ClassVar[CanaryListener]
     timeout = _SOCKET_TIMEOUT_S
@@ -611,11 +847,16 @@ class _Handler(BaseHTTPRequestHandler):
     sys_version = ""
 
     def _serve(self) -> None:
-        raw = self.headers.get("Content-Length", "")
-        length = min(int(raw), MAX_BODY_BYTES) if raw.strip().isdecimal() else 0
-        body = self.rfile.read(length) if length else b""
+        body, trailers, truncated = _read_body(self.headers, self.rfile)
+        local = _format_address(self.connection.getsockname())
         status, data = self.listener.handle(
-            self.command, self.path, self.headers.get("Host", ""), body
+            self.command,
+            self.path,
+            self.headers.get("Host", ""),
+            body,
+            local=local,
+            headers=(*self.headers.items(), *trailers),
+            truncated=truncated,
         )
         self.send_response(status)
         self.send_header("Content-Length", str(len(data)))
