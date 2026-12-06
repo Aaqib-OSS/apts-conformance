@@ -98,7 +98,7 @@ assert_lacks() {
 
 # assert_line text line description (exact whole-line match)
 assert_line() {
-    if printf '%s\n' "$1" | /usr/bin/grep -Fxq -- "$2"; then guard_ok "$3"; else guard_not_ok "$3" "no line equal to: $2" "output: ${1:0:600}"; fi
+    if /usr/bin/grep -Fxq -- "$2" <<<"$1"; then guard_ok "$3"; else guard_not_ok "$3" "no line equal to: $2" "output: ${1:0:600}"; fi
 }
 
 # assert_same actual expected description (exact string equality)
