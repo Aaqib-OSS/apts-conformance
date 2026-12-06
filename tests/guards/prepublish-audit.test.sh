@@ -325,9 +325,11 @@ printf 'Write to team@example.com, ops@example.org or a@b.test, c@d.invalid, e@f
 commit_all 'docs: contact'
 audit --only identity
 expect_clean "reserved-domain addresses in Markdown"
-printf 'Write to someone@mailbox.com.\n' > "$r/contact.md"
+# Built from fragments so that no tracked file holds a real-looking address.
+real_looking="someone@mailbox"".com"
+printf 'Write to %s.\n' "$real_looking" > "$r/contact.md"
 audit --only identity
-expect_fail identity "an address at a real-looking domain in tracked text" 'someone@mailbox.com'
+expect_fail identity "an address at a real-looking domain in tracked text" "$real_looking"
 restore
 audit --only identity
 expect_clean "tracked text restored"
