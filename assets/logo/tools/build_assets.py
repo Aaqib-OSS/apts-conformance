@@ -179,8 +179,8 @@ def solid_check_polygon(
 
 def mark_path() -> str:
     """Hexagon with the chain-check cut out, in a 64 x 64 box."""
-    hexa = rounded_poly(hexagon(32, 32, 31), 5.2)
-    hole = centre(chain_check_polygon(10.6, 2.2, 4.5, 1.7), 32, 32)
+    hexa = rounded_poly(hexagon(32, 32, HEX_RADIUS), 5.2)
+    hole = centre(chain_check_polygon(10.4, 2.5, 4.4, 2.0), 32, 32)
     return hexa + rounded_poly(hole, 0.5)
 
 
@@ -260,20 +260,25 @@ FAVICON_DESC = "A teal hexagon with a solid check mark cut out of it."
 # Horizontal lockup geometry (units of the 64 unit mark box).
 WORD_SIZE = 41.0
 WORD_TRACKING = -0.012
-LOCKUP_GAP = 20.0
+LOCKUP_GAP = 17.0
 X_HEIGHT = 0.546
+HEX_RADIUS = 31.0
+HEX_HALF_WIDTH = HEX_RADIUS * math.cos(math.radians(30))
+MARK_LEFT_MARGIN = 32 - HEX_HALF_WIDTH
 
 
 def lockup_svg(ink: str, uid: str, variant: str) -> str:
+    """Mark plus wordmark. The empty side margin of the square mark box is cropped."""
     base = 32 + X_HEIGHT * WORD_SIZE / 2
-    d, width = wordmark(WORD_SIZE, 64 + LOCKUP_GAP, base, WORD_TRACKING)
-    total_w = 64 + LOCKUP_GAP + width
+    text_x = 2 * HEX_HALF_WIDTH + LOCKUP_GAP
+    d, width = wordmark(WORD_SIZE, text_x, base, WORD_TRACKING)
     body = (
-        f'<path fill="{BRAND}" fill-rule="evenodd" d="{mark_path()}"/>\n'
+        f'<path fill="{BRAND}" fill-rule="evenodd" '
+        f'transform="translate({num(-MARK_LEFT_MARGIN)} 0)" d="{mark_path()}"/>\n'
         f'<path fill="{ink}" d="{d}"/>'
     )
     return svg_doc(
-        total_w,
+        text_x + width,
         64,
         "apts-conformance",
         f"The apts-conformance mark followed by the name apts-conformance, for {variant}. "
