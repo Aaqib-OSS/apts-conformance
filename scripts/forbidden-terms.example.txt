@@ -1,0 +1,17 @@
+# Format of the private list that scripts/prepublish_audit.sh reads.
+#
+# Copy this file to .local/forbidden-terms.txt (git-ignored), replace the entries
+# with the real ones and never commit the copy. Pass another location with
+# --terms FILE or APTS_FORBIDDEN_TERMS. The entries below are placeholders.
+#
+# One entry per line. Each is a fixed string, matched without regard to case, at
+# least 3 characters long. Blank lines and lines that start with # are ignored.
+# Both sections need at least one entry, or the audit refuses to run.
+
+# Names and words that must not appear anywhere in the repository or its history.
+[terms]
+private-name-example
+
+# Names of tools whose use the project does not disclose in tracked text.
+[tools]
+tool-name-example
