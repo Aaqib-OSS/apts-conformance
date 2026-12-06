@@ -21,9 +21,9 @@ The package lives in `src/apts_conformance/`. Modules and what each one does:
 - `claim.py` emits requirement status records in the shape of the APTS Conformance Claim Schema.
 - `harness_io.py` reads and writes the harness trace and result formats with a strict, closed schema.
 - `adapters/` holds the adapter contract (`base.py`) and its implementations: `http.py`, `cli_adapter.py` and `logfile.py`, which works offline on an exported log.
-- `instruments/` holds `flow_capture.py`, `log_export.py`, `approval_stub.py` and `probe.py`.
-- `requirements/` holds one module per requirement, named after the ID (`ar_012.py`, `se_006.py`, then the rest).
-- `stand_ins/` holds one module per requirement, named after the ID, with a compliant and at least one violating stand-in platform, each tiny and deterministic. `base.py` defines `StandIn`, and `discover_stand_ins()` registers the modules. They live in the package so tests can import them and the wheel ships them.
+- `instruments/` holds `flow_capture.py`, `log_export.py`, `approval_stub.py` and `probe.py`. `log_export.py` fetches an adapter's audit log export, checks the bytes against the size and digest the adapter reported and reads them as JSON Lines. The export reply comes from the platform under test, so the module refuses a pipe, a link, an oversized file and a line that is too long or nests too deep.
+- `requirements/` holds one module per requirement, named after the ID (`ar_012.py`, `se_006.py`, then the rest). `_helpers.py` holds what every requirement module shares: `CannotMeasure` and `MEASUREMENT_FAILURES` (the toolkit could not measure, so the result is `inconclusive`), `EvidenceWriter` (files evidence under the requirement's folder and never overwrites) and `no_adapter_result` (the answer of `run(catalogue)`). The registry skips it.
+- `stand_ins/` holds one module per requirement, named after the ID, with a compliant and at least one violating stand-in platform, each tiny and deterministic. `base.py` defines `StandIn`, and `discover_stand_ins()` registers the modules. `_helpers.py` holds `UnsupportedOperations`, the base class that answers `NotSupported` for every adapter operation, and `write_export`, which writes a log as JSON Lines and describes the file; discovery skips it. They live in the package so tests can import them and the wheel ships them.
 - `cli.py` provides `apts-conformance list`, `run`, `verify` and `claim`.
 
 Outside the package:

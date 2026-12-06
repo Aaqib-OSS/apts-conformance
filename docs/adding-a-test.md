@@ -2,7 +2,7 @@
 
 A test covers one APTS requirement and returns a requirement ID, a verdict and an evidence bundle. This guide lists the steps from choosing a requirement to opening the pull request.
 
-The requirement modules, stand-ins and instruments that the steps refer to do not exist yet. The pilot tests for APTS-AR-012 and APTS-SE-006 will be the reference examples once they land. Until then, follow the steps and the naming rules below. Each step says when something is planned.
+The tests for APTS-AR-012, APTS-AR-010 and APTS-HO-010 are the reference examples: read `src/apts_conformance/requirements/ar_012.py` and `src/apts_conformance/stand_ins/ar_012.py` before you write yours. A step says when a part it refers to is still planned.
 
 Read [docs/architecture.md](architecture.md) and [docs/test-integrity.md](test-integrity.md) first.
 
@@ -37,7 +37,7 @@ Every requirement module needs both of these. A module without them does not mer
 - A **compliant stand-in**: a tiny, deterministic platform that meets every verification point the test checks.
 - At least one **violating stand-in**: a tiny, deterministic platform that breaks one verification point. Write one for each distinct way the requirement can fail.
 
-Stand-ins live in `src/apts_conformance/stand_ins/<domain>_<number>.py`, one module per requirement, named like the requirement module. The module lists its `StandIn` objects in a `STAND_INS` tuple. A violating stand-in names the verification point it breaks (`violates`) and a phrase the test's rationale must contain (`expected_cause`). `discover_stand_ins()` rejects a module that lacks a compliant or a violating stand-in and names the file. A stand-in behaves the same way for the same seed. In the test file, call `assert_discriminates` from `tests/unit/support/discrimination.py`: for three seeds it demands `pass` on the compliant stand-in and `fail` on each violating one, with the expected cause in the rationale. The pair proves that the test goes green and red when it should. It says nothing about a real product.
+Stand-ins live in `src/apts_conformance/stand_ins/<domain>_<number>.py`, one module per requirement, named like the requirement module. The module lists its `StandIn` objects in a `STAND_INS` tuple. A violating stand-in names the verification point it breaks (`violates`) and a phrase the test's rationale must contain (`expected_cause`). `discover_stand_ins()` rejects a module that lacks a compliant or a violating stand-in and names the file. Subclass `UnsupportedOperations` from `stand_ins/_helpers.py`: it answers `NotSupported` for all nine adapter operations, and you override the ones your platform implements. `write_export` in the same module writes your log as JSON Lines and returns the `ExportedLog` that describes it. Discovery skips `_helpers.py`. A stand-in behaves the same way for the same seed. In the test file, call `assert_discriminates` from `tests/unit/support/discrimination.py`: for three seeds it demands `pass` on the compliant stand-in and `fail` on each violating one, with the expected cause in the rationale. The pair proves that the test goes green and red when it should. It says nothing about a real product.
 
 ## 6. Write the failing test first
 
@@ -55,6 +55,12 @@ Create `src/apts_conformance/requirements/<domain>_<number>.py`, named after the
 
 The module exposes the requirement ID and one entry point. The entry point takes an adapter, the instruments and the run seed, and returns a `Result`. The first pilot module fixes the exact signature.
 
+Import the shared pieces and do not copy them from an earlier module:
+
+- `CannotMeasure` and `MEASUREMENT_FAILURES` from `requirements/_helpers.py`. Raise `CannotMeasure(reason)` for what your module cannot measure, and catch `MEASUREMENT_FAILURES` in `evaluate` to return `inconclusive` with `stop.reason`.
+- `fetch_export` and `parse_json_lines` from `instruments/log_export.py` to read the platform's audit log. They refuse an export that differs from the size and digest the adapter reported, and they bound what a hostile platform can make the toolkit read.
+- `no_adapter_result` for `run(catalogue)`, which has no adapter until the command line passes one.
+
 Rules for the module:
 
 - Compute the verdict from instrument data and from expected values that live in the toolkit process. Never read it from the platform's report.
@@ -66,7 +72,7 @@ Make the smallest change that turns the failing tests green.
 
 ## 8. Build the evidence
 
-Every artifact the test captures gets a SHA-256 digest in the evidence manifest. Record the seed, the adapter name, the instrument names, the toolkit version and the standard version. For an `inconclusive` result, record which operation or instrument could not measure.
+Every artifact the test captures gets a SHA-256 digest in the evidence manifest. Write each file through `EvidenceWriter` (`requirements/_helpers.py`): it files the evidence under your requirement's folder, refuses to overwrite a file and returns the item that describes it. Record the seed, the adapter name, the instrument names, the toolkit version and the standard version. For an `inconclusive` result, record which operation or instrument could not measure.
 
 ## 9. Prove the test can go red
 
