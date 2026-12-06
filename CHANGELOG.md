@@ -28,3 +28,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The `apts-conformance` command line offers `version`, `list`, `verify-catalogue` and `run`;
   `run` exits with code 3 until requirement tests exist.
 - Logo and brand assets under `assets/logo/`.
+- Quality gates. `scripts/ci-local.sh` runs nine checks (secret scan, shell syntax, ruff, format,
+  mypy, pytest with a 90 percent coverage floor, test reachability, guard tests, action pins) and
+  reports each as PASS, FAIL or INCOMPLETE; a check that did not run never counts as a pass.
+  Git hooks, a CI workflow, a weekly Scorecard workflow and Dependabot configuration use the same
+  script. Seven guard tests break each guard on purpose and require it to fail.
