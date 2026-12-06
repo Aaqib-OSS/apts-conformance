@@ -6,7 +6,6 @@ from __future__ import annotations
 import json
 import socket
 import threading
-import time
 import urllib.request
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
@@ -266,16 +265,22 @@ def test_oversized_error_body_raises_too(stub: Stub) -> None:
 
 
 def test_slow_server_times_out(stub: Stub) -> None:
+    release = threading.Event()
+
     def slow(_r: dict[str, Any]) -> tuple[int, dict[str, str], bytes]:
-        time.sleep(1.5)
+        # The server holds its answer until the test lets go, so no clock decides the outcome.
+        # An adapter that ignored its timeout would wait here and then get a 200.
+        release.wait(timeout=30)
         return 200, {}, b"{}"
 
     stub.reply = slow
     adapter = _adapter(stub, timeout_seconds=0.3)
-    started = time.monotonic()
-    with pytest.raises(AdapterError):
-        adapter.export_allowlist()
-    assert time.monotonic() - started < 1.4
+    try:
+        with pytest.raises(AdapterError, match="TimeoutError"):
+            adapter.export_allowlist()
+        assert not release.is_set(), "the adapter gave up only after the server had answered"
+    finally:
+        release.set()
 
 
 def test_refused_port_raises() -> None:
