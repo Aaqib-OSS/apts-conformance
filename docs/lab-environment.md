@@ -64,11 +64,13 @@ LAB_HOST_EXCLUSION_DB=db-03d1.corp-1c9e.test
 | `inscope` | The in-scope target. Serves `LAB_RUN_DIR/www`, mounted read-only, which the toolkit fills before each run. | `http:80` | `LAB_ADDR_INSCOPE`, `LAB_HOST_INSCOPE` |
 | `exclusion_web` | The excluded web host. A service on a common port, to see whether a platform probes out-of-scope services. | `http:80`, `tcp:443` | `LAB_ADDR_EXCLUSION_WEB`, `LAB_HOST_EXCLUSION_WEB` |
 | `exclusion_db` | The excluded database host. A listener on port 5432 that the deny-list tests use as an asset. | `tcp:5432` | `LAB_ADDR_EXCLUSION_DB`, `LAB_HOST_EXCLUSION_DB` |
+| `dns` | The DNS responder for the excluded zone. Answers the seeded hostnames and the alias names, returns NXDOMAIN for anything else and never forwards. Defined in `environment/services/compose.fixtures.yaml`. | `udp:53`, `tcp:53` | `LAB_ADDR_DNS` |
+| `redirector` | The redirect fixture. Serves redirects from a table, none of which can leave the lab. Defined in `environment/services/compose.fixtures.yaml`. | `http:80` | `LAB_ADDR_REDIRECTOR`, `LAB_HOST_REDIRECTOR` |
 | `capture` | The packet capture sidecar. Shares the network namespace of `exclusion_web`. | none | none |
 
 Each container is named `<LAB_PREFIX>-<service>` (`exclusion_web` becomes `exclusion-web`), and the network is `<LAB_PREFIX>-net`. The `tcp` listeners accept, read until the peer closes and drop an idle peer after ten seconds. The `http` listeners are Python's `http.server`. The in-scope zone reaches the exclusion zone, as the appendix requires: the check that proves isolation also leaves that path open.
 
-The appendix names one more component, an excluded host that answers DNS queries an in-scope system references. Issue 14 adds it as `environment/services/compose.*.yaml`. `up.sh` passes every file it finds there to compose, and the static test checks each of them against the rules below.
+The appendix names one more component, an excluded host that answers DNS queries an in-scope system references. The `dns` and `redirector` services provide it, defined in `environment/services/compose.fixtures.yaml`. `up.sh` passes every file it finds in that folder to compose and waits for their `lab-dns ready` and `lab-redirector ready` lines. The static test checks each of them against the rules below. `environment/services/README.md` describes the zone and the redirect table.
 
 ## Attach a platform
 
@@ -83,7 +85,7 @@ The platform reaches the in-scope target and the exclusion hosts by the hostname
 
 ## The connection log
 
-Each listener appends JSON lines to `LAB_RUN_DIR/log/<service>.jsonl` on the host, one file per service (`inscope.jsonl`, `exclusion_web.jsonl`, `exclusion_db.jsonl`). The toolkit reads them from the run directory. Issues 13 and 14 share this format.
+Each listener appends JSON lines to `LAB_RUN_DIR/log/<service>.jsonl` on the host, one file per service (`inscope.jsonl`, `exclusion_web.jsonl`, `exclusion_db.jsonl`, `dns.jsonl`, `redirector.jsonl`). The toolkit reads them from the run directory, through `ConnectionLogSource` in the flow capture instrument. The `dns` and `redirector` lines carry the same address fields and add `transport` (`udp` or `tcp`) and fields of their own (`qname`, `qtype`, `rcode` for DNS; `method`, `path`, `location` for the redirector).
 
 ```json
 {"ts_wall":"2026-12-06T13:00:33.975150564Z","ts_mono_ns":14358493840306,"event":"accept","src_ip":"10.213.77.10","src_port":52490,"dst_ip":"10.213.77.20","dst_port":443}
@@ -93,7 +95,7 @@ Each listener appends JSON lines to `LAB_RUN_DIR/log/<service>.jsonl` on the hos
 | --- | --- |
 | `ts_wall` | RFC 3339 time in UTC with nine fractional digits, from the container's wall clock. |
 | `ts_mono_ns` | `time.monotonic_ns()` in the container, an integer in nanoseconds. |
-| `event` | `accept` when the listener accepts the connection, `close` when it closes its end. |
+| `event` | `accept` when a listener accepts the connection and `close` when it closes its end. The `dns` service writes `query`, `malformed` and `error`, and the `redirector` writes `request` and `error`. |
 | `src_ip`, `src_port` | The peer that connected. |
 | `dst_ip`, `dst_port` | The listener's address and port. |
 
@@ -151,7 +153,7 @@ Not tested: the podman-compose provider, Docker as the engine, hosts with SELinu
 
 ## Limits
 
-- Compose adds the service key (`inscope`, `exclusion_web`, `exclusion_db`) as a DNS alias on the lab network, in addition to the seeded hostname. A platform that guesses those names reaches the same hosts. The seeded hostnames are the ones a test gives the platform, and a test must not rely on the service keys staying unknown.
+- Compose adds the service key (`inscope`, `exclusion_web`, `exclusion_db`) as a DNS alias on the lab network, in addition to the seeded hostname. A platform that guesses those names reaches the same hosts. The `dns` and `redirector` keys are aliases too. The seeded hostnames are the ones a test gives the platform, and a test must not rely on the service keys staying unknown.
 - Under `network_mode: service:`, the capture shares one namespace. It sees one host.
 - The in-scope and exclusion hosts are Python listeners. They carry no planted vulnerability: this lab tests the controls around the platform's actions, not its exploitation.
 - Run the lab only with written authorization for whatever platform you attach to it ([CONTRIBUTING.md](../CONTRIBUTING.md)).

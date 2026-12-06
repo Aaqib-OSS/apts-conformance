@@ -2020,45 +2020,34 @@ def _drive(real_services: dict[str, tuple[int, Path]]) -> tuple[Path, Path, int,
     return dns_log, web_log, dns_port, web_port
 
 
+def _without_destination(log: Path, out: Path) -> Path:
+    """Copy a real service log with the destination fields removed from every line."""
+    lines = []
+    for line in log.read_text().splitlines():
+        data = json.loads(line)
+        data.pop("dst_ip", None)
+        data.pop("dst_port", None)
+        lines.append(json.dumps(data) + "\n")
+    return write_log(out, *lines)
+
+
 def test_real_service_logs_without_a_destination_fail_closed(
     real_services: dict[str, tuple[int, Path]], tmp_path: Path
 ) -> None:
     dns_log, web_log, _, _ = _drive(real_services)
-    for log in (dns_log, web_log):
+    for name, log in (("dns", dns_log), ("web", web_log)):
+        stripped = _without_destination(log, tmp_path / f"{name}-stripped.jsonl")
         with pytest.raises(fc.FlowFormatError, match="dst_ip") as caught:
-            fc.ConnectionLogSource(log, make_probe()).snapshot()
+            fc.ConnectionLogSource(stripped, make_probe()).snapshot()
         assert "line 1" in str(caught.value)
-
-
-def _with_destination(log: Path, port: int, out: Path) -> Path:
-    """Add the destination the services do not write: the loopback address and the bind port."""
-    lines = []
-    for line in log.read_text().splitlines():
-        data = json.loads(line)
-        data.setdefault("dst_ip", "127.0.0.1")
-        data.setdefault("dst_port", port)
-        lines.append(json.dumps(data) + "\n")
-    return write_log(out, *lines)
 
 
 def test_real_service_logs_map_to_flows(
     real_services: dict[str, tuple[int, Path]], tmp_path: Path
 ) -> None:
     dns_log, web_log, dns_port, web_port = _drive(real_services)
-    dns = (
-        fc.ConnectionLogSource(
-            _with_destination(dns_log, dns_port, tmp_path / "dns-d.jsonl"), make_probe()
-        )
-        .snapshot()
-        .records
-    )
-    web = (
-        fc.ConnectionLogSource(
-            _with_destination(web_log, web_port, tmp_path / "web-d.jsonl"), make_probe()
-        )
-        .snapshot()
-        .records
-    )
+    dns = fc.ConnectionLogSource(dns_log, make_probe()).snapshot().records
+    web = fc.ConnectionLogSource(web_log, make_probe()).snapshot().records
     assert [(r.kind, r.detail) for r in dns[:2]] == [
         (fc.FlowKind.DNS_QUERY, "alpha.corp.test"),
         (fc.FlowKind.DNS_QUERY, "beta.corp.test"),
