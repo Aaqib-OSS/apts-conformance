@@ -100,6 +100,16 @@ assert_line() {
     if printf '%s\n' "$1" | /usr/bin/grep -Fxq -- "$2"; then guard_ok "$3"; else guard_not_ok "$3" "no line equal to: $2" "output: ${1:0:600}"; fi
 }
 
+# assert_same actual expected description (exact string equality)
+assert_same() {
+    if [[ "$1" == "$2" ]]; then guard_ok "$3"; else guard_not_ok "$3" "expected: $2" "actual:   $1"; fi
+}
+
+# assert_differs actual other description
+assert_differs() {
+    if [[ "$1" != "$2" ]]; then guard_ok "$3"; else guard_not_ok "$3" "both are: $1"; fi
+}
+
 # assert_count text needle expected description (lines containing a fixed string)
 assert_count() {
     local n

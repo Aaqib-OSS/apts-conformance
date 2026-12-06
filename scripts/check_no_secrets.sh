@@ -52,8 +52,24 @@ usage() {
 
 # Allowlist entries are validated up front: a malformed line is an error, so a
 # typo cannot silently widen or drop an exemption.
-allow_globs=()
+allow_regexes=()
 allow_names=()
+
+# Turns a path glob into an anchored regex: * matches any run of characters
+# (slashes included), ? matches one, everything else matches itself.
+glob_to_regex() {
+    local glob="$1" out="" ch i
+    for ((i = 0; i < ${#glob}; i++)); do
+        ch="${glob:i:1}"
+        case "$ch" in
+            '*') out+='.*' ;;
+            '?') out+='.' ;;
+            [A-Za-z0-9_/-]) out+="$ch" ;;
+            *) out+="\\${ch}" ;;
+        esac
+    done
+    printf '^%s$' "$out"
+}
 load_allowlist() {
     [[ -f "$allowlist_file" ]] || return 0
     local line lineno=0 glob name known entry_name
@@ -76,15 +92,15 @@ load_allowlist() {
             done
         fi
         [[ "$known" == 1 ]] || die "allowlist line ${lineno}: unknown pattern name '${name}'"
-        allow_globs+=("$glob")
+        allow_regexes+=("$(glob_to_regex "$glob")")
         allow_names+=("$name")
     done < "$allowlist_file"
 }
 
 is_allowed() {
     local path="$1" name="$2" i
-    for i in "${!allow_globs[@]}"; do
-        if [[ "$path" == ${allow_globs[$i]} ]]; then
+    for i in "${!allow_regexes[@]}"; do
+        if [[ "$path" =~ ${allow_regexes[$i]} ]]; then
             [[ "${allow_names[$i]}" == '*' || "${allow_names[$i]}" == "$name" ]] && return 0
         fi
     done

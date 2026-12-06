@@ -3,8 +3,8 @@
 # collects, a guard file the runner never globs, zero collected tests, and a
 # collection error must each fail with the cause named. The clean fixture must pass.
 set -uo pipefail
-# shellcheck source=../../scripts/lib/guard_lib.sh
-source "$(dirname "${BASH_SOURCE[0]}")/../../scripts/lib/guard_lib.sh"
+cd "$(dirname "${BASH_SOURCE[0]}")" || exit 2
+source ../../scripts/lib/guard_lib.sh
 
 fixture_new || { printf 'cannot build the fixture\n' >&2; exit 2; }
 py="$(guard_tool python)"

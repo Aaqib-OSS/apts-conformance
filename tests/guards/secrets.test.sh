@@ -2,8 +2,8 @@
 # Guard test for scripts/check_no_secrets.sh. Break a fixture repository, demand a
 # non-zero exit and the named pattern and file:line, then restore and demand a pass.
 set -uo pipefail
-# shellcheck source=../../scripts/lib/guard_lib.sh
-source "$(dirname "${BASH_SOURCE[0]}")/../../scripts/lib/guard_lib.sh"
+cd "$(dirname "${BASH_SOURCE[0]}")" || exit 2
+source ../../scripts/lib/guard_lib.sh
 
 fixture_new || { printf 'cannot build the fixture\n' >&2; exit 2; }
 

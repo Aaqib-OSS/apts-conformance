@@ -3,8 +3,8 @@
 # tests (none collected, no directory, only skipped tests), a failing test, the
 # coverage floor, and zero guard tests.
 set -uo pipefail
-# shellcheck source=../../scripts/lib/guard_lib.sh
-source "$(dirname "${BASH_SOURCE[0]}")/../../scripts/lib/guard_lib.sh"
+cd "$(dirname "${BASH_SOURCE[0]}")" || exit 2
+source ../../scripts/lib/guard_lib.sh
 
 fixture_new || { printf 'cannot build the fixture\n' >&2; exit 2; }
 

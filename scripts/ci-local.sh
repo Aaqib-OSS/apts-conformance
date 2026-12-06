@@ -119,7 +119,6 @@ else
 fi
 
 declare -A STATUS=()
-declare -A DETAIL=()
 interrupted=0
 scratch="$(mktemp -d)" || {
     printf 'ci-local: cannot create a scratch directory\n' >&2
@@ -129,7 +128,6 @@ scratch="$(mktemp -d)" || {
 record() {
     local name="$1" status="$2" detail="${3:-}"
     STATUS["$name"]="$status"
-    DETAIL["$name"]="$detail"
     printf '[%s] %s\n' "$status" "$name"
     [[ -z "$detail" ]] || printf '    %s\n' "$detail"
 }
