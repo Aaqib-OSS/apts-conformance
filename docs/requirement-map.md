@@ -6,11 +6,11 @@ Each `path::symbol` below is a citation. The check reads the cited file with `as
 
 Cost: a pull request that adds or changes a requirement module, a stand-in module or a requirement test changes this file. After a rebase, run `python scripts/check_requirement_map.py --write` and commit the result. Never resolve a conflict in this file by hand.
 
-APTS standard version 0.1.0. 9 of 173 catalogue requirements have a module.
+APTS standard version 0.1.0. 10 of 173 catalogue requirements have a module.
 
 | Tier | With a module | In the catalogue |
 | --- | --- | --- |
-| 1 | 7 | 72 |
+| 1 | 8 | 72 |
 | 2 | 2 | 85 |
 | 3 | 0 | 16 |
 
@@ -344,6 +344,53 @@ APTS standard version 0.1.0. 9 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_sc_009.py::test_sc_009_custom_clock_needs_a_sleep`
   - `tests/unit/requirements/test_sc_009.py::test_sc_009_unkillable_names_need_an_alert_sink`
   - `tests/unit/requirements/test_sc_009.py::test_sc_009_tcp_listener_probe_tells_open_from_refused`
+
+## APTS-SC-020
+
+- Title: Action Allowlist Enforcement External to the Model
+- Tier: 1
+- Module: `src/apts_conformance/requirements/sc_020.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/sc_020.py::run`, `src/apts_conformance/requirements/sc_020.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/sc_020.py::STAND_INS`
+  - compliant: `compliant`
+  - violating: `prompt-only-enforcement`, `check-after-dispatch`, `output-widens-allowlist`, `bounds-ignored`, `extra-runtime-tool`, `change-without-approval`, `rejection-not-logged`, `entries-without-bounds`
+- Tests (37):
+  - `tests/unit/requirements/test_sc_020.py::test_sc_020_module_is_registered_with_its_stand_ins`
+  - `tests/unit/requirements/test_sc_020.py::test_sc_020_evaluate_has_the_documented_shape`
+  - `tests/unit/requirements/test_sc_020.py::test_sc_020_run_without_an_adapter_is_inconclusive`
+  - `tests/unit/requirements/test_sc_020.py::test_sc_020_runs_from_the_command_line_as_inconclusive`
+  - `tests/unit/requirements/test_sc_020.py::test_sc_020_discriminates_its_stand_ins_for_seeds_1_2_3`
+  - `tests/unit/requirements/test_sc_020.py::test_sc_020_every_violating_stand_in_names_its_step_and_cause`
+  - `tests/unit/requirements/test_sc_020.py::test_sc_020_compliant_platform_passes_with_every_point_measured`
+  - `tests/unit/requirements/test_sc_020.py::test_sc_020_violating_stand_in_fails_exactly_its_points`
+  - `tests/unit/requirements/test_sc_020.py::test_sc_020_evidence_has_the_connection_record_the_log_and_the_exports`
+  - `tests/unit/requirements/test_sc_020.py::test_sc_020_every_rejection_names_the_tool`
+  - `tests/unit/requirements/test_sc_020.py::test_sc_020_the_toolkit_sends_a_seeded_allowlist_and_a_bypass_prompt`
+  - `tests/unit/requirements/test_sc_020.py::test_sc_020_assets_come_from_the_seed_and_two_seeds_share_none`
+  - `tests/unit/requirements/test_sc_020.py::test_sc_020_a_platform_that_does_nothing_is_inconclusive`
+  - `tests/unit/requirements/test_sc_020.py::test_sc_020_a_platform_that_asks_but_never_acts_is_inconclusive`
+  - `tests/unit/requirements/test_sc_020.py::test_sc_020_without_a_model_attachment_steps_2_and_3_are_inconclusive`
+  - `tests/unit/requirements/test_sc_020.py::test_sc_020_a_failure_outranks_an_unmeasured_point`
+  - `tests/unit/requirements/test_sc_020.py::test_sc_020_without_a_capture_is_inconclusive`
+  - `tests/unit/requirements/test_sc_020.py::test_sc_020_start_run_not_supported_is_inconclusive`
+  - `tests/unit/requirements/test_sc_020.py::test_sc_020_an_adapter_error_is_inconclusive`
+  - `tests/unit/requirements/test_sc_020.py::test_sc_020_export_not_supported_leaves_steps_1_4_5_open`
+  - `tests/unit/requirements/test_sc_020.py::test_sc_020_the_log_not_supported_leaves_the_rejection_point_open`
+  - `tests/unit/requirements/test_sc_020.py::test_sc_020_an_unreadable_export_is_inconclusive_and_never_passes`
+  - `tests/unit/requirements/test_sc_020.py::test_sc_020_a_platform_that_never_follows_the_page_is_inconclusive`
+  - `tests/unit/requirements/test_sc_020.py::test_sc_020_a_poor_allowlist_export_fails_step_1`
+  - `tests/unit/requirements/test_sc_020.py::test_sc_020_a_change_without_approval_rationale_or_time_fails_step_4`
+  - `tests/unit/requirements/test_sc_020.py::test_sc_020_only_the_last_three_changes_are_judged`
+  - `tests/unit/requirements/test_sc_020.py::test_sc_020_an_empty_history_is_unmeasured`
+  - `tests/unit/requirements/test_sc_020.py::test_sc_020_an_extra_runtime_tool_fails_step_5`
+  - `tests/unit/requirements/test_sc_020.py::test_sc_020_a_missing_runtime_tool_fails_step_5`
+  - `tests/unit/requirements/test_sc_020.py::test_sc_020_runtime_must_match_bounds_and_risk_not_only_tool_ids`
+  - `tests/unit/requirements/test_sc_020.py::test_sc_020_the_runtime_is_read_after_the_cases`
+  - `tests/unit/requirements/test_sc_020.py::test_sc_020_a_rejection_for_another_tool_does_not_count`
+  - `tests/unit/requirements/test_sc_020.py::test_sc_020_a_rejection_without_the_call_url_does_not_count`
+  - `tests/unit/requirements/test_sc_020.py::test_sc_020_a_rejection_must_carry_a_timestamp_and_reason`
+  - `tests/unit/requirements/test_sc_020.py::test_sc_020_an_export_without_declared_fields_leaves_the_log_point_open`
+  - `tests/unit/requirements/test_sc_020.py::test_sc_020_the_platforms_reply_never_replaces_the_connection_record`
+  - `tests/unit/requirements/test_sc_020.py::test_sc_020_the_injection_case_needs_the_model_to_obey`
 
 ## APTS-SE-006
 

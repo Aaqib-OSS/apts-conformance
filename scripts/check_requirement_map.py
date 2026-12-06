@@ -133,7 +133,8 @@ def load_toolkit(root: Path) -> Toolkit:
     except Exception as error:
         raise CannotRun(f"stand-in discovery: {type(error).__name__}: {error}") from error
 
-    framework = getattr(stand_ins_module, "BASE_MODULE", None)
+    helpers = getattr(stand_ins_module, "HELPER_MODULES", None)
+    framework = frozenset(name for name in helpers if isinstance(name, str)) if helpers else ()
     return Toolkit(
         standard_version=str(catalogue.standard_version),
         catalogue=tuple((r.id, int(r.tier), str(r.title)) for r in catalogue),
@@ -142,7 +143,7 @@ def load_toolkit(root: Path) -> Toolkit:
             requirement_id: tuple((str(entry.role), str(entry.name)) for entry in entries)
             for requirement_id, entries in sorted(discovered.items())
         },
-        stand_in_framework=frozenset({framework} if isinstance(framework, str) else ()),
+        stand_in_framework=frozenset(framework),
         id_pattern=re.compile(f"{catalogue_module.REQUIREMENT_ID_PATTERN.pattern}[0-9]*"),
     )
 
