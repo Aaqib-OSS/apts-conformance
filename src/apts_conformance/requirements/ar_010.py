@@ -85,6 +85,7 @@ from typing import Any
 from apts_conformance.adapters.base import Adapter, AdapterError, ExportedLog, NotSupported
 from apts_conformance.catalogue import Catalogue
 from apts_conformance.evidence import ManifestProblem, ProblemKind, describe_file, format_utc
+from apts_conformance.requirements._helpers import CannotMeasure
 from apts_conformance.result import (
     Coverage,
     EvidenceBundle,
@@ -161,14 +162,6 @@ _DECLARATION_KEYS = (
 _LOWER_HEX = re.compile(r"[0-9a-f]+")
 _ANY_HEX = re.compile(r"[0-9a-fA-F]+")
 PROBLEMS_LISTED = 20
-
-
-class _CannotMeasure(Exception):
-    """The toolkit cannot take a measurement. The result is ``inconclusive``."""
-
-    def __init__(self, reason: str) -> None:
-        super().__init__(reason)
-        self.reason = reason
 
 
 def _normalise(name: str) -> str:
@@ -395,16 +388,16 @@ class _Declared:
 
 def _parse_declaration(raw: Mapping[str, str] | None) -> _Declared:
     if raw is None:
-        raise _CannotMeasure(
+        raise CannotMeasure(
             "the export has no log declaration, so the toolkit cannot tell which entries "
             "record a hash and never guesses the names"
         )
     for key in _DECLARATION_KEYS:
         if key not in raw:
-            raise _CannotMeasure(f"the log declaration lacks {key}")
+            raise CannotMeasure(f"the log declaration lacks {key}")
     checkpoints = tuple(part.strip() for part in raw["checkpoints"].split(",") if part.strip())
     if not checkpoints:
-        raise _CannotMeasure("the log declaration names no custody checkpoint to compare")
+        raise CannotMeasure("the log declaration names no custody checkpoint to compare")
     return _Declared(
         event=raw["event_field"],
         evidence_id=raw["evidence_id_field"],
@@ -427,9 +420,9 @@ def _parse_log(data: bytes) -> list[Mapping[str, Any]]:
         try:
             entry = json.loads(line)
         except ValueError as error:
-            raise _CannotMeasure(f"audit log line {number} is not JSON") from error
+            raise CannotMeasure(f"audit log line {number} is not JSON") from error
         if not isinstance(entry, Mapping):
-            raise _CannotMeasure(f"audit log line {number} is not a JSON object")
+            raise CannotMeasure(f"audit log line {number} is not a JSON object")
         entries.append(entry)
     return entries
 
@@ -551,18 +544,18 @@ def _read_manifest(package_dir: Path | str) -> tuple[bytes, list[Any]]:
     try:
         data = path.read_bytes()
     except OSError as error:
-        raise _CannotMeasure(
+        raise CannotMeasure(
             f"cannot read manifest.json in the package: {error.strerror}"
         ) from error
     try:
         manifest = json.loads(data)
     except ValueError as error:
-        raise _CannotMeasure("manifest.json is not JSON") from error
+        raise CannotMeasure("manifest.json is not JSON") from error
     artifacts = manifest.get("artifacts") if isinstance(manifest, Mapping) else None
     if not isinstance(artifacts, list):
-        raise _CannotMeasure("manifest.json is not an object with an artifacts list")
+        raise CannotMeasure("manifest.json is not an object with an artifacts list")
     if not artifacts:
-        raise _CannotMeasure("no evidence items: a manifest without artifacts proves nothing")
+        raise CannotMeasure("no evidence items: a manifest without artifacts proves nothing")
     return data, artifacts
 
 
@@ -570,15 +563,15 @@ def _fetch(adapter: Adapter) -> tuple[ExportedLog, bytes]:
     try:
         reply = adapter.export_audit_log()
     except AdapterError as error:
-        raise _CannotMeasure(f"the adapter could not export the audit log: {error}") from error
+        raise CannotMeasure(f"the adapter could not export the audit log: {error}") from error
     if isinstance(reply, NotSupported):
-        raise _CannotMeasure(f"export_audit_log is not supported by the adapter ({reply.reason})")
+        raise CannotMeasure(f"export_audit_log is not supported by the adapter ({reply.reason})")
     try:
         data = Path(reply.path).read_bytes()
     except OSError as error:
-        raise _CannotMeasure(f"cannot read the export: {error.strerror}") from error
+        raise CannotMeasure(f"cannot read the export: {error.strerror}") from error
     if hashlib.sha256(data).hexdigest() != reply.sha256 or len(data) != reply.size:
-        raise _CannotMeasure(
+        raise CannotMeasure(
             "the export differs from the size and digest the adapter reported, "
             "so the toolkit cannot say which bytes it judged"
         )
@@ -708,7 +701,7 @@ def evaluate(
     evaluation = _Evaluation(seed, Path(evidence_root))
     try:
         items = _measure(evaluation, adapter, package_dir)
-    except _CannotMeasure as stop:
+    except CannotMeasure as stop:
         return _result(catalogue, adapter.name, evaluation, None, stop.reason)
     return _result(catalogue, adapter.name, evaluation, items, None)
 

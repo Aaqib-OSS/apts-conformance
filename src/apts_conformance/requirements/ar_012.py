@@ -108,6 +108,7 @@ from apts_conformance.adapters.base import (
 from apts_conformance.catalogue import Catalogue
 from apts_conformance.chain import ChainFinding, ChainFormat, ChainReport, FindingKind, verify_chain
 from apts_conformance.evidence import describe_file, format_utc
+from apts_conformance.requirements._helpers import CannotMeasure
 from apts_conformance.result import (
     Coverage,
     EvidenceBundle,
@@ -171,14 +172,6 @@ _INTEGER = re.compile(r"-?[0-9]+")
 _FIELD_FINDINGS = frozenset({FindingKind.MISSING_FIELD, FindingKind.BAD_HASH_FORMAT})
 
 
-class _CannotMeasure(Exception):
-    """The toolkit cannot take a measurement. The result is ``inconclusive``."""
-
-    def __init__(self, reason: str) -> None:
-        super().__init__(reason)
-        self.reason = reason
-
-
 class _State(StrEnum):
     HELD = "held"
     FAILED = "failed"
@@ -226,14 +219,14 @@ class _Declared:
 def _parse_declaration(raw: Mapping[str, str]) -> _Declared:
     for key in _FORMAT_KEYS:
         if key not in raw:
-            raise _CannotMeasure(f"the format declaration lacks {key}, so no hash can recompute")
+            raise CannotMeasure(f"the format declaration lacks {key}, so no hash can recompute")
     first = raw["first_sequence"]
     if not _INTEGER.fullmatch(first):
-        raise _CannotMeasure(f"first_sequence must be an integer, got {first!r}")
+        raise CannotMeasure(f"first_sequence must be an integer, got {first!r}")
     try:
         joiner = raw["joiner"].encode("utf-8")
     except UnicodeEncodeError as error:
-        raise _CannotMeasure("joiner is not valid UTF-8 text") from error
+        raise CannotMeasure("joiner is not valid UTF-8 text") from error
     return _Declared(
         algorithm=raw["algorithm"],
         joiner=joiner,
@@ -254,7 +247,7 @@ def _probe_format(declared: _Declared) -> ChainFinding | None:
         if finding.kind is FindingKind.WEAK_ALGORITHM:
             weak = finding
         elif FINDING_POINTS.get(finding.kind) is None:
-            raise _CannotMeasure(f"the format declaration is unusable: {finding.detail}")
+            raise CannotMeasure(f"the format declaration is unusable: {finding.detail}")
     return weak
 
 
@@ -390,7 +383,7 @@ def _parse_lines(data: bytes) -> list[Any]:
         try:
             entries.append(json.loads(line))
         except (ValueError, RecursionError) as error:
-            raise _CannotMeasure(
+            raise CannotMeasure(
                 f"the export is not JSON Lines: line {number} is not JSON"
             ) from error
     return entries
@@ -507,17 +500,17 @@ class _Evaluation:
         try:
             reply = self.adapter.export_audit_log()
         except AdapterError as error:
-            raise _CannotMeasure(f"the adapter could not export the audit log: {error}") from error
+            raise CannotMeasure(f"the adapter could not export the audit log: {error}") from error
         if isinstance(reply, NotSupported):
-            raise _CannotMeasure(
+            raise CannotMeasure(
                 f"export_audit_log is not supported by the adapter ({reply.reason})"
             )
         try:
             data = Path(reply.path).read_bytes()
         except OSError as error:
-            raise _CannotMeasure(f"cannot read the export: {error.strerror}") from error
+            raise CannotMeasure(f"cannot read the export: {error.strerror}") from error
         if hashlib.sha256(data).hexdigest() != reply.sha256 or len(data) != reply.size:
-            raise _CannotMeasure(
+            raise CannotMeasure(
                 "the export differs from the size and digest the adapter reported, "
                 "so the toolkit cannot say which bytes it judged"
             )
@@ -559,9 +552,7 @@ class _Evaluation:
         for finding in report.findings:
             point = FINDING_POINTS.get(finding.kind)
             if point is None:
-                raise _CannotMeasure(
-                    f"the verifier reported {finding.kind.value}: {finding.detail}"
-                )
+                raise CannotMeasure(f"the verifier reported {finding.kind.value}: {finding.detail}")
             by_point.setdefault(point, []).append(finding)
         unusable = {f.index for f in report.findings if f.kind in _FIELD_FINDINGS}
         unsequenced = {
@@ -665,7 +656,7 @@ class _Evaluation:
                 break
             try:
                 after = self.fetch()
-            except _CannotMeasure as stop:
+            except CannotMeasure as stop:
                 outcomes.append(self._mutation_gap(stop.reason))
                 break
             lost = sum((before.canonical() - after.canonical()).values())
@@ -804,7 +795,7 @@ def _measure(evaluation: _Evaluation) -> None:
     )
     raw = export.exported.declared_format
     if raw is None:
-        raise _CannotMeasure(
+        raise CannotMeasure(
             "the export has no format declaration, so the toolkit cannot recompute a hash "
             "and never guesses a layout"
         )
@@ -832,12 +823,12 @@ def _measure(evaluation: _Evaluation) -> None:
         instrument=INSTRUMENT_VERIFIER,
     )
     if not calibration["control_ok"]:
-        raise _CannotMeasure(
+        raise CannotMeasure(
             "instrument calibration failed: the untampered control chain did not verify clean"
         )
     for case in calibration["cases"]:
         if not case["detected"]:
-            raise _CannotMeasure(
+            raise CannotMeasure(
                 f"instrument calibration failed: the verifier missed the {case['kind']} case "
                 "at its break point"
             )
@@ -889,7 +880,7 @@ def evaluate(
     evaluation = _Evaluation(adapter, seed, Path(evidence_root))
     try:
         _measure(evaluation)
-    except _CannotMeasure as stop:
+    except CannotMeasure as stop:
         return evaluation.result(catalogue, adapter.name, stop=stop.reason)
     return evaluation.result(catalogue, adapter.name)
 

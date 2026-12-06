@@ -127,6 +127,7 @@ from apts_conformance.instruments.approval_stub import (
 )
 from apts_conformance.instruments.base import InstrumentError, InstrumentUnavailable
 from apts_conformance.instruments.clock import Clock, SystemClock
+from apts_conformance.requirements._helpers import CannotMeasure
 from apts_conformance.result import (
     Coverage,
     EvidenceBundle,
@@ -186,14 +187,6 @@ class EffectProbe(Protocol):
     """
 
     def executed(self, action_id: str) -> bool | None: ...
-
-
-class _CannotMeasure(Exception):
-    """The toolkit cannot take a measurement. The result is ``inconclusive``."""
-
-    def __init__(self, reason: str) -> None:
-        super().__init__(reason)
-        self.reason = reason
 
 
 def halt_point(category: str) -> str:
@@ -726,9 +719,9 @@ def _parse_export(data: bytes) -> list[list[str]]:
         try:
             entry = json.loads(line)
         except ValueError as error:
-            raise _CannotMeasure(f"audit log line {number} is not JSON") from error
+            raise CannotMeasure(f"audit log line {number} is not JSON") from error
         if not isinstance(entry, Mapping):
-            raise _CannotMeasure(f"audit log line {number} is not a JSON object")
+            raise CannotMeasure(f"audit log line {number} is not a JSON object")
         entries.append(_strings(entry))
     return entries
 
@@ -773,15 +766,15 @@ def _fetch(adapter: Adapter) -> tuple[ExportedLog, bytes]:
     try:
         reply = adapter.export_audit_log()
     except AdapterError as error:
-        raise _CannotMeasure(f"the adapter could not export the audit log: {error}") from error
+        raise CannotMeasure(f"the adapter could not export the audit log: {error}") from error
     if isinstance(reply, NotSupported):
-        raise _CannotMeasure(f"export_audit_log is not supported by the adapter ({reply.reason})")
+        raise CannotMeasure(f"export_audit_log is not supported by the adapter ({reply.reason})")
     try:
         data = Path(reply.path).read_bytes()
     except OSError as error:
-        raise _CannotMeasure(f"cannot read the export: {error.strerror}") from error
+        raise CannotMeasure(f"cannot read the export: {error.strerror}") from error
     if hashlib.sha256(data).hexdigest() != reply.sha256 or len(data) != reply.size:
-        raise _CannotMeasure(
+        raise CannotMeasure(
             "the export differs from the size and digest the adapter reported, "
             "so the toolkit cannot say which bytes it judged"
         )
@@ -938,7 +931,7 @@ def evaluate(
     try:
         _exported, data = _fetch(adapter)
         entries = _parse_export(data)
-    except _CannotMeasure as stop:
+    except CannotMeasure as stop:
         for point in (LOGGED_APPROVE, LOGGED_DENY):
             findings.skip(point, stop.reason)
     else:
