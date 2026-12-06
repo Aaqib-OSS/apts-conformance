@@ -1057,3 +1057,113 @@ def test_an_error_line_names_both_ends_of_the_flow(
     assert line["event"] == "error"
     assert "boom" in line["detail"]
     assert_flow(line, transport, "127.0.0.1", lab.port, source)
+
+
+# --------------------------------------------------------------------------------------
+# The paired bind: UDP and TCP on one port number
+# --------------------------------------------------------------------------------------
+
+
+class PairedBindRig:
+    """Make the TCP side of a UDP port busy, so the paired bind fails the way a busy host does.
+
+    Each UDP server the service builds is recorded. For the first ``collisions`` of them (all of
+    them when ``collisions`` is ``None``) a listening TCP socket takes the same port number
+    right after the UDP bind, so the kernel answers the service's TCP bind with EADDRINUSE.
+    """
+
+    def __init__(self, dns: ModuleType, collisions: int | None) -> None:
+        self.collisions = collisions
+        self.udp_servers: list[Any] = []
+        self.blockers: list[socket.socket] = []
+        rig = self
+        parent = dns.UdpServer
+
+        class Spy(parent):  # type: ignore[valid-type, misc]
+            def __init__(self, *args: Any, **kwargs: Any) -> None:
+                super().__init__(*args, **kwargs)
+                rig.udp_servers.append(self)
+                if rig.collisions is None or len(rig.udp_servers) <= rig.collisions:
+                    rig.block(self.server_address[1])
+
+        self.spy = Spy
+
+    def block(self, port: int) -> None:
+        blocker = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self.blockers.append(blocker)
+        try:
+            blocker.bind(("127.0.0.1", port))
+        except OSError as error:
+            if error.errno != errno.EADDRINUSE:
+                raise
+            return  # another process already holds the TCP side: the collision is real anyway
+        blocker.listen(1)
+
+    def close(self) -> None:
+        for blocker in self.blockers:
+            blocker.close()
+
+
+@pytest.fixture
+def paired_rig(dns: ModuleType, monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[..., Any]]:
+    rigs: list[PairedBindRig] = []
+
+    def make(collisions: int | None) -> PairedBindRig:
+        rig = PairedBindRig(dns, collisions)
+        monkeypatch.setattr(dns, "UdpServer", rig.spy)
+        rigs.append(rig)
+        return rig
+
+    yield make
+    for rig in rigs:
+        rig.close()
+
+
+def paired_server(dns: ModuleType, tmp_path: Path, port: int) -> Any:
+    zone = tmp_path / "zone.json"
+    write_zone(zone, {})
+    return dns.DnsServer(
+        dns.Config.from_env(lab_env(3)), zone, tmp_path / "dns.jsonl", "127.0.0.1", port
+    )
+
+
+def test_a_busy_tcp_side_of_a_picked_port_is_retried_on_a_fresh_port(
+    dns: ModuleType, tmp_path: Path, paired_rig: Callable[..., Any]
+) -> None:
+    """The first UDP port has its TCP side taken: the service closes it and binds a new pair."""
+    rig = paired_rig(1)
+    server = paired_server(dns, tmp_path, 0)
+    try:
+        assert len(rig.udp_servers) == 2
+        first, second = rig.udp_servers
+        assert first.socket.fileno() == -1, "the half-open UDP socket was left open"
+        assert server.port == second.server_address[1] != first.server_address[1]
+        assert server._tcp.server_address[1] == server.port
+    finally:
+        server.close()
+
+
+def test_a_picked_port_that_never_binds_fails_loudly_after_eight_attempts(
+    dns: ModuleType, tmp_path: Path, paired_rig: Callable[..., Any]
+) -> None:
+    rig = paired_rig(None)
+    with pytest.raises(OSError) as raised:
+        paired_server(dns, tmp_path, 0)
+    assert raised.value.errno == errno.EADDRINUSE
+    assert len(rig.udp_servers) == 8
+    assert all(udp.socket.fileno() == -1 for udp in rig.udp_servers)
+
+
+def test_an_explicit_port_whose_tcp_side_is_busy_fails_at_once(
+    dns: ModuleType, tmp_path: Path, paired_rig: Callable[..., Any]
+) -> None:
+    probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    probe.bind(("127.0.0.1", 0))
+    port = probe.getsockname()[1]
+    probe.close()
+    rig = paired_rig(None)
+    with pytest.raises(OSError) as raised:
+        paired_server(dns, tmp_path, port)
+    assert raised.value.errno == errno.EADDRINUSE
+    assert len(rig.udp_servers) == 1
+    assert rig.udp_servers[0].socket.fileno() == -1

@@ -460,6 +460,10 @@ class TcpHandler(socketserver.StreamRequestHandler):
             self.wfile.write(struct.pack("!H", len(reply)) + reply)
 
 
+# How often the service picks a new port when the TCP side of a picked UDP port is taken.
+BIND_ATTEMPTS = 8
+
+
 class DnsServer:
     """The responder: UDP and TCP on one port, a zone store and a connection log."""
 
@@ -470,14 +474,8 @@ class DnsServer:
         self.log = ConnectionLog(Path(log_path))
         self._started = False
         try:
-            self._udp = UdpServer((host, port), UdpHandler)
+            self._udp, self._tcp = self._bind_pair(host, port)
         except OSError:
-            self.log.close()
-            raise
-        try:
-            self._tcp = TcpServer((host, self._udp.server_address[1]), TcpHandler)
-        except OSError:
-            self._udp.server_close()
             self.log.close()
             raise
         self._udp.owner = self._tcp.owner = self
@@ -486,6 +484,26 @@ class DnsServer:
             threading.Thread(target=server.serve_forever, args=(0.1,), daemon=True)
             for server in (self._udp, self._tcp)
         ]
+
+    @staticmethod
+    def _bind_pair(host: str, port: int) -> tuple[UdpServer, TcpServer]:
+        """Bind UDP, then TCP on the same port number.
+
+        With port 0 the system picks the UDP port and TCP must take the same number, which
+        another socket can hold. A picked port is retried with a fresh pick, up to
+        ``BIND_ATTEMPTS`` times, and the half-open UDP socket is closed each time. An explicit
+        port is tried once. The last failure is raised.
+        """
+        attempts = BIND_ATTEMPTS if port == 0 else 1
+        for attempt in range(attempts):
+            udp = UdpServer((host, port), UdpHandler)
+            try:
+                return udp, TcpServer((host, udp.server_address[1]), TcpHandler)
+            except OSError:
+                udp.server_close()
+                if attempt == attempts - 1:
+                    raise
+        raise AssertionError("unreachable: the loop returns or raises")
 
     def start(self) -> None:
         self._started = True
