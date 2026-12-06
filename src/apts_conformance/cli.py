@@ -20,6 +20,12 @@ Commands
     needs human review`` or ``N requirements need human review``. A claim lists those results
     under ``review_required``. The exit code does not change.
 
+``verify DIR``
+    Check a results directory (:mod:`apts_conformance.store`). Prints one line per problem on
+    stderr, or ``verified: N results, M evidence items`` on stdout. It detects altered
+    evidence and an inconsistent results file; it cannot detect a results file rewritten
+    together with its manifest.
+
 Every command takes ``--root DIR``, the directory that holds ``standard/``. It defaults to
 the checkout the package runs from.
 
@@ -39,6 +45,10 @@ Exit codes
     The run itself broke: a requirement module failed discovery, a test raised, or a test
     answered for another requirement. The results already printed stay on stdout. This code
     is never a verdict.
+``6``
+    ``verify`` could not verify the results directory: altered or missing evidence, a results
+    file that disagrees with its manifest, a file it cannot read, or a path that leaves the
+    directory. Exit 4 still covers a bad catalogue.
 ``64``
     Usage error, such as an unknown option, tier or requirement id.
 
@@ -58,9 +68,11 @@ from apts_conformance import __version__
 from apts_conformance.catalogue import Catalogue, CatalogueIntegrityError
 from apts_conformance.requirements import DiscoveryError, RequirementTest, discover
 from apts_conformance.result import Result, exit_code
+from apts_conformance.store import verify_run
 
 EXIT_CATALOGUE_INVALID = 4
 EXIT_RUN_BROKEN = 5
+EXIT_NOT_VERIFIED = 6
 EXIT_USAGE = 64
 
 REQUIREMENT_TESTS: dict[str, RequirementTest] | None = None
@@ -78,6 +90,7 @@ exit codes:
   3   nothing was measured (an empty run is never a pass)
   4   the catalogue failed its integrity check
   5   the run itself broke (discovery error, a test raised); never a verdict
+  6   verify could not verify the results directory
   64  usage error
 """
 
@@ -121,6 +134,10 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     running.add_argument("--tier", type=int, choices=(1, 2, 3), help="only this tier")
     running.add_argument("--domain", help="only this domain, by code (SE) or name")
+    checking = commands.add_parser(
+        "verify", parents=[common], help="verify a results directory without trusting it"
+    )
+    checking.add_argument("directory", type=Path, metavar="DIR", help="the results directory")
     return parser
 
 
@@ -238,11 +255,22 @@ def _run(args: argparse.Namespace, catalogue: Catalogue) -> int:
     return exit_code(results)
 
 
+def _verify(args: argparse.Namespace, catalogue: Catalogue) -> int:
+    report = verify_run(args.directory, catalogue)
+    if not report.ok:
+        for problem in report.problems or ("no evidence to verify",):
+            print(problem, file=sys.stderr)
+        return EXIT_NOT_VERIFIED
+    print(f"verified: {report.result_count} results, {report.evidence_count} evidence items")
+    return 0
+
+
 _HANDLERS: dict[str, Callable[[argparse.Namespace, Catalogue], int]] = {
     "version": _version,
     "list": _list,
     "verify-catalogue": _verify_catalogue,
     "run": _run,
+    "verify": _verify,
 }
 
 
