@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import sys
 from collections.abc import Callable
@@ -202,17 +203,29 @@ def test_a_real_process_exits_5_when_a_test_raises(repo_root: Path) -> None:
     assert "error: APTS-AR-012 raised RuntimeError" in done.stderr
 
 
-def test_a_real_process_exits_3_on_a_tree_with_no_requirement_module(repo_root: Path) -> None:
+def test_a_real_process_exits_3_on_a_tree_with_no_requirement_module(
+    repo_root: Path, tmp_path: Path
+) -> None:
+    # The checkout holds requirement modules now, so build a tree that holds none.
+    tree = tmp_path / "tree"
+    shutil.copytree(
+        repo_root / "src",
+        tree / "src",
+        ignore=shutil.ignore_patterns("__pycache__", "[a-z][a-z]_[0-9][0-9][0-9].py"),
+    )
+    shutil.copytree(repo_root / "standard", tree / "standard")
+    assert not list((tree / "src").rglob("[a-z][a-z]_[0-9][0-9][0-9].py"))
     env = dict(os.environ)
-    env["PYTHONPATH"] = str(repo_root / "src")
+    env["PYTHONPATH"] = str(tree / "src")
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     done = subprocess.run(
         [sys.executable, "-m", "apts_conformance", "run"],
         capture_output=True,
         text=True,
         env=env,
-        cwd=repo_root,
+        cwd=tree,
         timeout=60,
         check=False,
     )
     assert done.returncode == 3
+    assert "no requirement tests are registered" in done.stderr
