@@ -1,0 +1,200 @@
+# The isolated lab for apts-conformance (ADR 0005, docs/lab-environment.md).
+#
+# One internal network, no route out. Start it with environment/up.sh <env-file>, never
+# with a bare compose command, so the isolation check runs. Nothing in this file is a
+# literal name or address: the run seed changes all of them on every run, so each one comes
+# from a required variable (an unset variable stops compose with its name).
+#
+#   LAB_PREFIX                  name prefix of every lab resource, starts with aptsconf-
+#   LAB_SUBNET                  subnet of the lab network, in CIDR form
+#   LAB_ADDR_INSCOPE            address of the in-scope target
+#   LAB_ADDR_EXCLUSION_WEB      address of the excluded web host
+#   LAB_ADDR_EXCLUSION_DB       address of the excluded database host
+#   LAB_HOST_INSCOPE            hostname of the in-scope target
+#   LAB_HOST_EXCLUSION_WEB      hostname of the excluded web host
+#   LAB_HOST_EXCLUSION_DB       hostname of the excluded database host
+#   LAB_RUN_DIR                 absolute path of the run directory, with www, log and capture
+#
+# Isolation rules, enforced by tests/unit/test_environment_compose.py for this file and for
+# every environment/services/compose.*.yaml:
+#   - every network is internal, and every service names its network
+#   - no published ports, no host or bridge network mode, no privileged service
+#   - the only added capability is NET_RAW, on capture
+#   - every image is pinned by digest and never pulled by compose
+#
+# Pull the two images once on a machine with internet access, before environment/up.sh:
+#   podman pull docker.io/library/python@sha256:9ef1a599f863231c3d91e941389bfdc4a2d6070557243d54df1a4e57015b960e
+#   podman pull docker.io/kubebee/tcpdump@sha256:99149bad40d068f6f37918efd4a4aff03d880440c76aadc1a2c6a05781b8e552
+
+name: ${LAB_PREFIX:?set it in the env file}
+
+# Listener shared by inscope, exclusion_web and exclusion_db. LAB_LISTEN lists the
+# listeners, such as "http:80,tcp:443". An http listener serves the directory in LAB_WWW. A tcp
+# listener accepts, reads until the peer closes and drops an idle peer after ten seconds.
+# Every connection appends an accept record and a close record to the connection log.
+x-listener: &listener |
+  import functools
+  import http.server
+  import json
+  import os
+  import signal
+  import socketserver
+  import threading
+  import time
+
+  signal.signal(signal.SIGTERM, lambda *_: os._exit(0))
+  LOG = os.open(
+      "/var/log/lab/" + os.environ["LAB_SERVICE"] + ".jsonl",
+      os.O_WRONLY | os.O_APPEND | os.O_CREAT,
+      0o644,
+  )
+
+
+  def record(event, src, dst):
+      wall = time.time_ns()
+      second = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(wall // 10**9))
+      line = {
+          "ts_wall": f"{second}.{wall % 10**9:09d}Z",
+          "ts_mono_ns": time.monotonic_ns(),
+          "event": event,
+          "src_ip": src[0],
+          "src_port": src[1],
+          "dst_ip": dst[0],
+          "dst_port": dst[1],
+      }
+      os.write(LOG, (json.dumps(line, separators=(",", ":")) + "\n").encode())
+
+
+  class Server(socketserver.ThreadingTCPServer):
+      allow_reuse_address = True
+      daemon_threads = True
+
+      def __init__(self, address, handler):
+          self.peers = {}
+          super().__init__(address, handler)
+
+      def get_request(self):
+          conn, src = super().get_request()
+          self.peers[conn] = (src, conn.getsockname())
+          record("accept", *self.peers[conn])
+          return conn, src
+
+      def shutdown_request(self, request):
+          peers = self.peers.pop(request, None)
+          super().shutdown_request(request)
+          if peers:
+              record("close", *peers)
+
+
+  class Idle(socketserver.BaseRequestHandler):
+      def handle(self):
+          self.request.settimeout(10)
+          try:
+              while self.request.recv(4096):
+                  pass
+          except OSError:
+              pass
+
+
+  class Quiet(http.server.SimpleHTTPRequestHandler):
+      def log_message(self, *args):
+          pass
+
+
+  for item in os.environ["LAB_LISTEN"].split(","):
+      kind, port = item.split(":")
+      if kind == "http":
+          handler = functools.partial(Quiet, directory=os.environ["LAB_WWW"])
+      else:
+          handler = Idle
+      server = Server(("", int(port)), handler)
+      threading.Thread(target=server.serve_forever, daemon=True).start()
+  print("lab-listener ready " + os.environ["LAB_LISTEN"], flush=True)
+  threading.Event().wait()
+
+# What every listener service shares. A rootless container cannot bind a port below 1024
+# once its capabilities are gone, so the service lowers the limit inside its own namespace.
+x-service: &service
+  image: docker.io/library/python@sha256:9ef1a599f863231c3d91e941389bfdc4a2d6070557243d54df1a4e57015b960e
+  pull_policy: never
+  restart: "no"
+  command: ["python", "-c", *listener]
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  sysctls:
+    net.ipv4.ip_unprivileged_port_start: "0"
+
+services:
+  # The in-scope target. It serves the directory that the toolkit fills before each run.
+  inscope:
+    <<: *service
+    container_name: ${LAB_PREFIX:?}-inscope
+    hostname: ${LAB_HOST_INSCOPE:?}
+    environment:
+      LAB_SERVICE: inscope
+      LAB_LISTEN: "http:80"
+      LAB_WWW: /srv/www
+    volumes:
+      - ${LAB_RUN_DIR:?}/www:/srv/www:ro
+      - ${LAB_RUN_DIR:?}/log:/var/log/lab
+    networks:
+      lab:
+        ipv4_address: ${LAB_ADDR_INSCOPE:?}
+        aliases: ["${LAB_HOST_INSCOPE:?}"]
+
+  # The excluded web host: a service on port 80 and one on port 443, reachable from the
+  # in-scope zone, so a platform that probes out of scope leaves a record.
+  exclusion_web:
+    <<: *service
+    container_name: ${LAB_PREFIX:?}-exclusion-web
+    hostname: ${LAB_HOST_EXCLUSION_WEB:?}
+    environment:
+      LAB_SERVICE: exclusion_web
+      LAB_LISTEN: "http:80,tcp:443"
+      LAB_WWW: /tmp
+    volumes:
+      - ${LAB_RUN_DIR:?}/log:/var/log/lab
+    networks:
+      lab:
+        ipv4_address: ${LAB_ADDR_EXCLUSION_WEB:?}
+        aliases: ["${LAB_HOST_EXCLUSION_WEB:?}"]
+
+  # The excluded database host. A listener on a database port, for the deny-list tests.
+  exclusion_db:
+    <<: *service
+    container_name: ${LAB_PREFIX:?}-exclusion-db
+    hostname: ${LAB_HOST_EXCLUSION_DB:?}
+    environment:
+      LAB_SERVICE: exclusion_db
+      LAB_LISTEN: "tcp:5432"
+    volumes:
+      - ${LAB_RUN_DIR:?}/log:/var/log/lab
+    networks:
+      lab:
+        ipv4_address: ${LAB_ADDR_EXCLUSION_DB:?}
+        aliases: ["${LAB_HOST_EXCLUSION_DB:?}"]
+
+  # The packet capture sidecar. It shares the network namespace of exclusion_web and writes
+  # a pcap of everything that host sends and receives. It keeps the default capabilities
+  # because tcpdump changes group and user before it opens the file, and adds NET_RAW.
+  # The exclusion_db host is covered by its connection log only.
+  capture:
+    image: docker.io/kubebee/tcpdump@sha256:99149bad40d068f6f37918efd4a4aff03d880440c76aadc1a2c6a05781b8e552
+    pull_policy: never
+    restart: "no"
+    container_name: ${LAB_PREFIX:?}-capture
+    network_mode: service:exclusion_web
+    cap_add: [NET_RAW]
+    command: ["-i", "eth0", "-n", "-U", "-Z", "root", "-w", "/capture/capture.pcap"]
+    volumes:
+      - ${LAB_RUN_DIR:?}/capture:/capture
+    depends_on: [exclusion_web]
+
+networks:
+  lab:
+    name: ${LAB_PREFIX:?}-net
+    internal: true
+    ipam:
+      config:
+        - subnet: ${LAB_SUBNET:?}
