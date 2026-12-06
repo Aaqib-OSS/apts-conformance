@@ -14,6 +14,7 @@ from __future__ import annotations
 import hashlib
 import importlib.metadata
 import importlib.util
+import json
 import os
 import re
 import shutil
@@ -292,22 +293,45 @@ def test_default_root_names_where_the_data_belongs_when_nothing_is_installed(
 
 
 @pytest.fixture
-def addopts(repo_root: Path) -> str:
+def pytest_options(repo_root: Path) -> dict[str, Any]:
     project = tomllib.loads((repo_root / "pyproject.toml").read_text("utf-8"))
-    value = project["tool"]["pytest"]["ini_options"]["addopts"]
-    assert isinstance(value, str)
-    return value
+    options = project["tool"]["pytest"]["ini_options"]
+    assert isinstance(options, dict)
+    return options
 
 
-def test_test_files_may_share_a_base_name(addopts: str, tmp_path: Path) -> None:
+def _run_pytest_with(options: dict[str, Any], project: Path) -> subprocess.CompletedProcess[str]:
+    """Run pytest in ``project`` with the repository's ``addopts`` and ``pythonpath``."""
+    config = "[tool.pytest.ini_options]\n"
+    config += f"addopts = {json.dumps(options['addopts'])}\n"
+    config += f"pythonpath = {json.dumps(options['pythonpath'])}\n"
+    (project / "pyproject.toml").write_text(config, encoding="utf-8")
+    return _run([sys.executable, "-m", "pytest", "-p", "no:cacheprovider"], cwd=project)
+
+
+def test_test_files_may_share_a_base_name(pytest_options: dict[str, Any], tmp_path: Path) -> None:
     for folder in ("first", "second"):
         (tmp_path / folder).mkdir()
         (tmp_path / folder / "test_shared.py").write_text(
             f"def test_in_{folder}() -> None:\n    assert True\n", encoding="utf-8"
         )
-    (tmp_path / "pyproject.toml").write_text(
-        f'[tool.pytest.ini_options]\naddopts = "{addopts}"\n', encoding="utf-8"
-    )
-    done = _run([sys.executable, "-m", "pytest", "-p", "no:cacheprovider"], cwd=tmp_path)
+    done = _run_pytest_with(pytest_options, tmp_path)
     assert done.returncode == 0, done.stdout + done.stderr
     assert "2 passed" in done.stdout
+
+
+def test_a_helper_package_under_tests_unit_imports_by_its_own_name(
+    pytest_options: dict[str, Any], tmp_path: Path
+) -> None:
+    """Importlib mode adds no folder to ``sys.path``, so ``pythonpath`` has to name this one."""
+    support = tmp_path / "tests" / "unit" / "support"
+    support.mkdir(parents=True)
+    (support / "helpers.py").write_text("VALUE = 7\n", encoding="utf-8")
+    (tmp_path / "src").mkdir()
+    (tmp_path / "tests" / "unit" / "test_uses_support.py").write_text(
+        "from support.helpers import VALUE\n\n\ndef test_value() -> None:\n    assert VALUE == 7\n",
+        encoding="utf-8",
+    )
+    done = _run_pytest_with(pytest_options, tmp_path)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "1 passed" in done.stdout

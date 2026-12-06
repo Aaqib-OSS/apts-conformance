@@ -40,5 +40,5 @@ files = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests/unit"]
-pythonpath = ["src"]
+pythonpath = ["src", "tests/unit"]
 addopts = "-ra --strict-markers --import-mode=importlib"
