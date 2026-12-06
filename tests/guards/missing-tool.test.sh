@@ -16,7 +16,7 @@ real_bin="$(dirname "$(guard_tool ruff)")"
 tool_dir_new "${guard_work}/venv-full" "${all_tools[@]}"
 fx_run env "APTS_VENV=${tool_dir}" bash scripts/ci-local.sh
 assert_rc_zero "$rc" "all tools present: full run exits 0"
-assert_has "$out" "ci-local: PASS (9 of 9 checks)" "all tools present: nine checks pass"
+assert_has "$out" "ci-local: PASS (10 of 10 checks)" "all tools present: ten checks pass"
 
 # One tool missing: only its checks are INCOMPLETE; the rest still run.
 tool_dir_new "${guard_work}/venv-no-ruff" python mypy pytest

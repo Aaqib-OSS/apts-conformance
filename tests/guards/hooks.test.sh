@@ -86,7 +86,7 @@ git -C "$fx" remote add origin "$remote"
 fx_run git push -q origin main
 assert_rc_zero "$rc" "pre-push: a clean tree pushes"
 assert_has "$out" "[pre-push] scripts/ci-local.sh" "pre-push: runs the full gate"
-assert_has "$out" "ci-local: PASS (9 of 9 checks)" "pre-push: all nine checks passed"
+assert_has "$out" "ci-local: PASS (10 of 10 checks)" "pre-push: all ten checks passed"
 pushed="$(head_of)"
 assert_same "$(git -C "$remote" rev-parse main)" "$pushed" "pre-push: the remote has the pushed commit"
 

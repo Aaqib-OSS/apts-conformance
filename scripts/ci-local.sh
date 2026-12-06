@@ -116,7 +116,7 @@ resolve_python() {
 if [[ "$mode" == "fast" ]]; then
     planned=(no-secrets shell-syntax ruff-check mypy pytest)
 else
-    planned=(no-secrets shell-syntax ruff-check ruff-format mypy pytest test-reachability guard-tests action-pins)
+    planned=(no-secrets shell-syntax ruff-check ruff-format mypy pytest test-reachability requirement-map guard-tests action-pins)
 fi
 
 declare -A STATUS=()
@@ -319,6 +319,11 @@ run_planned() {
             python_bin="$(resolve_python)"
             [[ -n "$python_bin" ]] || { missing_tool "$name" python; return 0; }
             run_check "$name" "1" "$python_bin" scripts/check_test_reachability.py
+            ;;
+        requirement-map)
+            python_bin="$(resolve_python)"
+            [[ -n "$python_bin" ]] || { missing_tool "$name" python; return 0; }
+            run_check "$name" "1" "$python_bin" scripts/check_requirement_map.py
             ;;
         guard-tests)
             run_check "$name" "1" run_guard_tests

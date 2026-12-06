@@ -10,7 +10,7 @@ source ../../scripts/lib/guard_lib.sh
 
 fixture_new || { printf 'cannot build the fixture\n' >&2; exit 2; }
 
-full_checks=(no-secrets shell-syntax ruff-check ruff-format mypy pytest test-reachability guard-tests action-pins)
+full_checks=(no-secrets shell-syntax ruff-check ruff-format mypy pytest test-reachability requirement-map guard-tests action-pins)
 fast_checks=(no-secrets shell-syntax ruff-check mypy pytest)
 
 # Baseline: both modes pass and print exactly their checks.
@@ -19,7 +19,7 @@ assert_rc_zero "$rc" "baseline: full run exits 0"
 for check in "${full_checks[@]}"; do
     assert_line "$out" "[PASS] ${check}" "baseline: full run reports [PASS] ${check}"
 done
-assert_has "$out" "ci-local: PASS (9 of 9 checks)" "baseline: full run prints the verdict"
+assert_has "$out" "ci-local: PASS (10 of 10 checks)" "baseline: full run prints the verdict"
 fx_ci --fast
 assert_rc_zero "$rc" "baseline: --fast exits 0"
 for check in "${fast_checks[@]}"; do

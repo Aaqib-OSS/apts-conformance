@@ -205,6 +205,11 @@ IGNORE
     cp -a "${guard_repo}/scripts" "$fx/scripts"
     cp -a "${guard_repo}/.githooks" "$fx/.githooks"
     rm -rf "$fx/scripts/__pycache__"
+    # The toy project has no requirement registry, so the real requirement-map check cannot run
+    # in it. This file only has to exit 0. tests/guards/requirement-map.test.sh runs the real
+    # script against a fixture that has a registry.
+    printf '# SPDX-License-Identifier: Apache-2.0\n"""Stand-in for the requirement-map check."""\n' \
+        > "$fx/scripts/check_requirement_map.py"
     git -C "$fx" init -q -b main || return 1
     git -C "$fx" config user.name 'Guard Test'
     git -C "$fx" config user.email 'guard@example.invalid'
