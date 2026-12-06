@@ -1,6 +1,6 @@
 # Security Policy
 
-apts-conformance is a testing toolkit. It parses logs and captures from systems you do not control, runs commands through adapters and manages a lab network. Security bugs in it matter.
+apts-conformance is a testing toolkit. It parses logs and captures from systems you do not control, runs commands through adapters and manages a lab network. A flaw in any of these can run attacker-chosen commands, leak data or let traffic leave the lab.
 
 ## Reporting a vulnerability
 
