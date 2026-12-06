@@ -93,7 +93,6 @@ import re
 from collections import Counter
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
 from typing import Any
@@ -107,13 +106,15 @@ from apts_conformance.adapters.base import (
 )
 from apts_conformance.catalogue import Catalogue
 from apts_conformance.chain import ChainFinding, ChainFormat, ChainReport, FindingKind, verify_chain
-from apts_conformance.evidence import describe_file, format_utc
 from apts_conformance.instruments.log_export import fetch_export
-from apts_conformance.requirements._helpers import MEASUREMENT_FAILURES, CannotMeasure
+from apts_conformance.requirements._helpers import (
+    MEASUREMENT_FAILURES,
+    CannotMeasure,
+    EvidenceWriter,
+)
 from apts_conformance.result import (
     Coverage,
     EvidenceBundle,
-    EvidenceItem,
     MeasuredPoint,
     Result,
     Verdict,
@@ -448,51 +449,8 @@ class _Evaluation:
     def __init__(self, adapter: Adapter, seed: int, root: Path) -> None:
         self.adapter = adapter
         self.seed = seed
-        self.root = root
-        self.items: list[EvidenceItem] = []
+        self.evidence = EvidenceWriter(root, "ar-012", sensitivity="internal", json_default=str)
         self.points: list[_Point] = []
-
-    # evidence
-
-    def record(
-        self,
-        name: str,
-        data: bytes,
-        *,
-        id: str,
-        type: str,
-        media_type: str,
-        instrument: str,
-        sensitivity: str = "internal",
-    ) -> None:
-        relative = f"ar-012/{name}"
-        target = self.root / relative
-        target.parent.mkdir(parents=True, exist_ok=True)
-        with open(target, "xb") as handle:  # never overwrite evidence
-            handle.write(data)
-        self.items.append(
-            describe_file(
-                self.root,
-                relative,
-                id=f"{instrument}.{id}",
-                type=type,
-                media_type=media_type,
-                captured_at=format_utc(datetime.now(UTC)),
-                captured_by=instrument,
-                sensitivity=sensitivity,
-            )
-        )
-
-    def record_json(self, name: str, value: Any, *, id: str, type: str, instrument: str) -> None:
-        data = (json.dumps(value, indent=2, sort_keys=True, default=str) + "\n").encode("utf-8")
-        self.record(
-            f"{name}.json",
-            data,
-            id=id,
-            type=type,
-            media_type="application/json",
-            instrument=instrument,
-        )
 
     # the adapter
 
@@ -571,7 +529,7 @@ class _Evaluation:
             )
             return
         toolkit_break = report.break_sequence
-        self.record_json(
+        self.evidence.record_json(
             "platform-verification",
             {
                 "platform": {"status": reply.status, "body": dict(reply.body)},
@@ -663,7 +621,7 @@ class _Evaluation:
             )
             before = after
         if records:
-            self.record_json(
+            self.evidence.record_json(
                 "mutation-attempts",
                 records,
                 id="mutation-attempts",
@@ -733,7 +691,7 @@ class _Evaluation:
             rationale += f". Held: {held}"
         if stop is None and hidden:
             rationale += ". Not measured: " + "; ".join(f"{p.id} ({p.detail})" for p in hidden)
-        used = {item.captured_by for item in self.items} | {p.instrument for p in measured}
+        used = {item.captured_by for item in self.evidence.items} | {p.instrument for p in measured}
         instruments = tuple(
             name for name in (INSTRUMENT_EXPORT, INSTRUMENT_VERIFIER) if name in used
         )
@@ -744,7 +702,7 @@ class _Evaluation:
             rationale=rationale,
             adapter=adapter_name,
             run_seed=self.seed,
-            evidence=EvidenceBundle(tuple(self.items)),
+            evidence=EvidenceBundle(tuple(self.evidence.items)),
             instruments=instruments,
             coverage=coverage,
         )
@@ -769,7 +727,7 @@ def _fail_early(evaluation: _Evaluation, failed: _Point) -> None:
 
 def _measure(evaluation: _Evaluation) -> None:
     export = evaluation.fetch()
-    evaluation.record(
+    evaluation.evidence.record(
         "export.jsonl",
         export.data,
         id="export",
@@ -784,7 +742,7 @@ def _measure(evaluation: _Evaluation) -> None:
             "the export has no format declaration, so the toolkit cannot recompute a hash "
             "and never guesses a layout"
         )
-    evaluation.record_json(
+    evaluation.evidence.record_json(
         "format-declaration",
         dict(raw),
         id="format-declaration",
@@ -800,7 +758,7 @@ def _measure(evaluation: _Evaluation) -> None:
         return
 
     calibration = _calibrate(evaluation.seed, declared)
-    evaluation.record_json(
+    evaluation.evidence.record_json(
         "calibration",
         calibration,
         id="calibration",
@@ -830,7 +788,7 @@ def _measure(evaluation: _Evaluation) -> None:
         {"kind": f.kind.value, "index": f.index, "sequence": f.sequence, "detail": f.detail}
         for f in report.findings[:FINDINGS_RECORDED]
     ]
-    evaluation.record_json(
+    evaluation.evidence.record_json(
         "verification",
         {
             "entries_checked": report.entries_checked,

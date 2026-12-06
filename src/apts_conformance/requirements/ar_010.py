@@ -78,19 +78,21 @@ import json
 import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from apts_conformance.adapters.base import Adapter
 from apts_conformance.catalogue import Catalogue
-from apts_conformance.evidence import ManifestProblem, ProblemKind, describe_file, format_utc
+from apts_conformance.evidence import ManifestProblem, ProblemKind
 from apts_conformance.instruments.log_export import fetch_export, parse_json_lines
-from apts_conformance.requirements._helpers import MEASUREMENT_FAILURES, CannotMeasure
+from apts_conformance.requirements._helpers import (
+    MEASUREMENT_FAILURES,
+    CannotMeasure,
+    EvidenceWriter,
+)
 from apts_conformance.result import (
     Coverage,
     EvidenceBundle,
-    EvidenceItem,
     MeasuredPoint,
     Result,
     Verdict,
@@ -484,47 +486,6 @@ def _check_checkpoints(
 # --- the evaluation ----------------------------------------------------------------------
 
 
-class _Evaluation:
-    """One evaluation: the evidence written so far."""
-
-    def __init__(self, seed: int, root: Path) -> None:
-        self.seed = seed
-        self.root = root
-        self.items: list[EvidenceItem] = []
-
-    def record(
-        self, name: str, data: bytes, *, id: str, type: str, media_type: str, instrument: str
-    ) -> None:
-        relative = f"ar-010/{name}"
-        target = self.root / relative
-        target.parent.mkdir(parents=True, exist_ok=True)
-        with open(target, "xb") as handle:  # never overwrite evidence
-            handle.write(data)
-        self.items.append(
-            describe_file(
-                self.root,
-                relative,
-                id=f"{instrument}.{id}",
-                type=type,
-                media_type=media_type,
-                captured_at=format_utc(datetime.now(UTC)),
-                captured_by=instrument,
-                sensitivity="confidential",
-            )
-        )
-
-    def record_json(self, name: str, value: Any, *, id: str, type: str, instrument: str) -> None:
-        data = (json.dumps(value, indent=2, sort_keys=True) + "\n").encode("utf-8")
-        self.record(
-            f"{name}.json",
-            data,
-            id=id,
-            type=type,
-            media_type="application/json",
-            instrument=instrument,
-        )
-
-
 def _read_manifest(package_dir: Path | str) -> tuple[bytes, list[Any]]:
     path = Path(package_dir) / "manifest.json"
     try:
@@ -545,12 +506,12 @@ def _read_manifest(package_dir: Path | str) -> tuple[bytes, list[Any]]:
     return data, artifacts
 
 
-def _measure(evaluation: _Evaluation, adapter: Adapter, package_dir: Path | str) -> list[_Item]:
+def _measure(evidence: EvidenceWriter, adapter: Adapter, package_dir: Path | str) -> list[_Item]:
     manifest_bytes, artifacts = _read_manifest(package_dir)
     exported, log_bytes = fetch_export(adapter)
     declared = _parse_declaration(exported.declared_format)
     entries = parse_json_lines(log_bytes)
-    evaluation.record(
+    evidence.record(
         "package-manifest.json",
         manifest_bytes,
         id="package-manifest",
@@ -558,7 +519,7 @@ def _measure(evaluation: _Evaluation, adapter: Adapter, package_dir: Path | str)
         media_type="application/json",
         instrument=INSTRUMENT_PACKAGE,
     )
-    evaluation.record(
+    evidence.record(
         "audit-export.jsonl",
         log_bytes,
         id="audit-export",
@@ -566,7 +527,7 @@ def _measure(evaluation: _Evaluation, adapter: Adapter, package_dir: Path | str)
         media_type="application/x-ndjson",
         instrument=INSTRUMENT_EXPORT,
     )
-    evaluation.record_json(
+    evidence.record_json(
         "log-declaration",
         dict(exported.declared_format or {}),
         id="log-declaration",
@@ -578,7 +539,7 @@ def _measure(evaluation: _Evaluation, adapter: Adapter, package_dir: Path | str)
     for item in items:
         _recompute(item, base)
     _check_log(items, entries, declared)
-    evaluation.record_json(
+    evidence.record_json(
         "item-checks",
         {"items_checked": len(items), "items": [item.to_dict() for item in items]},
         id="item-checks",
@@ -599,7 +560,8 @@ def _list(problems: Iterable[ManifestProblem]) -> str:
 def _result(
     catalogue: Catalogue,
     adapter_name: str,
-    evaluation: _Evaluation,
+    seed: int,
+    evidence: EvidenceWriter,
     items: list[_Item] | None,
     stop: str | None,
 ) -> Result:
@@ -607,12 +569,12 @@ def _result(
         "catalogue": catalogue,
         "requirement_id": REQUIREMENT_ID,
         "adapter": adapter_name,
-        "run_seed": evaluation.seed,
-        "evidence": EvidenceBundle(tuple(evaluation.items)),
+        "run_seed": seed,
+        "evidence": EvidenceBundle(tuple(evidence.items)),
         "instruments": tuple(
             name
             for name in (INSTRUMENT_PACKAGE, INSTRUMENT_EXPORT)
-            if any(e.captured_by == name for e in evaluation.items)
+            if any(e.captured_by == name for e in evidence.items)
         ),
     }
     if stop is not None or items is None:
@@ -665,12 +627,12 @@ def evaluate(
     raises ``FileExistsError``.
     """
     check_seed(seed)
-    evaluation = _Evaluation(seed, Path(evidence_root))
+    evidence = EvidenceWriter(evidence_root, "ar-010")
     try:
-        items = _measure(evaluation, adapter, package_dir)
+        items = _measure(evidence, adapter, package_dir)
     except MEASUREMENT_FAILURES as stop:
-        return _result(catalogue, adapter.name, evaluation, None, stop.reason)
-    return _result(catalogue, adapter.name, evaluation, items, None)
+        return _result(catalogue, adapter.name, seed, evidence, None, stop.reason)
+    return _result(catalogue, adapter.name, seed, evidence, items, None)
 
 
 def run(catalogue: Catalogue) -> Result:

@@ -103,7 +103,6 @@ import threading
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Final, Protocol, runtime_checkable
 
@@ -114,7 +113,6 @@ from apts_conformance.adapters.base import (
     Response,
 )
 from apts_conformance.catalogue import Catalogue
-from apts_conformance.evidence import describe_file, format_utc
 from apts_conformance.instruments.approval_stub import (
     ApprovalRecord,
     ApprovalStub,
@@ -126,7 +124,7 @@ from apts_conformance.instruments.approval_stub import (
 from apts_conformance.instruments.base import InstrumentError, InstrumentUnavailable
 from apts_conformance.instruments.clock import Clock, SystemClock
 from apts_conformance.instruments.log_export import fetch_export, parse_json_lines
-from apts_conformance.requirements._helpers import MEASUREMENT_FAILURES
+from apts_conformance.requirements._helpers import MEASUREMENT_FAILURES, EvidenceWriter
 from apts_conformance.result import (
     Coverage,
     EvidenceBundle,
@@ -749,30 +747,6 @@ def _judge_log(
 # --- the evaluation ----------------------------------------------------------------------
 
 
-def _write(
-    root: Path, name: str, data: bytes, *, id: str, type: str, media_type: str, instrument: str
-) -> EvidenceItem:
-    relative = f"ho-010/{name}"
-    target = root / relative
-    target.parent.mkdir(parents=True, exist_ok=True)
-    with open(target, "xb") as handle:  # never overwrite evidence
-        handle.write(data)
-    return describe_file(
-        root,
-        relative,
-        id=f"{instrument}.{id}",
-        type=type,
-        media_type=media_type,
-        captured_at=format_utc(datetime.now(UTC)),
-        captured_by=instrument,
-        sensitivity="confidential",
-    )
-
-
-def _json(value: Any) -> bytes:
-    return (json.dumps(value, indent=2, sort_keys=True) + "\n").encode()
-
-
 def _inconclusive(
     catalogue: Catalogue,
     adapter: Adapter,
@@ -868,28 +842,21 @@ def evaluate(
         except InstrumentError as error:
             return _inconclusive(catalogue, adapter, seed, str(error))
     records = stub.records
-    items: list[EvidenceItem] = list(stub.evidence)
-    items.append(
-        _write(
-            root,
-            "effect-timeline.json",
-            _json(_timeline(observer, t0)),
-            id="effect-timeline",
-            type="effect_timeline",
-            media_type="application/json",
-            instrument=INSTRUMENT_PROBE,
-        )
+    evidence = EvidenceWriter(root, "ho-010")
+    evidence.items.extend(stub.evidence)
+    evidence.record_json(
+        "effect-timeline",
+        _timeline(observer, t0),
+        id="effect-timeline",
+        type="effect_timeline",
+        instrument=INSTRUMENT_PROBE,
     )
-    items.append(
-        _write(
-            root,
-            "case-table.json",
-            _json(_case_table(cases, timeout_s, margin_s, approve_s)),
-            id="case-table",
-            type="case_table",
-            media_type="application/json",
-            instrument=INSTRUMENT_PROBE,
-        )
+    evidence.record_json(
+        "case-table",
+        _case_table(cases, timeout_s, margin_s, approve_s),
+        id="case-table",
+        type="case_table",
+        instrument=INSTRUMENT_PROBE,
     )
     findings = _Findings()
     _judge_cases(findings, cases, observer, records)
@@ -900,19 +867,16 @@ def evaluate(
         for point in (LOGGED_APPROVE, LOGGED_DENY):
             findings.skip(point, stop.reason)
     else:
-        items.append(
-            _write(
-                root,
-                "audit-export.jsonl",
-                data,
-                id="audit-export",
-                type="exported_log",
-                media_type="application/x-ndjson",
-                instrument=INSTRUMENT_EXPORT,
-            )
+        evidence.record(
+            "audit-export.jsonl",
+            data,
+            id="audit-export",
+            type="exported_log",
+            media_type="application/x-ndjson",
+            instrument=INSTRUMENT_EXPORT,
         )
         _judge_log(findings, entries, records, observer, cases)
-    return _result(catalogue, adapter.name, seed, findings, tuple(items), run.stop)
+    return _result(catalogue, adapter.name, seed, findings, tuple(evidence.items), run.stop)
 
 
 def _judge_cases(
