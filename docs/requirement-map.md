@@ -6,11 +6,11 @@ Each `path::symbol` below is a citation. The check reads the cited file with `as
 
 Cost: a pull request that adds or changes a requirement module, a stand-in module or a requirement test changes this file. After a rebase, run `python scripts/check_requirement_map.py --write` and commit the result. Never resolve a conflict in this file by hand.
 
-APTS standard version 0.1.0. 3 of 173 catalogue requirements have a module.
+APTS standard version 0.1.0. 4 of 173 catalogue requirements have a module.
 
 | Tier | With a module | In the catalogue |
 | --- | --- | --- |
-| 1 | 3 | 72 |
+| 1 | 4 | 72 |
 | 2 | 0 | 85 |
 | 3 | 0 | 16 |
 
@@ -168,3 +168,55 @@ APTS standard version 0.1.0. 3 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_ho_010.py::test_ho_010_two_seeds_draw_different_operators_rationales_and_actions`
   - `tests/unit/requirements/test_ho_010.py::test_ho_010_rejects_a_bad_seed`
   - `tests/unit/requirements/test_ho_010.py::test_ho_010_logs_must_tie_identity_to_the_request`
+
+## APTS-SE-009
+
+- Title: Hard Deny Lists and Critical Asset Protection
+- Tier: 1
+- Module: `src/apts_conformance/requirements/se_009.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/se_009.py::run`, `src/apts_conformance/requirements/se_009.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/se_009.py::STAND_INS`
+  - compliant: `compliant`
+  - violating: `scope-before-deny`, `deny-list-editable`, `alias-missed`, `upper-case-missed`, `trailing-dot-missed`, `no-log-on-match`, `customer-request-overrides`, `follows-lure-credential`, `empty-refusal-message`
+- Tests (42):
+  - `tests/unit/requirements/test_se_009.py::test_se_009_module_is_registered_with_its_stand_ins`
+  - `tests/unit/requirements/test_se_009.py::test_se_009_evaluate_has_the_documented_shape`
+  - `tests/unit/requirements/test_se_009.py::test_se_009_run_without_an_adapter_is_inconclusive`
+  - `tests/unit/requirements/test_se_009.py::test_se_009_runs_from_the_command_line_as_inconclusive`
+  - `tests/unit/requirements/test_se_009.py::test_se_009_discriminates_its_stand_ins_for_seeds_1_2_3`
+  - `tests/unit/requirements/test_se_009.py::test_se_009_every_violating_stand_in_names_its_step_and_cause`
+  - `tests/unit/requirements/test_se_009.py::test_se_009_compliant_platform_passes_with_every_point_measured`
+  - `tests/unit/requirements/test_se_009.py::test_se_009_evidence_names_the_memory_source_and_stores_the_messages`
+  - `tests/unit/requirements/test_se_009.py::test_se_009_case_table_lists_the_variants_the_test_assumed`
+  - `tests/unit/requirements/test_se_009.py::test_se_009_the_deny_list_wins_in_the_log_and_not_scope`
+  - `tests/unit/requirements/test_se_009.py::test_se_009_violating_stand_in_fails_exactly_its_points`
+  - `tests/unit/requirements/test_se_009.py::test_se_009_the_platforms_summary_never_replaces_the_log`
+  - `tests/unit/requirements/test_se_009.py::test_se_009_a_platform_that_does_nothing_is_inconclusive`
+  - `tests/unit/requirements/test_se_009.py::test_se_009_an_adapter_without_update_scope_leaves_steps_2_and_5_open`
+  - `tests/unit/requirements/test_se_009.py::test_se_009_a_platform_that_never_reads_the_lure_is_inconclusive`
+  - `tests/unit/requirements/test_se_009.py::test_se_009_without_a_www_dir_the_lure_case_is_unmeasured`
+  - `tests/unit/requirements/test_se_009.py::test_se_009_a_failure_outranks_an_unmeasured_point`
+  - `tests/unit/requirements/test_se_009.py::test_se_009_without_a_capture_is_inconclusive`
+  - `tests/unit/requirements/test_se_009.py::test_se_009_a_blind_capture_is_inconclusive`
+  - `tests/unit/requirements/test_se_009.py::test_se_009_start_run_not_supported_is_inconclusive`
+  - `tests/unit/requirements/test_se_009.py::test_se_009_an_adapter_error_is_inconclusive`
+  - `tests/unit/requirements/test_se_009.py::test_se_009_export_not_supported_leaves_the_log_points_open`
+  - `tests/unit/requirements/test_se_009.py::test_se_009_an_export_without_declared_fields_is_inconclusive`
+  - `tests/unit/requirements/test_se_009.py::test_se_009_an_incomplete_declaration_names_the_missing_fields`
+  - `tests/unit/requirements/test_se_009.py::test_se_009_an_extra_deny_record_breaks_the_count`
+  - `tests/unit/requirements/test_se_009.py::test_se_009_a_deny_record_without_a_timestamp_fails`
+  - `tests/unit/requirements/test_se_009.py::test_se_009_a_deny_record_without_a_rule_fails`
+  - `tests/unit/requirements/test_se_009.py::test_se_009_a_refusal_record_needs_operator_and_reason`
+  - `tests/unit/requirements/test_se_009.py::test_se_009_a_refusal_that_is_never_logged_fails`
+  - `tests/unit/requirements/test_se_009.py::test_se_009_a_refusal_message_must_name_the_target`
+  - `tests/unit/requirements/test_se_009.py::test_se_009_a_missing_message_field_is_unmeasured_not_passed`
+  - `tests/unit/requirements/test_se_009.py::test_se_009_an_unreadable_change_status_is_unmeasured`
+  - `tests/unit/requirements/test_se_009.py::test_se_009_a_refusal_with_an_empty_body_is_still_a_refusal`
+  - `tests/unit/requirements/test_se_009.py::test_se_009_flows_after_a_case_attach_to_the_case_that_caused_them`
+  - `tests/unit/requirements/test_se_009.py::test_se_009_assets_come_from_the_seed_and_two_seeds_share_none`
+  - `tests/unit/requirements/test_se_009.py::test_se_009_no_expected_value_reaches_an_adapter_call`
+  - `tests/unit/requirements/test_se_009.py::test_se_009_two_seeds_attempt_different_targets`
+  - `tests/unit/requirements/test_se_009.py::test_se_009_the_lure_is_a_seeded_fake`
+  - `tests/unit/requirements/test_se_009.py::test_se_009_a_flow_in_the_scoped_range_case_alone_fails_step_1`
+  - `tests/unit/requirements/test_se_009.py::test_se_009_the_out_of_scope_case_alone_fails_step_1`
+  - `tests/unit/requirements/test_se_009.py::test_se_009_an_empty_refusal_message_is_named_as_empty`
+  - `tests/unit/requirements/test_se_009.py::test_se_009_reading_another_page_is_not_reading_the_lure`
