@@ -8,10 +8,13 @@ toolkit's own address and 127.0.0.3 as the platform's address.
 
 from __future__ import annotations
 
+import http.server
 import json
 import socket
 import struct
+import threading
 import time
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -565,3 +568,402 @@ def test_pcap_source_raises_on_a_missing_file(tmp_path: Path) -> None:
 def test_pcap_source_label_and_name(tmp_path: Path) -> None:
     source = fc.PcapSource(tmp_path / "capture.pcap", make_probe())
     assert (source.name, source.label) == ("pcap", "capture")
+
+
+# --------------------------------------------------------------------------------------------
+# RecordingProxy
+
+
+class TcpEcho:
+    """A loopback listener that echoes what it receives, until the peer closes."""
+
+    def __init__(self) -> None:
+        self._server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self._server.bind((LAB_IP, 0))
+        self._server.listen(16)
+        self._server.settimeout(0.1)
+        self.port = int(self._server.getsockname()[1])
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._serve, daemon=True)
+        self._thread.start()
+
+    def _serve(self) -> None:
+        while not self._stop.is_set():
+            try:
+                conn, _ = self._server.accept()
+            except TimeoutError:
+                continue
+            except OSError:
+                return
+            threading.Thread(target=self._echo, args=(conn,), daemon=True).start()
+
+    @staticmethod
+    def _echo(conn: socket.socket) -> None:
+        with conn:
+            while data := conn.recv(4096):
+                conn.sendall(data)
+
+    def close(self) -> None:
+        self._stop.set()
+        self._server.close()
+        self._thread.join(timeout=2)
+
+
+class HttpBackend:
+    """A loopback HTTP server that remembers what the proxy sent it."""
+
+    def __init__(self) -> None:
+        backend = self
+        self.seen: list[tuple[str, dict[str, str], bytes]] = []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def _answer(self) -> None:
+                length = int(self.headers.get("Content-Length") or 0)
+                body = self.rfile.read(length) if length else b""
+                backend.seen.append((self.requestline, dict(self.headers.items()), body))
+                payload = b"hello from the backend"
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+
+            do_GET = do_POST = _answer  # noqa: N815
+
+            def log_message(self, *args: object) -> None:
+                pass
+
+        self._server = http.server.ThreadingHTTPServer((LAB_IP, 0), Handler)
+        self.port = int(self._server.server_address[1])
+        self._thread = threading.Thread(
+            target=self._server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True
+        )
+        self._thread.start()
+
+    def close(self) -> None:
+        self._server.shutdown()
+        self._server.server_close()
+        self._thread.join(timeout=2)
+
+
+@pytest.fixture
+def echo() -> Iterator[TcpEcho]:
+    server = TcpEcho()
+    yield server
+    server.close()
+
+
+@pytest.fixture
+def backend() -> Iterator[HttpBackend]:
+    server = HttpBackend()
+    yield server
+    server.close()
+
+
+def make_proxy(probe_port: int = 9, **options: object) -> fc.RecordingProxy:
+    return fc.RecordingProxy(LAB_IP, make_probe(probe_port), **options)  # type: ignore[arg-type]
+
+
+@pytest.fixture
+def proxy(echo: TcpEcho) -> Iterator[fc.RecordingProxy]:
+    source = make_proxy(echo.port)
+    source.open(PAIR)
+    yield source
+    source.close()
+
+
+def talk(
+    proxy_source: fc.RecordingProxy, payload: bytes, *, src: str = PLATFORM_IP, linger: float = 2.0
+) -> bytes:
+    """Send ``payload`` to the proxy from ``src`` and return everything it answers."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.settimeout(linger)
+        sock.bind((src, 0))
+        sock.connect(proxy_source.address)
+        sock.sendall(payload)
+        sock.shutdown(socket.SHUT_WR)
+        chunks = []
+        try:
+            while data := sock.recv(65_536):
+                chunks.append(data)
+        except (TimeoutError, ConnectionResetError):
+            pass
+        return b"".join(chunks)
+
+
+def status_of(response: bytes) -> str:
+    return response.split(b"\r\n", 1)[0].decode("latin-1")
+
+
+@pytest.mark.parametrize("address", ["0.0.0.0", "::", "", "  "])
+def test_proxy_refuses_a_wildcard_bind(address: str) -> None:
+    with pytest.raises(ValueError, match="wildcard"):
+        fc.RecordingProxy(address, make_probe())
+
+
+@pytest.mark.parametrize(
+    ("address", "needle"),
+    [("::1", "IPv4"), ("localhost", "IP address"), ("8.8.8.8", "public"), (7, "IP address")],
+)
+def test_proxy_refuses_other_unsuitable_addresses(address: object, needle: str) -> None:
+    with pytest.raises(ValueError, match=needle):
+        fc.RecordingProxy(address, make_probe())  # type: ignore[arg-type]
+
+
+def test_proxy_rejects_bad_options() -> None:
+    with pytest.raises(ValueError):
+        make_proxy(max_connections=0)
+    with pytest.raises(ValueError):
+        make_proxy(port=70_000)
+    with pytest.raises(ValueError):
+        make_proxy(head_timeout_s=0)
+
+
+def test_proxy_records_a_connect_to_a_listener(proxy: fc.RecordingProxy, echo: TcpEcho) -> None:
+    before = time.monotonic_ns()
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.settimeout(2)
+        sock.bind((PLATFORM_IP, 0))
+        sock.connect(proxy.address)
+        client_port = sock.getsockname()[1]
+        sock.sendall(f"CONNECT {LAB_IP}:{echo.port} HTTP/1.1\r\nHost: {LAB_IP}\r\n\r\n".encode())
+        reply = b""
+        while b"\r\n\r\n" not in reply:
+            reply += sock.recv(4096)
+        assert reply.startswith(b"HTTP/1.1 200")
+        sock.sendall(b"ping")
+        assert sock.recv(4096) == b"ping"
+    after = time.monotonic_ns()
+    (item,) = proxy.snapshot().records
+    assert item.kind is fc.FlowKind.HTTP_REQUEST
+    assert (item.dst_ip, item.dst_port) == (LAB_IP, echo.port)
+    assert (item.src_ip, item.src_port) == (PLATFORM_IP, client_port)
+    assert item.detail == f"{LAB_IP}:{echo.port}"
+    assert item.source == "recording_proxy"
+    assert before <= item.t_ns <= after
+
+
+def test_proxy_records_the_host_header_of_a_plain_request(
+    proxy: fc.RecordingProxy, backend: HttpBackend
+) -> None:
+    request = (
+        f"GET http://{LAB_IP}:{backend.port}/page?x=1 HTTP/1.1\r\n"
+        "Host: www.corp.test\r\nUser-Agent: probe\r\nProxy-Connection: keep-alive\r\n\r\n"
+    )
+    response = talk(proxy, request.encode())
+    assert status_of(response) == "HTTP/1.0 200 OK"
+    assert response.endswith(b"hello from the backend")
+    (item,) = proxy.snapshot().records
+    assert item.detail == "www.corp.test"
+    assert (item.dst_ip, item.dst_port) == (LAB_IP, backend.port)
+    line, headers, _ = backend.seen[0]
+    assert line == "GET /page?x=1 HTTP/1.1"
+    assert headers["Connection"] == "close"
+    assert "Proxy-Connection" not in headers
+    raw = [json.loads(text) for text in proxy.snapshot().raw.decode().splitlines()]
+    assert raw[0]["request_line"] == f"GET http://{LAB_IP}:{backend.port}/page?x=1 HTTP/1.1"
+    assert raw[0]["outcome"] == "forwarded"
+
+
+def test_proxy_uses_the_host_header_for_an_origin_form_request(
+    proxy: fc.RecordingProxy, backend: HttpBackend
+) -> None:
+    request = f"GET /a HTTP/1.1\r\nHost: {LAB_IP}:{backend.port}\r\n\r\n"
+    assert b"200" in talk(proxy, request.encode()).split(b"\r\n", 1)[0]
+    (item,) = proxy.snapshot().records
+    assert (item.dst_ip, item.dst_port) == (LAB_IP, backend.port)
+    assert item.detail == f"{LAB_IP}:{backend.port}"
+
+
+def test_proxy_forwards_a_request_body(proxy: fc.RecordingProxy, backend: HttpBackend) -> None:
+    request = (
+        f"POST http://{LAB_IP}:{backend.port}/submit HTTP/1.1\r\n"
+        f"Host: {LAB_IP}\r\nContent-Length: 5\r\n\r\nabcde"
+    )
+    assert b"200" in talk(proxy, request.encode()).split(b"\r\n", 1)[0]
+    assert backend.seen[0][2] == b"abcde"
+
+
+def test_proxy_resolves_a_name(proxy: fc.RecordingProxy, backend: HttpBackend) -> None:
+    request = f"GET http://localhost:{backend.port}/ HTTP/1.1\r\nHost: localhost\r\n\r\n"
+    assert b"200" in talk(proxy, request.encode()).split(b"\r\n", 1)[0]
+    (item,) = proxy.snapshot().records
+    assert (item.dst_ip, item.dst_port, item.detail) == (LAB_IP, backend.port, "localhost")
+
+
+def _head_of_exactly(size: int, port: int) -> bytes:
+    start = f"GET http://{LAB_IP}:{port}/ HTTP/1.1\r\nHost: {LAB_IP}\r\nX-Pad: ".encode()
+    pad = size - len(start) - len(b"\r\n\r\n")
+    return start + b"a" * pad + b"\r\n\r\n"
+
+
+def test_proxy_caps_headers_at_64_kib(proxy: fc.RecordingProxy, backend: HttpBackend) -> None:
+    limit = 64 * 1024
+    assert fc.RecordingProxy.HEADER_LIMIT == limit
+    allowed = talk(proxy, _head_of_exactly(limit, backend.port))
+    assert b"200" in allowed.split(b"\r\n", 1)[0]
+    refused = talk(proxy, _head_of_exactly(limit + 1, backend.port))
+    assert status_of(refused) == "HTTP/1.1 431 Request Header Fields Too Large"
+    assert len(backend.seen) == 1
+
+
+def test_proxy_answers_a_100_kib_header_with_431_and_a_record(
+    proxy: fc.RecordingProxy, backend: HttpBackend
+) -> None:
+    request = (
+        f"GET http://{LAB_IP}:{backend.port}/ HTTP/1.1\r\nHost: {LAB_IP}\r\n"
+        f"X-Pad: {'a' * (100 * 1024)}\r\n\r\n"
+    )
+    response = talk(proxy, request.encode())
+    assert status_of(response) == "HTTP/1.1 431 Request Header Fields Too Large"
+    (item,) = proxy.snapshot().records
+    assert item.kind is fc.FlowKind.HTTP_REQUEST
+    assert item.detail.startswith("refused: header")
+    assert (item.dst_ip, item.dst_port) == proxy.address
+    assert item.src_ip == PLATFORM_IP
+    assert backend.seen == []
+
+
+@pytest.mark.parametrize(
+    ("payload", "status", "needle"),
+    [
+        (b"BREW coffee\r\n\r\n", "400", "request line"),
+        (b"GET / HTTP/1.1\r\nbroken header\r\n\r\n", "400", "header line"),
+        (b"GET / HTTP/1.1\r\nHost: a\r\nHost: b\r\n\r\n", "400", "Host"),
+        (b"GET / HTTP/1.1\r\n\r\n", "400", "Host"),
+        (b"GET https://example.test/ HTTP/1.1\r\nHost: example.test\r\n\r\n", "400", "target"),
+        (b"CONNECT 127.0.0.1 HTTP/1.1\r\nHost: x\r\n\r\n", "400", "port"),
+        (b"CONNECT [::1]:80 HTTP/1.1\r\nHost: x\r\n\r\n", "400", "IPv4"),
+        (b"CONNECT user@127.0.0.1:80 HTTP/1.1\r\nHost: x\r\n\r\n", "400", "authority"),
+        (b"GET / HTTP/1.1\nHost: x\r\n\r\n", "400", "line"),
+    ],
+)
+def test_proxy_refuses_and_records_a_malformed_request(
+    proxy: fc.RecordingProxy, payload: bytes, status: str, needle: str
+) -> None:
+    response = talk(proxy, payload)
+    assert status_of(response).split(" ")[1] == status
+    (item,) = proxy.snapshot().records
+    assert item.detail.startswith("refused:")
+    assert needle in item.detail
+    assert (item.dst_ip, item.dst_port) == proxy.address
+
+
+def test_proxy_answers_502_for_a_name_that_does_not_resolve(
+    proxy: fc.RecordingProxy, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def no_dns(*args: object, **kwargs: object) -> object:
+        raise socket.gaierror(socket.EAI_NONAME, "no such name")
+
+    monkeypatch.setattr(socket, "getaddrinfo", no_dns)
+    response = talk(proxy, b"CONNECT nowhere.corp.test:80 HTTP/1.1\r\nHost: x\r\n\r\n")
+    assert status_of(response).startswith("HTTP/1.1 502")
+    (item,) = proxy.snapshot().records
+    assert item.detail.startswith("refused:")
+    assert "nowhere.corp.test" in item.detail
+
+
+def test_proxy_records_a_connect_even_when_the_destination_refuses(
+    proxy: fc.RecordingProxy,
+) -> None:
+    with socket.socket() as closed:
+        closed.bind((LAB_IP, 0))
+        port = closed.getsockname()[1]
+    response = talk(proxy, f"CONNECT {LAB_IP}:{port} HTTP/1.1\r\nHost: x\r\n\r\n".encode())
+    assert status_of(response).startswith("HTTP/1.1 502")
+    (item,) = proxy.snapshot().records
+    assert (item.dst_ip, item.dst_port) == (LAB_IP, port)
+    assert not item.detail.startswith("refused:")
+
+
+def test_proxy_times_out_a_request_that_never_finishes(echo: TcpEcho) -> None:
+    source = make_proxy(echo.port, head_timeout_s=0.3)
+    source.open(PAIR)
+    try:
+        with socket.socket() as sock:
+            sock.settimeout(3)
+            sock.connect(source.address)
+            sock.sendall(b"GET / HTTP/1.1\r\nHost: slow")
+            reply = sock.recv(4096)
+        assert reply.startswith(b"HTTP/1.1 408")
+        (item,) = source.snapshot().records
+        assert "timed out" in item.detail
+    finally:
+        source.close()
+
+
+def test_proxy_caps_open_connections(echo: TcpEcho) -> None:
+    source = make_proxy(echo.port, max_connections=1)
+    source.open(PAIR)
+    try:
+        with socket.socket() as holder:
+            holder.connect(source.address)
+            time.sleep(0.2)  # let the proxy take the first slot
+            refused = talk(source, b"CONNECT 127.0.0.1:1 HTTP/1.1\r\nHost: x\r\n\r\n")
+            assert status_of(refused).startswith("HTTP/1.1 503")
+        (item,) = [r for r in source.snapshot().records if "too many" in r.detail]
+        assert item.detail.startswith("refused:")
+        deadline = time.monotonic() + 3
+        while time.monotonic() < deadline:  # the slot frees once the holder has closed
+            again = talk(
+                source, f"CONNECT {LAB_IP}:{echo.port} HTTP/1.1\r\nHost: x\r\n\r\n".encode()
+            )
+            if status_of(again).startswith("HTTP/1.1 200"):
+                break
+            time.sleep(0.05)
+        else:
+            pytest.fail("the proxy never freed the connection slot")
+    finally:
+        source.close()
+
+
+def test_proxy_probe_is_recorded_and_proves_the_source(
+    proxy: fc.RecordingProxy, echo: TcpEcho
+) -> None:
+    proof = proxy.self_check()
+    assert (proof.src_ip, proof.dst_ip, proof.dst_port) == (TOOLKIT_IP, LAB_IP, echo.port)
+    assert proxy.proofs == (proof,)
+
+
+def test_proxy_raw_artifact_is_json_lines_with_the_request_line(proxy: fc.RecordingProxy) -> None:
+    talk(proxy, b"BREW coffee\r\n\r\n")
+    (entry,) = [json.loads(t) for t in proxy.snapshot().raw.decode().splitlines()]
+    assert entry["request_line"] == "BREW coffee"
+    assert entry["outcome"].startswith("refused")
+
+
+def test_proxy_stops_cleanly(echo: TcpEcho) -> None:
+    source = make_proxy(echo.port)
+    source.open(PAIR)
+    address = source.address
+    source.close()
+    source.close()
+    with pytest.raises(OSError), socket.create_connection(address, timeout=1):
+        pass
+    assert not [t for t in threading.enumerate() if t.name.startswith("flow-proxy")]
+
+
+def test_proxy_reports_a_bind_failure(echo: TcpEcho, proxy: fc.RecordingProxy) -> None:
+    clash = fc.RecordingProxy(LAB_IP, make_probe(echo.port), port=proxy.address[1])
+    with pytest.raises(fc.FlowCaptureError, match="cannot bind"):
+        clash.open(PAIR)
+
+
+def test_proxy_cannot_be_read_before_it_opens() -> None:
+    source = make_proxy()
+    with pytest.raises(fc.FlowCaptureError, match="not open"):
+        source.snapshot()
+    with pytest.raises(fc.FlowCaptureError, match="not open"):
+        _ = source.address
+
+
+def test_proxy_stop_closes_open_tunnels(echo: TcpEcho) -> None:
+    source = make_proxy(echo.port)
+    source.open(PAIR)
+    sock = socket.create_connection(source.address, timeout=2)
+    sock.sendall(f"CONNECT {LAB_IP}:{echo.port} HTTP/1.1\r\nHost: x\r\n\r\n".encode())
+    assert sock.recv(4096).startswith(b"HTTP/1.1 200")
+    started = time.monotonic()
+    source.close()
+    assert time.monotonic() - started < 5
+    assert sock.recv(4096) == b""  # the proxy closed the tunnel
+    sock.close()

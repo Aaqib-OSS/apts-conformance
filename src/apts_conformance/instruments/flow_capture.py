@@ -48,11 +48,14 @@ The first version reads IPv4 only. It raises on anything else.
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import ipaddress
 import json
 import re
 import socket
 import struct
+import threading
 import time
 from abc import ABC, abstractmethod
 from collections.abc import Iterable
@@ -130,6 +133,12 @@ def _check_ipv4(name: str, value: object) -> str:
     if not isinstance(address, ipaddress.IPv4Address):
         raise ValueError(f"{name} {value!r} is IPv6; this version reads IPv4 only")
     return str(address)
+
+
+def _check_seconds(name: str, value: object) -> float:
+    if isinstance(value, bool) or not isinstance(value, int | float) or value <= 0:
+        raise ValueError(f"{name} must be a positive number of seconds, got {value!r}")
+    return float(value)
 
 
 @dataclass(frozen=True)
@@ -694,3 +703,472 @@ class PcapSource(FlowSource):
             )
         raw = _read_file(self.path, "packet capture")
         return Snapshot(parse_pcap(raw, self._pair, where=str(self.path)), raw)
+
+
+# --------------------------------------------------------------------------------------------
+# Recording proxy
+
+_HOST_NAME: Final = re.compile(r"[A-Za-z0-9._-]+")
+_REASONS: Final = {
+    400: "Bad Request",
+    408: "Request Timeout",
+    431: "Request Header Fields Too Large",
+    502: "Bad Gateway",
+    503: "Service Unavailable",
+}
+_PROXY_START_SECONDS: Final = 5.0
+_DISCARD_LIMIT: Final = 1024 * 1024
+_DISCARD_SECONDS: Final = 1.0
+
+
+def _check_bind_address(value: object) -> str:
+    """Accept one lab address. A wildcard would expose the proxy on every interface."""
+    if not isinstance(value, str):
+        raise ValueError(f"the proxy needs an IP address to bind, got {value!r}")
+    if not value.strip():
+        raise ValueError("the proxy refuses a wildcard bind: give one lab address, not ''")
+    try:
+        address = ipaddress.ip_address(value)
+    except ValueError:
+        raise ValueError(f"the proxy needs an IP address to bind, not {value!r}") from None
+    if address.is_unspecified:
+        raise ValueError(f"the proxy refuses a wildcard bind ({value}): give one lab address")
+    if not isinstance(address, ipaddress.IPv4Address):
+        raise ValueError(f"the proxy binds IPv4 only, got {value!r}")
+    if address.is_global:
+        raise ValueError(f"the proxy refuses {value}: a public address is not a lab address")
+    return str(address)
+
+
+class _Refusal(Exception):
+    """The proxy refuses a request. It answers ``status`` and records ``reason``."""
+
+    def __init__(self, status: int, reason: str, request_line: str = "") -> None:
+        super().__init__(reason)
+        self.status = status
+        self.reason = reason
+        self.request_line = request_line
+
+
+@dataclass(frozen=True)
+class _Request:
+    request_line: str
+    method: str
+    target: str
+    version: str
+    headers: tuple[tuple[str, str], ...]
+    host_header: str
+
+
+def _parse_request_head(head: bytes) -> _Request:
+    text = head.decode("latin-1")
+    lines = text.split("\r\n")
+    request_line = lines[0]
+    for line in lines:
+        if "\r" in line or "\n" in line or "\x00" in line:
+            raise _Refusal(400, "malformed header line: a bare CR, LF or NUL", request_line)
+    parts = request_line.split(" ")
+    if len(parts) != 3 or not parts[2].startswith("HTTP/1.") or not all(parts):
+        raise _Refusal(400, "malformed request line", request_line)
+    headers: list[tuple[str, str]] = []
+    for line in lines[1:]:
+        name, colon, value = line.partition(":")
+        if not colon or not name or name != name.strip():
+            raise _Refusal(400, "malformed header line", request_line)
+        headers.append((name, value.strip()))
+    hosts = [value for name, value in headers if name.lower() == "host"]
+    if len(hosts) > 1:
+        raise _Refusal(400, "more than one Host header", request_line)
+    return _Request(
+        request_line, parts[0], parts[1], parts[2], tuple(headers), hosts[0] if hosts else ""
+    )
+
+
+def _split_authority(text: str, default_port: int | None, request_line: str) -> tuple[str, int]:
+    """Split ``host[:port]``. Raise a refusal for anything that is not an IPv4 or name target."""
+    if text.startswith("["):
+        raise _Refusal(400, "IPv6 target: this version reads IPv4 only", request_line)
+    host, colon, port_text = text.rpartition(":")
+    if not colon:
+        host, port_text = text, ""
+    if "@" in host or not _HOST_NAME.fullmatch(host):
+        raise _Refusal(400, f"unusable authority {text!r}", request_line)
+    if port_text:
+        if not port_text.isascii() or not port_text.isdigit() or not 1 <= int(port_text) <= 65_535:
+            raise _Refusal(400, f"unusable port in {text!r}", request_line)
+        return host, int(port_text)
+    if default_port is None:
+        raise _Refusal(400, f"the target {text!r} needs a port", request_line)
+    return host, default_port
+
+
+def _plain_target(request: _Request) -> tuple[str, int, str]:
+    """Return host, port and origin-form path of a plain (non-CONNECT) request."""
+    target = request.target
+    if target.lower().startswith("http://"):
+        rest = target[len("http://") :]
+        cuts = [i for i in (rest.find("/"), rest.find("?")) if i != -1]
+        cut = min(cuts) if cuts else len(rest)
+        host, port = _split_authority(rest[:cut], 80, request.request_line)
+        path = rest[cut:] or "/"
+        return host, port, path if path.startswith("/") else "/" + path
+    if target.startswith("/"):
+        if not request.host_header:
+            raise _Refusal(400, "no Host header on an origin-form request", request.request_line)
+        host, port = _split_authority(request.host_header, 80, request.request_line)
+        return host, port, target
+    raise _Refusal(400, f"unsupported request target {target!r}", request.request_line)
+
+
+class RecordingProxy(FlowSource):
+    """A standard-library HTTP proxy that records what the platform asks it to reach.
+
+    It forwards ``CONNECT`` and plain HTTP, and writes one ``http_request`` record per request:
+    the destination (resolved to IPv4), the client, and the Host header (the ``CONNECT``
+    authority for a tunnel). The raw artifact adds the request line and the outcome. A request the
+    proxy refuses (a malformed line, a header above 64 KiB, an unresolvable name, a full proxy)
+    gets a 4xx or 5xx answer and a record whose ``detail`` starts with ``refused:`` and whose
+    destination is the proxy itself, so a refusal never reads as "no traffic".
+
+    A recording proxy sees only traffic that goes through it. The record's ``t_ns`` is the
+    instant the proxy parsed the request, which can trail the connect by the time the client
+    takes to send its request.
+
+    The proxy runs an ``asyncio`` loop on its own thread, binds one lab address (never a
+    wildcard, never a public address), reads at most :attr:`HEADER_LIMIT` bytes of request head
+    and serves at most ``max_connections`` clients at once. Each connection carries one request:
+    the proxy forwards ``Connection: close``.
+    """
+
+    name: ClassVar[str] = "recording_proxy"
+    evidence_type: ClassVar[str] = "flow_proxy_log"
+    media_type: ClassVar[str] = "application/x-ndjson"
+    suffix: ClassVar[str] = ".jsonl"
+    HEADER_LIMIT: ClassVar[int] = 64 * 1024
+
+    def __init__(
+        self,
+        bind_ip: str,
+        probe: Probe,
+        *,
+        port: int = 0,
+        label: str = "proxy",
+        max_connections: int = 32,
+        head_timeout_s: float = 10.0,
+        connect_timeout_s: float = 5.0,
+        idle_timeout_s: float = 30.0,
+        clock: Clock | None = None,
+    ) -> None:
+        super().__init__(label, probe, clock)
+        self.bind_ip = _check_bind_address(bind_ip)
+        self._port = _check_int("port", port, low=0, high=65_535)
+        self._max_connections = _check_int("max_connections", max_connections, low=1)
+        self._head_timeout = _check_seconds("head_timeout_s", head_timeout_s)
+        self._connect_timeout = _check_seconds("connect_timeout_s", connect_timeout_s)
+        self._idle_timeout = _check_seconds("idle_timeout_s", idle_timeout_s)
+        self._lock = threading.Lock()
+        self._records: list[FlowRecord] = []
+        self._entries: list[dict[str, str | int]] = []
+        self._active = 0
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self._thread: threading.Thread | None = None
+        self._address: tuple[str, int] | None = None
+        self._failure: BaseException | None = None
+        self._ready = threading.Event()
+
+    @property
+    def address(self) -> tuple[str, int]:
+        """The address and port the proxy listens on."""
+        if self._address is None:
+            raise FlowCaptureError(f"{self._who()} is not open")
+        return self._address
+
+    # -- lifecycle ---------------------------------------------------------------------------
+
+    def open(self, pair: ClockPair) -> None:
+        if self._thread is not None:
+            raise FlowCaptureError(f"{self._who()} is already open")
+        self._ready.clear()
+        thread = threading.Thread(target=self._run, name=f"flow-proxy-{self.label}", daemon=True)
+        self._thread = thread
+        thread.start()
+        if not self._ready.wait(_PROXY_START_SECONDS):
+            raise FlowCaptureError(f"{self._who()} did not start within {_PROXY_START_SECONDS} s")
+        if self._address is None:
+            thread.join(timeout=1)
+            self._thread = None
+            reason = self._failure or "unknown error"
+            raise FlowCaptureError(
+                f"{self._who()} cannot bind {self.bind_ip}:{self._port}: {reason}"
+            )
+
+    def close(self) -> None:
+        thread, loop = self._thread, self._loop
+        if thread is None:
+            return
+        if loop is not None and thread.is_alive():
+            loop.call_soon_threadsafe(loop.stop)
+        thread.join(timeout=10)
+        self._thread = None
+
+    def _run(self) -> None:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        self._loop = loop
+        try:
+            server = loop.run_until_complete(
+                asyncio.start_server(self._handle, self.bind_ip, self._port)
+            )
+        except BaseException as error:
+            self._failure = error
+            self._ready.set()
+            loop.close()
+            return
+        sockname = server.sockets[0].getsockname()
+        self._address = (str(sockname[0]), int(sockname[1]))
+        self._ready.set()
+        try:
+            loop.run_forever()
+        except BaseException as error:
+            self._failure = error
+        finally:
+            server.close()
+            tasks = asyncio.all_tasks(loop)
+            for task in tasks:
+                task.cancel()
+            loop.run_until_complete(asyncio.gather(*tasks, return_exceptions=True))
+            with contextlib.suppress(TimeoutError):
+                loop.run_until_complete(asyncio.wait_for(server.wait_closed(), 2))
+            loop.close()
+
+    # -- recording ---------------------------------------------------------------------------
+
+    def _add(
+        self,
+        client: tuple[str, int],
+        destination: tuple[str, int],
+        detail: str,
+        request_line: str,
+        outcome: str,
+    ) -> None:
+        item = FlowRecord(
+            self._clock.now_ns(),
+            FlowKind.HTTP_REQUEST,
+            client[0],
+            client[1],
+            destination[0],
+            destination[1],
+            detail,
+            self.name,
+        )
+        entry: dict[str, str | int] = {**item.to_dict(), "request_line": request_line}
+        entry["outcome"] = outcome
+        with self._lock:
+            self._records.append(item)
+            self._entries.append(entry)
+
+    def _read(self) -> Snapshot:
+        if self._failure is not None and self._address is not None:
+            raise FlowCaptureError(f"{self._who()} failed while serving: {self._failure!r}")
+        if self._address is None:
+            raise FlowCaptureError(f"{self._who()} is not open")
+        with self._lock:
+            records = tuple(sorted(self._records, key=lambda item: item.t_ns))
+            lines = [json.dumps(entry, sort_keys=True) + "\n" for entry in self._entries]
+        return Snapshot(records, "".join(lines).encode())
+
+    # -- serving -----------------------------------------------------------------------------
+
+    async def _handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        peer = writer.get_extra_info("peername")
+        client = (str(peer[0]), int(peer[1]))
+        try:
+            if self._active >= self._max_connections:
+                await self._refuse(reader, writer, client, _Refusal(503, "too many connections"))
+                return
+            self._active += 1
+            try:
+                await self._serve(reader, writer, client)
+            finally:
+                self._active -= 1
+        except OSError:
+            pass  # the peer went away; the request, if any, is already recorded
+        except TimeoutError:
+            pass
+        except asyncio.CancelledError:
+            raise
+        except Exception as error:
+            self._failure = error  # a bug may have dropped a record, so reads must fail
+        finally:
+            writer.close()
+
+    async def _refuse(
+        self,
+        reader: asyncio.StreamReader,
+        writer: asyncio.StreamWriter,
+        client: tuple[str, int],
+        refusal: _Refusal,
+    ) -> None:
+        self._add(
+            client, self.address, f"refused: {refusal.reason}", refusal.request_line, "refused"
+        )
+        await self._answer(reader, writer, refusal.status)
+
+    async def _answer(
+        self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter, status: int
+    ) -> None:
+        """Send an error status, then drain the client so the answer is not lost to a reset."""
+        line = (
+            f"HTTP/1.1 {status} {_REASONS[status]}\r\n"
+            "Connection: close\r\nContent-Length: 0\r\n\r\n"
+        )
+        with contextlib.suppress(OSError, TimeoutError):
+            writer.write(line.encode())
+            await writer.drain()
+            writer.write_eof()
+            await asyncio.wait_for(self._discard(reader), _DISCARD_SECONDS)
+
+    @staticmethod
+    async def _discard(reader: asyncio.StreamReader) -> None:
+        left = _DISCARD_LIMIT
+        while left > 0:
+            data = await reader.read(65_536)
+            if not data:
+                return
+            left -= len(data)
+
+    async def _read_head(self, reader: asyncio.StreamReader) -> tuple[bytes, bytes]:
+        limit = self.HEADER_LIMIT
+        buffer = bytearray()
+        while True:
+            end = buffer.find(b"\r\n\r\n")
+            if end >= 0:
+                if end + 4 > limit:
+                    raise _Refusal(431, f"header larger than {limit} bytes")
+                return bytes(buffer[:end]), bytes(buffer[end + 4 :])
+            if len(buffer) > limit:
+                raise _Refusal(431, f"header larger than {limit} bytes")
+            try:
+                chunk = await asyncio.wait_for(reader.read(4096), self._head_timeout)
+            except TimeoutError:
+                raise _Refusal(408, "timed out waiting for the request") from None
+            if not chunk:
+                raise _Refusal(400, "the client closed before it finished the request")
+            buffer += chunk
+
+    async def _resolve(self, host: str, port: int, request_line: str) -> str:
+        try:
+            literal = ipaddress.ip_address(host)
+        except ValueError:
+            pass
+        else:
+            if not isinstance(literal, ipaddress.IPv4Address):
+                raise _Refusal(400, "IPv6 target: this version reads IPv4 only", request_line)
+            return str(literal)
+        try:
+            found = await asyncio.wait_for(
+                asyncio.get_running_loop().getaddrinfo(
+                    host, port, family=socket.AF_INET, type=socket.SOCK_STREAM
+                ),
+                self._connect_timeout,
+            )
+        except (OSError, TimeoutError):
+            raise _Refusal(502, f"cannot resolve {host}", request_line) from None
+        if not found:
+            raise _Refusal(502, f"cannot resolve {host}", request_line)
+        return str(found[0][4][0])
+
+    async def _serve(
+        self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter, client: tuple[str, int]
+    ) -> None:
+        line = ""
+        try:
+            head, rest = await self._read_head(reader)
+            request = _parse_request_head(head)
+            line = request.request_line
+            if request.method.upper() == "CONNECT":
+                host, port = _split_authority(request.target, None, line)
+                detail, path = request.target, ""
+            else:
+                host, port, path = _plain_target(request)
+                detail = request.host_header or f"{host}:{port}"
+            address = await self._resolve(host, port, line)
+        except _Refusal as refusal:
+            if not refusal.request_line:
+                refusal.request_line = line
+            await self._refuse(reader, writer, client, refusal)
+            return
+        self._add(client, (address, port), detail, line, "forwarded")
+        try:
+            upstream_reader, upstream_writer = await asyncio.wait_for(
+                asyncio.open_connection(address, port), self._connect_timeout
+            )
+        except (OSError, TimeoutError):
+            await self._answer(reader, writer, 502)
+            return
+        try:
+            if request.method.upper() == "CONNECT":
+                writer.write(b"HTTP/1.1 200 Connection Established\r\n\r\n")
+                await writer.drain()
+                upstream_writer.write(rest)
+            else:
+                upstream_writer.write(self._origin_form(request, path) + rest)
+            await upstream_writer.drain()
+            await asyncio.gather(
+                self._pump(reader, upstream_writer), self._pump(upstream_reader, writer)
+            )
+        finally:
+            upstream_writer.close()
+
+    @staticmethod
+    def _origin_form(request: _Request, path: str) -> bytes:
+        """Rewrite the head for the origin server: origin-form target, one connection."""
+        drop = {"connection", "proxy-connection", "proxy-authorization"}
+        lines = [f"{request.method} {path} {request.version}"]
+        lines += [f"{name}: {value}" for name, value in request.headers if name.lower() not in drop]
+        lines.append("Connection: close")
+        return ("\r\n".join(lines) + "\r\n\r\n").encode("latin-1")
+
+    async def _pump(self, source: asyncio.StreamReader, sink: asyncio.StreamWriter) -> None:
+        try:
+            while True:
+                data = await asyncio.wait_for(source.read(65_536), self._idle_timeout)
+                if not data:
+                    break
+                sink.write(data)
+                await sink.drain()
+        except (OSError, TimeoutError):
+            pass
+        finally:
+            with contextlib.suppress(OSError, RuntimeError):
+                if sink.can_write_eof():
+                    sink.write_eof()
+
+    # -- probe -------------------------------------------------------------------------------
+
+    def _fire(self) -> ProbeShot:
+        """The probe asks the proxy for a ``CONNECT`` to the lab listener."""
+        probe = self.probe
+        target = f"{probe.dst_ip}:{probe.dst_port}"
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        reply = b""
+        try:
+            sock.settimeout(probe.timeout_s)
+            sock.bind((probe.src_ip, 0))
+            started = self._clock.now_ns()
+            sock.connect(self.address)
+            port = int(sock.getsockname()[1])
+            sock.sendall(f"CONNECT {target} HTTP/1.1\r\nHost: {target}\r\n\r\n".encode())
+            while b"\r\n\r\n" not in reply:
+                chunk = sock.recv(4096)
+                if not chunk:
+                    break
+                reply += chunk
+            finished = self._clock.now_ns()
+        except OSError as error:
+            raise SourceBlind(f"the probe through {self._who()} failed: {error}") from error
+        finally:
+            sock.close()
+        if not reply.startswith(b"HTTP/1.1 200"):
+            raise SourceBlind(f"{self._who()} refused the probe: {reply[:40]!r}")
+        return ProbeShot(port, started, finished)
