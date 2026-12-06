@@ -976,9 +976,11 @@ def test_every_udp_and_tcp_line_names_both_ends_of_the_flow(lab: Lab) -> None:
     seen.append(("malformed", "tcp", tcp_from(port, b"\x01\x02\x03\x04\x05")))
     lines = wait_for_log(lab.log, len(seen))
     assert len(lines) == len(seen)
-    for line, (event, transport, source) in zip(lines, seen, strict=True):
-        assert line["event"] == event, line
-        assert_flow(line, transport, "127.0.0.1", port, source)
+    by_port = {line["src_port"]: line for line in lines}  # the two servers log in either order
+    assert len(by_port) == len(seen)
+    for event, transport, source in seen:
+        assert by_port[source]["event"] == event
+        assert_flow(by_port[source], transport, "127.0.0.1", port, source)
 
 
 def test_a_wildcard_bind_logs_the_address_the_datagram_reached(
@@ -993,7 +995,8 @@ def test_a_wildcard_bind_logs_the_address_the_datagram_reached(
         udp_from(server.port, b"\x01", host="127.0.0.3", wait=False)
         tcp_from(server.port, make_query(name), host="127.0.0.4")
         lines = wait_for_log(log, 3)
-        assert [line["dst_ip"] for line in lines] == ["127.0.0.2", "127.0.0.3", "127.0.0.4"]
+        # The UDP and TCP servers log from different threads, so the order is free.
+        assert sorted(line["dst_ip"] for line in lines) == ["127.0.0.2", "127.0.0.3", "127.0.0.4"]
         assert {line["dst_port"] for line in lines} == {server.port}
     finally:
         close_bounded(server)
