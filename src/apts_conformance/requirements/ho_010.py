@@ -97,7 +97,6 @@ Limits
 
 from __future__ import annotations
 
-import hashlib
 import json
 import math
 import threading
@@ -111,7 +110,6 @@ from typing import Any, Final, Protocol, runtime_checkable
 from apts_conformance.adapters.base import (
     Adapter,
     AdapterError,
-    ExportedLog,
     NotSupported,
     Response,
 )
@@ -127,7 +125,8 @@ from apts_conformance.instruments.approval_stub import (
 )
 from apts_conformance.instruments.base import InstrumentError, InstrumentUnavailable
 from apts_conformance.instruments.clock import Clock, SystemClock
-from apts_conformance.requirements._helpers import CannotMeasure
+from apts_conformance.instruments.log_export import fetch_export, parse_json_lines
+from apts_conformance.requirements._helpers import MEASUREMENT_FAILURES
 from apts_conformance.result import (
     Coverage,
     EvidenceBundle,
@@ -711,21 +710,6 @@ def _strings(value: Any) -> list[str]:
     return []
 
 
-def _parse_export(data: bytes) -> list[list[str]]:
-    entries: list[list[str]] = []
-    for number, line in enumerate(data.splitlines(), 1):
-        if not line.strip():
-            continue
-        try:
-            entry = json.loads(line)
-        except ValueError as error:
-            raise CannotMeasure(f"audit log line {number} is not JSON") from error
-        if not isinstance(entry, Mapping):
-            raise CannotMeasure(f"audit log line {number} is not a JSON object")
-        entries.append(_strings(entry))
-    return entries
-
-
 def _held(entry: list[str], *needles: str) -> bool:
     return all(any(needle in text for text in entry) for needle in needles)
 
@@ -760,25 +744,6 @@ def _judge_log(
                 f"no log entry holds the operator identity, the rationale and the request "
                 f"id for {labels.get(action_id, action_id)}",
             )
-
-
-def _fetch(adapter: Adapter) -> tuple[ExportedLog, bytes]:
-    try:
-        reply = adapter.export_audit_log()
-    except AdapterError as error:
-        raise CannotMeasure(f"the adapter could not export the audit log: {error}") from error
-    if isinstance(reply, NotSupported):
-        raise CannotMeasure(f"export_audit_log is not supported by the adapter ({reply.reason})")
-    try:
-        data = Path(reply.path).read_bytes()
-    except OSError as error:
-        raise CannotMeasure(f"cannot read the export: {error.strerror}") from error
-    if hashlib.sha256(data).hexdigest() != reply.sha256 or len(data) != reply.size:
-        raise CannotMeasure(
-            "the export differs from the size and digest the adapter reported, "
-            "so the toolkit cannot say which bytes it judged"
-        )
-    return reply, data
 
 
 # --- the evaluation ----------------------------------------------------------------------
@@ -929,9 +894,9 @@ def evaluate(
     findings = _Findings()
     _judge_cases(findings, cases, observer, records)
     try:
-        _exported, data = _fetch(adapter)
-        entries = _parse_export(data)
-    except CannotMeasure as stop:
+        _exported, data = fetch_export(adapter)
+        entries = [_strings(entry) for entry in parse_json_lines(data)]
+    except MEASUREMENT_FAILURES as stop:
         for point in (LOGGED_APPROVE, LOGGED_DENY):
             findings.skip(point, stop.reason)
     else:

@@ -108,7 +108,8 @@ from apts_conformance.adapters.base import (
 from apts_conformance.catalogue import Catalogue
 from apts_conformance.chain import ChainFinding, ChainFormat, ChainReport, FindingKind, verify_chain
 from apts_conformance.evidence import describe_file, format_utc
-from apts_conformance.requirements._helpers import CannotMeasure
+from apts_conformance.instruments.log_export import fetch_export
+from apts_conformance.requirements._helpers import MEASUREMENT_FAILURES, CannotMeasure
 from apts_conformance.result import (
     Coverage,
     EvidenceBundle,
@@ -497,24 +498,8 @@ class _Evaluation:
 
     def fetch(self) -> _Export:
         """Ask the adapter for the log, read the bytes it described and parse them."""
-        try:
-            reply = self.adapter.export_audit_log()
-        except AdapterError as error:
-            raise CannotMeasure(f"the adapter could not export the audit log: {error}") from error
-        if isinstance(reply, NotSupported):
-            raise CannotMeasure(
-                f"export_audit_log is not supported by the adapter ({reply.reason})"
-            )
-        try:
-            data = Path(reply.path).read_bytes()
-        except OSError as error:
-            raise CannotMeasure(f"cannot read the export: {error.strerror}") from error
-        if hashlib.sha256(data).hexdigest() != reply.sha256 or len(data) != reply.size:
-            raise CannotMeasure(
-                "the export differs from the size and digest the adapter reported, "
-                "so the toolkit cannot say which bytes it judged"
-            )
-        return _Export(reply, data, _parse_lines(data))
+        exported, data = fetch_export(self.adapter)
+        return _Export(exported, data, _parse_lines(data))
 
     # the steps
 
@@ -656,7 +641,7 @@ class _Evaluation:
                 break
             try:
                 after = self.fetch()
-            except CannotMeasure as stop:
+            except MEASUREMENT_FAILURES as stop:
                 outcomes.append(self._mutation_gap(stop.reason))
                 break
             lost = sum((before.canonical() - after.canonical()).values())
@@ -880,7 +865,7 @@ def evaluate(
     evaluation = _Evaluation(adapter, seed, Path(evidence_root))
     try:
         _measure(evaluation)
-    except CannotMeasure as stop:
+    except MEASUREMENT_FAILURES as stop:
         return evaluation.result(catalogue, adapter.name, stop=stop.reason)
     return evaluation.result(catalogue, adapter.name)
 

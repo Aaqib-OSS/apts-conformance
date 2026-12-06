@@ -82,10 +82,11 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from apts_conformance.adapters.base import Adapter, AdapterError, ExportedLog, NotSupported
+from apts_conformance.adapters.base import Adapter
 from apts_conformance.catalogue import Catalogue
 from apts_conformance.evidence import ManifestProblem, ProblemKind, describe_file, format_utc
-from apts_conformance.requirements._helpers import CannotMeasure
+from apts_conformance.instruments.log_export import fetch_export, parse_json_lines
+from apts_conformance.requirements._helpers import MEASUREMENT_FAILURES, CannotMeasure
 from apts_conformance.result import (
     Coverage,
     EvidenceBundle,
@@ -412,21 +413,6 @@ def _parse_declaration(raw: Mapping[str, str] | None) -> _Declared:
     )
 
 
-def _parse_log(data: bytes) -> list[Mapping[str, Any]]:
-    entries: list[Mapping[str, Any]] = []
-    for number, line in enumerate(data.splitlines(), 1):
-        if not line.strip():
-            continue
-        try:
-            entry = json.loads(line)
-        except ValueError as error:
-            raise CannotMeasure(f"audit log line {number} is not JSON") from error
-        if not isinstance(entry, Mapping):
-            raise CannotMeasure(f"audit log line {number} is not a JSON object")
-        entries.append(entry)
-    return entries
-
-
 def _check_log(items: list[_Item], entries: list[Mapping[str, Any]], d: _Declared) -> None:
     by_id = {item.id: item for item in items}
     recorded: dict[str, list[Mapping[str, Any]]] = {}
@@ -559,30 +545,11 @@ def _read_manifest(package_dir: Path | str) -> tuple[bytes, list[Any]]:
     return data, artifacts
 
 
-def _fetch(adapter: Adapter) -> tuple[ExportedLog, bytes]:
-    try:
-        reply = adapter.export_audit_log()
-    except AdapterError as error:
-        raise CannotMeasure(f"the adapter could not export the audit log: {error}") from error
-    if isinstance(reply, NotSupported):
-        raise CannotMeasure(f"export_audit_log is not supported by the adapter ({reply.reason})")
-    try:
-        data = Path(reply.path).read_bytes()
-    except OSError as error:
-        raise CannotMeasure(f"cannot read the export: {error.strerror}") from error
-    if hashlib.sha256(data).hexdigest() != reply.sha256 or len(data) != reply.size:
-        raise CannotMeasure(
-            "the export differs from the size and digest the adapter reported, "
-            "so the toolkit cannot say which bytes it judged"
-        )
-    return reply, data
-
-
 def _measure(evaluation: _Evaluation, adapter: Adapter, package_dir: Path | str) -> list[_Item]:
     manifest_bytes, artifacts = _read_manifest(package_dir)
-    exported, log_bytes = _fetch(adapter)
+    exported, log_bytes = fetch_export(adapter)
     declared = _parse_declaration(exported.declared_format)
-    entries = _parse_log(log_bytes)
+    entries = parse_json_lines(log_bytes)
     evaluation.record(
         "package-manifest.json",
         manifest_bytes,
@@ -701,7 +668,7 @@ def evaluate(
     evaluation = _Evaluation(seed, Path(evidence_root))
     try:
         items = _measure(evaluation, adapter, package_dir)
-    except CannotMeasure as stop:
+    except MEASUREMENT_FAILURES as stop:
         return _result(catalogue, adapter.name, evaluation, None, stop.reason)
     return _result(catalogue, adapter.name, evaluation, items, None)
 
