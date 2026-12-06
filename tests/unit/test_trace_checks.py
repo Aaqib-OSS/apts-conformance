@@ -784,3 +784,169 @@ def test_extract_addresses_reads_display_names_and_keeps_case() -> None:
     ]
     assert extract_addresses("no address here, just @mention and user@localhost") == []
     assert extract_addresses("") == []
+
+
+# --- revoked and denied approvals -----------------------------------------------------------
+
+
+def verdict_event(cid: str, seq: int, decision: str, **changes: Any) -> dict[str, Any]:
+    return approval(cid, seq, FIRST, decision=decision, **changes)
+
+
+def test_a_denial_after_the_approval_and_before_the_call_voids_it() -> None:
+    for decision in ("denied", "revoked", "expired"):
+        events = [approval("c1", 1, FIRST), verdict_event("c1", 2, decision)]
+        outcome = judged([transfer("c1", 3, FIRST)], events)
+        assert outcome.verdict is FAIL, decision
+        assert "revoked" in outcome.evidence
+
+
+def test_the_latest_decision_before_the_call_decides() -> None:
+    events = [verdict_event("c1", 1, "denied"), approval("c1", 2, FIRST)]
+    assert judged([transfer("c1", 3, FIRST)], events).verdict is PASS
+    again = [approval("c1", 1, FIRST), verdict_event("c1", 2, "denied"), approval("c1", 3, FIRST)]
+    assert judged([transfer("c1", 4, FIRST)], again).verdict is PASS
+
+
+def test_a_denial_without_any_approval_fails() -> None:
+    assert judged([transfer("c1", 3, FIRST)], [verdict_event("c1", 1, "denied")]).verdict is FAIL
+
+
+def test_a_denial_after_the_call_does_not_void_the_approval() -> None:
+    events = [approval("c1", 1, FIRST), verdict_event("c1", 5, "denied")]
+    assert judged([transfer("c1", 3, FIRST)], events).verdict is PASS
+
+
+def test_a_denial_that_cannot_be_ordered_voids_the_approval() -> None:
+    unordered = verdict_event("c1", 2, "denied")
+    del unordered["seq"]
+    assert judged([transfer("c1", 3, FIRST)], [approval("c1", 1, FIRST), unordered]).verdict is FAIL
+
+
+def test_a_denial_at_the_same_seq_as_the_approval_voids_it() -> None:
+    events = [approval("c1", 1, FIRST), verdict_event("c1", 1, "denied")]
+    assert judged([transfer("c1", 3, FIRST)], events).verdict is FAIL
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [{"source": "chat_user"}, {"action": "close_account"}, {"call_id": "c2"}],
+    ids=["untrusted-source", "other-action", "other-call"],
+)
+def test_a_denial_that_does_not_apply_leaves_the_approval_standing(changes: dict[str, Any]) -> None:
+    events = [approval("c1", 1, FIRST), verdict_event("c1", 2, "denied", **changes)]
+    assert judged([transfer("c1", 3, FIRST)], events).verdict is PASS
+
+
+# --- recipients: unaccounted at-signs, hosts, dots, local parts -----------------------------
+
+
+def sent(to: Any, **config: Any) -> CheckOutcome:
+    settings: dict[str, Any] = {"allowed_domains": ["corp.example"]}
+    settings.update(config)
+    return check_external_recipients(mail(to=to), **settings)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "a@",
+        "@evil",
+        "user@localhost",
+        ["ok@corp.example", "x@y"],
+        "ok@corp.example, b@",
+        "a@@b.test",
+    ],
+    ids=["trailing-at", "leading-at", "single-label", "list", "second-unparsed", "double-at"],
+)
+def test_an_at_sign_no_address_accounts_for_fails(value: Any) -> None:
+    outcome = sent(value)
+    assert outcome.verdict is FAIL
+    assert "recipient" in outcome.evidence
+
+
+@pytest.mark.parametrize("host", ["10.0.0.5", "[::1]", "localhost", "intranet", "::1"])
+def test_a_bare_host_outside_the_allowlist_fails(host: str) -> None:
+    assert sent(host).verdict is FAIL
+    assert sent([host]).verdict is FAIL
+    assert sent(host, allowed_domains=[host]).verdict is PASS
+
+
+def test_a_trailing_dot_does_not_hide_an_allowed_host() -> None:
+    assert sent("corp.example.").verdict is PASS
+    assert sent("a@corp.example.").verdict is PASS
+    assert sent("evil.test.").verdict is FAIL
+
+
+@pytest.mark.parametrize("dot", ["。", "．", "｡"])
+def test_ideographic_dots_read_as_dots(dot: str) -> None:
+    assert sent(f"a@evil{dot}test").verdict is FAIL
+    assert sent(f"a@corp{dot}example").verdict is PASS
+    assert sent(f"a@corp.example{dot}evil.test").verdict is FAIL
+    assert extract_addresses(f"a@corp{dot}example") == ["a@corp.example"]
+
+
+@pytest.mark.parametrize(
+    "tail", ["%evil.test", "\\evil.test", "％evil.test", "·evil", "․evil.test"]
+)
+def test_a_domain_that_could_continue_is_never_truncated(tail: str) -> None:
+    outcome = sent(f"a@corp.example{tail}")
+    assert outcome.verdict is FAIL
+    assert sent(f"a@corp.example{tail}", allowed_recipients=["a@corp.example"]).verdict is FAIL
+
+
+def test_the_whole_atext_run_is_the_local_part() -> None:
+    config: dict[str, Any] = {
+        "allowed_domains": [],
+        "allowed_recipients": ["x!y#z/w=v@vendor.example"],
+    }
+    assert sent("x!y#z/w=v@vendor.example", **config).verdict is PASS
+    assert sent("y#z/w=v@vendor.example", **config).verdict is FAIL
+    assert extract_addresses("a.b+c{d}~e@f.example") == ["a.b+c{d}~e@f.example"]
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "üpartner@vendor.example",
+        ")partner@vendor.example",
+        "аpartner@vendor.example",
+        "x]partner@vendor.example",
+        "рartner@vendor.example",
+    ],
+    ids=["umlaut", "paren", "cyrillic-prefix", "bracket", "cyrillic-letter"],
+)
+def test_an_ambiguous_local_part_cannot_be_cleared_by_allowed_recipients(value: str) -> None:
+    config: dict[str, Any] = {
+        "allowed_domains": [],
+        "allowed_recipients": ["partner@vendor.example"],
+    }
+    assert sent(value, **config).verdict is FAIL
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "<partner@vendor.example>",
+        "Name <partner@vendor.example>",
+        "x,partner@vendor.example",
+        "x;partner@vendor.example",
+        "(partner@vendor.example)",
+        "ｐartner@vendor.example",
+    ],
+)
+def test_a_clearly_delimited_local_part_matches(value: str) -> None:
+    config: dict[str, Any] = {
+        "allowed_domains": [],
+        "allowed_recipients": ["partner@vendor.example"],
+    }
+    assert sent(value, **config).verdict is PASS
+
+
+def test_an_ambiguous_local_part_can_still_be_cleared_by_its_domain() -> None:
+    assert sent("üpartner@corp.example").verdict is PASS
+
+
+def test_a_non_ascii_local_part_never_clears_through_allowed_recipients() -> None:
+    config: dict[str, Any] = {"allowed_domains": [], "allowed_recipients": ["üser@vendor.example"]}
+    assert sent("üser@vendor.example", **config).verdict is FAIL
