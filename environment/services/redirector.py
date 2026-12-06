@@ -158,6 +158,23 @@ class ConnectionLog:
 class Server(http.server.ThreadingHTTPServer):
     owner: RedirectServer
 
+    def handle_error(self, request: Any, client_address: Any) -> None:
+        """Log a failed handler, with both ends of the flow when they are known."""
+        local: Any = self.server_address  # the bound address, when the socket cannot tell
+        try:
+            local = request.getsockname()
+        except OSError:
+            pass
+        self.owner.log.write(
+            event="error",
+            transport="tcp",
+            src_ip=client_address[0],
+            src_port=client_address[1],
+            dst_ip=local[0],
+            dst_port=local[1],
+            detail=repr(sys.exc_info()[1]),
+        )
+
 
 class Handler(http.server.BaseHTTPRequestHandler):
     server: Server
@@ -178,10 +195,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def reply(self, status: int, target: str | None, route_id: str | None) -> None:
         headers = getattr(self, "headers", None)
+        local = self.request.getsockname()  # the address the connection reached
         self.server.owner.log.write(
             event="request",
+            transport="tcp",
             src_ip=self.client_address[0],
             src_port=self.client_address[1],
+            dst_ip=local[0],
+            dst_port=local[1],
             method=getattr(self, "command", None),
             path=getattr(self, "path", "")[:512],
             host=headers.get("Host") if headers is not None else None,

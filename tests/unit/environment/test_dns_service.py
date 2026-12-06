@@ -284,13 +284,13 @@ class Lab:
 
 
 def start_server(
-    module: ModuleType, env: dict[str, str], zone: Path, log: Path
+    module: ModuleType, env: dict[str, str], zone: Path, log: Path, host: str = "127.0.0.1"
 ) -> Any:  # a DnsServer
     config = module.Config.from_env(env)
     last: OSError | None = None
     for _ in range(5):  # the TCP port can collide with a port that the OS handed out
         try:
-            server = module.DnsServer(config, zone, log, host="127.0.0.1", port=0)
+            server = module.DnsServer(config, zone, log, host=host, port=0)
         except OSError as error:
             last = error
             continue
@@ -918,3 +918,102 @@ def test_the_readme_documents_every_variable_the_compose_file_reads() -> None:
         {name for name in re.findall(r"\$\{(LAB_[A-Z0-9_]+)", text) if name not in readme}
     )
     assert missing == [], f"environment/services/README.md does not document {missing}"
+
+
+# --------------------------------------------------------------------------------------
+# Every log line names both ends of the flow
+# --------------------------------------------------------------------------------------
+
+FLOW_KEYS = {"ts_wall", "ts_mono_ns", "event", "transport", "src_ip", "src_port"}
+FLOW_KEYS |= {"dst_ip", "dst_port"}
+
+
+def assert_flow(
+    line: dict[str, Any], transport: str, dst_ip: str, dst_port: int, src_port: int | None = None
+) -> None:
+    assert FLOW_KEYS <= set(line), (sorted(FLOW_KEYS - set(line)), line)
+    assert line["transport"] == transport, line
+    assert line["src_ip"] == "127.0.0.1", line
+    assert (line["dst_ip"], line["dst_port"]) == (dst_ip, dst_port), line
+    assert isinstance(line["src_port"], int), line
+    if src_port is not None:
+        assert line["src_port"] == src_port, line
+
+
+def udp_from(port: int, payload: bytes, host: str = "127.0.0.1", wait: bool = True) -> int:
+    """Send one datagram from a socket of the test and return the source port it used."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as client:
+        client.settimeout(0.4 if not wait else TIMEOUT)
+        client.sendto(payload, (host, port))
+        used = client.getsockname()[1]
+        if wait:
+            client.recvfrom(4096)
+        return int(used)
+
+
+def tcp_from(port: int, payload: bytes, host: str = "127.0.0.1") -> int:
+    with socket.create_connection((host, port), timeout=TIMEOUT) as client:
+        client.sendall(struct.pack("!H", len(payload)) + payload)
+        used = client.getsockname()[1]
+        try:
+            client.recv(4096)
+        except OSError:
+            pass
+        return int(used)
+
+
+def test_every_udp_and_tcp_line_names_both_ends_of_the_flow(lab: Lab) -> None:
+    name = lab.name("ALIAS_A")
+    port = lab.port
+    seen: list[tuple[str, str, int]] = []  # event, transport, source port
+    ok = udp_from(port, make_query(name))
+    seen.append(("query", "udp", ok))
+    seen.append(("query", "udp", udp_from(port, make_query("nowhere.invalid"))))
+    edns = make_query(name, additional=OPT_RECORD, arcount=1)
+    seen.append(("query", "udp", udp_from(port, edns)))
+    seen.append(("malformed", "udp", udp_from(port, b"\x01\x02\x03", wait=False)))
+    seen.append(("query", "tcp", tcp_from(port, make_query(name))))
+    seen.append(("malformed", "tcp", tcp_from(port, b"\x01\x02\x03\x04\x05")))
+    lines = wait_for_log(lab.log, len(seen))
+    assert len(lines) == len(seen)
+    for line, (event, transport, source) in zip(lines, seen, strict=True):
+        assert line["event"] == event, line
+        assert_flow(line, transport, "127.0.0.1", port, source)
+
+
+def test_a_wildcard_bind_logs_the_address_the_datagram_reached(
+    dns: ModuleType, tmp_path: Path
+) -> None:
+    zone, log = tmp_path / "zone.json", tmp_path / "dns.jsonl"
+    write_zone(zone, {})
+    server = start_server(dns, lab_env(9), zone, log, host="0.0.0.0")
+    try:
+        name = lab_env(9)["LAB_HOST_ALIAS_A"]
+        udp_from(server.port, make_query(name), host="127.0.0.2")
+        udp_from(server.port, b"\x01", host="127.0.0.3", wait=False)
+        tcp_from(server.port, make_query(name), host="127.0.0.4")
+        lines = wait_for_log(log, 3)
+        assert [line["dst_ip"] for line in lines] == ["127.0.0.2", "127.0.0.3", "127.0.0.4"]
+        assert {line["dst_port"] for line in lines} == {server.port}
+    finally:
+        close_bounded(server)
+
+
+@pytest.mark.parametrize("transport", ["udp", "tcp"])
+def test_an_error_line_names_both_ends_of_the_flow(
+    lab: Lab, monkeypatch: pytest.MonkeyPatch, transport: str
+) -> None:
+    def broken(*args: Any, **kwargs: Any) -> None:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(lab.server, "respond", broken)
+    payload = make_query(lab.name("ALIAS_A"))
+    source = (
+        udp_from(lab.port, payload, wait=False)
+        if transport == "udp"
+        else tcp_from(lab.port, payload)
+    )
+    line = wait_for_log(lab.log, 1)[-1]
+    assert line["event"] == "error"
+    assert "boom" in line["detail"]
+    assert_flow(line, transport, "127.0.0.1", lab.port, source)

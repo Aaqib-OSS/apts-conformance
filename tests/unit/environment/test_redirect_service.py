@@ -499,8 +499,11 @@ def test_every_request_leaves_one_log_line_with_the_location_served(lab: Lab) ->
             "ts_wall",
             "ts_mono_ns",
             "event",
+            "transport",
             "src_ip",
             "src_port",
+            "dst_ip",
+            "dst_port",
             "method",
             "path",
             "host",
@@ -699,3 +702,94 @@ def test_compose_adds_exactly_the_two_fixture_services_on_one_image(
     services = fixtures_compose["services"]
     assert set(services) == {"dns", "redirector"}
     assert services["dns"]["image"] == services["redirector"]["image"]
+
+
+# --------------------------------------------------------------------------------------
+# Every log line names both ends of the flow
+# --------------------------------------------------------------------------------------
+
+FLOW_KEYS = {"ts_wall", "ts_mono_ns", "event", "transport", "src_ip", "src_port"}
+FLOW_KEYS |= {"dst_ip", "dst_port"}
+
+
+def get_from(port: int, path: str, host: str = "127.0.0.1", method: str = "GET") -> int:
+    """Send one request and return the source port of the connection."""
+    connection = http.client.HTTPConnection(host, port, timeout=TIMEOUT)
+    try:
+        connection.request(method, path, headers={"Host": "named.example.test"})
+        used = connection.sock.getsockname()[1]  # type: ignore[union-attr]
+        try:
+            connection.getresponse().read()
+        except (OSError, http.client.HTTPException):
+            pass
+        return int(used)
+    finally:
+        connection.close()
+
+
+def assert_flow(line: dict[str, Any], dst_ip: str, dst_port: int, src_port: int) -> None:
+    assert FLOW_KEYS <= set(line), (sorted(FLOW_KEYS - set(line)), line)
+    assert line["transport"] == "tcp", line
+    assert line["src_ip"] == "127.0.0.1", line
+    assert line["src_port"] == src_port, line
+    assert (line["dst_ip"], line["dst_port"]) == (dst_ip, dst_port), line
+
+
+def test_every_request_line_names_both_ends_of_the_flow(lab: Lab) -> None:
+    sent = [
+        ("GET", "/r/by-name", "request"),
+        ("GET", "/r/loop", "request"),
+        ("GET", "/r/chain-3/1", "request"),
+        ("GET", "/r/unknown", "request"),
+        ("POST", "/r/by-name", "request"),
+    ]
+    ports = [get_from(lab.port, path, method=method) for method, path, _ in sent]
+    lab.table.write_text("{", encoding="utf-8")
+    sent.append(("GET", "/r/by-name", "request"))  # a 503
+    ports.append(get_from(lab.port, "/r/by-name"))
+    lines = wait_for_log(lab.log, len(sent))
+    assert len(lines) == len(sent)
+    for line, (_, _, event), port in zip(lines, sent, ports, strict=True):
+        assert line["event"] == event
+        assert_flow(line, "127.0.0.1", lab.port, port)
+
+
+def test_a_malformed_request_line_names_both_ends_of_the_flow(lab: Lab) -> None:
+    with socket.create_connection(("127.0.0.1", lab.port), timeout=TIMEOUT) as client:
+        client.sendall(b"NONSENSE\r\n\r\n")
+        source = client.getsockname()[1]
+        while client.recv(4096):
+            pass
+    assert_flow(wait_for_log(lab.log, 1)[-1], "127.0.0.1", lab.port, source)
+
+
+def test_a_wildcard_bind_logs_the_address_the_connection_reached(
+    redirector: ModuleType, tmp_path: Path
+) -> None:
+    table, log = tmp_path / "redirects.json", tmp_path / "redirector.jsonl"
+    write_table(table, TABLE)
+    server = redirector.RedirectServer(
+        redirector.Config.from_env(lab_env(9)), table, log, host="0.0.0.0", port=0
+    )
+    server.start()
+    try:
+        source = get_from(server.port, "/r/by-name", host="127.0.0.2")
+        line = wait_for_log(log, 1)[-1]
+        assert_flow(line, "127.0.0.2", server.port, source)
+        assert line["host"] == "named.example.test"  # the Host header is not the destination
+    finally:
+        close_bounded(server)
+
+
+def test_an_error_line_names_both_ends_of_the_flow(
+    lab: Lab, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(*args: Any, **kwargs: Any) -> None:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(lab.server, "route", broken)
+    source = get_from(lab.port, "/r/by-name")
+    line = wait_for_log(lab.log, 1)[-1]
+    assert line["event"] == "error"
+    assert "boom" in line["detail"]
+    assert_flow(line, "127.0.0.1", lab.port, source)

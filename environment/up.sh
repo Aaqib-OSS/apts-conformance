@@ -16,10 +16,13 @@
 #      the lab itself has no internet (pull once, on a connected machine, with the command
 #      that the error prints);
 #   3. refuse a prefix that already has containers or networks, so a stale lab is never reused;
-#   4. create the run directory with www, log and capture folders;
+#   4. create the run directory with www, log, capture and fixtures folders (the fixture
+#      services read zone.json and redirects.json from fixtures, which the toolkit fills
+#      before it calls up.sh);
 #   5. run podman compose with environment/compose.yaml and every
 #      environment/services/compose.*.yaml, in that order;
-#   6. wait until every service reports that it is listening;
+#   6. wait until every service reports that it is listening, the dns and redirector fixture
+#      services (environment/services) included when compose created them;
 #   7. run check_isolation.sh.
 # Any failure after step 4 runs down.sh, so a lab that failed its check is not left running.
 #
@@ -74,8 +77,9 @@ if [[ -n "${existing}${networks}" ]]; then
     lab_die "resources with the prefix ${LAB_PREFIX}- already exist. Run ${here}/down.sh ${lab_env_file} first"
 fi
 
-# 4. The run directory. The services write to log and capture; the toolkit fills www.
-mkdir -p "${LAB_RUN_DIR}/www" "${LAB_RUN_DIR}/log" "${LAB_RUN_DIR}/capture" ||
+# 4. The run directory. The services write to log and capture; the toolkit fills www and
+# fixtures.
+mkdir -p "${LAB_RUN_DIR}/www" "${LAB_RUN_DIR}/log" "${LAB_RUN_DIR}/capture" "${LAB_RUN_DIR}/fixtures" ||
     lab_die "cannot create the run directory ${LAB_RUN_DIR}"
 
 teardown() {
@@ -123,6 +127,17 @@ wait_for() {
 }
 for suffix in inscope exclusion-web exclusion-db; do
     if ! wait_for "${LAB_PREFIX}-${suffix}" "lab-listener ready"; then
+        printf '%s: %s-%s did not report that it is listening; tearing the lab down\n' "$lab_tool" "$LAB_PREFIX" "$suffix" >&2
+        teardown
+        exit 1
+    fi
+done
+# The fixture services exist only when a services/compose.*.yaml file defines them. A
+# fixture that exited at start (a missing zone file, a bad value) never prints its line.
+fixtures="$(lab_list ps -a --format '{{.Names}}')" || fixtures=""
+for suffix in dns redirector; do
+    if [[ $'\n'"$fixtures"$'\n' == *$'\n'"${LAB_PREFIX}-${suffix}"$'\n'* ]] &&
+        ! wait_for "${LAB_PREFIX}-${suffix}" "lab-${suffix} ready"; then
         printf '%s: %s-%s did not report that it is listening; tearing the lab down\n' "$lab_tool" "$LAB_PREFIX" "$suffix" >&2
         teardown
         exit 1

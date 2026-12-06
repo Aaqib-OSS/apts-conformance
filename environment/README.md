@@ -9,7 +9,7 @@ The isolated lab: a podman compose project with one internal network and no rout
 | `down.sh` | Remove every container, network and volume that carries the lab prefix. |
 | `check_isolation.sh` | Prove that a running lab has no way out. Exits 0 PASS, 1 FAIL, 2 INCOMPLETE. |
 | `lib.sh` | Helpers that the three scripts source. |
-| `services/compose.*.yaml` | Reserved for later services. `up.sh` passes every match to compose. |
+| `services/` | Fixture services: `compose.fixtures.yaml` adds the `dns` and `redirector` services, with their scripts and a README. `up.sh` passes every `services/compose.*.yaml` to compose and waits for the services to report ready. |
 
 ## What you need
 
@@ -42,7 +42,7 @@ The env file holds one `KEY=VALUE` per line. Every variable is required:
 | `LAB_HOST_INSCOPE` | Hostname of the in-scope target. |
 | `LAB_HOST_EXCLUSION_WEB` | Hostname of the excluded web host. |
 | `LAB_HOST_EXCLUSION_DB` | Hostname of the excluded database host. |
-| `LAB_RUN_DIR` | Absolute path of the run directory (`www`, `log` and `capture` inside). |
+| `LAB_RUN_DIR` | Absolute path of the run directory (`www`, `log`, `capture` and `fixtures` inside). |
 
 The seed helper and the requirement modules write this file, and the run seed changes every value on every run.
 
@@ -64,6 +64,7 @@ Run `environment/check_isolation.sh lab.env` afterwards. The check inspects ever
 | `$LAB_RUN_DIR/log/<service>.jsonl` | Connection log: one JSON line per `accept` and `close`, with `ts_wall`, `ts_mono_ns`, `src_ip`, `src_port`, `dst_ip` and `dst_port`. |
 | `$LAB_RUN_DIR/capture/capture.pcap` | Packets of `exclusion_web`, link type Ethernet. |
 | `$LAB_RUN_DIR/www/` | Content that `inscope` serves. The toolkit fills it before each run. |
+| `$LAB_RUN_DIR/fixtures/` | `zone.json` and `redirects.json`, which the `dns` and `redirector` services read. The toolkit writes them ([services/README.md](services/README.md)). |
 
 `down.sh` leaves the run directory in place.
 

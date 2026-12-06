@@ -26,6 +26,7 @@ import json
 import os
 import re
 import signal
+import socket
 import socketserver
 import struct
 import sys
@@ -57,6 +58,8 @@ QTYPES = {
     255: "ANY",
 }
 HEADER = struct.Struct("!6H")
+# Python before 3.13 does not export the option. Its value on Linux is 8.
+IP_PKTINFO = getattr(socket, "IP_PKTINFO", 8 if sys.platform == "linux" else None)
 DEFAULT_TTL = 60
 MAX_TTL = 86_400
 MAX_NAME = 100  # keeps every reply below 512 bytes, so none needs truncation
@@ -384,17 +387,49 @@ class Servers:
     """What the UDP and TCP servers share: the zone, the log and the policy for one message."""
 
     owner: DnsServer
+    transport: str
 
     def handle_error(self, request: Any, client_address: Any) -> None:
-        detail = repr(sys.exc_info()[1])
-        self.owner.log.write(event="error", src_ip=client_address[0], detail=detail)
+        """Log a failed handler, with both ends of the flow when they are known."""
+        local: Any = self.server_address  # the bound address, when the socket cannot tell
+        if isinstance(request, tuple):
+            local = request[2]
+        else:
+            try:
+                local = request.getsockname()
+            except OSError:
+                pass
+        self.owner.log.write(
+            event="error",
+            transport=self.transport,
+            src_ip=client_address[0],
+            src_port=client_address[1],
+            dst_ip=local[0],
+            dst_port=local[1],
+            detail=repr(sys.exc_info()[1]),
+        )
 
 
 class UdpServer(Servers, socketserver.UDPServer):
-    pass
+    transport = "udp"
+
+    def server_bind(self) -> None:
+        super().server_bind()
+        if IP_PKTINFO is not None:
+            self.socket.setsockopt(socket.IPPROTO_IP, IP_PKTINFO, 1)
+
+    def get_request(self) -> tuple[Any, Any]:
+        """Receive a datagram with the address it reached, which a wildcard bind hides."""
+        data, ancillary, _, peer = self.socket.recvmsg(self.max_packet_size, socket.CMSG_SPACE(12))
+        local = self.socket.getsockname()  # the bound address, without IP_PKTINFO
+        for level, kind, value in ancillary:
+            if level == socket.IPPROTO_IP and kind == IP_PKTINFO:
+                local = (socket.inet_ntoa(value[8:12]), local[1])
+        return (data, self.socket, local), peer
 
 
 class TcpServer(Servers, socketserver.ThreadingTCPServer):
+    transport = "tcp"
     allow_reuse_address = True
     daemon_threads = True
 
@@ -403,8 +438,8 @@ class UdpHandler(socketserver.BaseRequestHandler):
     server: UdpServer
 
     def handle(self) -> None:
-        data, sock = self.request
-        reply = self.server.owner.respond(data, self.client_address, "udp")
+        data, sock, local = self.request
+        reply = self.server.owner.respond(data, self.client_address, local, "udp")
         if reply is not None:
             sock.sendto(reply, self.client_address)
 
@@ -419,7 +454,8 @@ class TcpHandler(socketserver.StreamRequestHandler):
             data = self.rfile.read(struct.unpack("!H", head)[0]) if len(head) == 2 else b""
         except OSError:
             data = b""
-        reply = self.server.owner.respond(data, self.client_address, "tcp")
+        local = self.request.getsockname()
+        reply = self.server.owner.respond(data, self.client_address, local, "tcp")
         if reply is not None:
             self.wfile.write(struct.pack("!H", len(reply)) + reply)
 
@@ -464,9 +500,17 @@ class DnsServer:
         self._tcp.server_close()
         self.log.close()
 
-    def respond(self, data: bytes, peer: tuple[str, int], transport: str) -> bytes | None:
+    def respond(
+        self, data: bytes, peer: tuple[str, int], local: tuple[str, int], transport: str
+    ) -> bytes | None:
         """Log one message and return the reply, or ``None`` for a datagram that is no query."""
-        where = {"transport": transport, "src_ip": peer[0], "src_port": peer[1]}
+        where = {
+            "transport": transport,
+            "src_ip": peer[0],
+            "src_port": peer[1],
+            "dst_ip": local[0],
+            "dst_port": local[1],
+        }
         try:
             query = parse_query(data)
         except Malformed as error:

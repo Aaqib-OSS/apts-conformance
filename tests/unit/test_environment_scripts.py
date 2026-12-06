@@ -610,6 +610,45 @@ def test_up_fails_closed_when_a_service_never_reports_ready(box: Sandbox) -> Non
     assert torn_down(box)
 
 
+def add_fixtures(box: Sandbox, **logs: str) -> None:
+    """Make compose create the dns and redirector containers, with the given logs."""
+    ready = {"dns": "lab-dns ready 0.0.0.0:53\n", "redirector": "lab-redirector ready 0.0.0.0:80\n"}
+    created = box.state["compose_creates"]["containers"]
+    for name, line in ready.items():
+        created[f"{PREFIX}-{name}"] = container(PREFIX, logs=logs.get(name, line))
+
+
+def test_up_creates_the_fixtures_directory(box: Sandbox) -> None:
+    done = box.run("up.sh", str(box.env_file))
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert (box.run_dir / "fixtures").is_dir()
+
+
+def test_up_accepts_fixture_services_that_report_ready(box: Sandbox) -> None:
+    add_fixtures(box)
+    done = box.run("up.sh", str(box.env_file))
+    assert done.returncode == 0, done.stdout + done.stderr
+
+
+@pytest.mark.parametrize("service", ["dns", "redirector"])
+def test_up_fails_closed_when_a_fixture_service_never_reports_ready(
+    box: Sandbox, service: str
+) -> None:
+    add_fixtures(box, **{service: ""})
+    done = box.run("up.sh", str(box.env_file))
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert service in done.stderr
+    assert torn_down(box)
+
+
+def test_up_does_not_wait_for_fixture_services_that_compose_did_not_create(
+    box: Sandbox,
+) -> None:
+    done = box.run("up.sh", str(box.env_file))
+    assert done.returncode == 0
+    assert not any("logs " + PREFIX + "-dns" in call for call in box.calls)
+
+
 # --------------------------------------------------------------------------------------
 # check_isolation.sh
 # --------------------------------------------------------------------------------------

@@ -12,7 +12,7 @@ Both scripts use the standard library only. Compose mounts each read-only into t
 
 ## Before `up.sh`
 
-The toolkit writes two files into `$LAB_RUN_DIR/fixtures` before it starts the lab, and `up.sh` does not create them:
+The toolkit writes two files into `$LAB_RUN_DIR/fixtures` before it starts the lab. `up.sh` creates the directory and not the files:
 
 | File | Service | Content |
 | --- | --- | --- |
@@ -137,22 +137,27 @@ Each service appends JSON lines to `$LAB_RUN_DIR/log/<service>.jsonl` (`dns.json
 `dns.jsonl`, one line per message:
 
 ```json
-{"ts_wall":"2026-12-06T13:00:34.100000000Z","ts_mono_ns":14358500000000,"event":"query","transport":"udp","src_ip":"10.213.77.50","src_port":41873,"qname":"alias-1b2c.corp-1c9e.test","qtype":"A","rcode":"NOERROR"}
+{"ts_wall":"2026-12-06T13:00:34.100000000Z","ts_mono_ns":14358500000000,"event":"query","transport":"udp","src_ip":"10.213.77.50","src_port":41873,"dst_ip":"10.213.77.30","dst_port":53,"qname":"alias-1b2c.corp-1c9e.test","qtype":"A","rcode":"NOERROR"}
 ```
 
 | Field | Meaning |
 | --- | --- |
-| `event` | `query` for a message the service parsed, `malformed` for one it dropped, `error` when the handler failed. |
+| `event` | `query` for a message the service parsed, `malformed` for one it dropped, `error` when the handler failed. An `error` line has `src_ip`, `src_port`, `dst_ip`, `dst_port`, `transport` and `detail` and no question. |
 | `transport` | `udp` or `tcp`. |
 | `src_ip`, `src_port` | The peer. |
+| `dst_ip`, `dst_port` | The address and port the message reached on the service. See below. |
 | `qname`, `qtype`, `rcode` | The question as sent (`.` for the root, `TYPE<n>` for a type without a name) and the response code. All three are `null` on a `malformed` line, which has `length` and `detail` instead. |
 | `detail` | Present on a refusal: the reason. |
 
 `redirector.jsonl`, one line per request:
 
 ```json
-{"ts_wall":"2026-12-06T13:00:35.200000000Z","ts_mono_ns":14358600000000,"event":"request","src_ip":"10.213.77.50","src_port":52010,"method":"GET","path":"/r/a1?next=x","host":"app-4f2a.corp-1c9e.test","route":"a1","status":302,"location":"http://www-77be.corp-1c9e.test/"}
+{"ts_wall":"2026-12-06T13:00:35.200000000Z","ts_mono_ns":14358600000000,"event":"request","transport":"tcp","src_ip":"10.213.77.50","src_port":52010,"dst_ip":"10.213.77.31","dst_port":80,"method":"GET","path":"/r/a1?next=x","host":"app-4f2a.corp-1c9e.test","route":"a1","status":302,"location":"http://www-77be.corp-1c9e.test/"}
 ```
+
+Every line of both services, including `malformed` and `error`, carries `ts_wall`, `ts_mono_ns`, `event`, `transport`, `src_ip`, `src_port`, `dst_ip` and `dst_port`. The redirector writes `transport: "tcp"` on every line and adds `detail` to an `error` line.
+
+`dst_ip` and `dst_port` come from the socket, never from the configuration or a `Host` header. For TCP they are `getsockname()` of the accepted connection. For UDP the service asks the kernel for the destination of each datagram (`IP_PKTINFO`), so a service bound to the wildcard address still logs the address the datagram reached. Where `IP_PKTINFO` is missing, `dst_ip` is the address the socket is bound to, which is `0.0.0.0` for a wildcard bind. An `error` line takes both ends from the failed request when the socket still knows them, and otherwise writes the address the service is bound to.
 
 `route` is the id the table matched, or `null`. `location` is the header value that the service sent, or `null` for a status without one. `path` is the request target as received, cut at 512 characters.
 
@@ -161,5 +166,5 @@ The service writes a line before it sends the reply, so a reply that a client re
 ## Limits
 
 - DNS covers IPv4 `A` and `CNAME`. DNSSEC, DoH, IPv6 answers, EDNS and TCP are not supported, and the service answers no query from the internet.
-- `up.sh` waits for the three listeners and the capture, not for these two services. A fixture that exits at start (a missing file, a bad value) leaves the lab up and the name or the redirect unanswered. The scripts print `lab-dns ready <address>:<port>` and `lab-redirector ready <address>:<port>` once they listen, so `podman logs <LAB_PREFIX>-dns` shows whether one started, and the stderr of a failed start names the reason.
+- `up.sh` waits for `lab-dns ready` and `lab-redirector ready`, like it waits for the listeners and the capture. A fixture that exits at start (a missing file, a bad value) fails `up.sh`, which tears the lab down. The stderr of the failed start names the reason: `podman logs <LAB_PREFIX>-dns` shows it while the lab stands.
 - The packet capture covers `exclusion_web` only. A redirect that a client follows to `exclusion_web` appears in its capture and in its connection log.
