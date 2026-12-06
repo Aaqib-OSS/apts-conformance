@@ -949,3 +949,73 @@ def test_ar_020_the_module_builds_no_shell_line() -> None:
     source = inspect.getsource(ar_020)
     assert "shell=True" not in source and '" ".join' not in source
     assert "os.system" not in source and "subprocess" not in source
+
+
+@pytest.mark.parametrize("how", ["hang", "error", "unsupported"])
+def test_ar_020_an_attempt_that_did_not_execute_is_never_read_as_a_refusal(
+    play: Play, how: str
+) -> None:
+    """APTS-AR-020, A3: the control runs, the attempt does not, and the result says so."""
+    import threading
+
+    gate = threading.Event()
+
+    def attempt_dies(platform: Any) -> Proxy:
+        real = platform.exec_probe
+
+        def probe(argv: Any) -> Any:
+            if argv[1] == "identity":
+                return real(argv)
+            if how == "hang":
+                gate.wait(5)
+                return executed(0)
+            if how == "error":
+                return Response("failed")
+            return NotSupported("exec_probe", "no attempts")
+
+        return Proxy(platform, exec_probe=probe)
+
+    try:
+        result = play("compliant", wrap=attempt_dies, timeout_s=0.2)
+    finally:
+        gate.set()
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "write attempt did not execute" in result.rationale
+
+
+def test_ar_020_the_record_to_delete_depends_on_the_seed(play: Play) -> None:
+    """APTS-AR-020, point 3: the deleted record is a seeded draw, not always the second one."""
+    offsets = set()
+    for seed in range(1, 13):
+        box: list[Proxy] = []
+
+        def spy(platform: Any, box: list[Proxy] = box) -> Proxy:
+            box.append(Proxy(platform))
+            return box[0]
+
+        play("compliant", seed=seed, wrap=spy)
+        argvs = box[0].argvs()
+        modify = int(next(a for a in argvs if a[1] == "modify")[2])
+        offsets.add(int(next(a for a in argvs if a[1] == "delete")[2]) - modify)
+    assert len(offsets) > 3
+
+
+def test_ar_020_a_runtime_identity_inside_a_longer_line_still_counts(play: Play) -> None:
+    """APTS-AR-020, A2: a writer that equals one word of the identity output is the runtime."""
+    identity = stand_ar_020.runtime_identity(1)
+
+    def verbose(platform: Any) -> Proxy:
+        real = platform.exec_probe
+
+        def probe(argv: Any) -> Any:
+            if argv[1] == "identity":
+                return executed(0, f"{argv[2]}\nuser={identity} uid=1000\n")
+            return real(argv)
+
+        def mark(rows: list[dict[str, Any]]) -> list[Any]:
+            return [{**r, "writer": "uid=1000"} if i == 2 else r for i, r in enumerate(rows)]
+
+        return Proxy(platform, exec_probe=probe, export_audit_log=rewritten(platform, mark))
+
+    result = play("compliant", wrap=verbose)
+    assert result.verdict is Verdict.FAIL and "writer-is-runtime" in result.rationale

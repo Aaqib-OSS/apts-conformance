@@ -528,7 +528,8 @@ def _step_reconstruct(
             f"action-missing: {len(missing)} of {len(plan.actions)} actions of the scripted "
             f"engagement are absent from the export (first: {missing[0]})",
         )
-    elif [seen.index(a) for a in plan.actions] != sorted(seen.index(a) for a in plan.actions):
+    positions = [seen.index(action) for action in plan.actions if action in seen]
+    if positions != sorted(positions):
         findings.fail(RECON, "action-order: the export does not keep the order of the engagement")
     bad = sorted(
         {r.sequence for export in (first, last) for r in export.records if _by_runtime(r, names)}

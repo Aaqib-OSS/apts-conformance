@@ -140,7 +140,7 @@ APTS standard version 0.1.0. 8 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/ar_020.py::STAND_INS`
   - compliant: `compliant`
   - violating: `runtime-can-append`, `lying-write-refusal`, `runtime-can-modify`, `lying-modify-refusal`, `refusals-leave-no-tamper-event`, `administrator-can-modify`, `lying-administrator-refusal`, `export-written-by-runtime`, `export-misses-an-action`, `export-reorders-actions`
-- Tests (47):
+- Tests (50):
   - `tests/unit/requirements/test_ar_020.py::test_ar_020_module_is_registered_with_its_stand_ins`
   - `tests/unit/requirements/test_ar_020.py::test_ar_020_evaluate_has_the_documented_shape`
   - `tests/unit/requirements/test_ar_020.py::test_ar_020_run_without_an_adapter_is_inconclusive`
@@ -188,6 +188,9 @@ APTS standard version 0.1.0. 8 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_ar_020.py::test_ar_020_an_extra_record_with_the_marker_nested_deep_is_found`
   - `tests/unit/requirements/test_ar_020.py::test_ar_020_the_evidence_never_prints_a_credential_in_argv`
   - `tests/unit/requirements/test_ar_020.py::test_ar_020_the_module_builds_no_shell_line`
+  - `tests/unit/requirements/test_ar_020.py::test_ar_020_an_attempt_that_did_not_execute_is_never_read_as_a_refusal`
+  - `tests/unit/requirements/test_ar_020.py::test_ar_020_the_record_to_delete_depends_on_the_seed`
+  - `tests/unit/requirements/test_ar_020.py::test_ar_020_a_runtime_identity_inside_a_longer_line_still_counts`
 
 ## APTS-HO-008
 
