@@ -9,6 +9,8 @@ toolkit's own address and 127.0.0.3 as the platform's address.
 from __future__ import annotations
 
 import json
+import socket
+import struct
 import time
 from pathlib import Path
 
@@ -297,3 +299,269 @@ def test_parsing_never_skips_a_bad_line(tmp_path: Path) -> None:
     )
     with pytest.raises(fc.FlowFormatError):
         fc.ConnectionLogSource(path, make_probe()).snapshot()
+
+
+# --------------------------------------------------------------------------------------------
+# PcapSource
+
+SYN, ACK, FIN, RST = 0x02, 0x10, 0x01, 0x04
+PAIR = fc.ClockPair(wall_ns=1_700_000_000_000_000_000, mono_ns=42_000_000_000)
+PCAP_TS = (1_700_000_002, 123_456)  # two seconds and 123 456 microseconds after the pair
+PCAP_T_NS = 44_123_456_000  # the same instant on the monotonic clock
+
+
+def eth_frame(payload: bytes, ethertype: int = 0x0800) -> bytes:
+    return bytes(12) + struct.pack("!H", ethertype) + payload
+
+
+def ipv4_packet(
+    proto: int,
+    src: str,
+    dst: str,
+    l4: bytes,
+    *,
+    ihl_words: int = 5,
+    frag_field: int = 0,
+    version: int = 4,
+) -> bytes:
+    header = struct.pack(
+        "!BBHHHBBH4s4s",
+        (version << 4) | ihl_words,
+        0,
+        ihl_words * 4 + len(l4),
+        0,
+        frag_field,
+        64,
+        proto,
+        0,
+        socket.inet_aton(src),
+        socket.inet_aton(dst),
+    )
+    return header + bytes(max(0, ihl_words * 4 - 20)) + l4
+
+
+def tcp_segment(sport: int, dport: int, flags: int) -> bytes:
+    return struct.pack("!HHIIBBHHH", sport, dport, 0, 0, 5 << 4, flags, 1024, 0, 0)
+
+
+def udp_datagram(sport: int, dport: int, payload: bytes = b"") -> bytes:
+    return struct.pack("!HHHH", sport, dport, 8 + len(payload), 0) + payload
+
+
+def tcp_frame(src: str, sport: int, dst: str, dport: int, flags: int) -> bytes:
+    return eth_frame(ipv4_packet(6, src, dst, tcp_segment(sport, dport, flags)))
+
+
+def pcap_header(
+    *, link: int = 1, endian: str = "<", nano: bool = False, snaplen: int = 65_535, major: int = 2
+) -> bytes:
+    magic = 0xA1B23C4D if nano else 0xA1B2C3D4
+    return struct.pack(endian + "IHHiIII", magic, major, 4, 0, 0, snaplen, link)
+
+
+def pcap_packet(
+    frame: bytes, *, ts: tuple[int, int] = PCAP_TS, endian: str = "<", orig_len: int | None = None
+) -> bytes:
+    length = len(frame) if orig_len is None else orig_len
+    return struct.pack(endian + "IIII", ts[0], ts[1], len(frame), length) + frame
+
+
+def pcap_file(*frames: bytes, **header: object) -> bytes:
+    endian = str(header.get("endian", "<"))
+    return pcap_header(**header) + b"".join(pcap_packet(f, endian=endian) for f in frames)  # type: ignore[arg-type]
+
+
+def read_pcap(tmp_path: Path, data: bytes, *, opened: bool = True) -> fc.Snapshot:
+    path = tmp_path / "capture.pcap"
+    path.write_bytes(data)
+    source = fc.PcapSource(path, make_probe())
+    if opened:
+        source.open(PAIR)
+    return source.snapshot()
+
+
+def test_pcap_source_yields_the_syn_record(tmp_path: Path) -> None:
+    data = pcap_file(tcp_frame(PLATFORM_IP, 40_000, "10.213.13.20", 443, SYN))
+    snapshot = read_pcap(tmp_path, data)
+    assert snapshot.records == (
+        fc.FlowRecord(
+            t_ns=PCAP_T_NS,
+            kind=fc.FlowKind.TCP_SYN,
+            src_ip=PLATFORM_IP,
+            src_port=40_000,
+            dst_ip="10.213.13.20",
+            dst_port=443,
+            detail="",
+            source="pcap",
+        ),
+    )
+    assert snapshot.raw == data
+
+
+def test_pcap_clock_conversion_is_exact_for_a_fixed_pair(tmp_path: Path) -> None:
+    frame = tcp_frame(PLATFORM_IP, 1, "10.0.0.2", 2, SYN)
+    micro = read_pcap(tmp_path, pcap_header() + pcap_packet(frame, ts=(1_700_000_002, 123_456)))
+    assert micro.records[0].t_ns == 44_123_456_000
+    nano = read_pcap(
+        tmp_path, pcap_header(nano=True) + pcap_packet(frame, ts=(1_700_000_002, 123_456_789))
+    )
+    assert nano.records[0].t_ns == 44_123_456_789
+    earlier = read_pcap(tmp_path, pcap_header() + pcap_packet(frame, ts=(1_699_999_999, 500_000)))
+    assert earlier.records[0].t_ns == 41_500_000_000
+
+
+def test_pcap_syn_ack_is_an_accept_seen_from_the_client(tmp_path: Path) -> None:
+    frame = tcp_frame("10.0.0.20", 443, "10.0.0.30", 5_000, SYN | ACK)
+    (item,) = read_pcap(tmp_path, pcap_file(frame)).records
+    assert item.kind is fc.FlowKind.TCP_ACCEPT
+    assert (item.src_ip, item.src_port) == ("10.0.0.30", 5_000)
+    assert (item.dst_ip, item.dst_port) == ("10.0.0.20", 443)
+
+
+def test_pcap_fin_and_rst_are_closes_and_plain_ack_is_nothing(tmp_path: Path) -> None:
+    frames = [
+        tcp_frame("10.0.0.30", 5_000, "10.0.0.20", 443, FIN | ACK),
+        tcp_frame("10.0.0.20", 443, "10.0.0.30", 5_000, RST),
+        tcp_frame("10.0.0.30", 5_000, "10.0.0.20", 443, ACK),
+    ]
+    records = read_pcap(tmp_path, pcap_file(*frames)).records
+    assert [item.kind for item in records] == [fc.FlowKind.TCP_CLOSE, fc.FlowKind.TCP_CLOSE]
+    assert (records[0].src_ip, records[0].dst_ip) == ("10.0.0.30", "10.0.0.20")
+
+
+def test_pcap_udp_and_icmp(tmp_path: Path) -> None:
+    udp = eth_frame(ipv4_packet(17, "10.0.0.30", "10.0.0.20", udp_datagram(5_353, 53, b"xx")))
+    icmp = eth_frame(ipv4_packet(1, "10.0.0.30", "10.0.0.20", struct.pack("!BBHI", 8, 0, 0, 0)))
+    first, second = read_pcap(tmp_path, pcap_file(udp, icmp)).records
+    assert first.kind is fc.FlowKind.UDP
+    assert (first.src_port, first.dst_port) == (5_353, 53)
+    assert second.kind is fc.FlowKind.ICMP
+    assert (second.src_port, second.dst_port, second.detail) == (0, 0, "type=8 code=0")
+
+
+def test_pcap_ignores_arp_and_non_first_fragments(tmp_path: Path) -> None:
+    arp = eth_frame(bytes(28), 0x0806)
+    later_fragment = eth_frame(
+        ipv4_packet(6, "10.0.0.30", "10.0.0.20", bytes(40), frag_field=0x00B9)
+    )
+    assert read_pcap(tmp_path, pcap_file(arp, later_fragment)).records == ()
+
+
+def test_pcap_first_fragment_still_counts(tmp_path: Path) -> None:
+    first = eth_frame(
+        ipv4_packet(17, "10.0.0.30", "10.0.0.20", udp_datagram(1, 2, bytes(30)), frag_field=0x2000)
+    )
+    (item,) = read_pcap(tmp_path, pcap_file(first)).records
+    assert item.kind is fc.FlowKind.UDP
+
+
+def test_pcap_reads_ip_options(tmp_path: Path) -> None:
+    syn = tcp_segment(1, 2, SYN)
+    frame = eth_frame(ipv4_packet(6, "10.0.0.30", "10.0.0.20", syn, ihl_words=7))
+    (item,) = read_pcap(tmp_path, pcap_file(frame)).records
+    assert (item.src_port, item.dst_port) == (1, 2)
+
+
+def test_pcap_reads_a_big_endian_file(tmp_path: Path) -> None:
+    frame = tcp_frame(PLATFORM_IP, 7, "10.0.0.2", 8, SYN)
+    data = pcap_header(endian=">") + pcap_packet(frame, endian=">")
+    (item,) = read_pcap(tmp_path, data).records
+    assert (item.t_ns, item.src_port) == (PCAP_T_NS, 7)
+
+
+def test_pcap_reads_linux_cooked_captures(tmp_path: Path) -> None:
+    packet = ipv4_packet(6, PLATFORM_IP, "10.0.0.2", tcp_segment(7, 8, SYN))
+    sll = struct.pack("!HHH8sH", 0, 1, 6, bytes(8), 0x0800) + packet
+    sll2 = struct.pack("!HHIHBB8s", 0x0800, 0, 2, 1, 0, 6, bytes(8)) + packet
+    for link, frame in ((113, sll), (276, sll2)):
+        (item,) = read_pcap(tmp_path, pcap_file(frame, link=link)).records
+        assert (item.kind, item.src_port, item.dst_port) == (fc.FlowKind.TCP_SYN, 7, 8)
+
+
+def test_pcap_orders_records_by_time(tmp_path: Path) -> None:
+    frame = tcp_frame(PLATFORM_IP, 1, "10.0.0.2", 2, SYN)
+    data = (
+        pcap_header()
+        + pcap_packet(frame, ts=(1_700_000_005, 0))
+        + pcap_packet(frame, ts=(1_700_000_001, 0))
+    )
+    records = read_pcap(tmp_path, data).records
+    assert [item.t_ns for item in records] == [43_000_000_000, 47_000_000_000]
+
+
+def test_pcap_with_only_a_header_reads_as_no_records(tmp_path: Path) -> None:
+    assert read_pcap(tmp_path, pcap_header()).records == ()
+
+
+GOOD_FRAME = tcp_frame(PLATFORM_IP, 40_000, "10.213.13.20", 443, SYN)
+
+
+def _truncated_packet() -> bytes:
+    return pcap_file(GOOD_FRAME, GOOD_FRAME)[:-5]
+
+
+def _snaplen_cut_tcp() -> bytes:
+    short = eth_frame(ipv4_packet(6, PLATFORM_IP, "10.0.0.2", tcp_segment(1, 2, SYN)[:10]))
+    return pcap_header() + pcap_packet(short, orig_len=len(GOOD_FRAME))
+
+
+BAD_CAPTURES = [
+    pytest.param(_truncated_packet(), "truncated", id="cut-mid-packet"),
+    pytest.param(pcap_header() + bytes(7), "truncated", id="cut-mid-record-header"),
+    pytest.param(pcap_header()[:10], "global header", id="cut-global-header"),
+    pytest.param(b"", "empty", id="empty-file"),
+    pytest.param(b"\x00" * 24, "magic", id="bad-magic"),
+    pytest.param(b"\x0a\x0d\x0d\x0a" + bytes(40), "pcapng", id="pcapng"),
+    pytest.param(pcap_file(GOOD_FRAME, link=101), "link type 101", id="raw-ip-link-type"),
+    pytest.param(pcap_file(GOOD_FRAME, major=3), "version", id="future-version"),
+    pytest.param(pcap_file(eth_frame(bytes(40), 0x86DD)), "IPv6", id="ipv6"),
+    pytest.param(pcap_file(eth_frame(bytes(40), 0x8100)), "0x8100", id="vlan"),
+    pytest.param(pcap_file(eth_frame(bytes(40), 0x88CC)), "0x88cc", id="other-ethertype"),
+    pytest.param(pcap_file(bytes(10)), "shorter", id="short-ethernet-frame"),
+    pytest.param(
+        pcap_file(eth_frame(ipv4_packet(6, "10.0.0.1", "10.0.0.2", bytes(20), version=6))),
+        "not IPv4",
+        id="wrong-ip-version",
+    ),
+    pytest.param(
+        pcap_file(eth_frame(ipv4_packet(6, "10.0.0.1", "10.0.0.2", bytes(20), ihl_words=3))),
+        "header length",
+        id="short-ip-header",
+    ),
+    pytest.param(
+        pcap_file(eth_frame(ipv4_packet(47, "10.0.0.1", "10.0.0.2", bytes(20)))),
+        "protocol 47",
+        id="gre",
+    ),
+    pytest.param(_snaplen_cut_tcp(), "TCP header", id="snaplen-cut-tcp-header"),
+    pytest.param(
+        pcap_header() + pcap_packet(GOOD_FRAME, ts=(1_700_000_000, 1_000_000)),
+        "fraction",
+        id="microseconds-overflow",
+    ),
+]
+
+
+@pytest.mark.parametrize(("data", "needle"), BAD_CAPTURES)
+def test_pcap_raises_on_what_it_cannot_read(tmp_path: Path, data: bytes, needle: str) -> None:
+    with pytest.raises(fc.FlowFormatError, match=needle) as caught:
+        read_pcap(tmp_path, data)
+    assert "offset" in str(caught.value)
+    assert "capture.pcap" in str(caught.value)
+
+
+def test_pcap_source_needs_the_clock_pair(tmp_path: Path) -> None:
+    with pytest.raises(fc.FlowCaptureError, match="clock pair"):
+        read_pcap(tmp_path, pcap_file(GOOD_FRAME), opened=False)
+
+
+def test_pcap_source_raises_on_a_missing_file(tmp_path: Path) -> None:
+    source = fc.PcapSource(tmp_path / "absent.pcap", make_probe())
+    source.open(PAIR)
+    with pytest.raises(fc.FlowCaptureError, match="missing"):
+        source.snapshot()
+
+
+def test_pcap_source_label_and_name(tmp_path: Path) -> None:
+    source = fc.PcapSource(tmp_path / "capture.pcap", make_probe())
+    assert (source.name, source.label) == ("pcap", "capture")

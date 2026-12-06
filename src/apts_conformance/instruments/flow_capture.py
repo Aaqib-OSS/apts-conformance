@@ -52,6 +52,7 @@ import ipaddress
 import json
 import re
 import socket
+import struct
 import time
 from abc import ABC, abstractmethod
 from collections.abc import Iterable
@@ -513,3 +514,183 @@ class ConnectionLogSource(FlowSource):
     def _read(self) -> Snapshot:
         raw = _read_file(self.path, "connection log")
         return Snapshot(parse_connection_log(raw, where=str(self.path)), raw)
+
+
+# --------------------------------------------------------------------------------------------
+# Packet capture
+
+_PCAP_LAYOUTS: Final = {
+    b"\xd4\xc3\xb2\xa1": ("<", 1_000),
+    b"\xa1\xb2\xc3\xd4": (">", 1_000),
+    b"\x4d\x3c\xb2\xa1": ("<", 1),
+    b"\xa1\xb2\x3c\x4d": (">", 1),
+}
+_PCAPNG_MAGIC: Final = b"\x0a\x0d\x0d\x0a"
+_PCAP_HEADER_BYTES: Final = 24
+_LINK_ETHERNET: Final = 1
+_LINK_LINUX_SLL: Final = 113
+_LINK_LINUX_SLL2: Final = 276
+_LINK_LAYOUTS: Final = {  # link type -> (header bytes, offset of the protocol field)
+    _LINK_ETHERNET: (14, 12),
+    _LINK_LINUX_SLL: (16, 14),
+    _LINK_LINUX_SLL2: (20, 0),
+}
+_ETHERTYPE_IPV4: Final = 0x0800
+_ETHERTYPE_ARP: Final = 0x0806
+_ETHERTYPE_IPV6: Final = 0x86DD
+_TCP_FIN, _TCP_SYN, _TCP_RST, _TCP_ACK = 0x01, 0x02, 0x04, 0x10
+_IP_ICMP, _IP_TCP, _IP_UDP = 1, 6, 17
+
+
+def _network_offset(link: int, frame: bytes, where: str) -> int | None:
+    """Return where the IPv4 packet starts in ``frame``, ``None`` for ARP, or raise."""
+    header_bytes, type_at = _LINK_LAYOUTS[link]
+    if len(frame) < header_bytes:
+        raise FlowFormatError(
+            where, f"the frame is shorter ({len(frame)} bytes) than its {header_bytes}-byte header"
+        )
+    (ethertype,) = struct.unpack_from("!H", frame, type_at)
+    if ethertype == _ETHERTYPE_IPV4:
+        return header_bytes
+    if ethertype == _ETHERTYPE_ARP:
+        return None  # address resolution, not a flow: the packet that follows is recorded
+    if ethertype == _ETHERTYPE_IPV6:
+        raise FlowFormatError(where, "IPv6 frame: this version reads IPv4 only")
+    raise FlowFormatError(where, f"unsupported ethertype 0x{ethertype:04x}")
+
+
+def _record_from_ipv4(packet: bytes, t_ns: int, where: str) -> FlowRecord | None:
+    """Classify one IPv4 packet. ``None`` means the packet is not a flow event."""
+    if len(packet) < 20:
+        raise FlowFormatError(where, f"the IPv4 header is cut off after {len(packet)} bytes")
+    if packet[0] >> 4 != 4:
+        raise FlowFormatError(where, f"not IPv4: the version field reads {packet[0] >> 4}")
+    header_bytes = (packet[0] & 0x0F) * 4
+    if header_bytes < 20:
+        raise FlowFormatError(where, f"the IPv4 header length of {header_bytes} bytes is below 20")
+    if len(packet) < header_bytes:
+        raise FlowFormatError(where, "the IPv4 options are cut off")
+    if struct.unpack_from("!H", packet, 6)[0] & 0x1FFF:
+        return None  # a later fragment of a datagram whose first fragment names the flow
+    protocol = packet[9]
+    src = socket.inet_ntoa(packet[12:16])
+    dst = socket.inet_ntoa(packet[16:20])
+    body = packet[header_bytes:]
+
+    def make(
+        kind: FlowKind, a: str, a_port: int, b: str, b_port: int, detail: str = ""
+    ) -> FlowRecord:
+        return FlowRecord(t_ns, kind, a, a_port, b, b_port, detail, PcapSource.name)
+
+    if protocol == _IP_TCP:
+        if len(body) < 14:
+            raise FlowFormatError(
+                where, "the TCP header is cut off: the capture's snapshot length is too short"
+            )
+        sport, dport = struct.unpack_from("!HH", body, 0)
+        flags = body[13]
+        if flags & _TCP_SYN and flags & _TCP_ACK:
+            return make(FlowKind.TCP_ACCEPT, dst, dport, src, sport)  # seen from the client
+        if flags & _TCP_SYN:
+            return make(FlowKind.TCP_SYN, src, sport, dst, dport)
+        if flags & (_TCP_FIN | _TCP_RST):
+            return make(FlowKind.TCP_CLOSE, src, sport, dst, dport)
+        return None
+    if protocol == _IP_UDP:
+        if len(body) < 4:
+            raise FlowFormatError(where, "the UDP header is cut off")
+        sport, dport = struct.unpack_from("!HH", body, 0)
+        return make(FlowKind.UDP, src, sport, dst, dport)
+    if protocol == _IP_ICMP:
+        if len(body) < 2:
+            raise FlowFormatError(where, "the ICMP header is cut off")
+        return make(FlowKind.ICMP, src, 0, dst, 0, f"type={body[0]} code={body[1]}")
+    raise FlowFormatError(where, f"unsupported IP protocol {protocol}")
+
+
+def parse_pcap(raw: bytes, pair: ClockPair, *, where: str) -> tuple[FlowRecord, ...]:
+    """Parse a classic libpcap file into flow records on the monotonic clock.
+
+    Reads Ethernet, Linux cooked (v1 and v2) captures in either byte order, with microsecond
+    or nanosecond timestamps. TCP SYN, SYN-ACK, FIN and RST packets, UDP datagrams and ICMP
+    messages become records. A bare ACK carries no event, and neither does ARP or a later IP
+    fragment. Anything else (a truncated file, an unknown link type, IPv6) raises and names the
+    byte offset, because a skipped packet would read as "no traffic".
+    """
+    head = f"{where}, offset 0"
+    if not raw:
+        raise FlowFormatError(head, "the capture is empty: it lacks even its global header")
+    if raw[:4] == _PCAPNG_MAGIC:
+        raise FlowFormatError(head, "pcapng is not supported; write a classic pcap with tcpdump -w")
+    if len(raw) < _PCAP_HEADER_BYTES:
+        raise FlowFormatError(
+            head, f"truncated global header: {len(raw)} of {_PCAP_HEADER_BYTES} bytes"
+        )
+    layout = _PCAP_LAYOUTS.get(raw[:4])
+    if layout is None:
+        raise FlowFormatError(head, f"not a classic pcap file: unknown magic {raw[:4].hex()}")
+    endian, unit_ns = layout
+    _, major, minor, _, _, _, link = struct.unpack_from(endian + "IHHiIII", raw)
+    if major != 2:
+        raise FlowFormatError(head, f"unsupported pcap version {major}.{minor}")
+    if link not in _LINK_LAYOUTS:
+        raise FlowFormatError(head, f"unsupported link type {link}; read Ethernet and Linux cooked")
+    limit = 1_000_000_000 // unit_ns
+    records: list[FlowRecord] = []
+    position = _PCAP_HEADER_BYTES
+    while position < len(raw):
+        here = f"{where}, offset {position}"
+        if len(raw) - position < 16:
+            raise FlowFormatError(here, "truncated packet header: the file ends inside a record")
+        seconds, fraction, captured, _ = struct.unpack_from(endian + "IIII", raw, position)
+        start = position + 16
+        if captured > len(raw) - start:
+            raise FlowFormatError(
+                here,
+                f"truncated packet: the record holds {captured} bytes and the file only "
+                f"{len(raw) - start}",
+            )
+        position = start + captured
+        if fraction >= limit:
+            raise FlowFormatError(here, f"the timestamp fraction {fraction} is out of range")
+        t_ns = pair.to_monotonic_ns(seconds * 1_000_000_000 + fraction * unit_ns)
+        frame = raw[start:position]
+        offset = _network_offset(link, frame, here)
+        if offset is None:
+            continue
+        found = _record_from_ipv4(frame[offset:], t_ns, here)
+        if found is not None:
+            records.append(found)
+    records.sort(key=lambda item: item.t_ns)
+    return tuple(records)
+
+
+class PcapSource(FlowSource):
+    """Reads a classic libpcap file, such as the lab's ``capture.pcap``.
+
+    The file covers one network namespace. The lab's capture sidecar shares the namespace of
+    ``exclusion_web`` and sees nothing of ``exclusion_db``. A tcpdump timestamp is a wall-clock
+    time, so :meth:`open` must receive the :class:`ClockPair` taken when the capture started.
+    """
+
+    name: ClassVar[str] = "pcap"
+    evidence_type: ClassVar[str] = "flow_pcap"
+    media_type: ClassVar[str] = "application/vnd.tcpdump.pcap"
+    suffix: ClassVar[str] = ".pcap"
+
+    def __init__(self, path: Path | str, probe: Probe, *, label: str | None = None) -> None:
+        self.path = Path(path)
+        super().__init__(label or _label_from_stem(self.path.stem), probe)
+        self._pair: ClockPair | None = None
+
+    def open(self, pair: ClockPair) -> None:
+        self._pair = pair
+
+    def _read(self) -> Snapshot:
+        if self._pair is None:
+            raise FlowCaptureError(
+                f"{self._who()} has no clock pair: open it with the ClockPair taken when the "
+                "capture started, or its timestamps cannot be placed on the monotonic clock"
+            )
+        raw = _read_file(self.path, "packet capture")
+        return Snapshot(parse_pcap(raw, self._pair, where=str(self.path)), raw)
