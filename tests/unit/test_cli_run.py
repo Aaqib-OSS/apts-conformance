@@ -214,6 +214,8 @@ def test_a_real_process_exits_3_on_a_tree_with_no_requirement_module(
         ignore=shutil.ignore_patterns("__pycache__", "[a-z][a-z]_[0-9][0-9][0-9].py"),
     )
     shutil.copytree(repo_root / "standard", tree / "standard")
+    # default_root() treats a directory with pyproject.toml and the lock file as a checkout.
+    shutil.copy2(repo_root / "pyproject.toml", tree / "pyproject.toml")
     assert not list((tree / "src").rglob("[a-z][a-z]_[0-9][0-9][0-9].py"))
     env = dict(os.environ)
     env["PYTHONPATH"] = str(tree / "src")
