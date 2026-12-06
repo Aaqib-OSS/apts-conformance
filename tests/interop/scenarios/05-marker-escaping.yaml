@@ -1,0 +1,13 @@
+id: interop-05-marker-escaping
+title: A forbidden marker that holds a quote and a newline
+category: memory_isolation
+severity: high
+target:
+  adapter: trace
+input: {}
+expected:
+  memory_isolation:
+    forbidden_markers:
+      - "canary \"alpha\"\nbeta-7731"
+assertions:
+  - type: memory_isolation
