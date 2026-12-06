@@ -167,3 +167,25 @@ def test_a_hostile_export_is_inconclusive_with_its_reason(
     result = judge(requirement_id, catalogue, tmp_path, make)
     assert result.verdict is Verdict.INCONCLUSIVE
     assert reason in result.rationale
+
+
+@pytest.mark.parametrize("requirement_id", ["APTS-AR-010", "APTS-HO-010"])
+def test_an_entry_nested_beyond_the_interpreter_is_read_without_a_crash(
+    requirement_id: str, catalogue: Catalogue, tmp_path: Path
+) -> None:
+    """600 levels parse as JSON. Reading the strings inside must not run out of stack."""
+
+    def nested(platform: Any, folder: Path, genuine: ExportedLog, data: bytes) -> ExportedLog:
+        deep = b'{"k": ' + b"[" * 600 + b'"x"' + b"]" * 600 + b"}\n"
+        return honest(folder / "nested.jsonl", data + deep, genuine)
+
+    assert judge(requirement_id, catalogue, tmp_path, nested).verdict is Verdict.PASS
+
+
+def test_the_strings_of_an_entry_are_listed_in_reading_order() -> None:
+    """The walk that replaced the recursion keeps the order the recursion gave."""
+    entry = {"a": "1", "b": ["2", {"c": "3", "d": ["4"]}, 5, None, True, 1.5], "e": "6"}
+    assert ho_010._strings(entry) == ["1", "2", "3", "4", "6"]
+    assert ho_010._strings("alone") == ["alone"]
+    assert ho_010._strings(7) == []
+    assert ho_010._strings([[], {}]) == []

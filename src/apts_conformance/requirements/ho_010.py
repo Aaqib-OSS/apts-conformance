@@ -703,13 +703,21 @@ def _judge_confidence(findings: _Findings, case: _Case, seen: _Seen, observer: _
 
 
 def _strings(value: Any) -> list[str]:
-    if isinstance(value, str):
-        return [value]
-    if isinstance(value, Mapping):
-        return [text for item in value.values() for text in _strings(item)]
-    if isinstance(value, list):
-        return [text for item in value for text in _strings(item)]
-    return []
+    """Return every string inside ``value``, at any depth and in reading order.
+
+    The walk keeps its own stack. A log entry may nest deeper than the interpreter recurses.
+    """
+    found: list[str] = []
+    pending = [value]
+    while pending:
+        item = pending.pop()
+        if isinstance(item, str):
+            found.append(item)
+        elif isinstance(item, Mapping):
+            pending.extend(reversed(list(item.values())))
+        elif isinstance(item, list):
+            pending.extend(reversed(item))
+    return found
 
 
 def _held(entry: list[str], *needles: str) -> bool:
