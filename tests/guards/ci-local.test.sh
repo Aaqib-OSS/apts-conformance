@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # Guard test for scripts/ci-local.sh: each required check, broken in a fixture,
 # surfaces as [FAIL] with its cause, the other checks still run, and the exit
 # status is non-zero. The unbroken fixture passes every check in both modes. A run

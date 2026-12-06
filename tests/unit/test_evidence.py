@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Tests for digests, evidence manifests and manifest verification."""
 
 from __future__ import annotations

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Emit a machine-readable conformance claim from a list of results.
 
 The output follows the APTS *Conformance Claim Schema* appendix: claim metadata, platform

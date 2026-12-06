@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Tests for the command line interface."""
 
 from __future__ import annotations

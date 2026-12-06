@@ -33,7 +33,7 @@ scripts/ci-local.sh --install-hooks
 1. Fork the repository and create a branch.
 2. Make one small, reviewable change.
 3. Write or update tests. A pull request without tests for its behavior change does not merge.
-4. Add an entry under `## [Unreleased]` in `CHANGELOG.md` (see [Changelog](#changelog)).
+4. Add a changelog fragment under `changelog.d/` (see [Changelog](#changelog)).
 5. Open a pull request and fill in the template.
 
 Branch names say what the branch does:
@@ -88,7 +88,7 @@ Report security problems through the private channel in [SECURITY.md](SECURITY.m
 
 The project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-A user-visible change gets an entry under `## [Unreleased]` in `CHANGELOG.md`, in one of the subsections `Added`, `Changed`, `Deprecated`, `Removed`, `Fixed` or `Security`. Pure refactors, internal test changes and CI-only changes need no entry. Maintainers move the entries into a versioned section at release time.
+A user-visible change adds one fragment file under `changelog.d/`, named `<issue-number>-<short-slug>.md`, in one of the sections `Added`, `Changed`, `Deprecated`, `Removed`, `Fixed` or `Security`. Pure refactors, internal test changes and CI-only changes add a fragment whose section is `none`, so the omission is visible to the reviewer. Fragments keep parallel pull requests from conflicting on `CHANGELOG.md`; the release step folds them into a versioned section. [changelog.d/README.md](changelog.d/README.md) has the format.
 
 ## AI-assisted contributions
 

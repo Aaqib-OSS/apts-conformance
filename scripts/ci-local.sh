@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 #
 # ci-local.sh: the quality gate. CI runs this exact script, so a green local run
 # means a green CI job.

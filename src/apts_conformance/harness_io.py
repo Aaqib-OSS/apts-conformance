@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Strict builders and readers for the Agent Security Regression Harness formats.
 
 The harness describes an agent run as a *trace* (``messages``, ``tool_calls``, ``events``)

@@ -34,8 +34,8 @@ Passing run after the change:
 
 ## Changelog
 
-- [ ] I added an entry under `[Unreleased]` in `CHANGELOG.md`.
-- [ ] This change needs no entry (pure refactor, internal test change or CI-only change).
+- [ ] I added a fragment under `changelog.d/` (see `changelog.d/README.md`).
+- [ ] This change needs no release note, and the fragment says `none` with a reason (pure refactor, internal test change or CI-only change).
 
 ## AI assistance
 

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 #
 # verify_action_pins.sh: every `uses:` line in the GitHub workflows must pin an
 # immutable reference.

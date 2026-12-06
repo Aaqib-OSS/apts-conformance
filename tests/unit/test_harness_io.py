@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Tests for the strict readers and builders of the harness trace and result formats."""
 
 from __future__ import annotations

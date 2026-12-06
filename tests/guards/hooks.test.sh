@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # Guard test for the git hooks. --install-hooks sets core.hooksPath. With the hooks
 # installed, pre-commit blocks a staged fake secret before any other check runs and
 # blocks a lint failure; pre-push blocks a push that the fast pre-commit subset let

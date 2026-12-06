@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """The pinned APTS requirement catalogue.
 
 The toolkit measures requirements it can name, so the list of requirement ids is an input

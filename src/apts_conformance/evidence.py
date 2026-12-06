@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Evidence digests, manifests and manifest verification.
 
 The manifest follows the artifact inventory of the APTS *Evidence Package Manifest* appendix:

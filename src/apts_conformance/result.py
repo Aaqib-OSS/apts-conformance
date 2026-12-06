@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Verdicts, evidence and results.
 
 A :class:`Result` is the outcome of one requirement test: a verdict, the evidence that backs

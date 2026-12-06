@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # Guard test for scripts/check_test_reachability.py: a test file that pytest never
 # collects, a guard file the runner never globs, zero collected tests, and a
 # collection error must each fail with the cause named. The clean fixture must pass.

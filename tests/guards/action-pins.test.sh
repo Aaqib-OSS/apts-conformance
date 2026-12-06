@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # Guard test for scripts/verify_action_pins.sh: every `uses:` reference must be a
 # 40-hex commit SHA (or a digest, or a local path). Tags, branches, short SHAs and
 # unpinned images are rejected with file:line; pinned references pass.

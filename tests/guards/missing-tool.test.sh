@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # Guard test: a required check that could not run is INCOMPLETE, never PASS and
 # never skipped, and the run exits non-zero. Covers a missing tool, a missing tool
 # directory, a command that is not found, a crashing tool, a tool that says nothing,

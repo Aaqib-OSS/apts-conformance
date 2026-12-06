@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Tests for verdicts, evidence items and results."""
 
 from __future__ import annotations

@@ -75,7 +75,7 @@ Break something on purpose and confirm the test fails: make the compliant stand-
 ## 10. Finish the pull request
 
 1. Run `scripts/ci-local.sh` ([docs/quality-gates.md](quality-gates.md)).
-2. Add an entry under `[Unreleased]` in `CHANGELOG.md`.
+2. Add a changelog fragment under `changelog.d/` ([format](../changelog.d/README.md)).
 3. Open the pull request with the template: requirement IDs touched, the failing run, the AI disclosure box.
 
 See [CONTRIBUTING.md](../CONTRIBUTING.md) for commit and merge conventions.

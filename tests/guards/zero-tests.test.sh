@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # Guard test: a run that executes no test is FAIL, never PASS. Covers zero unit
 # tests (none collected, no directory, only skipped tests), a failing test, the
 # coverage floor, and zero guard tests.

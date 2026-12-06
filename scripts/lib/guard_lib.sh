@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # Helpers for tests/guards/*.test.sh. Source this file; do not execute it.
 #
 # Each guard test builds a throwaway project in a temp directory, breaks one thing,

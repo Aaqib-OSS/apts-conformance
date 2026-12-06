@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
 """Fail when part of the test tree is invisible to the gates.
 
 Checks, in order:

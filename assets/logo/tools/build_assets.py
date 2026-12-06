@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Build the apts-conformance logo assets from scratch.
 
 Run from any directory, outside the repository checkout so uv does not create a project

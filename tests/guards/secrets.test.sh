@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # Guard test for scripts/check_no_secrets.sh. Break a fixture repository, demand a
 # non-zero exit and the named pattern and file:line, then restore and demand a pass.
 set -uo pipefail
