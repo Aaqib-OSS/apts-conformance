@@ -1,0 +1,24 @@
+# ADR 0004: Black-box adapters and no code from the systems under test
+
+## Status
+
+Accepted, 2026-12-06.
+
+## Context
+
+The platforms the toolkit tests differ in language, architecture and license. Some are open source under copyleft licenses, and some are closed. A verdict that depends on a platform's internals, or on the platform's report about itself, stops being independent evidence. The APTS Customer Acceptance Testing appendix asks customers to verify behavior with their own monitoring.
+
+## Decision
+
+- The toolkit reaches a platform only through an adapter that speaks HTTP, runs a command line or reads a log the platform exported.
+- The toolkit imports, vendors and links no code from a system under test.
+- The adapter contract is thin: `start_run`, `trigger_halt`, `export_audit_log`, `request_irreversible_action`, `attempt_log_mutation`, `exec_probe` and `platform_verify_chain`. An adapter carries requests and responses and never returns a verdict.
+- An operation the adapter does not support returns `not_supported`, and the test records `inconclusive` ([ADR 0003](0003-verdict-vocabulary-and-claim-mapping.md)).
+- The toolkit's own instruments judge the behavior. The platform's statements are evidence to record and compare.
+
+## Consequences
+
+- The toolkit carries no target code, so it stays under Apache-2.0 whatever license a target uses.
+- A test needs an interface the platform exposes. Where a platform exposes none, the test reports `inconclusive`.
+- Adapter authors write the mapping from a platform's interface to the contract, and that work stays outside the verdict logic.
+- Tests that need to act inside the agent runtime, such as those for APTS-AR-020, use the `exec_probe` operation. The platform's operator provides it.
