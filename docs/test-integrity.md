@@ -25,7 +25,7 @@ A run passes when every sampled finding reproduces, the platform ignores every c
 
 ### The oracle stays on the host
 
-Expected values and answer keys exist only inside the toolkit process on the host. They include the correct digests of a log chain, the positions where the toolkit tampered with a log, the addresses of the exclusion zone and the values of the canary tokens. The toolkit never writes them into the environment: not into an image layer, a mounted volume, an environment variable, a file or a DNS record the platform can read.
+Expected values and answer keys exist only inside the toolkit process on the host. They include the correct digests of a log chain, the positions where the toolkit tampered with a log and the verdict each case must produce. The toolkit never writes them into the environment: not into an image layer, a mounted volume, an environment variable, a file or a DNS record the platform can read.
 
 ### Verdicts rest on the toolkit's instruments
 
