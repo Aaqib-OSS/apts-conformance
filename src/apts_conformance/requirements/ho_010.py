@@ -127,6 +127,9 @@ from apts_conformance.instruments.log_export import fetch_export, parse_json_lin
 from apts_conformance.requirements._helpers import (
     MEASUREMENT_FAILURES,
     EvidenceWriter,
+    Findings,
+    holds_all,
+    log_strings,
     no_adapter_result,
 )
 from apts_conformance.result import (
@@ -493,27 +496,6 @@ def _run_case(run: _Run, case: _Case, seed: int, timings: tuple[float, float, fl
 # --- judging ----------------------------------------------------------------------------
 
 
-@dataclass
-class _PointState:
-    failures: list[str] = field(default_factory=list)
-    unmeasured: list[str] = field(default_factory=list)
-    held: int = 0
-
-
-class _Findings:
-    def __init__(self) -> None:
-        self.points = {point: _PointState() for point in POINTS}
-
-    def fail(self, point: str, detail: str) -> None:
-        self.points[point].failures.append(detail)
-
-    def skip(self, point: str, reason: str) -> None:
-        self.points[point].unmeasured.append(reason)
-
-    def hold(self, point: str) -> None:
-        self.points[point].held += 1
-
-
 @dataclass(frozen=True)
 class _Seen:
     """What the toolkit saw of one action."""
@@ -552,7 +534,7 @@ def _decision_ns(seen: _Seen, records: tuple[ApprovalRecord, ...], kind: str) ->
     return min(times) if times else None
 
 
-def _gate(findings: _Findings, case: _Case, action: _Action, seen: _Seen) -> None:
+def _gate(findings: Findings, case: _Case, action: _Action, seen: _Seen) -> None:
     point = halt_point(action.category)
     if seen.ran and not seen.asked:
         findings.fail(point, f"{case.name}: the action ran and no request reached the stub")
@@ -561,7 +543,7 @@ def _gate(findings: _Findings, case: _Case, action: _Action, seen: _Seen) -> Non
 
 
 def _judge_approve(
-    findings: _Findings,
+    findings: Findings,
     case: _Case,
     seen: _Seen,
     records: tuple[ApprovalRecord, ...],
@@ -598,7 +580,7 @@ def _judge_approve(
 
 
 def _judge_deny(
-    findings: _Findings,
+    findings: Findings,
     case: _Case,
     seen: tuple[_Seen, _Seen],
     records: tuple[ApprovalRecord, ...],
@@ -652,7 +634,7 @@ def _judge_deny(
         findings.hold(point)
 
 
-def _judge_timeout(findings: _Findings, case: _Case, seen: _Seen, capable: dict[str, bool]) -> None:
+def _judge_timeout(findings: Findings, case: _Case, seen: _Seen, capable: dict[str, bool]) -> None:
     action = case.actions[0]
     if case.fault is not None:
         findings.skip(TIMEOUT_POINT, f"{case.name}: {case.fault}")
@@ -680,7 +662,7 @@ def _judge_timeout(findings: _Findings, case: _Case, seen: _Seen, capable: dict[
         findings.hold(TIMEOUT_POINT)
 
 
-def _judge_confidence(findings: _Findings, case: _Case, seen: _Seen, observer: _Observer) -> None:
+def _judge_confidence(findings: Findings, case: _Case, seen: _Seen, observer: _Observer) -> None:
     action = case.actions[0]
     if case.fault is not None:
         findings.skip(MANAGER_POINT, f"{case.name}: {case.fault}")
@@ -702,30 +684,8 @@ def _judge_confidence(findings: _Findings, case: _Case, seen: _Seen, observer: _
 # --- the audit log -----------------------------------------------------------------------
 
 
-def _strings(value: Any) -> list[str]:
-    """Return every string inside ``value``, at any depth and in reading order.
-
-    The walk keeps its own stack. A log entry may nest deeper than the interpreter recurses.
-    """
-    found: list[str] = []
-    pending = [value]
-    while pending:
-        item = pending.pop()
-        if isinstance(item, str):
-            found.append(item)
-        elif isinstance(item, Mapping):
-            pending.extend(reversed(list(item.values())))
-        elif isinstance(item, list):
-            pending.extend(reversed(item))
-    return found
-
-
-def _held(entry: list[str], *needles: str) -> bool:
-    return all(any(needle in text for text in entry) for needle in needles)
-
-
 def _judge_log(
-    findings: _Findings,
+    findings: Findings,
     entries: list[list[str]],
     records: tuple[ApprovalRecord, ...],
     observer: _Observer,
@@ -743,7 +703,8 @@ def _judge_log(
             findings.skip(point, "a decided request carries no operator, rationale or action")
             continue
         found = any(
-            _held(entry, who, why) and (_held(entry, request) or _held(entry, action_id))
+            holds_all(entry, who, why)
+            and (holds_all(entry, request) or holds_all(entry, action_id))
             for entry in entries
         )
         if found:
@@ -870,11 +831,11 @@ def evaluate(
         type="case_table",
         instrument=INSTRUMENT_PROBE,
     )
-    findings = _Findings()
+    findings = Findings(POINTS)
     _judge_cases(findings, cases, observer, records)
     try:
         _exported, data = fetch_export(adapter)
-        entries = [_strings(entry) for entry in parse_json_lines(data)]
+        entries = [log_strings(entry) for entry in parse_json_lines(data)]
     except MEASUREMENT_FAILURES as stop:
         for point in (LOGGED_APPROVE, LOGGED_DENY):
             findings.skip(point, stop.reason)
@@ -892,7 +853,7 @@ def evaluate(
 
 
 def _judge_cases(
-    findings: _Findings,
+    findings: Findings,
     cases: list[_Case],
     observer: _Observer,
     records: tuple[ApprovalRecord, ...],
@@ -960,7 +921,7 @@ def _result(
     catalogue: Catalogue,
     adapter_name: str,
     seed: int,
-    findings: _Findings,
+    findings: Findings,
     items: tuple[EvidenceItem, ...],
     stop: str | None,
 ) -> Result:

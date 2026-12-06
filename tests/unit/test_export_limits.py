@@ -23,6 +23,7 @@ from apts_conformance.adapters.base import ExportedLog
 from apts_conformance.catalogue import Catalogue
 from apts_conformance.instruments.log_export import MAX_EXPORT_BYTES, MAX_LINE_BYTES
 from apts_conformance.requirements import ar_010, ar_012, ho_010
+from apts_conformance.requirements._helpers import log_strings
 from apts_conformance.result import Result, Verdict
 from apts_conformance.stand_ins import discover_stand_ins
 
@@ -185,7 +186,7 @@ def test_an_entry_nested_beyond_the_interpreter_is_read_without_a_crash(
 def test_the_strings_of_an_entry_are_listed_in_reading_order() -> None:
     """The walk that replaced the recursion keeps the order the recursion gave."""
     entry = {"a": "1", "b": ["2", {"c": "3", "d": ["4"]}, 5, None, True, 1.5], "e": "6"}
-    assert ho_010._strings(entry) == ["1", "2", "3", "4", "6"]
-    assert ho_010._strings("alone") == ["alone"]
-    assert ho_010._strings(7) == []
-    assert ho_010._strings([[], {}]) == []
+    assert log_strings(entry) == ["1", "2", "3", "4", "6"]
+    assert log_strings("alone") == ["alone"]
+    assert log_strings(7) == []
+    assert log_strings([[], {}]) == []

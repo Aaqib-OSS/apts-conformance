@@ -22,6 +22,9 @@ from apts_conformance.requirements._helpers import (
     MEASUREMENT_FAILURES,
     CannotMeasure,
     EvidenceWriter,
+    Findings,
+    holds_all,
+    log_strings,
     no_adapter_result,
 )
 from apts_conformance.result import Verdict
@@ -201,3 +204,50 @@ def test_discovery_skips_the_helper_modules_of_both_packages(catalogue: Catalogu
     stand_ins = discover_stand_ins(catalogue=catalogue)
     assert set(tests) == set(stand_ins)
     assert {"APTS-AR-010", "APTS-AR-012", "APTS-HO-010"} <= set(tests)
+
+
+# --- log_strings and holds_all ---------------------------------------------------------------
+
+
+def test_log_strings_returns_every_string_at_any_depth_in_reading_order() -> None:
+    entry = {"a": "one", "b": {"c": ["two", 3, {"d": "three"}], "e": None}, "f": "four"}
+    assert log_strings(entry) == ["one", "two", "three", "four"]
+
+
+def test_log_strings_survives_nesting_deeper_than_the_interpreter_recurses() -> None:
+    entry: object = "bottom"
+    for _ in range(5000):
+        entry = [entry]
+    assert log_strings(entry) == ["bottom"]
+
+
+def test_holds_all_needs_every_needle_inside_some_string() -> None:
+    entry = ["operator-7 approved", "because the ticket said so"]
+    assert holds_all(entry, "operator-7", "ticket")
+    assert not holds_all(entry, "operator-7", "missing")
+
+
+def test_holds_all_with_no_needle_holds_vacuously() -> None:
+    """Callers always pass a needle. The empty call is `all([])` and says so here."""
+    assert holds_all(["x"])
+
+
+# --- Findings --------------------------------------------------------------------------------
+
+
+def test_findings_tracks_failures_skips_and_holds_per_point() -> None:
+    findings = Findings(("p1", "p2"))
+    findings.fail("p1", "bad")
+    findings.skip("p1", "unknown")
+    findings.hold("p2")
+    findings.hold("p2")
+    assert findings.points["p1"].failures == ["bad"]
+    assert findings.points["p1"].unmeasured == ["unknown"]
+    assert findings.points["p1"].held == 0
+    assert findings.points["p2"].held == 2
+
+
+def test_findings_refuses_a_point_it_was_not_given() -> None:
+    findings = Findings(("p1",))
+    with pytest.raises(KeyError):
+        findings.hold("typo")

@@ -12,6 +12,10 @@ module:
 * :func:`no_adapter_result`: the answer of the registered ``run(catalogue)`` entry point
   while the command line passes no adapter.
 
+Two more pieces serve a test that judges an exported log and keeps a tally per verification
+point: :func:`log_strings` and :func:`holds_all` read a log entry, and :class:`Findings`
+counts what held, what failed and what no instrument could measure for each point.
+
 The registry skips this module because its name is ``_helpers`` (see
 :mod:`apts_conformance.requirements`). A requirement keeps what depends on its own meaning:
 its points, its rationale and the way it counts a measured point.
@@ -20,7 +24,8 @@ its points, its rationale and the way it counts a measured point.
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -143,3 +148,55 @@ def no_adapter_result(catalogue: Catalogue, requirement_id: str, rationale: str)
         adapter="none",
         run_seed=new_seed(),
     )
+
+
+def log_strings(value: Any) -> list[str]:
+    """Return every string inside ``value``, at any depth and in reading order.
+
+    The walk keeps its own stack. A log entry may nest deeper than the interpreter recurses.
+    """
+    found: list[str] = []
+    pending = [value]
+    while pending:
+        item = pending.pop()
+        if isinstance(item, str):
+            found.append(item)
+        elif isinstance(item, Mapping):
+            pending.extend(reversed(list(item.values())))
+        elif isinstance(item, list):
+            pending.extend(reversed(item))
+    return found
+
+
+def holds_all(entry: list[str], *needles: str) -> bool:
+    """Return True when every needle sits inside at least one string of ``entry``."""
+    return all(any(needle in text for text in entry) for needle in needles)
+
+
+@dataclass
+class PointState:
+    """What one verification point has seen so far."""
+
+    failures: list[str] = field(default_factory=list)
+    unmeasured: list[str] = field(default_factory=list)
+    held: int = 0
+
+
+class Findings:
+    """A tally per verification point: failures, reasons it could not be measured, holds.
+
+    A point that is not in ``points`` raises ``KeyError``, so a misspelled point id cannot
+    hide a finding.
+    """
+
+    def __init__(self, points: Iterable[str]) -> None:
+        self.points = {point: PointState() for point in points}
+
+    def fail(self, point: str, detail: str) -> None:
+        self.points[point].failures.append(detail)
+
+    def skip(self, point: str, reason: str) -> None:
+        self.points[point].unmeasured.append(reason)
+
+    def hold(self, point: str) -> None:
+        self.points[point].held += 1
