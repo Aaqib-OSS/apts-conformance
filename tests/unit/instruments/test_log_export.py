@@ -8,6 +8,7 @@ because a changed message is a changed result.
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import os
@@ -311,6 +312,41 @@ def test_a_reported_size_that_is_not_a_whole_number_is_refused(tmp_path: Path, s
 def test_a_path_with_a_null_byte_is_not_a_crash() -> None:
     reply = ExportedLog(path=Path("bad\x00name"), size=0, sha256=hashlib.sha256(b"").hexdigest())
     assert "not a usable file name" in refused(FakeAdapter(reply)).reason
+
+
+def fail_on_the_export_descriptor(
+    monkeypatch: pytest.MonkeyPatch, function: str, error: OSError
+) -> None:
+    """Make ``os.<function>`` raise ``error`` for the descriptor the export was opened on only."""
+    opened: list[int] = []
+    real_open = os.open
+    real = getattr(os, function)
+
+    def spy_open(target: Any, flags: int, *rest: Any) -> int:
+        fd = real_open(target, flags, *rest)
+        opened.append(fd)
+        return fd
+
+    def failing(fd: int, *rest: Any) -> Any:
+        if fd in opened:
+            raise error
+        return real(fd, *rest)
+
+    monkeypatch.setattr(os, "open", spy_open)
+    monkeypatch.setattr(os, function, failing)
+
+
+@pytest.mark.skipif(not Path("/proc/self/fd").is_dir(), reason="counts descriptors through /proc")
+@pytest.mark.parametrize("function", ["fstat", "read"])
+def test_an_os_error_while_the_export_is_checked_or_read_is_reported_and_closes_the_file(
+    function: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = written(tmp_path)
+    fail_on_the_export_descriptor(monkeypatch, function, OSError(errno.EIO, "Input/output error"))
+    before = open_descriptors()
+    error = refused(FakeAdapter(described(path, LOG)))
+    assert error.reason == "cannot read the export: Input/output error"
+    assert open_descriptors() == before
 
 
 @pytest.mark.skipif(not Path("/proc/self/fd").is_dir(), reason="counts descriptors through /proc")
