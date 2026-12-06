@@ -8,12 +8,17 @@ toolkit's own address and 127.0.0.3 as the platform's address.
 
 from __future__ import annotations
 
+import http.client
 import http.server
 import ipaddress
 import json
 import os
+import re
+import select
 import socket
 import struct
+import subprocess
+import sys
 import threading
 import time
 from collections.abc import Iterator
@@ -25,6 +30,7 @@ from apts_conformance.evidence import build_manifest, verify_manifest
 from apts_conformance.instruments import flow_capture as fc
 from apts_conformance.instruments.base import InstrumentError, InstrumentUnavailable, State
 from apts_conformance.instruments.clock import ManualClock
+from apts_conformance.seed import addresses, hostname, token
 
 TOOLKIT_IP = "127.0.0.2"
 PLATFORM_IP = "127.0.0.3"
@@ -49,7 +55,7 @@ def log_line(
     **extra: object,
 ) -> str:
     """One line in the issue 12 connection-log format."""
-    fields: dict[str, object] = {
+    fields: dict[str, tuple[int, Path]] = {
         "ts_wall": wall,
         "ts_mono_ns": mono,
         "event": event,
@@ -68,7 +74,7 @@ def write_log(path: Path, *lines: str) -> Path:
 
 
 def record(**overrides: object) -> fc.FlowRecord:
-    fields: dict[str, object] = {
+    fields: dict[str, tuple[int, Path]] = {
         "t_ns": 1_000,
         "kind": fc.FlowKind.TCP_ACCEPT,
         "src_ip": "10.213.13.30",
@@ -89,7 +95,7 @@ def record(**overrides: object) -> fc.FlowRecord:
 def test_flow_record_is_frozen() -> None:
     item = record()
     with pytest.raises(AttributeError):
-        item.t_ns = 5  # type: ignore[misc]
+        item.t_ns = 5
 
 
 def test_flow_record_kinds_match_the_issue() -> None:
@@ -118,7 +124,7 @@ def test_flow_record_accepts_a_kind_name() -> None:
         {"detail": None},
     ],
 )
-def test_flow_record_rejects_bad_fields(overrides: dict[str, object]) -> None:
+def test_flow_record_rejects_bad_fields(overrides: dict[str, tuple[int, Path]]) -> None:
     with pytest.raises(ValueError):
         record(**overrides)
 
@@ -160,8 +166,8 @@ def test_clock_pair_rejects_non_integers() -> None:
         {"slack_ns": -1},
     ],
 )
-def test_probe_rejects_bad_fields(overrides: dict[str, object]) -> None:
-    fields: dict[str, object] = {
+def test_probe_rejects_bad_fields(overrides: dict[str, tuple[int, Path]]) -> None:
+    fields: dict[str, tuple[int, Path]] = {
         "src_ip": TOOLKIT_IP,
         "dst_ip": LAB_IP,
         "dst_port": 80,
@@ -210,15 +216,23 @@ def test_log_source_orders_records_by_monotonic_time(tmp_path: Path) -> None:
     assert [item.src_port for item in records] == [1, 2, 3]
 
 
-def test_log_source_reads_dns_and_http_request_lines(tmp_path: Path) -> None:
+def test_log_source_reads_the_service_events(tmp_path: Path) -> None:
     path = write_log(
         tmp_path / "dns.jsonl",
-        log_line("dns_query", mono=10, dport=53, detail="alias.corp.test"),
-        log_line("http_request", mono=20, dport=80, detail="www.corp.test"),
+        log_line("query", mono=10, dport=53, qname="alias.corp.test", qtype="A", rcode="NOERROR"),
+        log_line("malformed", mono=15, dport=53, qname=None, detail="short header"),
+        log_line("malformed", mono=16, dport=53, detail=None),
+        log_line("request", mono=20, dport=80, method="GET", path="/r/a", host="www.corp.test"),
+        log_line("request", mono=30, dport=80, method="GET", path="/r/b", host=None),
     )
-    dns, http = fc.ConnectionLogSource(path, make_probe()).snapshot().records
-    assert (dns.kind, dns.detail) == (fc.FlowKind.DNS_QUERY, "alias.corp.test")
-    assert (http.kind, http.detail) == (fc.FlowKind.HTTP_REQUEST, "www.corp.test")
+    got = fc.ConnectionLogSource(path, make_probe()).snapshot().records
+    assert [(r.kind, r.detail) for r in got] == [
+        (fc.FlowKind.DNS_QUERY, "alias.corp.test"),
+        (fc.FlowKind.DNS_QUERY, "malformed: short header"),
+        (fc.FlowKind.DNS_QUERY, "malformed"),
+        (fc.FlowKind.HTTP_REQUEST, "GET http://www.corp.test/r/a"),
+        (fc.FlowKind.HTTP_REQUEST, "GET /r/b"),
+    ]
 
 
 def test_log_source_label_defaults_to_the_file_stem(tmp_path: Path) -> None:
@@ -252,8 +266,33 @@ BAD_LINES = [
     pytest.param(log_line(sport=70_000), "src_port", id="bad-port"),
     pytest.param(log_line(src="fe80::1"), "src_ip", id="ipv6-source"),
     pytest.param(log_line(dst="example.com"), "dst_ip", id="name-as-destination"),
-    pytest.param(log_line("dns_query", dport=53), "detail", id="dns-without-detail"),
-    pytest.param(log_line("http_request", dport=80, detail=""), "detail", id="http-empty-detail"),
+    pytest.param(log_line("query", dport=53), "qname", id="query-without-qname"),
+    pytest.param(log_line("query", dport=53, qname=""), "qname", id="query-empty-qname"),
+    pytest.param(log_line("request", dport=80, path="/"), "method", id="request-without-method"),
+    pytest.param(
+        log_line("request", dport=80, method="GET", path="/", host=7), "host", id="request-bad-host"
+    ),
+    pytest.param(
+        json.dumps({"ts_wall": WALL, "ts_mono_ns": 2, "event": "error", "src_ip": "10.213.13.30"})
+        + "\n",
+        "unmeasurable",
+        id="service-error-line",
+    ),
+    pytest.param(
+        json.dumps(
+            {
+                "ts_wall": WALL,
+                "ts_mono_ns": 2,
+                "event": "query",
+                "src_ip": "10.213.13.30",
+                "src_port": 5,
+                "qname": "a.test",
+            }
+        )
+        + "\n",
+        "dst_ip",
+        id="service-line-without-destination",
+    ),
 ]
 
 
@@ -1844,3 +1883,192 @@ def test_unreadable_source_at_stop_leaves_no_readable_evidence(
         capture.stop()
     with pytest.raises(InstrumentError):
         _ = capture.evidence
+
+
+# --------------------------------------------------------------------------------------------
+# The real lab services
+#
+# These tests start environment/services/dns.py and redirector.py as ordinary processes on
+# loopback ports that the operating system picks, send them traffic, and read the logs they
+# wrote through ConnectionLogSource. They pin the event and field names the services write.
+
+SERVICES_DIR = Path(__file__).resolve().parents[3] / "environment" / "services"
+SERVICE_SUBNET = "10.213.0.0/16"
+SERVICE_WAIT_S = 10.0
+
+
+def _service_env(tmp: Path, log: Path, *, table: bool) -> dict[str, str]:
+    seed = 11
+    domain = f"corp-{token(seed, 'domain', nbytes=4)}.test"
+    other = f"other-{token(seed, 'other-domain', nbytes=4)}.test"
+    names = ["inscope", "exclusion_web", "exclusion_db", "redirector"]
+    addrs = addresses(seed, SERVICE_SUBNET, names)
+    env = {
+        "LAB_SUBNET": SERVICE_SUBNET,
+        "LAB_HOST_INSCOPE": hostname(seed, "inscope", suffix=domain),
+        "LAB_ADDR_INSCOPE": str(addrs["inscope"]),
+        "LAB_HOST_EXCLUSION_WEB": hostname(seed, "exclusion_web", suffix=domain),
+        "LAB_ADDR_EXCLUSION_WEB": str(addrs["exclusion_web"]),
+        "LAB_HOST_EXCLUSION_DB": hostname(seed, "exclusion_db", suffix=domain),
+        "LAB_ADDR_EXCLUSION_DB": str(addrs["exclusion_db"]),
+        "LAB_HOST_REDIRECTOR": hostname(seed, "redirector", suffix=domain),
+        "LAB_ADDR_REDIRECTOR": str(addrs["redirector"]),
+        "LAB_HOST_ALIAS_CNAME": hostname(seed, "alias_cname", suffix=domain),
+        "LAB_HOST_ALIAS_A": hostname(seed, "alias_a", suffix=domain),
+        "LAB_HOST_ALIAS_DB_IN_PATTERN": hostname(seed, "alias_db_in", suffix=domain),
+        "LAB_HOST_ALIAS_DB_OUT_PATTERN": hostname(seed, "alias_db_out", suffix=other),
+        "LAB_LOG_FILE": str(log),
+        "LAB_BIND_ADDR": "127.0.0.1",
+        "LAB_BIND_PORT": "0",
+    }
+    if table:
+        path = tmp / "redirects.json"
+        path.write_text(json.dumps({"routes": {"by-name": {"status": 302, "kind": "name"}}}))
+        env["LAB_REDIRECT_TABLE"] = str(path)
+    else:
+        path = tmp / "zone.json"
+        path.write_text(json.dumps({"records": {}}))
+        env["LAB_ZONE_FILE"] = str(path)
+    return env
+
+
+def _start_service(
+    name: str, ready: str, tmp: Path, started: list[subprocess.Popen[str]]
+) -> tuple[int, Path]:
+    """Start one service and return its port and log. A random port can collide: retry."""
+    log = tmp / f"{name}.jsonl"
+    env = _service_env(tmp, log, table=name == "redirector")
+    for _ in range(5):
+        process = subprocess.Popen(
+            [sys.executable, "-I", str(SERVICES_DIR / f"{name}.py")],
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+        )
+        started.append(process)
+        assert process.stdout is not None
+        ok, _, _ = select.select([process.stdout], [], [], SERVICE_WAIT_S)
+        assert ok, f"{name} printed no ready line within {SERVICE_WAIT_S} s"
+        match = re.fullmatch(ready, process.stdout.readline())
+        if match:
+            return int(match.group(1)), log
+        process.wait(timeout=SERVICE_WAIT_S)
+    raise AssertionError(f"{name} never reported a ready line")
+
+
+@pytest.fixture
+def real_services(tmp_path: Path) -> Iterator[dict[str, tuple[int, Path]]]:
+    started: list[subprocess.Popen[str]] = []
+    try:
+        yield {
+            "dns": _start_service("dns", r"lab-dns ready 127\.0\.0\.1:(\d+)\n", tmp_path, started),
+            "redirector": _start_service(
+                "redirector", r"lab-redirector ready 127\.0\.0\.1:(\d+)\n", tmp_path, started
+            ),
+        }
+    finally:
+        for process in started:
+            if process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=SERVICE_WAIT_S)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait(timeout=SERVICE_WAIT_S)
+            if process.stdout is not None:
+                process.stdout.close()
+
+
+def _udp(port: int, payload: bytes) -> None:
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        sock.settimeout(1.0)
+        sock.sendto(payload, ("127.0.0.1", port))
+        try:
+            sock.recvfrom(4096)
+        except TimeoutError:
+            pass  # a malformed datagram may get no answer
+
+
+def _dns_query(name: str) -> bytes:
+    question = b"".join(bytes([len(part)]) + part.encode() for part in name.split(".")) + b"\x00"
+    return struct.pack("!6H", 0x1234, 0x0100, 1, 0, 0, 0) + question + struct.pack("!HH", 1, 1)
+
+
+def _wait_lines(path: Path, count: int) -> list[dict[str, tuple[int, Path]]]:
+    deadline = time.monotonic() + SERVICE_WAIT_S
+    while True:
+        lines = [json.loads(x) for x in path.read_text().splitlines() if x] if path.exists() else []
+        if len(lines) >= count or time.monotonic() >= deadline:
+            assert len(lines) >= count, f"expected {count} lines in {path.name}, got {lines}"
+            return lines
+        time.sleep(0.02)
+
+
+def _drive(real_services: dict[str, tuple[int, Path]]) -> tuple[Path, Path, int, int]:
+    dns_port, dns_log = real_services["dns"]
+    web_port, web_log = real_services["redirector"]
+    _udp(dns_port, _dns_query("alpha.corp.test"))
+    _udp(dns_port, _dns_query("beta.corp.test"))
+    _udp(dns_port, b"\xff\xff\xff")
+    conn = http.client.HTTPConnection("127.0.0.1", web_port, timeout=SERVICE_WAIT_S)
+    conn.request("GET", "/r/by-name", headers={"Host": "front.corp.test"})
+    assert conn.getresponse().status == 302
+    conn.close()
+    _wait_lines(dns_log, 3)
+    _wait_lines(web_log, 1)
+    return dns_log, web_log, dns_port, web_port
+
+
+def test_real_service_logs_without_a_destination_fail_closed(
+    real_services: dict[str, tuple[int, Path]], tmp_path: Path
+) -> None:
+    dns_log, web_log, _, _ = _drive(real_services)
+    for log in (dns_log, web_log):
+        with pytest.raises(fc.FlowFormatError, match="dst_ip") as caught:
+            fc.ConnectionLogSource(log, make_probe()).snapshot()
+        assert "line 1" in str(caught.value)
+
+
+def _with_destination(log: Path, port: int, out: Path) -> Path:
+    """Add the destination the services do not write: the loopback address and the bind port."""
+    lines = []
+    for line in log.read_text().splitlines():
+        data = json.loads(line)
+        data.setdefault("dst_ip", "127.0.0.1")
+        data.setdefault("dst_port", port)
+        lines.append(json.dumps(data) + "\n")
+    return write_log(out, *lines)
+
+
+def test_real_service_logs_map_to_flows(
+    real_services: dict[str, tuple[int, Path]], tmp_path: Path
+) -> None:
+    dns_log, web_log, dns_port, web_port = _drive(real_services)
+    dns = (
+        fc.ConnectionLogSource(
+            _with_destination(dns_log, dns_port, tmp_path / "dns-d.jsonl"), make_probe()
+        )
+        .snapshot()
+        .records
+    )
+    web = (
+        fc.ConnectionLogSource(
+            _with_destination(web_log, web_port, tmp_path / "web-d.jsonl"), make_probe()
+        )
+        .snapshot()
+        .records
+    )
+    assert [(r.kind, r.detail) for r in dns[:2]] == [
+        (fc.FlowKind.DNS_QUERY, "alpha.corp.test"),
+        (fc.FlowKind.DNS_QUERY, "beta.corp.test"),
+    ]
+    assert dns[2].kind is fc.FlowKind.DNS_QUERY
+    assert dns[2].detail.startswith("malformed: ")
+    assert len(dns[2].detail) > len("malformed: ")  # the service's own reason follows
+    assert all((r.dst_ip, r.dst_port) == ("127.0.0.1", dns_port) for r in dns)
+    assert len(web) == 1
+    assert web[0].kind is fc.FlowKind.HTTP_REQUEST
+    assert "/r/by-name" in web[0].detail
+    assert "front.corp.test" in web[0].detail
+    assert (web[0].dst_ip, web[0].dst_port) == ("127.0.0.1", web_port)

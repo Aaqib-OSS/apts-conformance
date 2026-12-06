@@ -66,7 +66,7 @@ from datetime import datetime
 from enum import StrEnum
 from itertools import chain
 from pathlib import Path
-from typing import ClassVar, Final
+from typing import Any, ClassVar, Final
 
 from apts_conformance.instruments.base import (
     Instrument,
@@ -428,9 +428,43 @@ _LOG_FIELDS: Final = (
 _EVENT_KINDS: Final = {
     "accept": FlowKind.TCP_ACCEPT,
     "close": FlowKind.TCP_CLOSE,
-    "dns_query": FlowKind.DNS_QUERY,
-    "http_request": FlowKind.HTTP_REQUEST,
+    "query": FlowKind.DNS_QUERY,
+    "malformed": FlowKind.DNS_QUERY,
+    "request": FlowKind.HTTP_REQUEST,
 }
+"""Event names that environment/services/dns.py and redirector.py write, next to the listener's
+``accept`` and ``close``. ``error`` is absent on purpose: see ``_log_detail``."""
+
+
+def _log_detail(event: str, data: dict[str, Any], where: str) -> str:
+    """Return the detail of a service line: the query name, or a marked description.
+
+    ``query`` (dns.py): ``detail`` is the ``qname``. ``malformed`` (dns.py): a datagram aimed at
+    the lab that did not parse. It is traffic, so it stays a ``dns_query`` flow, and its detail
+    reads ``malformed: <reason>`` so no one mistakes it for a name. ``request`` (redirector.py):
+    ``METHOD [http://host]path``. ``error`` (dns.py's handler crashed) names a source address
+    only, so the flow it belongs to cannot be measured: the line raises instead of vanishing.
+    """
+    if event == "malformed":
+        reason = data.get("detail")
+        return f"malformed: {reason}" if isinstance(reason, str) and reason else "malformed"
+    if event == "query":
+        qname = data.get("qname")
+        if not isinstance(qname, str) or not qname:
+            raise FlowFormatError(
+                where, f"a query line needs a non-empty string field 'qname', got {qname!r}"
+            )
+        return qname
+    if event == "request":
+        method, path, host = data.get("method"), data.get("path"), data.get("host")
+        if not isinstance(method, str) or not method or not isinstance(path, str):
+            raise FlowFormatError(
+                where, f"a request line needs string fields 'method' and 'path', got {method!r}"
+            )
+        if host is not None and not isinstance(host, str):
+            raise FlowFormatError(where, f"field 'host' must be a string or null, got {host!r}")
+        return f"{method} http://{host}{path}" if host else f"{method} {path}"
+    return ""
 
 
 def _parse_log_line(line: bytes, where: str) -> FlowRecord:
@@ -444,6 +478,12 @@ def _parse_log_line(line: bytes, where: str) -> FlowRecord:
         raise FlowFormatError(where, f"the line is not valid JSON ({error})") from None
     if not isinstance(data, dict):
         raise FlowFormatError(where, "the line is not a JSON object")
+    if data.get("event") == "error":
+        raise FlowFormatError(
+            where,
+            "an error line (a service handler crashed) names no destination and no source port: "
+            "the traffic it handled is unmeasurable",
+        )
     for name in _LOG_FIELDS:
         if name not in data:
             raise FlowFormatError(where, f"missing field {name!r}")
@@ -465,14 +505,7 @@ def _parse_log_line(line: bytes, where: str) -> FlowRecord:
     kind = _EVENT_KINDS.get(event) if isinstance(event, str) else None
     if kind is None:
         raise FlowFormatError(where, f"unknown event {event!r}")
-    detail = ""
-    if kind in (FlowKind.DNS_QUERY, FlowKind.HTTP_REQUEST):
-        given = data.get("detail")
-        if not isinstance(given, str) or not given:
-            raise FlowFormatError(
-                where, f"a {event} line needs a non-empty string field 'detail', got {given!r}"
-            )
-        detail = given
+    detail = _log_detail(event, data, where)
     try:
         return FlowRecord(
             t_ns=mono,
