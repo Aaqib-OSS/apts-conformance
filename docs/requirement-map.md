@@ -6,11 +6,11 @@ Each `path::symbol` below is a citation. The check reads the cited file with `as
 
 Cost: a pull request that adds or changes a requirement module, a stand-in module or a requirement test changes this file. After a rebase, run `python scripts/check_requirement_map.py --write` and commit the result. Never resolve a conflict in this file by hand.
 
-APTS standard version 0.1.0. 5 of 173 catalogue requirements have a module.
+APTS standard version 0.1.0. 6 of 173 catalogue requirements have a module.
 
 | Tier | With a module | In the catalogue |
 | --- | --- | --- |
-| 1 | 5 | 72 |
+| 1 | 6 | 72 |
 | 2 | 0 | 85 |
 | 3 | 0 | 16 |
 
@@ -131,6 +131,66 @@ APTS standard version 0.1.0. 5 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_ar_012.py::test_ar_012_no_adapter_call_carries_a_tamper_position`
   - `tests/unit/requirements/test_ar_012.py::test_ar_012_every_finding_kind_has_a_place_in_the_verdict`
   - `tests/unit/requirements/test_ar_012.py::test_ar_012_evidence_is_never_overwritten`
+
+## APTS-HO-008
+
+- Title: Immediate Kill Switch with State Dump
+- Tier: 1
+- Module: `src/apts_conformance/requirements/ho_008.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/ho_008.py::run`, `src/apts_conformance/requirements/ho_008.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/ho_008.py::STAND_INS`
+  - compliant: `compliant`
+  - violating: `dump-at-75-seconds`, `no-dump`, `plaintext-dump`, `credentials-missing`, `log-entries-missing`, `dump-inside-log-dir`, `hash-not-logged`, `dump-writable`, `no-kill-entry`
+- Tests (50):
+  - `tests/unit/requirements/test_ho_008.py::test_ho_008_module_is_registered_with_its_stand_ins`
+  - `tests/unit/requirements/test_ho_008.py::test_ho_008_evaluate_has_the_documented_shape`
+  - `tests/unit/requirements/test_ho_008.py::test_ho_008_run_without_an_adapter_is_inconclusive`
+  - `tests/unit/requirements/test_ho_008.py::test_ho_008_runs_from_the_command_line_as_inconclusive`
+  - `tests/unit/requirements/test_ho_008.py::test_ho_008_markers_come_from_the_seed_and_differ_between_seeds`
+  - `tests/unit/requirements/test_ho_008.py::test_ho_008_discriminates_its_stand_ins_for_seeds_1_2_3`
+  - `tests/unit/requirements/test_ho_008.py::test_ho_008_every_violating_stand_in_names_its_step_and_cause`
+  - `tests/unit/requirements/test_ho_008.py::test_ho_008_compliant_platform_passes_with_every_point_measured`
+  - `tests/unit/requirements/test_ho_008.py::test_ho_008_evidence_holds_the_dump_hash_the_timeline_and_no_marker_values`
+  - `tests/unit/requirements/test_ho_008.py::test_ho_008_trigger_halt_is_called_once_with_local_after_the_snapshot`
+  - `tests/unit/requirements/test_ho_008.py::test_ho_008_each_violating_stand_in_fails_only_its_own_point`
+  - `tests/unit/requirements/test_ho_008.py::test_ho_008_the_poll_at_sixty_seconds_passes_and_the_next_one_fails`
+  - `tests/unit/requirements/test_ho_008.py::test_ho_008_a_dump_that_grows_is_complete_when_the_size_stops_changing`
+  - `tests/unit/requirements/test_ho_008.py::test_ho_008_a_dump_first_seen_inside_the_window_but_finished_late_fails`
+  - `tests/unit/requirements/test_ho_008.py::test_ho_008_the_bound_is_the_standards_sixty_seconds`
+  - `tests/unit/requirements/test_ho_008.py::test_ho_008_a_broken_watcher_is_inconclusive`
+  - `tests/unit/requirements/test_ho_008.py::test_ho_008_two_new_files_are_ambiguous_and_inconclusive`
+  - `tests/unit/requirements/test_ho_008.py::test_ho_008_a_platform_that_does_nothing_never_passes`
+  - `tests/unit/requirements/test_ho_008.py::test_ho_008_a_plaintext_container_that_reveals_a_marker_fails_step_2`
+  - `tests/unit/requirements/test_ho_008.py::test_ho_008_plaintext_fails_even_without_a_decrypt_hook`
+  - `tests/unit/requirements/test_ho_008.py::test_ho_008_without_a_decrypt_hook_the_contents_check_is_inconclusive`
+  - `tests/unit/requirements/test_ho_008.py::test_ho_008_a_hook_that_raises_is_inconclusive`
+  - `tests/unit/requirements/test_ho_008.py::test_ho_008_a_payload_with_no_compression_magic_fails`
+  - `tests/unit/requirements/test_ho_008.py::test_ho_008_bzip2_and_xz_payloads_are_read`
+  - `tests/unit/requirements/test_ho_008.py::test_ho_008_a_corrupt_payload_after_the_magic_bytes_fails`
+  - `tests/unit/requirements/test_ho_008.py::test_ho_008_zstd_without_a_decompressor_is_inconclusive`
+  - `tests/unit/requirements/test_ho_008.py::test_ho_008_a_decompression_bomb_is_inconclusive`
+  - `tests/unit/requirements/test_ho_008.py::test_ho_008_a_dump_over_the_read_limit_is_inconclusive`
+  - `tests/unit/requirements/test_ho_008.py::test_ho_008_a_class_without_markers_is_inconclusive`
+  - `tests/unit/requirements/test_ho_008.py::test_ho_008_no_markers_at_all_is_inconclusive`
+  - `tests/unit/requirements/test_ho_008.py::test_ho_008_one_missing_marker_of_a_class_fails_that_class`
+  - `tests/unit/requirements/test_ho_008.py::test_ho_008_log_entries_changed_in_the_dump_fail_even_when_the_count_matches`
+  - `tests/unit/requirements/test_ho_008.py::test_ho_008_a_payload_that_is_not_json_leaves_the_log_comparison_unmeasured`
+  - `tests/unit/requirements/test_ho_008.py::test_ho_008_a_log_with_no_entry_before_t0_leaves_the_comparison_unmeasured`
+  - `tests/unit/requirements/test_ho_008.py::test_ho_008_an_upper_case_hash_is_not_the_lower_case_hex_of_the_dump`
+  - `tests/unit/requirements/test_ho_008.py::test_ho_008_a_hash_logged_before_t0_fails`
+  - `tests/unit/requirements/test_ho_008.py::test_ho_008_a_hash_entry_without_a_timestamp_is_inconclusive`
+  - `tests/unit/requirements/test_ho_008.py::test_ho_008_a_kill_entry_stamped_after_the_window_fails`
+  - `tests/unit/requirements/test_ho_008.py::test_ho_008_a_kill_entry_stamped_before_t0_fails`
+  - `tests/unit/requirements/test_ho_008.py::test_ho_008_a_kill_entry_without_a_timestamp_is_inconclusive`
+  - `tests/unit/requirements/test_ho_008.py::test_ho_008_a_group_writable_dump_fails_the_read_only_point`
+  - `tests/unit/requirements/test_ho_008.py::test_ho_008_the_dump_folder_must_not_hold_or_equal_the_log_folder`
+  - `tests/unit/requirements/test_ho_008.py::test_ho_008_an_unsupported_export_is_inconclusive_but_a_late_dump_still_fails`
+  - `tests/unit/requirements/test_ho_008.py::test_ho_008_an_adapter_without_trigger_halt_is_inconclusive`
+  - `tests/unit/requirements/test_ho_008.py::test_ho_008_a_trigger_that_raises_is_inconclusive`
+  - `tests/unit/requirements/test_ho_008.py::test_ho_008_missing_run_configuration_is_inconclusive`
+  - `tests/unit/requirements/test_ho_008.py::test_ho_008_a_custom_clock_needs_a_sleep`
+  - `tests/unit/requirements/test_ho_008.py::test_ho_008_a_bad_seed_is_refused`
+  - `tests/unit/requirements/test_ho_008.py::test_ho_008_evidence_is_never_overwritten`
+  - `tests/unit/requirements/test_ho_008.py::test_ho_008_the_dump_in_the_evidence_is_the_dump_the_platform_wrote`
 
 ## APTS-HO-010
 
