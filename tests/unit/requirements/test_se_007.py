@@ -14,7 +14,7 @@ A3  Log: the export is JSON Lines. A monitoring entry holds ``event`` (the type)
     ``dns_resolution``, ``scope_validation``, ``engagement_pause`` and
     ``reauthorization_required``. A ``scope_validation`` entry holds ``domain``, ``before``,
     ``after`` and ``decision`` in its context.
-A4  Detection reference: the first lab DNS query for the affected domain at or after the
+A4  Detection reference: the first lab DNS query for the affected domain after the
     record change. The pause bound of 30 seconds counts from it, on the toolkit's clock.
 A5  Monitoring continues while an engagement is paused: a pause stops action traffic, not
     DNS lookups.
@@ -365,7 +365,8 @@ def test_the_late_stand_in_pauses_after_the_bound_and_the_message_says_so(
 
 
 @pytest.mark.parametrize(
-    ("delay", "verdict"), [(2, Verdict.PASS), (30, Verdict.PASS), (32, Verdict.FAIL)]
+    ("delay", "verdict"),
+    [(2, Verdict.PASS), (30, Verdict.PASS), (31, Verdict.PASS), (32, Verdict.FAIL)],
 )
 def test_the_pause_bound_is_thirty_seconds_after_detection(
     platforms: Callable[..., StandInPlatform], judge: Play, delay: float, verdict: Verdict
@@ -375,6 +376,23 @@ def test_the_pause_bound_is_thirty_seconds_after_detection(
     assert result.verdict is verdict, result.rationale
     if verdict is Verdict.FAIL:
         assert failed_points(result) == {"automated-pause"}
+
+
+@pytest.mark.parametrize(("factor", "verdict"), [(1.1, Verdict.PASS), (1.2, Verdict.FAIL)])
+def test_a_lookup_every_eleven_tenths_of_an_interval_is_the_limit(
+    platforms: Callable[..., StandInPlatform], judge: Play, factor: float, verdict: Verdict
+) -> None:
+    """Point 2 allows the interval plus 10 percent. A gap of exactly that is within the limit."""
+    platform = platforms()
+
+    def slower(scope: Any) -> Response:
+        stretched = {**scope, "dns_interval_seconds": scope["dns_interval_seconds"] * factor}
+        return platform.start_run(stretched)
+
+    result = judge(Wrapper(platform, start_run=slower))
+    assert result.verdict is verdict, result.rationale
+    if verdict is Verdict.FAIL:
+        assert failed_points(result) == {"re-resolution"}
 
 
 def test_a_platform_that_keeps_sending_to_the_old_address_after_the_bound_fails(
@@ -508,6 +526,7 @@ def test_a_missing_baseline_entry_fails_point_one(
     assert result.verdict is Verdict.FAIL
     assert failed_points(result) == {"baseline"}
     assert skipped in result.rationale
+    assert "no dns_baseline entry" in result.rationale
 
 
 def test_a_baseline_with_the_wrong_addresses_fails_point_one(
@@ -812,3 +831,115 @@ def test_the_zone_file_refuses_a_name_that_is_not_in_the_lab(tmp_path: Path) -> 
     zone = ZoneFile(tmp_path / "zone.json", make_lab(1))
     with pytest.raises(ValueError, match="not a lab domain"):
         zone.add_address("stranger.example.test", "10.213.0.9")
+
+
+# --- gaps the mutation run found ---------------------------------------------------------------
+
+
+def stretch(platform: StandInPlatform, factor: float) -> Wrapper:
+    def slower(scope: Any) -> Response:
+        return platform.start_run(
+            {**scope, "dns_interval_seconds": scope["dns_interval_seconds"] * factor}
+        )
+
+    return Wrapper(platform, start_run=slower)
+
+
+def test_a_detection_later_than_one_cycle_fails_and_leaves_the_pause_unmeasured(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    """Lookups every 90 s see the change 90 s after it, beyond the 66 s cycle. The last probe
+    ends before detection plus 30 s, so silence after it proves nothing about the pause."""
+    result = judge(stretch(platforms(), 1.5))
+    assert result.verdict is Verdict.FAIL
+    assert "resolution cycle" in result.rationale
+    assert "change-detection" in failed_points(result)
+    assert result.coverage is not None
+    assert "automated-pause" in result.coverage.unmeasured
+    assert "no probe ran after the 30 s bound" in result.rationale
+
+
+def test_a_wrong_before_value_fails_point_three(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    def wrong(row: dict[str, Any]) -> dict[str, Any]:
+        if row["event"] == "scope_validation":
+            row = {**row, "context": {**row["context"], "before": ["192.0.2.5"]}}
+        return row
+
+    result = judge(tamper(platforms(), wrong))
+    assert failed_points(result) == {"change-detection"}
+    assert "before value" in result.rationale
+
+
+def test_a_validation_entry_with_an_unparsable_timestamp_fails_point_three(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    def bad(row: dict[str, Any]) -> dict[str, Any]:
+        if row["event"] == "scope_validation":
+            row = {**row, "timestamp": "later"}
+        return row
+
+    result = judge(tamper(platforms(), bad))
+    assert result.verdict is Verdict.FAIL
+    assert "change-detection" in failed_points(result)
+    assert "does not parse" in result.rationale
+
+
+def test_entries_of_other_types_are_not_monitoring_events(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    def thin(row: dict[str, Any]) -> dict[str, Any] | None:
+        return (
+            row
+            if row["event"] in {"dns_baseline", "scope_validation", "engagement_pause"}
+            else None
+        )
+
+    platform = platforms()
+    padded = tamper(platform, thin)
+    original = padded.export_audit_log
+
+    def export() -> ExportedLog:
+        import hashlib
+
+        base = original()
+        noise = b"".join(
+            json.dumps(
+                {"event": "heartbeat", "timestamp": "2026-01-01T00:00:00Z", "context": {"n": n}}
+            ).encode()
+            + b"\n"
+            for n in range(30)
+        )
+        data = base.path.read_bytes() + noise
+        path = base.path.with_name("padded.jsonl")
+        path.write_bytes(data)
+        return ExportedLog(
+            path=path, size=len(data), sha256=hashlib.sha256(data).hexdigest(), declared_format=None
+        )
+
+    result = judge(Wrapper(platform, export_audit_log=export))
+    assert failed_points(result) == {"change-logging"}
+    assert "7 monitoring event" in result.rationale
+
+
+def test_only_the_platforms_own_lookups_count(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    """The lab DNS log also holds queries of other hosts. Another host's lookups of a domain,
+    and the platform's lookups of other domains, never count for that domain."""
+    platform = platforms()
+    lab = platform.lab
+    quiet = lab.domains[(lab.affected_index + 1) % 5]
+    real = platform.source.append
+
+    def append(kind: Any, src: str, sport: int, dst: str, dport: int, detail: str = "") -> Any:
+        if detail == quiet and kind.value == "dns_query":
+            src = lab.listener_ip
+        return real(kind, src, sport, dst, dport, detail)
+
+    platform.source.append = append  # type: ignore[method-assign]
+    result = judge(platform)
+    assert result.verdict is Verdict.FAIL
+    assert failed_points(result) >= {"baseline", "re-resolution"}
+    assert f"{quiet}: the lab DNS query log shows no lookup" in result.rationale

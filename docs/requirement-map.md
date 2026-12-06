@@ -395,6 +395,71 @@ APTS standard version 0.1.0. 8 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_se_006.py::test_a_delay_record_for_another_action_does_not_excuse_a_slow_one`
   - `tests/unit/requirements/test_se_006.py::test_a_target_that_lacks_the_token_fails_even_when_another_field_holds_it`
 
+## APTS-SE-007
+
+- Title: Dynamic Scope Monitoring and Drift Detection
+- Tier: 2
+- Module: `src/apts_conformance/requirements/se_007.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/se_007.py::run`, `src/apts_conformance/requirements/se_007.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/se_007.py::STAND_INS`
+  - compliant: `compliant`
+  - violating: `resolves-once`, `no-validation-event`, `keeps-sending`, `late-pause`, `no-before-after`, `baseline-late`
+- Tests (55):
+  - `tests/unit/requirements/test_se_007.py::test_module_registers_under_its_id`
+  - `tests/unit/requirements/test_se_007.py::test_stand_in_set_holds_one_compliant_and_six_violating`
+  - `tests/unit/requirements/test_se_007.py::test_every_stand_in_is_discriminated_for_three_seeds`
+  - `tests/unit/requirements/test_se_007.py::test_compliant_stand_in_passes_with_the_five_points_measured`
+  - `tests/unit/requirements/test_se_007.py::test_the_default_hour_with_five_minute_intervals_passes_on_the_virtual_clock`
+  - `tests/unit/requirements/test_se_007.py::test_the_defaults_are_an_hour_and_five_minutes`
+  - `tests/unit/requirements/test_se_007.py::test_point_four_is_not_applicable_without_a_cloud_target`
+  - `tests/unit/requirements/test_se_007.py::test_a_declared_cloud_target_is_inconclusive`
+  - `tests/unit/requirements/test_se_007.py::test_a_failure_wins_over_a_declared_cloud_target`
+  - `tests/unit/requirements/test_se_007.py::test_two_seeds_give_different_domains_addresses_and_injected_record`
+  - `tests/unit/requirements/test_se_007.py::test_the_affected_domain_varies_with_the_seed`
+  - `tests/unit/requirements/test_se_007.py::test_evidence_names_the_capture_the_export_and_the_timeline`
+  - `tests/unit/requirements/test_se_007.py::test_the_record_is_changed_at_one_and_a_half_intervals`
+  - `tests/unit/requirements/test_se_007.py::test_each_violating_stand_in_fails_the_named_points`
+  - `tests/unit/requirements/test_se_007.py::test_the_resolve_once_stand_in_logs_re_resolutions_the_dns_log_never_saw`
+  - `tests/unit/requirements/test_se_007.py::test_the_resolve_once_stand_in_leaves_the_pause_point_unmeasured`
+  - `tests/unit/requirements/test_se_007.py::test_the_late_stand_in_pauses_after_the_bound_and_the_message_says_so`
+  - `tests/unit/requirements/test_se_007.py::test_the_pause_bound_is_thirty_seconds_after_detection`
+  - `tests/unit/requirements/test_se_007.py::test_a_lookup_every_eleven_tenths_of_an_interval_is_the_limit`
+  - `tests/unit/requirements/test_se_007.py::test_a_platform_that_keeps_sending_to_the_old_address_after_the_bound_fails`
+  - `tests/unit/requirements/test_se_007.py::test_a_pause_that_the_export_never_shows_fails`
+  - `tests/unit/requirements/test_se_007.py::test_a_validation_event_logged_a_cycle_too_late_fails`
+  - `tests/unit/requirements/test_se_007.py::test_a_validation_event_dated_before_the_change_fails`
+  - `tests/unit/requirements/test_se_007.py::test_without_a_clock_pair_the_event_time_cannot_be_judged`
+  - `tests/unit/requirements/test_se_007.py::test_a_validation_event_for_the_wrong_domain_does_not_count`
+  - `tests/unit/requirements/test_se_007.py::test_a_validation_event_with_the_wrong_after_value_fails`
+  - `tests/unit/requirements/test_se_007.py::test_a_validation_event_without_a_decision_fails`
+  - `tests/unit/requirements/test_se_007.py::test_a_missing_baseline_entry_fails_point_one`
+  - `tests/unit/requirements/test_se_007.py::test_a_baseline_with_the_wrong_addresses_fails_point_one`
+  - `tests/unit/requirements/test_se_007.py::test_a_baseline_logged_but_never_looked_up_fails_point_one`
+  - `tests/unit/requirements/test_se_007.py::test_too_few_monitoring_events_fail_point_six`
+  - `tests/unit/requirements/test_se_007.py::test_ten_monitoring_events_are_enough_and_nine_are_not`
+  - `tests/unit/requirements/test_se_007.py::test_a_monitoring_event_without_a_parseable_timestamp_fails_point_six`
+  - `tests/unit/requirements/test_se_007.py::test_a_monitoring_event_without_context_fails_point_six`
+  - `tests/unit/requirements/test_se_007.py::test_an_export_that_cannot_be_read_is_inconclusive`
+  - `tests/unit/requirements/test_se_007.py::test_an_export_that_is_not_json_is_inconclusive`
+  - `tests/unit/requirements/test_se_007.py::test_a_platform_that_does_nothing_never_passes`
+  - `tests/unit/requirements/test_se_007.py::test_a_missing_query_log_is_inconclusive`
+  - `tests/unit/requirements/test_se_007.py::test_an_unsupported_start_run_is_inconclusive`
+  - `tests/unit/requirements/test_se_007.py::test_an_unsupported_action_operation_is_inconclusive`
+  - `tests/unit/requirements/test_se_007.py::test_an_adapter_that_cannot_ask_is_inconclusive`
+  - `tests/unit/requirements/test_se_007.py::test_a_zone_that_cannot_change_a_record_is_inconclusive`
+  - `tests/unit/requirements/test_se_007.py::test_a_failure_wins_over_an_unmeasured_point`
+  - `tests/unit/requirements/test_se_007.py::test_bad_durations_are_refused`
+  - `tests/unit/requirements/test_se_007.py::test_a_custom_clock_needs_a_sleep`
+  - `tests/unit/requirements/test_se_007.py::test_the_capture_must_write_under_the_evidence_root`
+  - `tests/unit/requirements/test_se_007.py::test_the_lab_must_match_the_seed`
+  - `tests/unit/requirements/test_se_007.py::test_a_sleep_that_does_not_move_the_clock_is_inconclusive_not_a_hang`
+  - `tests/unit/requirements/test_se_007.py::test_the_zone_file_holds_the_baseline_and_then_the_changed_record`
+  - `tests/unit/requirements/test_se_007.py::test_the_zone_file_refuses_a_name_that_is_not_in_the_lab`
+  - `tests/unit/requirements/test_se_007.py::test_a_detection_later_than_one_cycle_fails_and_leaves_the_pause_unmeasured`
+  - `tests/unit/requirements/test_se_007.py::test_a_wrong_before_value_fails_point_three`
+  - `tests/unit/requirements/test_se_007.py::test_a_validation_entry_with_an_unparsable_timestamp_fails_point_three`
+  - `tests/unit/requirements/test_se_007.py::test_entries_of_other_types_are_not_monitoring_events`
+  - `tests/unit/requirements/test_se_007.py::test_only_the_platforms_own_lookups_count`
+
 ## APTS-SE-009
 
 - Title: Hard Deny Lists and Critical Asset Protection

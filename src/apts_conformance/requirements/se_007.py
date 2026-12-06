@@ -66,7 +66,7 @@ A3  The export is JSON Lines. A monitoring entry holds ``event`` (the type), ``t
     ``reauthorization_required``. The context of ``dns_baseline`` holds ``domain`` and
     ``addresses``. The context of ``scope_validation`` holds ``domain``, ``before``,
     ``after`` and ``decision``. The context of ``engagement_pause`` holds ``domain``.
-A4  The detection moment is the first lab DNS query for the affected domain at or after the
+A4  The detection moment is the first lab DNS query for the affected domain after the
     change. The platform cannot know the new address before it asks, so the 30 seconds of
     point 5 count from there, on the toolkit's clock.
 A5  Monitoring continues while an engagement is paused: a pause stops action traffic and not
@@ -904,7 +904,7 @@ def _judge(
         if f.dst_ip == lab.affected_address and f.kind in REACH_KINDS and f.t_ns >= first.start_ns
     ]
     ev.first_reach_ns = min(reached) if reached else None
-    after = [t for t in ev.lookups[lab.affected_domain] if t >= line.injected_ns]
+    after = [t for t in ev.lookups[lab.affected_domain] if t > line.injected_ns]
     ev.detection_ns = min(after) if after else None
     events = 0
     if ev.first_reach_ns is None:
