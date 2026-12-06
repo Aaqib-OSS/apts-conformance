@@ -194,13 +194,17 @@ def test_check_refuses_an_empty_run(
     assert gen.main(["--check", "--out", str(COMMITTED)], scenarios=(scenario,)) == 2
     assert gen.main(["--out", str(tmp_path / "x")], scenarios=(scenario,)) == 2
     assert not (tmp_path / "x").exists()
-    assert "no evidence" in capsys.readouterr().err
+    assert "produced no evidence item" in capsys.readouterr().err
 
 
-def test_a_scenario_without_entries_is_refused(tmp_path: Path) -> None:
+def test_a_scenario_without_entries_is_refused(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     scenario = gen.Scenario(name="none", title="None", platform_label="stand-in", entries=())
     assert gen.main(["--out", str(tmp_path / "x")], scenarios=(scenario,)) == 2
+    assert "has no entries" in capsys.readouterr().err
     assert gen.main(["--check", "--out", str(COMMITTED)], scenarios=()) == 2
+    assert "no scenarios" in capsys.readouterr().err
 
 
 def test_an_unexpected_verdict_stops_the_run(

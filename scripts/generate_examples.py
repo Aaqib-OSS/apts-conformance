@@ -308,11 +308,8 @@ class _FixedDatetime(datetime):
 
 @contextmanager
 def _fixed_clock() -> Iterator[None]:
-    """Replace the wall clock of the evidence writers (the only two readers of it)."""
-    with (
-        mock.patch("apts_conformance.requirements._helpers.datetime", _FixedDatetime),
-        mock.patch("apts_conformance.instruments.base.datetime", _FixedDatetime),
-    ):
+    """Replace the wall clock that the evidence writer reads for ``captured_at``."""
+    with mock.patch("apts_conformance.requirements._helpers.datetime", _FixedDatetime):
         yield
 
 
