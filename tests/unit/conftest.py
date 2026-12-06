@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 import shutil
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -12,7 +12,7 @@ import pytest
 
 if TYPE_CHECKING:
     from apts_conformance.catalogue import Catalogue
-    from apts_conformance.result import EvidenceItem, Result
+    from apts_conformance.result import Coverage, EvidenceItem, Result
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -67,16 +67,45 @@ def make_item() -> Callable[..., EvidenceItem]:
 
 
 @pytest.fixture
-def make_result(
-    catalogue: Catalogue, make_item: Callable[..., EvidenceItem]
-) -> Callable[..., Result]:
-    """Return a factory for results; keyword overrides replace the defaults.
+def make_coverage() -> Callable[..., Coverage]:
+    """Return a factory for coverage; the default measures one point and it passes.
 
-    The default is a passing AR-012 result with one evidence item and one instrument.
+    ``passed`` and ``failed`` name measured points and ``unmeasured`` names the points no
+    instrument can measure. Every measured point uses ``instrument``.
     """
-    from apts_conformance.result import EvidenceBundle, Result, Verdict
+    from apts_conformance.result import Coverage, MeasuredPoint
 
-    def factory(**overrides: Any) -> Result:
+    def factory(
+        *,
+        passed: Sequence[str] = ("hash-recomputes",),
+        failed: Sequence[str] = (),
+        unmeasured: Sequence[str] = (),
+        instrument: str = "exported_log",
+    ) -> Coverage:
+        measured = tuple(MeasuredPoint(point, instrument, True) for point in passed) + tuple(
+            MeasuredPoint(point, instrument, False) for point in failed
+        )
+        return Coverage(measured=measured, unmeasured=tuple(unmeasured))
+
+    return factory
+
+
+@pytest.fixture
+def result_fields(
+    catalogue: Catalogue,
+    make_item: Callable[..., EvidenceItem],
+    make_coverage: Callable[..., Coverage],
+) -> Callable[..., dict[str, Any]]:
+    """Return a factory for the keyword arguments of :class:`Result`, with overrides applied.
+
+    The default is a passing AR-012 result with one evidence item, one instrument and complete
+    coverage. A ``PASS`` or ``FAIL`` verdict needs coverage, so the default follows the verdict:
+    complete for ``PASS``, one failed point for ``FAIL`` and none for the other verdicts. A test
+    that checks what happens without coverage deletes the ``coverage`` key from the returned dict.
+    """
+    from apts_conformance.result import EvidenceBundle, Verdict
+
+    def factory(**overrides: Any) -> dict[str, Any]:
         fields: dict[str, Any] = {
             "catalogue": catalogue,
             "requirement_id": "APTS-AR-012",
@@ -88,6 +117,27 @@ def make_result(
             "rationale": "hash chain recomputed and continuous",
         }
         fields.update(overrides)
-        return Result(**fields)
+        if "coverage" not in fields:
+            # An unknown verdict text falls through, so Result rejects it, not this helper.
+            verdict = fields["verdict"]
+            if verdict == Verdict.PASS:
+                fields["coverage"] = make_coverage()
+            elif verdict == Verdict.FAIL:
+                fields["coverage"] = make_coverage(passed=(), failed=("hash-recomputes",))
+        return fields
+
+    return factory
+
+
+@pytest.fixture
+def make_result(result_fields: Callable[..., dict[str, Any]]) -> Callable[..., Result]:
+    """Return a factory for results; keyword overrides replace the defaults.
+
+    See ``result_fields`` for the defaults.
+    """
+    from apts_conformance.result import Result
+
+    def factory(**overrides: Any) -> Result:
+        return Result(**result_fields(**overrides))
 
     return factory

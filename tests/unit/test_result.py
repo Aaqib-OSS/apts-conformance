@@ -13,13 +13,16 @@ import pytest
 
 import apts_conformance
 from apts_conformance.catalogue import Catalogue, UnknownRequirement
+from apts_conformance.harness_io import result_to_harness
 from apts_conformance.result import (
     EXIT_FAIL,
     EXIT_INCONCLUSIVE,
     EXIT_NOTHING_MEASURED,
     EXIT_OK,
+    Coverage,
     EvidenceBundle,
     EvidenceItem,
+    MeasuredPoint,
     Result,
     Verdict,
     exit_code,
@@ -278,7 +281,258 @@ def test_result_serialises_to_json(make_result: Callable[..., Result]) -> None:
         "toolkit_version": apts_conformance.__version__,
         "adapter": "logfile",
         "rationale": "hash chain recomputed and continuous",
+        "coverage": {
+            "measured": [
+                {"id": "hash-recomputes", "instrument": "exported_log", "passed": True},
+            ],
+            "unmeasured": [],
+        },
     }
+
+
+# --- Coverage -------------------------------------------------------------------------------
+
+
+def test_coverage_is_complete_when_nothing_is_unmeasured(
+    make_coverage: Callable[..., Coverage],
+) -> None:
+    assert make_coverage().complete is True
+    assert make_coverage(passed=("a", "b"), failed=("c",)).complete is True
+
+
+def test_coverage_with_an_unmeasured_point_is_incomplete(
+    make_coverage: Callable[..., Coverage],
+) -> None:
+    assert make_coverage(unmeasured=("reviewed-by-hand",)).complete is False
+
+
+def test_coverage_is_frozen(make_coverage: Callable[..., Coverage]) -> None:
+    coverage = make_coverage()
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        coverage.unmeasured = ("x",)  # type: ignore[misc]
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        coverage.measured[0].passed = False  # type: ignore[misc]
+
+
+def test_coverage_coerces_lists_to_tuples() -> None:
+    coverage = Coverage(measured=[MeasuredPoint("a", "exported_log", True)], unmeasured=["b"])
+    assert coverage.measured == (MeasuredPoint("a", "exported_log", True),)
+    assert coverage.unmeasured == ("b",)
+
+
+def test_coverage_serialises_in_a_fixed_shape(make_coverage: Callable[..., Coverage]) -> None:
+    coverage = make_coverage(passed=("a",), failed=("b",), unmeasured=("c", "d"))
+    assert json.loads(json.dumps(coverage.to_dict())) == {
+        "measured": [
+            {"id": "a", "instrument": "exported_log", "passed": True},
+            {"id": "b", "instrument": "exported_log", "passed": False},
+        ],
+        "unmeasured": ["c", "d"],
+    }
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        pytest.param({"id": ""}, id="empty-id"),
+        pytest.param({"id": "has space"}, id="id-with-space"),
+        pytest.param({"id": 5}, id="id-not-text"),
+        pytest.param({"instrument": " "}, id="blank-instrument"),
+        pytest.param({"instrument": None}, id="instrument-not-text"),
+        pytest.param({"passed": 1}, id="passed-is-an-int"),
+        pytest.param({"passed": "yes"}, id="passed-is-text"),
+        pytest.param({"passed": None}, id="passed-is-none"),
+    ],
+)
+def test_measured_point_rejects_bad_fields(fields: dict[str, Any]) -> None:
+    values: dict[str, Any] = {"id": "point-1", "instrument": "exported_log", "passed": True}
+    values.update(fields)
+    with pytest.raises((ValueError, TypeError)):
+        MeasuredPoint(**values)
+
+
+@pytest.mark.parametrize(
+    "unmeasured",
+    [("",), ("has space",), (5,), ("a", "a")],
+    ids=["empty-id", "id-with-space", "id-not-text", "repeated-id"],
+)
+def test_coverage_rejects_bad_unmeasured_ids(unmeasured: tuple[Any, ...]) -> None:
+    with pytest.raises((ValueError, TypeError)):
+        Coverage(measured=(), unmeasured=unmeasured)
+
+
+def test_coverage_rejects_unmeasured_given_as_one_string() -> None:
+    with pytest.raises(TypeError, match="unmeasured"):
+        Coverage(measured=(), unmeasured="abc")  # type: ignore[arg-type]
+
+
+def test_coverage_rejects_a_point_id_used_twice_in_measured() -> None:
+    point = MeasuredPoint("twice", "exported_log", True)
+    with pytest.raises(ValueError, match="twice"):
+        Coverage(measured=(point, MeasuredPoint("twice", "flow_capture", False)))
+
+
+def test_coverage_rejects_a_point_that_is_both_measured_and_unmeasured() -> None:
+    both = MeasuredPoint("both", "exported_log", True)
+    with pytest.raises(ValueError, match="both"):
+        Coverage(measured=(both,), unmeasured=("both",))
+
+
+def test_coverage_rejects_measured_entries_that_are_not_points() -> None:
+    with pytest.raises(TypeError):
+        Coverage(measured=("a",))  # type: ignore[arg-type]
+
+
+# --- Result coverage ------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("verdict", [Verdict.PASS, Verdict.FAIL])
+def test_pass_and_fail_need_coverage_and_have_no_default(
+    result_fields: Callable[..., dict[str, Any]], verdict: Verdict
+) -> None:
+    fields = result_fields(verdict=verdict)
+    del fields["coverage"]
+    with pytest.raises(ValueError, match="coverage"):
+        Result(**fields)
+
+
+@pytest.mark.parametrize("verdict", [Verdict.PASS, Verdict.FAIL])
+def test_pass_and_fail_reject_coverage_none(
+    make_result: Callable[..., Result], verdict: Verdict
+) -> None:
+    with pytest.raises(ValueError, match="coverage"):
+        make_result(verdict=verdict, coverage=None)
+
+
+@pytest.mark.parametrize("verdict", [Verdict.PASS, Verdict.FAIL])
+def test_coverage_must_be_a_coverage(make_result: Callable[..., Result], verdict: Verdict) -> None:
+    with pytest.raises(TypeError, match="coverage"):
+        make_result(verdict=verdict, coverage={"measured": [], "unmeasured": []})
+
+
+def test_a_pass_with_a_failed_point_is_rejected(
+    make_result: Callable[..., Result], make_coverage: Callable[..., Coverage]
+) -> None:
+    coverage = make_coverage(passed=("a",), failed=("b",))
+    with pytest.raises(ValueError, match="failed"):
+        make_result(verdict=Verdict.PASS, coverage=coverage)
+
+
+@pytest.mark.parametrize("unmeasured", [(), ("reviewed-by-hand",)])
+def test_a_pass_with_no_measured_point_is_rejected(
+    make_result: Callable[..., Result],
+    make_coverage: Callable[..., Coverage],
+    unmeasured: tuple[str, ...],
+) -> None:
+    coverage = make_coverage(passed=(), unmeasured=unmeasured)
+    with pytest.raises(ValueError, match="measured"):
+        make_result(verdict=Verdict.PASS, coverage=coverage)
+
+
+def test_a_fail_with_no_failed_point_is_rejected(
+    make_result: Callable[..., Result], make_coverage: Callable[..., Coverage]
+) -> None:
+    coverage = make_coverage(passed=("a", "b"), unmeasured=("c",))
+    with pytest.raises(ValueError, match="failed"):
+        make_result(verdict=Verdict.FAIL, coverage=coverage)
+
+
+def test_a_fail_with_no_measured_point_is_rejected(
+    make_result: Callable[..., Result], make_coverage: Callable[..., Coverage]
+) -> None:
+    with pytest.raises(ValueError, match="failed"):
+        make_result(verdict=Verdict.FAIL, coverage=make_coverage(passed=(), unmeasured=("c",)))
+
+
+@pytest.mark.parametrize("verdict", [Verdict.NOT_APPLICABLE, Verdict.INCONCLUSIVE])
+def test_not_applicable_and_inconclusive_may_omit_coverage(
+    result_fields: Callable[..., dict[str, Any]], verdict: Verdict
+) -> None:
+    fields = result_fields(verdict=verdict, evidence=EvidenceBundle(), instruments=())
+    assert "coverage" not in fields
+    result = Result(**fields)
+    assert result.coverage is None
+    assert result.to_dict()["coverage"] is None
+    assert result.needs_review is False
+
+
+def test_an_inconclusive_result_may_record_what_no_instrument_measured(
+    make_result: Callable[..., Result], make_coverage: Callable[..., Coverage]
+) -> None:
+    result = make_result(
+        verdict=Verdict.INCONCLUSIVE,
+        evidence=EvidenceBundle(),
+        instruments=(),
+        coverage=make_coverage(passed=(), unmeasured=("a", "b")),
+    )
+    assert result.to_dict()["coverage"] == {"measured": [], "unmeasured": ["a", "b"]}
+    assert result.claim_status() is None
+    assert result.needs_review is False
+
+
+def test_a_pass_with_complete_coverage_is_met_and_needs_no_review(
+    make_result: Callable[..., Result], make_coverage: Callable[..., Coverage]
+) -> None:
+    result = make_result(verdict=Verdict.PASS, coverage=make_coverage(passed=("a", "b")))
+    assert result.claim_status() == "met"
+    assert result.needs_review is False
+
+
+def test_a_pass_with_an_unmeasured_point_has_no_status_and_needs_review(
+    make_result: Callable[..., Result], make_coverage: Callable[..., Coverage]
+) -> None:
+    result = make_result(
+        verdict=Verdict.PASS, coverage=make_coverage(passed=("a",), unmeasured=("b",))
+    )
+    assert result.claim_status() is None
+    assert result.needs_review is True
+
+
+def test_a_fail_with_an_unmeasured_point_is_still_not_met(
+    make_result: Callable[..., Result], make_coverage: Callable[..., Coverage]
+) -> None:
+    coverage = make_coverage(passed=("a",), failed=("b",), unmeasured=("c",))
+    result = make_result(verdict=Verdict.FAIL, coverage=coverage)
+    assert result.claim_status() == "not_met"
+    assert result.needs_review is False
+
+
+@pytest.mark.parametrize("verdict", [Verdict.FAIL, Verdict.NOT_APPLICABLE, Verdict.INCONCLUSIVE])
+def test_only_a_pass_can_need_review(make_result: Callable[..., Result], verdict: Verdict) -> None:
+    assert make_result(verdict=verdict).needs_review is False
+
+
+def test_a_pass_without_coverage_reads_as_needing_review(
+    make_result: Callable[..., Result],
+) -> None:
+    result = make_result()
+    object.__setattr__(result, "coverage", None)  # bypass the constructor to test the guard
+    assert result.needs_review is True
+    assert result.claim_status() is None
+
+
+def test_a_pass_with_unmeasured_points_serialises_both_lists(
+    make_result: Callable[..., Result], make_coverage: Callable[..., Coverage]
+) -> None:
+    result = make_result(coverage=make_coverage(passed=("a",), unmeasured=("b", "c")))
+    coverage = json.loads(json.dumps(result.to_dict()))["coverage"]
+    assert coverage == {
+        "measured": [{"id": "a", "instrument": "exported_log", "passed": True}],
+        "unmeasured": ["b", "c"],
+    }
+
+
+def test_a_pass_with_unmeasured_points_still_maps_to_the_harness_pass(
+    make_result: Callable[..., Result], make_coverage: Callable[..., Coverage]
+) -> None:
+    result = make_result(coverage=make_coverage(unmeasured=("b",)))
+    assert result_to_harness(result)["result"] == "pass"
+
+
+def test_a_pass_that_needs_review_does_not_change_the_exit_code(
+    make_result: Callable[..., Result], make_coverage: Callable[..., Coverage]
+) -> None:
+    assert exit_code([make_result(coverage=make_coverage(unmeasured=("b",)))]) == EXIT_OK
 
 
 # --- exit_code ------------------------------------------------------------------------------

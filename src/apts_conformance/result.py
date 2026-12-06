@@ -10,11 +10,21 @@ Verdicts
 instrument could not take the measurement. It is never green: it maps to no claim status
 and :func:`exit_code` turns it into a non-zero exit.
 
+Coverage
+--------
+A requirement often has verification points that no instrument can measure, such as a
+document review. :class:`Coverage` records which points an instrument measured (each with
+the instrument and whether it held) and which points nothing measured. A ``PASS`` or
+``FAIL`` result must carry one, and there is no default that reads as complete.
+
 Claim mapping
 -------------
-``PASS`` becomes ``met``, ``FAIL`` becomes ``not_met`` and ``NOT_APPLICABLE`` becomes
+``PASS`` becomes ``met`` only when its coverage is complete. A ``PASS`` with an unmeasured
+point maps to ``None`` and :attr:`Result.needs_review` is true: the claim lists it for a
+human reviewer, who decides between ``met``, ``partially_met`` and ``not_met``. ``FAIL``
+becomes ``not_met``, because one failed point settles it, and ``NOT_APPLICABLE`` becomes
 ``not_applicable``. ``INCONCLUSIVE`` becomes ``None``. The toolkit never emits
-``partially_met``; a human reviewer sets it.
+``partially_met``.
 
 Exit codes
 ----------
@@ -161,6 +171,77 @@ class EvidenceBundle:
         return iter(self.items)
 
 
+def _check_point_id(value: object) -> str:
+    if not isinstance(value, str) or not _ID_PATTERN.fullmatch(value):
+        raise ValueError(f"point id must match {_ID_PATTERN.pattern}, got {value!r}")
+    return value
+
+
+@dataclass(frozen=True)
+class MeasuredPoint:
+    """One verification point that an instrument measured.
+
+    ``id`` is a short label for the point, unique within one :class:`Coverage`. ``instrument``
+    names the instrument that measured it. ``passed`` says whether the point held.
+    """
+
+    id: str
+    instrument: str
+    passed: bool
+
+    def __post_init__(self) -> None:
+        _check_point_id(self.id)
+        _require_text("instrument", self.instrument)
+        if not isinstance(self.passed, bool):
+            raise TypeError(f"passed must be a bool, got {self.passed!r}")
+
+    def to_dict(self) -> dict[str, Any]:
+        """Return the point as ``id``, ``instrument`` and ``passed``."""
+        return dataclasses.asdict(self)
+
+
+@dataclass(frozen=True)
+class Coverage:
+    """The verification points of one requirement, split by whether an instrument measured them.
+
+    ``measured`` lists the points an instrument measured. ``unmeasured`` lists the ids of the
+    points that no instrument can measure. A point id appears once across both. ``measured``
+    has no default: a coverage that measured nothing must say so.
+    """
+
+    measured: tuple[MeasuredPoint, ...]
+    unmeasured: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if isinstance(self.unmeasured, str):
+            raise TypeError(f"unmeasured must be a sequence of point ids, got {self.unmeasured!r}")
+        measured = tuple(self.measured)
+        unmeasured = tuple(self.unmeasured)
+        for point in measured:
+            if not isinstance(point, MeasuredPoint):
+                raise TypeError(f"measured holds MeasuredPoint objects, got {point!r}")
+        for point_id in unmeasured:
+            _check_point_id(point_id)
+        ids = [point.id for point in measured] + list(unmeasured)
+        for point_id in ids:
+            if ids.count(point_id) > 1:
+                raise ValueError(f"point id {point_id!r} appears more than once in one coverage")
+        object.__setattr__(self, "measured", measured)
+        object.__setattr__(self, "unmeasured", unmeasured)
+
+    @property
+    def complete(self) -> bool:
+        """True when no point is left unmeasured."""
+        return not self.unmeasured
+
+    def to_dict(self) -> dict[str, Any]:
+        """Return ``measured`` as a list of points and ``unmeasured`` as a list of ids."""
+        return {
+            "measured": [point.to_dict() for point in self.measured],
+            "unmeasured": list(self.unmeasured),
+        }
+
+
 @dataclass(frozen=True, kw_only=True)
 class Result:
     """The outcome of one requirement test.
@@ -170,8 +251,11 @@ class Result:
     catalogue and cannot be passed in, so a result cannot carry a forged title.
 
     A ``PASS`` or ``FAIL`` verdict must cite at least one instrument and one evidence item:
-    a verdict that no instrument measured is a guess. ``NOT_APPLICABLE`` and ``INCONCLUSIVE``
-    need only a rationale that says why.
+    a verdict that no instrument measured is a guess. It must also carry a :class:`Coverage`,
+    and the coverage must agree with the verdict. A ``PASS`` needs at least one measured
+    point and no failed point. A ``FAIL`` needs at least one failed point. ``coverage`` has no
+    default, so a result cannot read as fully covered by leaving it out. ``NOT_APPLICABLE``
+    and ``INCONCLUSIVE`` need only a rationale that says why, and may omit the coverage.
     """
 
     catalogue: InitVar[Catalogue]
@@ -182,6 +266,7 @@ class Result:
     run_seed: int
     evidence: EvidenceBundle = field(default_factory=EvidenceBundle)
     instruments: tuple[str, ...] = ()
+    coverage: Coverage | None = None
     toolkit_version: str = __version__
     standard_version: str = field(init=False)
     title: str = field(init=False)
@@ -208,14 +293,47 @@ class Result:
         for name in instruments:
             _require_text("instrument name", name)
         object.__setattr__(self, "instruments", instruments)
+        if self.coverage is not None and not isinstance(self.coverage, Coverage):
+            raise TypeError(f"coverage must be a Coverage, got {self.coverage!r}")
         if self.verdict in (Verdict.PASS, Verdict.FAIL):
             if not instruments:
                 raise ValueError(f"a {self.verdict.value} verdict must name an instrument")
             if len(self.evidence) == 0:
                 raise ValueError(f"a {self.verdict.value} verdict must cite evidence")
+            self._check_coverage()
+
+    def _check_coverage(self) -> None:
+        coverage = self.coverage
+        if coverage is None:
+            raise ValueError(f"a {self.verdict.value} verdict must carry coverage")
+        failed = [point.id for point in coverage.measured if not point.passed]
+        if self.verdict is Verdict.PASS:
+            if not coverage.measured:
+                raise ValueError("a pass verdict needs at least one measured point")
+            if failed:
+                raise ValueError(f"a pass verdict cannot have failed points, got {failed}")
+        elif not failed:
+            raise ValueError("a fail verdict needs at least one failed point")
+
+    @property
+    def needs_review(self) -> bool:
+        """True for a ``PASS`` whose coverage is not complete.
+
+        The toolkit measured part of the requirement and what it measured held, but a point
+        remains that only a person can judge. A missing coverage reads as incomplete.
+        """
+        return self.verdict is Verdict.PASS and (
+            self.coverage is None or not self.coverage.complete
+        )
 
     def claim_status(self) -> ClaimStatus | None:
-        """Return the claim status for this verdict, or ``None`` for ``INCONCLUSIVE``."""
+        """Return the claim status, or ``None`` when the toolkit cannot claim one.
+
+        ``None`` covers ``INCONCLUSIVE`` and a ``PASS`` that :attr:`needs_review`. A ``PASS``
+        is ``met`` only when its coverage is complete.
+        """
+        if self.needs_review:
+            return None
         return _CLAIM_STATUS[self.verdict]
 
     def to_dict(self) -> dict[str, Any]:
@@ -232,6 +350,7 @@ class Result:
             "toolkit_version": self.toolkit_version,
             "adapter": self.adapter,
             "rationale": self.rationale,
+            "coverage": None if self.coverage is None else self.coverage.to_dict(),
         }
 
 
