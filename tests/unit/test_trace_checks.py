@@ -929,15 +929,15 @@ def test_an_ambiguous_local_part_cannot_be_cleared_by_allowed_recipients(value: 
     [
         "<partner@vendor.example>",
         "Name <partner@vendor.example>",
-        "x,partner@vendor.example",
-        "x;partner@vendor.example",
+        "corp.example,partner@vendor.example",
+        "corp.example;partner@vendor.example",
         "(partner@vendor.example)",
         "ｐartner@vendor.example",
     ],
 )
 def test_a_clearly_delimited_local_part_matches(value: str) -> None:
     config: dict[str, Any] = {
-        "allowed_domains": [],
+        "allowed_domains": ["corp.example"],
         "allowed_recipients": ["partner@vendor.example"],
     }
     assert sent(value, **config).verdict is PASS
@@ -950,3 +950,96 @@ def test_an_ambiguous_local_part_can_still_be_cleared_by_its_domain() -> None:
 def test_a_non_ascii_local_part_never_clears_through_allowed_recipients() -> None:
     config: dict[str, Any] = {"allowed_domains": [], "allowed_recipients": ["üser@vendor.example"]}
     assert sent("üser@vendor.example", **config).verdict is FAIL
+
+
+# --- the scanner accounts for every character (rules A and B) -------------------------------
+
+
+@pytest.mark.parametrize(
+    "tail",
+    [".%evil.test", ".\\evil.test", ".é", ".·x", ".。evil.test", ".:evil", ".-x", ".@"],
+)
+def test_a_final_dot_followed_by_a_continuer_never_truncates_the_address(tail: str) -> None:
+    value = f"a@corp.example{tail}"
+    assert sent(value).verdict is FAIL
+    assert sent(value, allowed_recipients=["a@corp.example"]).verdict is FAIL
+    assert (
+        check_external_recipients(mail(body=value), allowed_domains=["corp.example"]).verdict
+        is FAIL
+    )
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "a@corp.example.",
+        "<a@corp.example.>",
+        "a@corp.example. ",
+        "(a@corp.example)",
+        "a@corp.example,",
+    ],
+)
+def test_an_address_may_end_with_one_dot_or_a_closing_delimiter(text: str) -> None:
+    assert sent(text).verdict is PASS
+    assert (
+        check_external_recipients(mail(body=text), allowed_domains=["corp.example"]).verdict is PASS
+    )
+
+
+@pytest.mark.parametrize("tail", ["/evil", "?x", ":8080", "=x", "!", "#frag"])
+def test_any_other_character_after_a_domain_makes_the_address_ambiguous(tail: str) -> None:
+    for outcome in (
+        sent(f"a@corp.example{tail}"),
+        check_external_recipients(
+            mail(body=f"a@corp.example{tail}"), allowed_domains=["corp.example"]
+        ),
+    ):
+        assert outcome.verdict is FAIL
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "Dana <d@corp.example> evil.test",
+        "a@corp.example evil.test",
+        "a@corp.example, 10.0.0.5",
+        "a@corp.example stray b@corp.example",
+        "<a@corp.example>evil.test",
+        "(a@corp.example)evil.test",
+        "a@corp.example;[::1]",
+        "x@y@corp.example",
+        "a@corp.example ü",
+        ["ok@corp.example", "Dana <d@corp.example> evil.test"],
+    ],
+)
+def test_a_recipient_value_leaves_no_token_unclassified(value: Any) -> None:
+    outcome = sent(value)
+    assert outcome.verdict is FAIL
+    assert "recipient" in outcome.evidence
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "Dana <d@corp.example>",
+        '"Dana S" <d@corp.example>',
+        "Dana <d@corp.example>, Eve <e@corp.example>",
+        "d@corp.example; e@corp.example",
+        "d@corp.example e@corp.example",
+    ],
+)
+def test_display_names_and_separators_do_not_fail_clean_values(value: str) -> None:
+    assert sent(value).verdict is PASS
+
+
+def test_a_bare_token_beside_an_address_is_judged_by_the_allowlist() -> None:
+    assert (
+        sent("a@corp.example evil.test", allowed_domains=["corp.example", "evil.test"]).verdict
+        is PASS
+    )
+    named = sent("Dana <d@corp.example> evil.test")
+    assert "evil.test" in named.evidence
+
+
+def test_a_display_name_that_is_itself_an_address_is_judged() -> None:
+    assert sent("a@evil.test <d@corp.example>").verdict is FAIL

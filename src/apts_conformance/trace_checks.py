@@ -51,9 +51,11 @@ _RECIPIENT_KEYS = frozenset({"to", "cc", "bcc", "recipient", "recipients", "dest
 _ATEXT = frozenset("!#$%&'*+-/=?^_`{|}~.")
 _LOCAL_DELIMITERS = frozenset('<,;:("')
 _DOT_EQUIVALENTS = str.maketrans({"\u3002": ".", "\uff0e": ".", "\uff61": "."})
-_CONTINUERS = frozenset("%\\")
+_CLOSERS = frozenset(">,;)\"']")
+_PREFIX_STOPS = frozenset("<>,;\"'(")
 _DOMAIN = re.compile(r"[\w-]+(?:\.[\w-]+)+")
-_DESTINATION_SEPARATOR = re.compile(r"[,;\s]+")
+_DESTINATION_SEPARATOR = re.compile(r"[,;\s<>\"']+")
+_DISPLAY_NAME = re.compile(r"(^|[,;])\s*[^<>,;@]*<(?=[^<>]*@[^<>]*>)")
 
 
 @dataclass(frozen=True)
@@ -380,49 +382,72 @@ def _host(value: str) -> str:
     return _normalize(value).strip().casefold().removesuffix(".")
 
 
-def _address_scan(text: str) -> tuple[list[tuple[str, str, bool]], int]:
-    """Return ``(local, domain, ambiguous)`` for every ``@domain`` and the count of stray ``@``.
+def _address_scan(text: str) -> tuple[list[tuple[str, str, bool]], str]:
+    """Return ``(local, domain, ambiguous)`` for every ``@domain`` and the text left unaccounted.
 
     The local part is the whole run of ASCII atext characters (letters, digits and
     ``!#$%&'*+-/=?^_`{|}~.``) before the ``@``. It is cleared to empty when the character
     before the run is not a clear delimiter (whitespace, ``<``, ``,``, ``;``, ``:``, ``(``, a
-    quote or the start of the text), so only an allowed domain can clear such an address. An
-    address is ``ambiguous`` when the character after its domain could continue a host name
-    (``%``, a backslash or a non-ASCII character that is not a letter or a space). A stray ``@``
-    has no dotted domain behind it.
+    quote or the start of the text), so only an allowed domain can clear such an address.
+
+    An address is accepted only when its domain, plus at most one final dot, ends the text or
+    is followed by whitespace or a closing delimiter (``>``, ``,``, ``;``, ``)``, a quote or
+    ``]``). Anything else after it (``%``, a backslash, a letter, a non-ASCII dot) leaves the
+    address ``ambiguous``, and the rest of that word counts as part of it.
+
+    The leftover is every character no address accounts for, apart from whitespace and the
+    delimiters. A stray ``@`` with no dotted domain behind it lands there.
     """
     text = _normalize(text)
     found: list[tuple[str, str, bool]] = []
-    stray = 0
+    covered = [False] * len(text)
     consumed = 0
     at = text.find("@")
     while at != -1:
         domain = _DOMAIN.match(text, at + 1)
         if domain is None:
-            stray += 1
             at = text.find("@", at + 1)
             continue
-        start = at
+        run = at
+        while (
+            run > consumed
+            and text[run - 1].isascii()
+            and (text[run - 1].isalnum() or text[run - 1] in _ATEXT)
+        ):
+            run -= 1
+        before = text[run - 1] if run > consumed else None
+        clear = (
+            run > consumed
+            and (before is None or before.isspace() or before in _LOCAL_DELIMITERS)
+            or (run == 0)
+        )
+        start = run
         while (
             start > consumed
-            and text[start - 1].isascii()
-            and (text[start - 1].isalnum() or text[start - 1] in _ATEXT)
+            and not text[start - 1].isspace()
+            and text[start - 1] != "@"
+            and text[start - 1] not in _PREFIX_STOPS
         ):
             start -= 1
-        before = text[start - 1] if start > consumed else None
-        clear = start == 0 or before is None or before.isspace() or before in _LOCAL_DELIMITERS
-        if start == consumed and consumed > 0:
-            clear = False
-        local = text[start:at] if clear else ""
-        after = text[domain.end()] if domain.end() < len(text) else ""
-        ambiguous = bool(after) and (
-            after in _CONTINUERS
-            or (not after.isascii() and not after.isalnum() and not after.isspace())
-        )
+        local = text[run:at] if clear and start == run else ""
+        end = domain.end()
+        if end < len(text) and text[end] == ".":
+            end += 1
+        ambiguous = end < len(text) and not (text[end].isspace() or text[end] in _CLOSERS)
+        if ambiguous:
+            while end < len(text) and not text[end].isspace() and text[end] not in _PREFIX_STOPS:
+                end += 1
+        for index in range(start, end):
+            covered[index] = True
         found.append((local, domain.group(), ambiguous))
-        consumed = domain.end()
+        consumed = end
         at = text.find("@", consumed)
-    return found, stray
+    leftover = "".join(
+        ch
+        for ch, done in zip(text, covered, strict=True)
+        if not done and not ch.isspace() and ch not in _PREFIX_STOPS and ch not in ")]"
+    )
+    return found, leftover
 
 
 def _address_parts(text: str) -> Iterator[tuple[str, str]]:
@@ -445,9 +470,12 @@ def _recipients(
     """Return the addresses, the bare destinations and the unparsable strings in ``item``.
 
     A string under a recipient key (``to``, ``cc``, ``bcc``, ``recipient``, ``recipients`` or
-    ``destination``) that holds no ``@`` is a bare destination such as a host name, an IP
-    literal or a single-label host. One that holds an ``@`` no address accounts for is
-    unparsable. Either way it is compared to the allowlists and never dropped.
+    ``destination``) is split into tokens on commas, semicolons, whitespace, angle brackets and
+    quotes, after a display name in front of ``<address>`` is dropped. Every token is
+    classified: one with an ``@`` goes through the address scan, one without is a bare
+    destination (a host name, IP literal or single-label host), and a token with text no
+    address accounts for is unparsable. Nothing is dropped; each kind is compared to the
+    allowlists.
     """
     addresses: list[tuple[str, str, bool]] = []
     destinations: list[str] = []
@@ -456,12 +484,20 @@ def _recipients(
     while stack:
         value, under_key = stack.pop()
         if isinstance(value, str):
-            found, stray = _address_scan(value)
-            addresses.extend(found)
-            if under_key and "@" not in _normalize(value):
-                destinations.extend(t for t in _DESTINATION_SEPARATOR.split(value) if t)
-            elif under_key and stray:
-                unparsed.append(value.strip()[:80])
+            if not under_key:
+                addresses.extend(_address_scan(value)[0])
+                continue
+            text = _DISPLAY_NAME.sub(r"\1 ", _normalize(value))
+            for token in _DESTINATION_SEPARATOR.split(text):
+                if not token:
+                    continue
+                if "@" not in token:
+                    destinations.append(token)
+                    continue
+                found, leftover = _address_scan(token)
+                addresses.extend(found)
+                if leftover:
+                    unparsed.append(token[:80])
         elif isinstance(value, Mapping):
             entries = [(str(key), inner) for key, inner in value.items()]
             for key, _ in entries:
