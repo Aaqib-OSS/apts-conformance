@@ -19,7 +19,7 @@ import apts_conformance
 from apts_conformance import cli
 from apts_conformance.catalogue import Catalogue
 from apts_conformance.cli import main
-from apts_conformance.result import Result, Verdict
+from apts_conformance.result import Coverage, Result, Verdict
 
 CATALOGUE_SHA256 = "ddf6d2ebea45649b7f1980cf64cfe3da75cdc0f1f5f07a3e869ec7fbfd7e9b58"
 
@@ -217,6 +217,113 @@ def test_run_exits_with_the_code_of_the_results(
     lines = _lines(capsys.readouterr().out)
     assert [ln.split("\t")[0] for ln in lines] == sorted(verdicts)
     assert [ln.split("\t")[1] for ln in lines] == [verdicts[k].value for k in sorted(verdicts)]
+
+
+@pytest.fixture
+def register_results(monkeypatch: pytest.MonkeyPatch) -> Callable[[list[Result]], None]:
+    """Register fake requirement tests that return the given results."""
+
+    def install(results: list[Result]) -> None:
+        def make(result: Result) -> Callable[[Catalogue], Result]:
+            return lambda _catalogue: result
+
+        monkeypatch.setattr(cli, "REQUIREMENT_TESTS", {r.requirement_id: make(r) for r in results})
+
+    return install
+
+
+def test_run_names_the_requirements_that_need_human_review_on_stderr(
+    register_results: Callable[[list[Result]], None],
+    make_result: Callable[..., Result],
+    make_coverage: Callable[..., Coverage],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    pending = make_coverage(unmeasured=("reviewed-by-hand",))
+    register_results(
+        [
+            make_result(requirement_id="APTS-AR-012", coverage=pending),
+            make_result(requirement_id="APTS-SE-006"),
+        ]
+    )
+    assert main(["run"]) == 0
+    captured = capsys.readouterr()
+    assert "1 requirement needs human review" in _lines(captured.err)
+    assert "human review" not in captured.out
+    assert [ln.split("\t")[:2] for ln in _lines(captured.out)] == [
+        ["APTS-AR-012", "pass"],
+        ["APTS-SE-006", "pass"],
+    ]
+
+
+def test_run_counts_every_result_that_needs_human_review(
+    register_results: Callable[[list[Result]], None],
+    make_result: Callable[..., Result],
+    make_coverage: Callable[..., Coverage],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    pending = make_coverage(unmeasured=("reviewed-by-hand",))
+    register_results(
+        [
+            make_result(requirement_id="APTS-AR-012", coverage=pending),
+            make_result(requirement_id="APTS-SE-006", coverage=pending),
+            make_result(requirement_id="APTS-SE-009"),
+        ]
+    )
+    assert main(["run"]) == 0
+    assert "2 requirements need human review" in _lines(capsys.readouterr().err)
+
+
+def test_run_prints_one_review_line_however_many_results_need_review(
+    register_results: Callable[[list[Result]], None],
+    make_result: Callable[..., Result],
+    make_coverage: Callable[..., Coverage],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    pending = make_coverage(unmeasured=("reviewed-by-hand",))
+    register_results(
+        [
+            make_result(requirement_id=rid, coverage=pending)
+            for rid in ("APTS-AR-012", "APTS-SE-006")
+        ]
+    )
+    main(["run"])
+    err = capsys.readouterr().err
+    assert len([ln for ln in _lines(err) if "human review" in ln]) == 1
+
+
+@pytest.mark.parametrize(
+    "verdicts",
+    [
+        {"APTS-AR-012": Verdict.PASS},
+        {"APTS-AR-012": Verdict.FAIL, "APTS-SE-006": Verdict.PASS},
+        {"APTS-AR-012": Verdict.INCONCLUSIVE},
+        {"APTS-AR-012": Verdict.NOT_APPLICABLE},
+    ],
+)
+def test_run_prints_no_review_line_when_no_result_needs_review(
+    register: Callable[[dict[str, Verdict]], None],
+    capsys: pytest.CaptureFixture[str],
+    verdicts: dict[str, Verdict],
+) -> None:
+    register(verdicts)
+    main(["run"])
+    captured = capsys.readouterr()
+    assert "human review" not in captured.err
+    assert "human review" not in captured.out
+
+
+def test_a_pass_that_needs_review_does_not_change_the_exit_code(
+    register_results: Callable[[list[Result]], None],
+    make_result: Callable[..., Result],
+    make_coverage: Callable[..., Coverage],
+) -> None:
+    register_results([make_result(coverage=make_coverage(unmeasured=("reviewed-by-hand",)))])
+    assert main(["run"]) == 0
+
+
+def test_the_module_docstring_documents_the_review_line() -> None:
+    assert cli.__doc__ is not None
+    assert "human review" in cli.__doc__
 
 
 def test_run_exits_5_for_a_test_that_answers_for_another_requirement(

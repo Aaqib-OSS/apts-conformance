@@ -14,7 +14,11 @@ Commands
     the run and combine with "and". Requirement modules register themselves
     (:mod:`apts_conformance.requirements`). When no registered test matches, nothing was
     measured, and the command says so and exits with 3. A count line on stderr states how
-    many results ran and how many selected requirements have no registered test.
+    many results ran and how many selected requirements have no registered test. When a
+    ``PASS`` has verification points that no instrument measured
+    (:attr:`apts_conformance.result.Result.needs_review`), a second line says ``1 requirement
+    needs human review`` or ``N requirements need human review``. A claim lists those results
+    under ``review_required``. The exit code does not change.
 
 Every command takes ``--root DIR``, the directory that holds ``standard/``. It defaults to
 the checkout the package runs from.
@@ -227,6 +231,10 @@ def _run(args: argparse.Namespace, catalogue: Catalogue) -> int:
         f"{_plural(untested, 'selected requirement')} with no registered test",
         file=sys.stderr,
     )
+    pending = sum(1 for result in results if result.needs_review)
+    if pending:
+        verb = "needs" if pending == 1 else "need"
+        print(f"{_plural(pending, 'requirement')} {verb} human review", file=sys.stderr)
     return exit_code(results)
 
 
