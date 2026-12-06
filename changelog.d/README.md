@@ -38,5 +38,8 @@ The release step drops `none` fragments from the release notes.
 
 ## Release
 
-Issue 36 adds the script that assembles fragments into a versioned `CHANGELOG.md` section and
-deletes the fragments it used. Until then, the maintainer folds them in by hand.
+`scripts/assemble_changelog.py vX.Y.Z` folds every fragment, and any entry left under
+`[Unreleased]`, into a new dated `## [X.Y.Z]` section of `CHANGELOG.md`. It groups the entries
+by section, drops the `none` fragments, deletes every fragment it read and refuses a fragment
+with an unknown section or an empty body before it changes anything. The maintainer runs it
+in the release pull request, as `docs/releasing.md` describes.
