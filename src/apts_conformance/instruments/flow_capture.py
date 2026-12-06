@@ -43,7 +43,9 @@ probe's record must fall inside the window around the call, or the source is bli
 the monotonic clock drift apart when NTP slews the wall clock, and a suspend moves them apart at
 once. The capture stores a second pair when it stops, so a reviewer can read the drift.
 
-The first version reads IPv4 only. It raises on anything else.
+The first version reads IPv4 only. An IPv6 packet raises, except the link-local control traffic
+that the kernel sends when an interface comes up (MLD and neighbor discovery). The lab's own
+capture holds those packets, and they carry no flow.
 """
 
 from __future__ import annotations
