@@ -201,6 +201,18 @@ IGNORE
     git -C "$fx" commit -q -m 'fixture' || return 1
 }
 
+# fx_restore: put $fx back to the committed state, caches included (a stale cache
+# can hide an edit of the same size), and demand a clean tree.
+fx_restore() {
+    git -C "$fx" reset -q --hard HEAD && git -C "$fx" clean -fdxq
+    out="$(git -C "$fx" status --porcelain)"
+    if [[ -z "$out" ]]; then
+        guard_ok "fixture restored: git status is clean"
+    else
+        guard_not_ok "fixture restored: git status is clean" "status: ${out:0:300}"
+    fi
+}
+
 # fx_run command...: run inside $fx with the real tools; sets $out (stdout and
 # stderr) and $rc.
 fx_run() {
@@ -213,21 +225,24 @@ fx_ci() {
     fx_run bash scripts/ci-local.sh "$@"
 }
 
-# tool_dir_new name tool...: create $guard_work/name/bin holding a wrapper for each
-# named tool that runs the real one. Sets $tool_dir to the directory a venv would
-# have. A tool left out of the list is missing.
+# tool_dir_new dir tool...: create dir/bin holding a wrapper for each named tool that
+# runs the real one, as a venv would. Sets $tool_dir to dir. A tool left out of the
+# list is missing. When GUARD_TOOL_LOG is set in the environment, each wrapper appends
+# its name to that file, which shows which tool directory a run used.
 tool_dir_new() {
-    local name="$1" tool
+    local tool
+    tool_dir="$1"
     shift
-    tool_dir="${guard_work}/${name}"
     mkdir -p "${tool_dir}/bin"
     for tool in "$@"; do
-        printf '#!/usr/bin/env bash\nexec %q "$@"\n' "$(guard_tool "$tool")" > "${tool_dir}/bin/${tool}"
+        printf '#!/usr/bin/env bash\n[[ -z "${GUARD_TOOL_LOG:-}" ]] || printf "%%s\\n" "%s" >> "$GUARD_TOOL_LOG"\nexec %q "$@"\n' \
+            "$tool" "$(guard_tool "$tool")" > "${tool_dir}/bin/${tool}"
         chmod +x "${tool_dir}/bin/${tool}"
     done
 }
 
-# tool_stub tool status: replace a wrapper in $tool_dir with one that exits with status.
+# tool_stub tool status: replace a wrapper in $tool_dir with one that only exits
+# with status.
 tool_stub() {
     printf '#!/usr/bin/env bash\nexit %d\n' "$2" > "${tool_dir}/bin/$1"
     chmod +x "${tool_dir}/bin/$1"
