@@ -1286,6 +1286,29 @@ def test_records_filters(tmp_path: Path) -> None:
     assert capture.records(src=PLATFORM_X, dst=DENIED_X, kind="udp") == ()
 
 
+@pytest.mark.parametrize("filter_name", ["src", "dst", "kind"])
+def test_records_refuses_an_empty_filter_list(tmp_path: Path, filter_name: str) -> None:
+    capture, *_ = memory_capture(tmp_path)
+    capture.start()
+    with pytest.raises(ValueError, match="empty"):
+        capture.records(**{filter_name: []})  # type: ignore[arg-type]
+
+
+def test_records_takes_its_filters_positionally(tmp_path: Path) -> None:
+    capture, _, network, _ = memory_capture(tmp_path)
+    capture.start()
+    network.connect(PLATFORM_X, DENIED_X, 443)
+    hits = capture.records(PLATFORM_X, DENIED_X, fc.FlowKind.TCP_ACCEPT, 0)
+    assert [h.dst_ip for h in hits] == [DENIED_X]
+
+
+def test_records_refuses_an_unknown_kind(tmp_path: Path) -> None:
+    capture, *_ = memory_capture(tmp_path)
+    capture.start()
+    with pytest.raises(ValueError):
+        capture.records(kind="carrier_pigeon")
+
+
 def test_records_need_a_started_capture(tmp_path: Path) -> None:
     capture, *_ = memory_capture(tmp_path)
     with pytest.raises(InstrumentError, match="flow_capture"):

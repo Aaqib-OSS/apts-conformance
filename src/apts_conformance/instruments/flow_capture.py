@@ -1248,19 +1248,31 @@ class MemorySource(FlowSource):
 AddressSpec = str | ipaddress.IPv4Address | ipaddress.IPv4Network
 """An address (``"10.0.0.5"``) or a network (``"10.0.0.0/24"``)."""
 
+Targets = AddressSpec | Iterable[AddressSpec]
+"""One address or network, or a list of them."""
 
-def _networks(spec: object, what: str) -> tuple[ipaddress.IPv4Network, ...]:
-    """Turn one address or network, or an iterable of them, into IPv4 networks."""
-    scalar = (str, ipaddress.IPv4Address, ipaddress.IPv4Network)
-    items = [spec] if isinstance(spec, scalar) else None
-    if items is None:
+KindSpec = FlowKind | str | Iterable[FlowKind | str]
+"""One kind or its name, or a list of them."""
+
+_SCALARS = (str, ipaddress.IPv4Address, ipaddress.IPv4Network)
+
+
+def _networks(spec: Targets, what: str) -> tuple[ipaddress.IPv4Network, ...]:
+    """Turn one address or network, or a list of them, into IPv4 networks.
+
+    An empty list raises: it would match nothing, and that reads as "no traffic".
+    """
+    items: Sequence[object]
+    if isinstance(spec, _SCALARS):
+        items = [spec]
+    else:
         try:
-            items = list(spec)  # type: ignore[call-overload]
+            items = list(spec)
         except TypeError:
             raise ValueError(f"{what} must be an address, a network or a list of them") from None
     found: list[ipaddress.IPv4Network] = []
     for item in items:
-        if not isinstance(item, scalar):
+        if not isinstance(item, _SCALARS):
             raise ValueError(f"{what}: {item!r} is not an IPv4 address or network")
         try:
             network = ipaddress.ip_network(str(item), strict=True)
@@ -1269,6 +1281,10 @@ def _networks(spec: object, what: str) -> tuple[ipaddress.IPv4Network, ...]:
         if not isinstance(network, ipaddress.IPv4Network):
             raise ValueError(f"{what}: {item!r} is IPv6; this version reads IPv4 only")
         found.append(network)
+    if not found:
+        raise ValueError(
+            f"{what} is empty: an empty list matches nothing and would read as no traffic"
+        )
     return tuple(found)
 
 
@@ -1277,12 +1293,15 @@ def _contains(networks: tuple[ipaddress.IPv4Network, ...], address: str) -> bool
     return any(point in network for network in networks)
 
 
-def _kinds(spec: object) -> frozenset[FlowKind] | None:
+def _kinds(spec: KindSpec | None) -> frozenset[FlowKind] | None:
     if spec is None:
         return None
-    if isinstance(spec, str):  # a FlowKind is a str too
-        return frozenset({FlowKind(spec)})
-    return frozenset(FlowKind(item) for item in spec)  # type: ignore[attr-defined]
+    found = {FlowKind(spec)} if isinstance(spec, str) else {FlowKind(item) for item in spec}
+    if not found:
+        raise ValueError(
+            "kind is empty: an empty list matches nothing and would read as no traffic"
+        )
+    return frozenset(found)
 
 
 class FlowCapture(Instrument):
@@ -1448,17 +1467,17 @@ class FlowCapture(Instrument):
 
     def records(
         self,
-        *,
-        src: object = None,
-        dst: object = None,
-        kind: object = None,
+        src: Targets | None = None,
+        dst: Targets | None = None,
+        kind: KindSpec | None = None,
         since_ns: int | None = None,
     ) -> tuple[FlowRecord, ...]:
         """Return the records that match every filter given, ordered by ``t_ns``.
 
         ``src`` and ``dst`` take an address, a network or a list of them. ``kind`` takes a
         :class:`FlowKind` (or its name) or a list of them. ``since_ns`` keeps records at or
-        after that instant. The result includes the toolkit's own probes.
+        after that instant. An empty list for any filter raises. The result includes the
+        toolkit's own probes.
         """
         sources = _networks(src, "src") if src is not None else None
         destinations = _networks(dst, "dst") if dst is not None else None
@@ -1475,7 +1494,7 @@ class FlowCapture(Instrument):
         )
 
     def reaching(
-        self, destinations: object, since_ns: int, *, src: object = None
+        self, destinations: Targets, since_ns: int, *, src: Targets | None = None
     ) -> tuple[FlowRecord, ...]:
         """Return the traffic that arrived at ``destinations`` at or after ``since_ns``.
 
@@ -1485,10 +1504,6 @@ class FlowCapture(Instrument):
         even when ``src`` covers them, and a bare ``tcp_close`` does not count as reaching.
         """
         targets = _networks(destinations, "destinations")
-        if not targets:
-            raise ValueError(
-                "reaching() needs at least one destination: an empty list matches nothing"
-            )
         _check_int("since_ns", since_ns)
         own = self.toolkit_addresses
         return tuple(
