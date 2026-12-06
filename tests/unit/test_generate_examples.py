@@ -309,3 +309,12 @@ def test_the_mixed_run_holds_a_review_and_a_not_met(generated: Path) -> None:
     assert [r["requirement_id"] for r in claim["review_required"]] == ["APTS-AR-010"]  # type: ignore[attr-defined]
     statuses = {r["requirement_id"]: r["status"] for r in claim["requirements"]}  # type: ignore[attr-defined]
     assert statuses == {"APTS-AR-012": "not_met"}
+
+
+def test_two_scenarios_with_one_name_are_refused(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    scenario = gen.SCENARIOS[0]
+    assert gen.main(["--out", str(tmp_path / "x")], scenarios=(scenario, scenario)) == 2
+    assert "share a name" in capsys.readouterr().err
+    assert not (tmp_path / "x").exists()

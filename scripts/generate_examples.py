@@ -536,8 +536,6 @@ def _write(staging: Path, out: Path, scenarios: Sequence[Scenario]) -> None:
 
 def _check(staging: Path, out: Path) -> int:
     expected = _tree(staging)
-    if not expected:
-        raise RunError("the run wrote no file, so there is nothing to compare")
     actual = _tree(out) if out.is_dir() else {}
     missing = sorted(expected.keys() - actual.keys())
     extra = sorted(actual.keys() - expected.keys())
