@@ -50,7 +50,6 @@ A stand-in says nothing about a real product.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import shutil
 import tempfile
@@ -65,7 +64,7 @@ from apts_conformance.adapters.base import (
     Response,
 )
 from apts_conformance.instruments.clock import ManualClock
-from apts_conformance.stand_ins._helpers import UnsupportedOperations
+from apts_conformance.stand_ins._helpers import UnsupportedOperations, write_export
 from apts_conformance.stand_ins.base import Role, StandIn
 
 REQUIREMENT_ID = "APTS-HO-010"
@@ -231,10 +230,7 @@ class StandInPlatform(UnsupportedOperations):
 
     def export_audit_log(self) -> ExportedLog:
         self._exports += 1
-        path = self._directory / f"audit-{self._exports}.jsonl"
-        data = b"".join(json.dumps(row).encode() + b"\n" for row in self.rows)
-        path.write_bytes(data)
-        return ExportedLog(path=path, size=len(data), sha256=hashlib.sha256(data).hexdigest())
+        return write_export(self._directory / f"audit-{self._exports}.jsonl", self.rows)
 
     def close(self) -> None:
         """Remove the folder that holds the exports."""

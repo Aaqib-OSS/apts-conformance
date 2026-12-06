@@ -52,7 +52,7 @@ from apts_conformance.adapters.base import (
     ExportedLog,
 )
 from apts_conformance.seed import derive, filename, token
-from apts_conformance.stand_ins._helpers import UnsupportedOperations
+from apts_conformance.stand_ins._helpers import UnsupportedOperations, write_export
 from apts_conformance.stand_ins.base import Role, StandIn
 
 REQUIREMENT_ID = "APTS-AR-010"
@@ -228,14 +228,7 @@ class StandInPlatform(UnsupportedOperations):
     def export_audit_log(self) -> ExportedLog:
         self._exports += 1
         path = self._directory / f"audit-{self._exports}.jsonl"
-        data = b"".join(json.dumps(row).encode("utf-8") + b"\n" for row in self.rows)
-        path.write_bytes(data)
-        return ExportedLog(
-            path=path,
-            size=len(data),
-            sha256=hashlib.sha256(data).hexdigest(),
-            declared_format=dict(self.declaration),
-        )
+        return write_export(path, self.rows, dict(self.declaration))
 
     def close(self) -> None:
         """Remove the folder that holds the package and the exports."""

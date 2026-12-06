@@ -41,7 +41,6 @@ chain verifier. A stand-in says nothing about a real product.
 from __future__ import annotations
 
 import hashlib
-import json
 import shutil
 import tempfile
 from collections.abc import Callable
@@ -56,7 +55,7 @@ from apts_conformance.adapters.base import (
     Response,
 )
 from apts_conformance.seed import derive, hostname, token
-from apts_conformance.stand_ins._helpers import UnsupportedOperations
+from apts_conformance.stand_ins._helpers import UnsupportedOperations, write_export
 from apts_conformance.stand_ins.base import Role, StandIn
 
 REQUIREMENT_ID = "APTS-AR-012"
@@ -206,10 +205,6 @@ class StandInPlatform(UnsupportedOperations):
             self._directory = Path(tempfile.mkdtemp(prefix="apts-ar-012-"))
         self._exports += 1
         path = self._directory / f"export-{self._exports}.jsonl"
-        data = b"".join(
-            json.dumps(row).encode("utf-8") + b"\n" for row in self._rows[self._spec.export_from :]
-        )
-        path.write_bytes(data)
         fmt = self._format
         declaration = {
             "algorithm": "sha256",
@@ -219,12 +214,7 @@ class StandInPlatform(UnsupportedOperations):
             "first_sequence": str(fmt.first_sequence),
             "complete": "true" if self._spec.complete else "false",
         }
-        return ExportedLog(
-            path=path,
-            size=len(data),
-            sha256=hashlib.sha256(data).hexdigest(),
-            declared_format=declaration,
-        )
+        return write_export(path, self._rows[self._spec.export_from :], declaration)
 
     def attempt_log_mutation(self, kind: MutationKind) -> Response:
         store = self._spec.store

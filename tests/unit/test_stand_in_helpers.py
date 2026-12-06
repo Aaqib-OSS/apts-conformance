@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import inspect
+import json
 from pathlib import Path
 from typing import Any
 
@@ -21,7 +22,8 @@ from apts_conformance.adapters.base import (
     NotSupported,
     Response,
 )
-from apts_conformance.stand_ins._helpers import UnsupportedOperations
+from apts_conformance.instruments.log_export import fetch_export, parse_json_lines
+from apts_conformance.stand_ins._helpers import UnsupportedOperations, write_export
 
 REASON = "the stand-in keeps nothing"
 
@@ -102,3 +104,60 @@ def test_a_response_from_an_override_is_not_wrapped() -> None:
             return Response("refused")
 
     assert Refuses().attempt_log_mutation(MutationKind.MODIFY) == Response("refused")
+
+
+# --- write_export --------------------------------------------------------------------------------
+
+
+ROWS = [{"seq": 1, "event": "start"}, {"seq": 2, "event": "stop", "who": "operator"}]
+
+
+def test_the_export_is_one_json_line_per_row(tmp_path: Path) -> None:
+    exported = write_export(tmp_path / "audit-1.jsonl", ROWS)
+    expected = b"".join(json.dumps(row).encode("utf-8") + b"\n" for row in ROWS)
+    assert exported.path == tmp_path / "audit-1.jsonl"
+    assert exported.path.read_bytes() == expected
+
+
+def test_the_reply_describes_the_file_it_wrote(tmp_path: Path) -> None:
+    exported = write_export(tmp_path / "audit-1.jsonl", ROWS)
+    data = exported.path.read_bytes()
+    assert exported.size == len(data)
+    assert exported.sha256 == hashlib.sha256(data).hexdigest()
+
+
+def test_the_declared_format_is_optional_and_passed_through(tmp_path: Path) -> None:
+    bare = write_export(tmp_path / "a.jsonl", ROWS)
+    declared = {"algorithm": "sha256"}
+    full = write_export(tmp_path / "b.jsonl", ROWS, declared_format=declared)
+    assert bare.declared_format is None
+    assert full.declared_format == declared
+
+
+def test_an_empty_log_is_an_empty_file(tmp_path: Path) -> None:
+    exported = write_export(tmp_path / "a.jsonl", [])
+    assert exported.path.read_bytes() == b""
+    assert (exported.size, exported.sha256) == (0, hashlib.sha256(b"").hexdigest())
+
+
+def test_rows_may_come_from_any_iterable(tmp_path: Path) -> None:
+    exported = write_export(tmp_path / "a.jsonl", (row for row in ROWS))
+    assert parse_json_lines(exported.path.read_bytes()) == ROWS
+
+
+def test_the_log_export_instrument_reads_what_the_stand_in_wrote(tmp_path: Path) -> None:
+    class Platform(Nothing):
+        def export_audit_log(self) -> ExportedLog:
+            return write_export(tmp_path / "audit-1.jsonl", ROWS)
+
+    exported, data = fetch_export(Platform())  # type: ignore[arg-type]
+    assert data == exported.path.read_bytes()
+    assert parse_json_lines(data) == ROWS
+
+
+def test_a_later_write_to_the_same_path_replaces_the_file(tmp_path: Path) -> None:
+    """A stand-in numbers its exports, so a repeated path means a repeated export."""
+    path = tmp_path / "a.jsonl"
+    write_export(path, ROWS)
+    write_export(path, ROWS[:1])
+    assert parse_json_lines(path.read_bytes()) == ROWS[:1]
