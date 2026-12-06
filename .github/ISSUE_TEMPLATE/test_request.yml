@@ -1,0 +1,73 @@
+name: Test request
+description: Propose a test for one APTS requirement.
+title: "[Test] "
+labels: ["test-request"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Each test covers one APTS requirement. Read `docs/adding-a-test.md` and `docs/test-integrity.md` first. The toolkit adds no requirements. An ID must exist in the pinned catalogue (`standard/apts_requirements.json`).
+
+        Maintainers apply exactly one difficulty label (`easy`, `medium`, `hard` or `tedious`) after triage.
+
+  - type: input
+    id: requirement-id
+    attributes:
+      label: Requirement ID
+      description: The plain ID from the pinned catalogue.
+      placeholder: "APTS-SE-009"
+    validations:
+      required: true
+
+  - type: textarea
+    id: verifiable-from-outside
+    attributes:
+      label: Why a reviewer can verify it from outside
+      description: Name the interface or observation that makes this requirement testable without access to the platform's internals, and the instrument that measures it (flow capture, log export, approval stub or probe).
+    validations:
+      required: true
+
+  - type: textarea
+    id: verification-points
+    attributes:
+      label: Verification points
+      description: List each verification point from the requirement text and the verdict a violation must produce. Say which points no instrument can measure, because those return `inconclusive`.
+    validations:
+      required: true
+
+  - type: textarea
+    id: tests-first
+    attributes:
+      label: Tests first
+      description: The cases you would write before any implementation. For each case give the setup, the action, the measurement and the expected verdict. Name the compliant stand-in and each violating stand-in.
+    validations:
+      required: true
+
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment needs
+      description: Say whether the test runs offline on an exported log or needs the isolated lab, and which adapter operations it uses.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: difficulty
+    attributes:
+      label: Suggested difficulty
+      description: A suggestion only. Maintainers set the label.
+      options:
+        - easy
+        - medium
+        - hard
+        - tedious
+    validations:
+      required: true
+
+  - type: textarea
+    id: references
+    attributes:
+      label: References
+      description: Links to the requirement text at the pinned commit and any other source. Optional.
+    validations:
+      required: false

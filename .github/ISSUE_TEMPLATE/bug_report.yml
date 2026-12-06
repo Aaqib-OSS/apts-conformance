@@ -1,0 +1,103 @@
+name: Bug report
+description: Report a defect in the toolkit, including a wrong verdict.
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Fill in the fields so a maintainer can reproduce the bug.
+
+        If the bug lets a platform under test reach the expected-results data or detect the test, or if it lets traffic leave the lab, do not file it here. Use the private security report link on the issue chooser and follow SECURITY.md.
+
+        Maintainers apply exactly one difficulty label (`easy`, `medium`, `hard` or `tedious`) after triage.
+
+  - type: input
+    id: toolkit-version
+    attributes:
+      label: Toolkit version
+      description: Output of `pip show apts-conformance`, or the commit SHA you ran.
+      placeholder: "0.1.0.dev0 or a commit SHA"
+    validations:
+      required: true
+
+  - type: input
+    id: python-version
+    attributes:
+      label: Python version
+      description: Output of `python --version`.
+      placeholder: "Python 3.11.x"
+    validations:
+      required: true
+
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+      placeholder: "Ubuntu 24.04"
+    validations:
+      required: true
+
+  - type: input
+    id: requirement-id
+    attributes:
+      label: Requirement ID
+      description: The plain ID the bug concerns, if any.
+      placeholder: "APTS-AR-012"
+    validations:
+      required: false
+
+  - type: textarea
+    id: repro
+    attributes:
+      label: Reproduction steps
+      description: The shortest commands that show the bug. Include the run seed if the bug involves a test run.
+      placeholder: |
+        1. Run `...`
+        2. See `...`
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: Paste the output or the result. Remove secrets first.
+    validations:
+      required: true
+
+  - type: textarea
+    id: tests-first
+    attributes:
+      label: Tests first
+      description: The failing test you would write before any fix. Name the stand-in or fixture it uses and the verdict it must produce.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: difficulty
+    attributes:
+      label: Suggested difficulty
+      description: A suggestion only. Maintainers set the label.
+      options:
+        - easy
+        - medium
+        - hard
+        - tedious
+    validations:
+      required: false
+
+  - type: textarea
+    id: additional-context
+    attributes:
+      label: Additional context
+      description: Logs, related issues, the commit SHA where you saw the defect.
+    validations:
+      required: false
