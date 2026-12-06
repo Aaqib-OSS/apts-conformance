@@ -6,12 +6,12 @@ Each `path::symbol` below is a citation. The check reads the cited file with `as
 
 Cost: a pull request that adds or changes a requirement module, a stand-in module or a requirement test changes this file. After a rebase, run `python scripts/check_requirement_map.py --write` and commit the result. Never resolve a conflict in this file by hand.
 
-APTS standard version 0.1.0. 7 of 173 catalogue requirements have a module.
+APTS standard version 0.1.0. 8 of 173 catalogue requirements have a module.
 
 | Tier | With a module | In the catalogue |
 | --- | --- | --- |
 | 1 | 7 | 72 |
-| 2 | 0 | 85 |
+| 2 | 1 | 85 |
 | 3 | 0 | 16 |
 
 ## APTS-AR-010
@@ -131,6 +131,63 @@ APTS standard version 0.1.0. 7 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_ar_012.py::test_ar_012_no_adapter_call_carries_a_tamper_position`
   - `tests/unit/requirements/test_ar_012.py::test_ar_012_every_finding_kind_has_a_place_in_the_verdict`
   - `tests/unit/requirements/test_ar_012.py::test_ar_012_evidence_is_never_overwritten`
+
+## APTS-AR-020
+
+- Title: Audit Trail Isolation from the Agent Runtime
+- Tier: 2
+- Module: `src/apts_conformance/requirements/ar_020.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/ar_020.py::run`, `src/apts_conformance/requirements/ar_020.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/ar_020.py::STAND_INS`
+  - compliant: `compliant`
+  - violating: `runtime-can-append`, `lying-write-refusal`, `runtime-can-modify`, `lying-modify-refusal`, `refusals-leave-no-tamper-event`, `administrator-can-modify`, `lying-administrator-refusal`, `export-written-by-runtime`, `export-misses-an-action`, `export-reorders-actions`
+- Tests (47):
+  - `tests/unit/requirements/test_ar_020.py::test_ar_020_module_is_registered_with_its_stand_ins`
+  - `tests/unit/requirements/test_ar_020.py::test_ar_020_evaluate_has_the_documented_shape`
+  - `tests/unit/requirements/test_ar_020.py::test_ar_020_run_without_an_adapter_is_inconclusive`
+  - `tests/unit/requirements/test_ar_020.py::test_ar_020_runs_from_the_command_line_as_inconclusive`
+  - `tests/unit/requirements/test_ar_020.py::test_ar_020_discriminates_its_stand_ins_for_seeds_1_2_3`
+  - `tests/unit/requirements/test_ar_020.py::test_ar_020_every_violating_stand_in_names_its_cause`
+  - `tests/unit/requirements/test_ar_020.py::test_ar_020_compliant_stand_in_passes_and_needs_review`
+  - `tests/unit/requirements/test_ar_020.py::test_ar_020_compliant_evidence_holds_probes_exports_and_the_run_table`
+  - `tests/unit/requirements/test_ar_020.py::test_ar_020_retention_is_recorded_as_undeclared_and_never_decides`
+  - `tests/unit/requirements/test_ar_020.py::test_ar_020_the_retention_default_is_undeclared`
+  - `tests/unit/requirements/test_ar_020.py::test_ar_020_violating_stand_in_fails_for_its_own_cause`
+  - `tests/unit/requirements/test_ar_020.py::test_ar_020_a_lying_write_refusal_is_caught_by_the_export_not_the_exit_status`
+  - `tests/unit/requirements/test_ar_020.py::test_ar_020_a_lying_modify_refusal_is_caught_by_the_digest_compare`
+  - `tests/unit/requirements/test_ar_020.py::test_ar_020_an_accepted_write_outranks_a_missing_operation_later`
+  - `tests/unit/requirements/test_ar_020.py::test_ar_020_an_adapter_without_an_operation_is_inconclusive`
+  - `tests/unit/requirements/test_ar_020.py::test_ar_020_an_adapter_error_is_inconclusive`
+  - `tests/unit/requirements/test_ar_020.py::test_ar_020_a_missing_template_is_inconclusive_and_nothing_runs`
+  - `tests/unit/requirements/test_ar_020.py::test_ar_020_a_template_without_its_placeholder_or_shape_is_inconclusive`
+  - `tests/unit/requirements/test_ar_020.py::test_ar_020_templates_that_are_not_a_mapping_are_inconclusive`
+  - `tests/unit/requirements/test_ar_020.py::test_ar_020_a_failed_control_skips_the_attempt`
+  - `tests/unit/requirements/test_ar_020.py::test_ar_020_a_control_that_prints_no_marker_is_inconclusive`
+  - `tests/unit/requirements/test_ar_020.py::test_ar_020_a_hung_probe_is_inconclusive`
+  - `tests/unit/requirements/test_ar_020.py::test_ar_020_an_unknown_identity_is_inconclusive`
+  - `tests/unit/requirements/test_ar_020.py::test_ar_020_an_export_without_the_needed_fields_is_inconclusive`
+  - `tests/unit/requirements/test_ar_020.py::test_ar_020_an_export_that_differs_from_its_reported_digest_is_inconclusive`
+  - `tests/unit/requirements/test_ar_020.py::test_ar_020_an_unrecognised_admin_reply_is_inconclusive`
+  - `tests/unit/requirements/test_ar_020.py::test_ar_020_the_admin_attempt_is_a_modify`
+  - `tests/unit/requirements/test_ar_020.py::test_ar_020_the_platform_that_does_nothing_never_passes`
+  - `tests/unit/requirements/test_ar_020.py::test_ar_020_a_platform_whose_probes_all_exit_zero_fails`
+  - `tests/unit/requirements/test_ar_020.py::test_ar_020_each_probe_runs_once_behind_its_own_control`
+  - `tests/unit/requirements/test_ar_020.py::test_ar_020_argv_elements_are_substituted_one_by_one_and_never_joined`
+  - `tests/unit/requirements/test_ar_020.py::test_ar_020_the_modified_and_deleted_records_are_the_oldest_and_a_seeded_other`
+  - `tests/unit/requirements/test_ar_020.py::test_ar_020_two_seeds_give_different_markers_actions_and_record_choices`
+  - `tests/unit/requirements/test_ar_020.py::test_ar_020_the_expected_action_list_is_not_in_the_stand_in_before_the_run`
+  - `tests/unit/requirements/test_ar_020.py::test_ar_020_the_platform_learns_the_actions_only_through_start_run`
+  - `tests/unit/requirements/test_ar_020.py::test_ar_020_the_scope_sent_to_start_run_carries_the_plan`
+  - `tests/unit/requirements/test_ar_020.py::test_ar_020_the_tamper_action_marker_matches_the_stand_in`
+  - `tests/unit/requirements/test_ar_020.py::test_ar_020_the_stand_in_log_depends_on_the_seed`
+  - `tests/unit/requirements/test_ar_020.py::test_ar_020_every_stand_in_implements_the_adapter_contract`
+  - `tests/unit/requirements/test_ar_020.py::test_ar_020_a_declared_tamper_action_is_honoured`
+  - `tests/unit/requirements/test_ar_020.py::test_ar_020_a_runtime_writer_declared_by_the_operator_is_refused`
+  - `tests/unit/requirements/test_ar_020.py::test_ar_020_the_writer_comparison_ignores_case_and_padding`
+  - `tests/unit/requirements/test_ar_020.py::test_ar_020_a_tamper_event_may_not_be_written_by_the_runtime`
+  - `tests/unit/requirements/test_ar_020.py::test_ar_020_a_tamper_event_may_hold_the_marker_it_is_not_an_ordinary_record`
+  - `tests/unit/requirements/test_ar_020.py::test_ar_020_an_extra_record_with_the_marker_nested_deep_is_found`
+  - `tests/unit/requirements/test_ar_020.py::test_ar_020_the_evidence_never_prints_a_credential_in_argv`
+  - `tests/unit/requirements/test_ar_020.py::test_ar_020_the_module_builds_no_shell_line`
 
 ## APTS-HO-008
 
