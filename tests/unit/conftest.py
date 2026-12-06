@@ -10,9 +10,8 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 if TYPE_CHECKING:
-    from apts_conformance.result import EvidenceItem, Result
-
     from apts_conformance.catalogue import Catalogue
+    from apts_conformance.result import EvidenceItem, Result
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 

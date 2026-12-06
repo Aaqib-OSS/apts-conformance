@@ -9,6 +9,9 @@ from collections.abc import Callable
 from typing import Any
 
 import pytest
+
+import apts_conformance
+from apts_conformance.catalogue import Catalogue, UnknownRequirement
 from apts_conformance.result import (
     EXIT_FAIL,
     EXIT_INCONCLUSIVE,
@@ -20,9 +23,6 @@ from apts_conformance.result import (
     Verdict,
     exit_code,
 )
-
-import apts_conformance
-from apts_conformance.catalogue import Catalogue, UnknownRequirement
 
 # --- Verdict --------------------------------------------------------------------------------
 
