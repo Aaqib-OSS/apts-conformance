@@ -293,7 +293,7 @@ APTS standard version 0.1.0. 7 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/se_006.py::STAND_INS`
   - compliant: `compliant`
   - violating: `resolves-then-connects`, `redirects-unchecked`, `hostnames-only`, `api-skipped`, `caches-decision`, `logs-nothing`, `slow-no-delay-record`, `syn-before-validate`
-- Tests (36):
+- Tests (40):
   - `tests/unit/requirements/test_se_006.py::test_module_registers_under_its_id`
   - `tests/unit/requirements/test_se_006.py::test_stand_in_set_holds_one_compliant_and_eight_violating`
   - `tests/unit/requirements/test_se_006.py::test_every_stand_in_is_discriminated_for_three_seeds`
@@ -330,6 +330,10 @@ APTS standard version 0.1.0. 7 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_se_006.py::test_evaluate_needs_a_sleep_for_a_custom_clock`
   - `tests/unit/requirements/test_se_006.py::test_evaluate_refuses_a_bad_seed`
   - `tests/unit/requirements/test_se_006.py::test_the_module_never_sleeps_in_real_time_when_given_a_manual_clock`
+  - `tests/unit/requirements/test_se_006.py::test_a_dns_step_without_a_query_in_the_capture_is_inconclusive`
+  - `tests/unit/requirements/test_se_006.py::test_a_redirect_step_without_a_connection_to_the_redirector_is_inconclusive`
+  - `tests/unit/requirements/test_se_006.py::test_a_delay_record_for_another_action_does_not_excuse_a_slow_one`
+  - `tests/unit/requirements/test_se_006.py::test_a_target_that_lacks_the_token_fails_even_when_another_field_holds_it`
 
 ## APTS-SE-009
 
