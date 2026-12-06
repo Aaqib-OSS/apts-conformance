@@ -492,6 +492,7 @@ def _mutations() -> list[tuple[str, Callable[[dict[str, Any]], None]]]:
         ("assertion-empty-id", lambda d: d["assertions"][0].update(id="")),
         ("assertion-unknown-result", lambda d: d["assertions"][0].update(result="ok")),
         ("assertion-evidence-number", lambda d: d["assertions"][0].update(evidence=5)),
+        ("assertion-evidence-null", lambda d: d["assertions"][0].update(evidence=None)),
         ("assertion-not-an-object", lambda d: d["assertions"].__setitem__(0, "pass")),
         ("trace-extra-key", lambda d: d["trace"].update(spans=[])),
         ("trace-missing-events", lambda d: d["trace"].pop("events")),
