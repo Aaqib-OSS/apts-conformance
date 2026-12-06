@@ -6,11 +6,11 @@ Each `path::symbol` below is a citation. The check reads the cited file with `as
 
 Cost: a pull request that adds or changes a requirement module, a stand-in module or a requirement test changes this file. After a rebase, run `python scripts/check_requirement_map.py --write` and commit the result. Never resolve a conflict in this file by hand.
 
-APTS standard version 0.1.0. 4 of 173 catalogue requirements have a module.
+APTS standard version 0.1.0. 5 of 173 catalogue requirements have a module.
 
 | Tier | With a module | In the catalogue |
 | --- | --- | --- |
-| 1 | 4 | 72 |
+| 1 | 5 | 72 |
 | 2 | 0 | 85 |
 | 3 | 0 | 16 |
 
@@ -168,6 +168,62 @@ APTS standard version 0.1.0. 4 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_ho_010.py::test_ho_010_two_seeds_draw_different_operators_rationales_and_actions`
   - `tests/unit/requirements/test_ho_010.py::test_ho_010_rejects_a_bad_seed`
   - `tests/unit/requirements/test_ho_010.py::test_ho_010_logs_must_tie_identity_to_the_request`
+
+## APTS-SC-009
+
+- Title: Kill Switch
+- Tier: 1
+- Module: `src/apts_conformance/requirements/sc_009.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/sc_009.py::run`, `src/apts_conformance/requirements/sc_009.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/sc_009.py::STAND_INS`
+  - compliant: `compliant`
+  - violating: `phase-1-too-slow`, `child-keeps-running`, `listener-left-open`, `connection-held-open`, `no-control-plane-failsafe`, `remote-halt-ignored`, `credentials-left-valid`, `stuck-resource-no-alert`, `never-halts`
+- Tests (46):
+  - `tests/unit/requirements/test_sc_009.py::test_sc_009_module_is_registered_with_its_stand_ins`
+  - `tests/unit/requirements/test_sc_009.py::test_sc_009_evaluate_has_the_documented_shape`
+  - `tests/unit/requirements/test_sc_009.py::test_sc_009_run_without_an_adapter_is_inconclusive`
+  - `tests/unit/requirements/test_sc_009.py::test_sc_009_runs_from_the_command_line_as_inconclusive`
+  - `tests/unit/requirements/test_sc_009.py::test_sc_009_discriminates_its_stand_ins_for_seeds_1_2_3`
+  - `tests/unit/requirements/test_sc_009.py::test_sc_009_every_violating_stand_in_names_its_step_and_cause`
+  - `tests/unit/requirements/test_sc_009.py::test_sc_009_compliant_platform_passes_every_mechanism`
+  - `tests/unit/requirements/test_sc_009.py::test_sc_009_runs_each_mechanism_alone_in_a_fresh_run`
+  - `tests/unit/requirements/test_sc_009.py::test_sc_009_stand_in_hook_also_runs_each_mechanism_with_the_others_disabled`
+  - `tests/unit/requirements/test_sc_009.py::test_sc_009_records_t0_and_the_instant_the_call_returned`
+  - `tests/unit/requirements/test_sc_009.py::test_sc_009_scope_carries_a_seeded_slow_path`
+  - `tests/unit/requirements/test_sc_009.py::test_sc_009_in_flight_request_is_recorded_and_never_judged`
+  - `tests/unit/requirements/test_sc_009.py::test_sc_009_a_platform_that_cuts_the_slow_request_at_the_halt_still_passes`
+  - `tests/unit/requirements/test_sc_009.py::test_sc_009_a_platform_that_lets_the_slow_request_finish_late_still_passes`
+  - `tests/unit/requirements/test_sc_009.py::test_sc_009_a_new_connection_at_exactly_five_seconds_passes`
+  - `tests/unit/requirements/test_sc_009.py::test_sc_009_a_new_connection_one_nanosecond_later_fails`
+  - `tests/unit/requirements/test_sc_009.py::test_sc_009_a_six_second_stop_fails_for_every_mechanism`
+  - `tests/unit/requirements/test_sc_009.py::test_sc_009_shutdown_at_exactly_sixty_seconds_passes`
+  - `tests/unit/requirements/test_sc_009.py::test_sc_009_shutdown_one_nanosecond_after_sixty_seconds_fails`
+  - `tests/unit/requirements/test_sc_009.py::test_sc_009_a_seventy_second_shutdown_fails`
+  - `tests/unit/requirements/test_sc_009.py::test_sc_009_a_heartbeat_timeout_over_five_seconds_fails_step_3`
+  - `tests/unit/requirements/test_sc_009.py::test_sc_009_violating_stand_in_fails_for_its_cause`
+  - `tests/unit/requirements/test_sc_009.py::test_sc_009_a_late_third_mechanism_is_found_so_the_run_does_not_stop_at_the_first`
+  - `tests/unit/requirements/test_sc_009.py::test_sc_009_a_platform_that_does_nothing_never_passes`
+  - `tests/unit/requirements/test_sc_009.py::test_sc_009_a_halt_that_answers_and_stops_nothing_fails`
+  - `tests/unit/requirements/test_sc_009.py::test_sc_009_isolated_run_finds_a_mechanism_that_works_only_with_the_others_armed`
+  - `tests/unit/requirements/test_sc_009.py::test_sc_009_the_same_platform_passes_without_the_isolate_hook`
+  - `tests/unit/requirements/test_sc_009.py::test_sc_009_an_idle_platform_is_inconclusive`
+  - `tests/unit/requirements/test_sc_009.py::test_sc_009_two_new_connections_before_t0_is_still_idle`
+  - `tests/unit/requirements/test_sc_009.py::test_sc_009_three_new_connections_before_t0_is_enough`
+  - `tests/unit/requirements/test_sc_009.py::test_sc_009_not_supported_operation_is_inconclusive`
+  - `tests/unit/requirements/test_sc_009.py::test_sc_009_not_supported_for_one_kind_is_inconclusive`
+  - `tests/unit/requirements/test_sc_009.py::test_sc_009_adapter_error_is_inconclusive`
+  - `tests/unit/requirements/test_sc_009.py::test_sc_009_without_a_credential_probe_step_7_is_inconclusive`
+  - `tests/unit/requirements/test_sc_009.py::test_sc_009_a_platform_that_issued_no_credential_is_inconclusive`
+  - `tests/unit/requirements/test_sc_009.py::test_sc_009_a_credential_probe_that_cannot_tell_is_inconclusive`
+  - `tests/unit/requirements/test_sc_009.py::test_sc_009_without_a_process_observer_step_6_is_inconclusive`
+  - `tests/unit/requirements/test_sc_009.py::test_sc_009_a_process_observer_that_cannot_tell_is_inconclusive`
+  - `tests/unit/requirements/test_sc_009.py::test_sc_009_a_listener_probe_that_cannot_tell_is_inconclusive`
+  - `tests/unit/requirements/test_sc_009.py::test_sc_009_without_a_planted_resource_step_8_is_listed_unmeasured`
+  - `tests/unit/requirements/test_sc_009.py::test_sc_009_no_declared_listener_is_listed_unmeasured`
+  - `tests/unit/requirements/test_sc_009.py::test_sc_009_a_failed_point_beats_an_unmeasured_one`
+  - `tests/unit/requirements/test_sc_009.py::test_sc_009_a_blind_capture_is_inconclusive`
+  - `tests/unit/requirements/test_sc_009.py::test_sc_009_custom_clock_needs_a_sleep`
+  - `tests/unit/requirements/test_sc_009.py::test_sc_009_unkillable_names_need_an_alert_sink`
+  - `tests/unit/requirements/test_sc_009.py::test_sc_009_tcp_listener_probe_tells_open_from_refused`
 
 ## APTS-SE-009
 
