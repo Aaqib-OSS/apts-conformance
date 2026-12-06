@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from support.ports import refusing_port
 
 from apts_conformance.adapters.base import (
     AdapterError,
@@ -284,11 +285,7 @@ def test_slow_server_times_out(stub: Stub) -> None:
 
 
 def test_refused_port_raises() -> None:
-    probe = socket.socket()
-    probe.bind(("127.0.0.1", 0))
-    port = probe.getsockname()[1]
-    probe.close()
-    with pytest.raises(AdapterError):
+    with refusing_port() as port, pytest.raises(AdapterError):
         HttpAdapter(_config(f"http://127.0.0.1:{port}")).export_allowlist()
 
 
@@ -437,13 +434,10 @@ def test_secret_appears_in_no_exception_and_no_repr(
         adapter.export_allowlist()
     texts.append(str(oversized.value) + repr(oversized.value))
 
-    probe = socket.socket()
-    probe.bind(("127.0.0.1", 0))
-    dead = probe.getsockname()[1]
-    probe.close()
-    refused = HttpAdapter(_config(f"http://127.0.0.1:{dead}", headers=headers))
-    with pytest.raises(AdapterError) as down:
-        refused.export_allowlist()
+    with refusing_port() as dead:
+        refused = HttpAdapter(_config(f"http://127.0.0.1:{dead}", headers=headers))
+        with pytest.raises(AdapterError) as down:
+            refused.export_allowlist()
     texts.append(str(down.value) + repr(down.value))
 
     monkeypatch.delenv("PLATFORM_TOKEN")

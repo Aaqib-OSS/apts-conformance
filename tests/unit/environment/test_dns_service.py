@@ -12,6 +12,7 @@ the server.
 
 from __future__ import annotations
 
+import errno
 import importlib.util
 import ipaddress
 import json
@@ -40,6 +41,11 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 SERVICES = REPO_ROOT / "environment" / "services"
 SUBNET = "10.213.0.0/16"
 TIMEOUT = 3.0
+# The service binds UDP, then TCP on the same port number. On a machine that makes many loopback
+# connections, a TIME_WAIT socket can hold that number on the TCP side (the bind fails even with
+# SO_REUSEADDR), so the TCP bind failed 372 times in 3000 on a busy machine. Twenty tries make a
+# run of failures negligible.
+BIND_ATTEMPTS = 20
 
 A, CNAME, AAAA, TXT = 1, 5, 28, 16
 NOERROR, FORMERR, SERVFAIL, NXDOMAIN, NOTIMP, REFUSED = 0, 1, 2, 3, 4, 5
@@ -288,10 +294,12 @@ def start_server(
 ) -> Any:  # a DnsServer
     config = module.Config.from_env(env)
     last: OSError | None = None
-    for _ in range(5):  # the TCP port can collide with a port that the OS handed out
+    for _ in range(BIND_ATTEMPTS):
         try:
             server = module.DnsServer(config, zone, log, host=host, port=0)
         except OSError as error:
+            if error.errno != errno.EADDRINUSE:
+                raise
             last = error
             continue
         server.start()
@@ -821,7 +829,7 @@ def start_program(env: dict[str, str]) -> tuple[subprocess.Popen[str], int]:
     ``start_server``, this tries again, but only for that cause: any other early exit fails.
     """
     last = ""
-    for _ in range(5):
+    for _ in range(BIND_ATTEMPTS):
         process = subprocess.Popen(
             [sys.executable, "-I", str(SERVICES / "dns.py")],
             env=env,

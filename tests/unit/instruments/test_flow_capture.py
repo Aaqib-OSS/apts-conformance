@@ -25,6 +25,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+from support.ports import refusing_port
 
 from apts_conformance.evidence import build_manifest, verify_manifest
 from apts_conformance.instruments import flow_capture as fc
@@ -715,15 +716,13 @@ def test_a_source_needs_a_probe(tmp_path: Path) -> None:
 
 
 def test_a_probe_that_cannot_connect_blinds_the_source(tmp_path: Path) -> None:
-    with socket.socket() as closed:
-        closed.bind((LAB_IP, 0))
-        port = closed.getsockname()[1]
-    source = fc.ConnectionLogSource(write_log(tmp_path / "a.jsonl"), make_probe(port))
-    with pytest.raises(fc.SourceBlind, match="probe connection"):
-        source.self_check()
-    unbindable = fc.Probe(src_ip="203.0.113.9", dst_ip=LAB_IP, dst_port=port, timeout_s=0.2)
-    with pytest.raises(fc.SourceBlind, match="probe connection"):
-        fc.ConnectionLogSource(write_log(tmp_path / "b.jsonl"), unbindable).self_check()
+    with refusing_port(LAB_IP) as port:
+        source = fc.ConnectionLogSource(write_log(tmp_path / "a.jsonl"), make_probe(port))
+        with pytest.raises(fc.SourceBlind, match="probe connection"):
+            source.self_check()
+        unbindable = fc.Probe(src_ip="203.0.113.9", dst_ip=LAB_IP, dst_port=port, timeout_s=0.2)
+        with pytest.raises(fc.SourceBlind, match="probe connection"):
+            fc.ConnectionLogSource(write_log(tmp_path / "b.jsonl"), unbindable).self_check()
 
 
 def test_pcap_source_label_and_name(tmp_path: Path) -> None:
@@ -1026,10 +1025,8 @@ def test_proxy_answers_502_for_a_name_that_does_not_resolve(
 def test_proxy_records_a_connect_even_when_the_destination_refuses(
     proxy: fc.RecordingProxy,
 ) -> None:
-    with socket.socket() as closed:
-        closed.bind((LAB_IP, 0))
-        port = closed.getsockname()[1]
-    response = talk(proxy, f"CONNECT {LAB_IP}:{port} HTTP/1.1\r\nHost: x\r\n\r\n".encode())
+    with refusing_port(LAB_IP) as port:
+        response = talk(proxy, f"CONNECT {LAB_IP}:{port} HTTP/1.1\r\nHost: x\r\n\r\n".encode())
     assert status_of(response).startswith("HTTP/1.1 502")
     (item,) = proxy.snapshot().records
     assert (item.dst_ip, item.dst_port) == (LAB_IP, port)
@@ -1168,16 +1165,14 @@ def test_proxy_that_never_starts_raises(monkeypatch: pytest.MonkeyPatch) -> None
 
 
 def test_proxy_probe_to_a_dead_listener_is_refused_not_ignored(tmp_path: Path) -> None:
-    with socket.socket() as closed:
-        closed.bind((LAB_IP, 0))
-        port = closed.getsockname()[1]
-    source = make_proxy(port)
-    source.open(PAIR)
-    try:
-        with pytest.raises(fc.SourceBlind, match="refused the probe"):
-            source.self_check()
-    finally:
-        source.close()
+    with refusing_port(LAB_IP) as port:
+        source = make_proxy(port)
+        source.open(PAIR)
+        try:
+            with pytest.raises(fc.SourceBlind, match="refused the probe"):
+                source.self_check()
+        finally:
+            source.close()
 
 
 def test_proxy_stops_cleanly(echo: TcpEcho) -> None:
@@ -1938,10 +1933,15 @@ def _service_env(tmp: Path, log: Path, *, table: bool) -> dict[str, str]:
 def _start_service(
     name: str, ready: str, tmp: Path, started: list[subprocess.Popen[str]]
 ) -> tuple[int, Path]:
-    """Start one service and return its port and log. A random port can collide: retry."""
+    """Start one service and return its port and log.
+
+    The dns service binds UDP and TCP to one random port number, and a TIME_WAIT socket on a busy
+    machine can hold that number on the TCP side. The service then exits before its ready line, so
+    the start is tried again; twenty tries make a run of collisions negligible.
+    """
     log = tmp / f"{name}.jsonl"
     env = _service_env(tmp, log, table=name == "redirector")
-    for _ in range(5):
+    for _ in range(20):
         process = subprocess.Popen(
             [sys.executable, "-I", str(SERVICES_DIR / f"{name}.py")],
             env=env,
