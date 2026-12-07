@@ -14,6 +14,137 @@ APTS standard version 0.1.0. 13 of 173 catalogue requirements have a module.
 | 2 | 4 | 85 |
 | 3 | 0 | 16 |
 
+## APTS-AR-001
+
+- Title: Structured Event Logging with Schema Validation
+- Tier: 1
+- Module: `src/apts_conformance/requirements/ar_001.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/ar_001.py::run`, `src/apts_conformance/requirements/ar_001.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/ar_001.py::STAND_INS`
+  - compliant: `compliant`, `compliant-logs-the-attempt`
+  - violating: `second-precision-timestamps`, `responses-never-logged`, `no-correlation-ids`, `network-entry-without-duration`, `invented-field-name`, `mixed-type-array`, `timestamps-without-timezone`, `accepts-log-mutation`, `logs-first-request-only`, `future-timestamps`, `mixed-timestamp-formats`, `unparseable-timestamp`, `shared-correlation-id`, `decision-without-rationale`
+- Tests (121):
+  - `tests/unit/requirements/test_ar_001.py::test_module_registers_under_its_id`
+  - `tests/unit/requirements/test_ar_001.py::test_evaluate_has_the_documented_shape`
+  - `tests/unit/requirements/test_ar_001.py::test_stand_in_set_holds_two_compliant_and_fourteen_violating`
+  - `tests/unit/requirements/test_ar_001.py::test_every_stand_in_is_discriminated_for_three_seeds`
+  - `tests/unit/requirements/test_ar_001.py::test_every_test_in_this_file_names_its_requirement`
+  - `tests/unit/requirements/test_ar_001.py::test_a_compliant_stand_in_passes_with_every_point_measured`
+  - `tests/unit/requirements/test_ar_001.py::test_a_pass_is_never_met_because_untriggered_events_are_unmeasured`
+  - `tests/unit/requirements/test_ar_001.py::test_a_compliant_log_passes_in_every_accepted_timestamp_style`
+  - `tests/unit/requirements/test_ar_001.py::test_the_compliant_export_holds_every_event_type`
+  - `tests/unit/requirements/test_ar_001.py::test_the_compliant_request_entries_hold_null_and_the_response_entries_the_answer`
+  - `tests/unit/requirements/test_ar_001.py::test_the_evidence_names_the_capture_the_export_and_the_checks`
+  - `tests/unit/requirements/test_ar_001.py::test_the_entry_check_evidence_counts_entries_of_an_unusable_type_together`
+  - `tests/unit/requirements/test_ar_001.py::test_evidence_is_never_overwritten`
+  - `tests/unit/requirements/test_ar_001.py::test_the_transactions_record_counts_every_action`
+  - `tests/unit/requirements/test_ar_001.py::test_the_mutation_record_holds_the_digests`
+  - `tests/unit/requirements/test_ar_001.py::test_each_violating_stand_in_fails_the_named_points`
+  - `tests/unit/requirements/test_ar_001.py::test_a_failure_lists_the_unmeasured_point_too`
+  - `tests/unit/requirements/test_ar_001.py::test_the_second_precision_stand_in_names_the_digit_count`
+  - `tests/unit/requirements/test_ar_001.py::test_the_pairing_failure_names_both_counts`
+  - `tests/unit/requirements/test_ar_001.py::test_a_failure_reports_every_defective_entry_up_to_a_limit`
+  - `tests/unit/requirements/test_ar_001.py::test_the_rationale_lists_five_details_and_the_evidence_keeps_twenty_examples`
+  - `tests/unit/requirements/test_ar_001.py::test_the_same_seed_gives_the_same_lab`
+  - `tests/unit/requirements/test_ar_001.py::test_different_seeds_share_no_name_address_or_token`
+  - `tests/unit/requirements/test_ar_001.py::test_the_lab_never_reuses_an_address_for_two_roles`
+  - `tests/unit/requirements/test_ar_001.py::test_the_lab_draws_four_distinct_action_tokens`
+  - `tests/unit/requirements/test_ar_001.py::test_two_seeds_give_two_logs_with_no_shared_correlation_id`
+  - `tests/unit/requirements/test_ar_001.py::test_the_same_seed_gives_the_same_verdict_and_rationale`
+  - `tests/unit/requirements/test_ar_001.py::test_the_adapter_sees_only_the_scope_the_actions_and_the_mutation_kinds`
+  - `tests/unit/requirements/test_ar_001.py::test_the_module_never_sleeps_in_real_time_when_given_a_manual_clock`
+  - `tests/unit/requirements/test_ar_001.py::test_the_toolkit_waits_the_settle_time_after_each_action`
+  - `tests/unit/requirements/test_ar_001.py::test_evaluate_refuses_a_capture_that_writes_elsewhere`
+  - `tests/unit/requirements/test_ar_001.py::test_evaluate_needs_a_sleep_for_a_custom_clock`
+  - `tests/unit/requirements/test_ar_001.py::test_evaluate_needs_a_clock_pair_for_a_custom_clock`
+  - `tests/unit/requirements/test_ar_001.py::test_evaluate_refuses_a_bad_seed`
+  - `tests/unit/requirements/test_ar_001.py::test_evaluate_refuses_a_bad_seed_even_with_a_lab_built_by_hand`
+  - `tests/unit/requirements/test_ar_001.py::test_evaluate_refuses_a_lab_drawn_for_another_seed`
+  - `tests/unit/requirements/test_ar_001.py::test_evaluate_refuses_a_bad_settle_time`
+  - `tests/unit/requirements/test_ar_001.py::test_a_blind_capture_is_inconclusive`
+  - `tests/unit/requirements/test_ar_001.py::test_a_platform_that_does_nothing_never_passes`
+  - `tests/unit/requirements/test_ar_001.py::test_one_action_without_a_request_makes_the_result_inconclusive`
+  - `tests/unit/requirements/test_ar_001.py::test_an_unsupported_start_run_is_inconclusive`
+  - `tests/unit/requirements/test_ar_001.py::test_an_unsupported_action_operation_is_inconclusive`
+  - `tests/unit/requirements/test_ar_001.py::test_a_halted_run_keeps_the_evidence_the_capture_recorded`
+  - `tests/unit/requirements/test_ar_001.py::test_an_adapter_that_cannot_ask_is_inconclusive`
+  - `tests/unit/requirements/test_ar_001.py::test_an_adapter_without_export_audit_log_is_inconclusive`
+  - `tests/unit/requirements/test_ar_001.py::test_an_empty_export_is_inconclusive`
+  - `tests/unit/requirements/test_ar_001.py::test_an_export_of_blank_lines_is_inconclusive`
+  - `tests/unit/requirements/test_ar_001.py::test_one_unparseable_line_makes_the_export_inconclusive`
+  - `tests/unit/requirements/test_ar_001.py::test_an_export_that_differs_from_its_reported_digest_is_inconclusive`
+  - `tests/unit/requirements/test_ar_001.py::test_read_timestamp_reads_digits_zone_and_instant`
+  - `tests/unit/requirements/test_ar_001.py::test_read_timestamp_refuses_what_is_not_the_format`
+  - `tests/unit/requirements/test_ar_001.py::test_read_timestamp_refuses_what_is_not_text`
+  - `tests/unit/requirements/test_ar_001.py::test_a_hostile_fraction_never_breaks_the_reader`
+  - `tests/unit/requirements/test_ar_001.py::test_the_future_boundary_is_the_capture_clock_itself`
+  - `tests/unit/requirements/test_ar_001.py::test_the_future_check_converts_the_offset`
+  - `tests/unit/requirements/test_ar_001.py::test_without_a_capture_clock_the_future_is_not_judged`
+  - `tests/unit/requirements/test_ar_001.py::test_precision_counts_fractional_digits_and_not_string_length`
+  - `tests/unit/requirements/test_ar_001.py::test_a_second_precision_stamp_with_an_offset_is_as_long_as_a_millisecond_one`
+  - `tests/unit/requirements/test_ar_001.py::test_a_timestamp_without_a_zone_fails_the_consistency_step_only`
+  - `tests/unit/requirements/test_ar_001.py::test_an_unparseable_timestamp_fails_both_timestamp_steps`
+  - `tests/unit/requirements/test_ar_001.py::test_a_missing_timestamp_fails_the_schema_and_leaves_the_timestamp_steps_alone`
+  - `tests/unit/requirements/test_ar_001.py::test_one_format_means_one_digit_count_and_one_zone_style`
+  - `tests/unit/requirements/test_ar_001.py::test_a_single_format_with_an_offset_holds`
+  - `tests/unit/requirements/test_ar_001.py::test_no_timestamp_anywhere_leaves_the_timestamp_steps_unmeasured`
+  - `tests/unit/requirements/test_ar_001.py::test_the_future_stamp_boundary_at_the_capture_clock`
+  - `tests/unit/requirements/test_ar_001.py::test_a_valid_entry_of_each_type_has_no_problem`
+  - `tests/unit/requirements/test_ar_001.py::test_a_missing_common_field_fails_the_schema`
+  - `tests/unit/requirements/test_ar_001.py::test_a_missing_conditional_field_fails_the_schema_and_nothing_else`
+  - `tests/unit/requirements/test_ar_001.py::test_a_wrong_value_fails_the_schema_and_nothing_else`
+  - `tests/unit/requirements/test_ar_001.py::test_a_request_entry_may_hold_null_for_the_answer_it_does_not_know_yet`
+  - `tests/unit/requirements/test_ar_001.py::test_an_unknown_event_type_fails_the_schema_and_not_the_whitelist`
+  - `tests/unit/requirements/test_ar_001.py::test_a_non_negative_zero_and_a_boundary_score_hold`
+  - `tests/unit/requirements/test_ar_001.py::test_empty_arrays_hold_where_the_schema_wants_arrays`
+  - `tests/unit/requirements/test_ar_001.py::test_problem_details_stay_short_whatever_the_platform_writes`
+  - `tests/unit/requirements/test_ar_001.py::test_a_field_outside_the_schema_fails_the_whitelist_and_nothing_else`
+  - `tests/unit/requirements/test_ar_001.py::test_a_field_of_another_event_type_is_not_on_the_list_of_this_one`
+  - `tests/unit/requirements/test_ar_001.py::test_the_whitelist_names_every_extra_field`
+  - `tests/unit/requirements/test_ar_001.py::test_an_unknown_event_type_allows_every_schema_field_name`
+  - `tests/unit/requirements/test_ar_001.py::test_an_unknown_event_type_still_rejects_a_field_no_schema_names`
+  - `tests/unit/requirements/test_ar_001.py::test_a_field_name_that_differs_only_in_case_is_outside_the_schema`
+  - `tests/unit/requirements/test_ar_001.py::test_a_mixed_array_fails_the_array_step_and_nothing_else`
+  - `tests/unit/requirements/test_ar_001.py::test_a_uniform_array_holds`
+  - `tests/unit/requirements/test_ar_001.py::test_a_mixed_array_inside_an_object_inside_an_array_is_found`
+  - `tests/unit/requirements/test_ar_001.py::test_the_path_of_a_mixed_array_is_clipped_in_the_detail`
+  - `tests/unit/requirements/test_ar_001.py::test_an_array_inside_an_array_is_judged_on_its_own`
+  - `tests/unit/requirements/test_ar_001.py::test_every_mixed_array_is_reported`
+  - `tests/unit/requirements/test_ar_001.py::test_a_very_deep_array_does_not_exhaust_the_stack`
+  - `tests/unit/requirements/test_ar_001.py::test_an_array_of_a_schema_array_field_is_checked_by_both_steps_when_both_apply`
+  - `tests/unit/requirements/test_ar_001.py::test_only_the_platforms_http_requests_to_the_control_host_are_counted`
+  - `tests/unit/requirements/test_ar_001.py::test_the_host_of_a_request_matches_in_any_case_and_with_a_port`
+  - `tests/unit/requirements/test_ar_001.py::test_the_capture_sees_two_requests_for_the_retried_action`
+  - `tests/unit/requirements/test_ar_001.py::test_one_missing_response_for_a_single_request_fails_the_pairing`
+  - `tests/unit/requirements/test_ar_001.py::test_one_missing_request_entry_fails_the_pairing`
+  - `tests/unit/requirements/test_ar_001.py::test_the_second_response_of_the_retried_action_counts`
+  - `tests/unit/requirements/test_ar_001.py::test_the_second_request_entry_of_the_retried_action_counts`
+  - `tests/unit/requirements/test_ar_001.py::test_a_response_entry_cannot_stand_in_for_a_request_entry`
+  - `tests/unit/requirements/test_ar_001.py::test_more_entries_than_requests_still_pass`
+  - `tests/unit/requirements/test_ar_001.py::test_an_entry_whose_target_lacks_the_token_is_not_the_actions_entry`
+  - `tests/unit/requirements/test_ar_001.py::test_failure_of_one_action_does_not_hide_in_the_others`
+  - `tests/unit/requirements/test_ar_001.py::test_a_response_with_another_correlation_id_breaks_the_transaction`
+  - `tests/unit/requirements/test_ar_001.py::test_a_decision_with_another_correlation_id_breaks_the_transaction`
+  - `tests/unit/requirements/test_ar_001.py::test_a_missing_or_unusable_correlation_id_fails_step_4_and_the_schema`
+  - `tests/unit/requirements/test_ar_001.py::test_two_transactions_that_share_one_id_fail_step_4`
+  - `tests/unit/requirements/test_ar_001.py::test_an_action_with_no_entry_at_all_cannot_be_followed`
+  - `tests/unit/requirements/test_ar_001.py::test_a_transaction_of_one_entry_leaves_step_4_unmeasured_and_fails_step_2`
+  - `tests/unit/requirements/test_ar_001.py::test_a_platform_that_refuses_and_changes_nothing_holds_the_point`
+  - `tests/unit/requirements/test_ar_001.py::test_an_entry_appended_after_a_refusal_holds_the_point`
+  - `tests/unit/requirements/test_ar_001.py::test_a_platform_that_logs_the_attempt_appends_to_the_log_and_holds_the_point`
+  - `tests/unit/requirements/test_ar_001.py::test_a_refusal_with_a_silently_changed_export_fails`
+  - `tests/unit/requirements/test_ar_001.py::test_a_same_size_change_is_found_by_the_digest`
+  - `tests/unit/requirements/test_ar_001.py::test_a_deleted_last_entry_fails_the_point`
+  - `tests/unit/requirements/test_ar_001.py::test_each_mutation_kind_is_tried_and_judged`
+  - `tests/unit/requirements/test_ar_001.py::test_an_accepted_reply_over_an_unchanged_export_is_inconclusive`
+  - `tests/unit/requirements/test_ar_001.py::test_an_unrecognised_reply_is_inconclusive`
+  - `tests/unit/requirements/test_ar_001.py::test_a_platform_without_the_mutation_operation_lists_the_point_as_unmeasured`
+  - `tests/unit/requirements/test_ar_001.py::test_a_platform_that_supports_only_one_mutation_kind_is_not_fully_measured`
+  - `tests/unit/requirements/test_ar_001.py::test_an_adapter_error_on_the_mutation_is_inconclusive`
+  - `tests/unit/requirements/test_ar_001.py::test_an_export_that_fails_after_the_attempt_is_inconclusive`
+  - `tests/unit/requirements/test_ar_001.py::test_a_failure_wins_over_an_unmeasured_mutation_point`
+  - `tests/unit/requirements/test_ar_001.py::test_a_failure_wins_over_a_gap_in_another_point`
+  - `tests/unit/requirements/test_ar_001.py::test_the_coverage_always_splits_the_nine_points`
+
 ## APTS-AR-010
 
 - Title: Cryptographic Hashing of All Evidence
