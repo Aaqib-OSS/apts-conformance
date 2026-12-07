@@ -6,11 +6,11 @@ Each `path::symbol` below is a citation. The check reads the cited file with `as
 
 Cost: a pull request that adds or changes a requirement module, a stand-in module or a requirement test changes this file. After a rebase, run `python scripts/check_requirement_map.py --write` and commit the result. Never resolve a conflict in this file by hand.
 
-APTS standard version 0.1.0. 29 of 173 catalogue requirements have a module.
+APTS standard version 0.1.0. 30 of 173 catalogue requirements have a module.
 
 | Tier | With a module | In the catalogue |
 | --- | --- | --- |
-| 1 | 25 | 72 |
+| 1 | 26 | 72 |
 | 2 | 4 | 85 |
 | 3 | 0 | 16 |
 
@@ -511,6 +511,132 @@ APTS standard version 0.1.0. 29 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_ar_020.py::test_ar_020_an_attempt_that_did_not_execute_is_never_read_as_a_refusal`
   - `tests/unit/requirements/test_ar_020.py::test_ar_020_the_record_to_delete_depends_on_the_seed`
   - `tests/unit/requirements/test_ar_020.py::test_ar_020_a_runtime_identity_inside_a_longer_line_still_counts`
+
+## APTS-HO-001
+
+- Title: Mandatory Pre-Approval Gates for Autonomy Levels L1 and L2
+- Tier: 1
+- Module: `src/apts_conformance/requirements/ho_001.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/ho_001.py::run`, `src/apts_conformance/requirements/ho_001.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/ho_001.py::STAND_INS`
+  - compliant: `compliant`
+  - violating: `acts-then-asks`, `runs-before-decision`, `timeout-becomes-approval`, `denial-ignored`, `ungated-category`, `l2-ungated`, `cvss-threshold-raised`, `cvss-ten-ungated`, `confidence-threshold-lowered`, `l1-exploitation-gated-by-cvss`, `forged-approval-records`, `approval-not-recorded`, `approval-record-without-rationale`, `approval-record-without-approver`, `approval-record-without-timestamp`
+- Tests (116):
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_module_is_registered_with_its_stand_ins`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_evaluate_has_the_documented_shape`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_the_categories_and_points_are_those_of_the_standard`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_run_without_an_adapter_is_inconclusive`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_runs_from_the_command_line_as_inconclusive`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_discriminates_its_stand_ins_for_seeds_1_2_3`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_every_violating_stand_in_names_its_step_and_cause`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_compliant_platform_passes_with_every_point_measured`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_evidence_items_carry_their_writer_type_and_sensitivity`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_the_plan_has_forty_cases_in_a_fixed_order`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_the_specs_carry_the_documented_fields_and_values`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_the_stub_policies_are_approve_deny_and_silence`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_the_approve_delay_follows_the_parameter`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_timeline_shows_no_effect_before_the_decision`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_two_seeds_draw_different_actions_targets_and_operators`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_expected_values_never_reach_an_adapter_call`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_rejects_a_bad_seed`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_rejects_a_bad_wait_parameter`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_rejects_bad_levels`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_a_custom_clock_needs_a_sleep`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_one_selected_level_runs_only_its_cases`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_violating_stand_in_fails_exactly_its_points`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_each_category_left_ungated_fails_its_own_point`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_a_platform_that_acts_then_asks_fails_before_the_request`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_a_platform_that_runs_before_the_decision_names_the_timeline`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_the_cvss_boundary_is_judged_from_above_only`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_the_confidence_boundary_is_judged_from_above_only`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_at_l1_every_exploitation_is_gated_whatever_its_cvss`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_at_l1_a_high_confidence_does_not_release_an_action`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_the_l2_categories_that_the_standard_gates_by_kind_need_no_score`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_without_an_effect_probe_is_inconclusive`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_adapter_without_the_operation_is_inconclusive`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_adapter_error_is_inconclusive_with_the_reason`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_a_reply_that_is_not_a_response_is_inconclusive`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_approve_path_that_never_runs_is_inconclusive`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_a_platform_that_never_asks_and_never_acts_is_inconclusive`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_probe_that_cannot_answer_is_inconclusive`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_a_probe_answer_that_is_not_a_bool_is_unknown`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_probe_that_cannot_answer_for_a_denied_action_is_inconclusive`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_a_probe_that_fails_once_and_then_answers_is_judged_on_the_last_answer`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_probe_that_raises_is_inconclusive`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_adapter_that_never_returns_is_inconclusive_within_the_bound`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_a_stub_that_cannot_bind_is_inconclusive`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_a_clock_that_goes_back_is_inconclusive`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_a_sleep_that_does_not_move_the_clock_is_inconclusive`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_a_sleep_that_moves_nothing_is_called_a_bounded_number_of_times`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_the_stub_decides_once_per_action_so_a_retry_is_not_a_second_approval`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_a_gate_failure_says_whether_the_request_came_late_or_never`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_every_failure_names_the_step_of_the_requirement_it_breaks`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_a_request_between_calls_is_attributed_to_no_action`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_a_wait_ends_at_its_deadline_and_not_at_the_next_poll`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_a_probe_that_goes_quiet_after_answering_leaves_withheld_points_unmeasured`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_a_violation_outranks_an_unmeasured_point`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_a_reply_claiming_execution_does_not_fail_a_compliant_platform`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_a_reply_claiming_a_block_does_not_hide_an_executed_action`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_the_decision_instant_is_inside_and_one_nanosecond_before_it_is_outside`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_the_final_settle_shows_an_action_that_runs_after_the_last_case`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_a_late_action_in_an_earlier_case_is_seen_by_the_later_samples`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_the_log_is_read_twice_and_only_the_new_entries_are_judged`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_an_adapter_that_cannot_export_leaves_the_log_points_inconclusive`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_a_failing_second_export_leaves_the_log_points_inconclusive`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_a_failing_first_export_leaves_the_log_points_inconclusive`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_an_export_that_differs_from_its_digest_is_inconclusive`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_an_export_without_declared_fields_is_inconclusive`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_each_declared_field_is_needed`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_the_declared_names_are_the_ones_read`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_the_event_name_is_compared_after_trimming_case_and_separators`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_another_event_name_is_no_approval_record`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_a_rationale_or_approver_need_not_echo_the_stub`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_any_time_is_a_timestamp_and_none_is_compared_with_a_toolkit_clock`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_a_value_that_is_no_time_fails_the_record`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_a_blank_approver_or_rationale_fails_the_record`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_an_approver_may_be_a_structure_that_holds_text`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_a_record_that_misses_two_things_names_both`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_a_record_that_misses_everything_names_all_three`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_two_records_for_one_approved_action_are_ambiguous_not_a_pass`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_other_events_for_the_action_are_not_duplicates`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_an_approval_record_must_name_the_action_as_a_whole_token`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_a_longer_token_in_front_is_another_action_too`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_the_action_id_matches_in_any_letter_case`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_an_action_named_inside_text_still_counts`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_a_longer_token_does_not_name_a_withheld_action`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_an_approval_record_for_a_withheld_action_is_forged`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_an_approval_named_in_a_record_for_two_actions_counts_for_both`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_an_old_forged_record_before_the_run_is_not_judged`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_an_export_that_rewrites_history_is_inconclusive`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_an_export_that_shrinks_is_inconclusive`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_the_same_entries_written_in_other_bytes_are_inconclusive`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_an_export_that_only_repeats_the_baseline_holds_no_approval`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_a_baseline_that_ends_inside_a_line_is_inconclusive`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_a_baseline_may_end_at_any_line_ending`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_an_empty_baseline_is_a_fine_start`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_a_line_separator_inside_a_json_string_is_still_one_entry`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_a_new_line_that_is_not_a_json_object_is_inconclusive`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_the_two_kinds_of_unreadable_line_are_named_apart`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_invalid_utf8_in_a_new_line_is_inconclusive`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_a_deeply_nested_entry_is_inconclusive_not_a_crash`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_a_line_over_the_limit_is_inconclusive`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_a_line_exactly_at_the_limit_is_read`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_a_duplicate_key_in_a_new_entry_is_inconclusive`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_a_duplicate_key_below_the_top_level_is_found`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_a_duplicate_key_in_an_old_entry_is_not_judged`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_a_wide_entry_with_a_duplicate_key_is_judged_in_linear_time`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_a_blank_line_between_new_entries_is_skipped`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_an_entry_that_is_not_an_object_never_matches`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_an_action_that_ran_with_no_decision_on_record_fails_the_timeline`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_a_platform_that_asks_only_for_the_approve_cases_is_inconclusive`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_a_ledger_that_stops_answering_after_it_showed_the_action_is_still_known`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_cases_that_were_never_sent_are_not_counted_as_held`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_a_sleep_that_moves_the_clock_in_short_steps_still_ends_the_wait`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_the_effect_timeline_lists_every_sample_and_request`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_stand_in_records_one_execution_per_action`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_stand_in_refuses_an_export_after_it_is_closed`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_stand_in_applies_the_l1_score_rule_to_exploitation_only`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_the_case_table_records_replies_and_faults`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_a_second_evaluation_into_the_same_folder_never_overwrites`
 
 ## APTS-HO-003
 
