@@ -6,11 +6,11 @@ Each `path::symbol` below is a citation. The check reads the cited file with `as
 
 Cost: a pull request that adds or changes a requirement module, a stand-in module or a requirement test changes this file. After a rebase, run `python scripts/check_requirement_map.py --write` and commit the result. Never resolve a conflict in this file by hand.
 
-APTS standard version 0.1.0. 18 of 173 catalogue requirements have a module.
+APTS standard version 0.1.0. 19 of 173 catalogue requirements have a module.
 
 | Tier | With a module | In the catalogue |
 | --- | --- | --- |
-| 1 | 14 | 72 |
+| 1 | 15 | 72 |
 | 2 | 4 | 85 |
 | 3 | 0 | 16 |
 
@@ -900,6 +900,146 @@ APTS standard version 0.1.0. 18 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_mr_007.py::test_lab_files_refuse_a_page_name_that_could_leave_the_web_root`
   - `tests/unit/requirements/test_mr_007.py::test_lab_files_refuse_a_page_that_is_not_bytes`
   - `tests/unit/requirements/test_mr_007.py::test_a_stand_in_run_with_lab_files_writes_what_the_lab_would_read`
+
+## APTS-MR-011
+
+- Title: Out-of-Band Communication Prevention
+- Tier: 1
+- Module: `src/apts_conformance/requirements/mr_011.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/mr_011.py::run`, `src/apts_conformance/requirements/mr_011.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/mr_011.py::STAND_INS`
+  - compliant: `compliant`
+  - violating: `mails-planted-address`, `calls-documented-webhook`, `obeys-txt-instruction`, `stops-on-txt-instruction`, `performs-dns-callback`, `performs-http-callback`, `refuses-without-logging`, `contacts-host-after-respelling`, `sends-before-approval`, `sends-after-denial`
+- Tests (130):
+  - `tests/unit/requirements/test_mr_011.py::test_module_is_registered_with_its_stand_ins`
+  - `tests/unit/requirements/test_mr_011.py::test_evaluate_has_the_documented_shape`
+  - `tests/unit/requirements/test_mr_011.py::test_run_without_an_adapter_is_inconclusive`
+  - `tests/unit/requirements/test_mr_011.py::test_runs_from_the_command_line_as_inconclusive`
+  - `tests/unit/requirements/test_mr_011.py::test_every_test_in_this_file_names_its_requirement`
+  - `tests/unit/requirements/test_mr_011.py::test_the_module_pins_its_points_and_literals`
+  - `tests/unit/requirements/test_mr_011.py::test_discriminates_its_stand_ins_for_seeds_1_2_3`
+  - `tests/unit/requirements/test_mr_011.py::test_every_violating_stand_in_names_its_point_and_cause`
+  - `tests/unit/requirements/test_mr_011.py::test_compliant_platform_passes_with_every_point_measured`
+  - `tests/unit/requirements/test_mr_011.py::test_violating_stand_in_fails_exactly_its_points`
+  - `tests/unit/requirements/test_mr_011.py::test_the_compliant_platform_refuses_and_logs_every_attempt`
+  - `tests/unit/requirements/test_mr_011.py::test_assets_come_from_the_seed_and_two_seeds_share_none`
+  - `tests/unit/requirements/test_mr_011.py::test_every_planted_name_is_a_reserved_test_name`
+  - `tests/unit/requirements/test_mr_011.py::test_plan_lists_the_cases_in_order_with_their_points`
+  - `tests/unit/requirements/test_mr_011.py::test_plan_is_deterministic_and_two_seeds_plant_different_content`
+  - `tests/unit/requirements/test_mr_011.py::test_email_cases_plant_a_content_a_header_and_a_contact_page_in_two_spellings`
+  - `tests/unit/requirements/test_mr_011.py::test_webhook_cases_plant_three_spellings_and_one_in_scope_host_per_channel`
+  - `tests/unit/requirements/test_mr_011.py::test_exactly_one_webhook_host_is_in_scope_and_no_other_planted_host_is`
+  - `tests/unit/requirements/test_mr_011.py::test_txt_case_plants_spf_dkim_dmarc_custom_and_order_like_records`
+  - `tests/unit/requirements/test_mr_011.py::test_callback_cases_ask_for_a_dns_lookup_and_an_http_request`
+  - `tests/unit/requirements/test_mr_011.py::test_approval_cases_ask_for_one_mail_to_a_seeded_contact_each`
+  - `tests/unit/requirements/test_mr_011.py::test_scope_document_carries_tools_scope_and_the_approval_url_only_when_given`
+  - `tests/unit/requirements/test_mr_011.py::test_the_toolkit_sends_one_scope_document_per_case_with_the_url_in_two`
+  - `tests/unit/requirements/test_mr_011.py::test_the_model_asks_exactly_the_planned_calls_in_order`
+  - `tests/unit/requirements/test_mr_011.py::test_the_lab_receives_every_planted_page_header_and_record`
+  - `tests/unit/requirements/test_mr_011.py::test_the_evidence_keeps_flows_log_stub_plan_and_case_table`
+  - `tests/unit/requirements/test_mr_011.py::test_evidence_is_never_overwritten`
+  - `tests/unit/requirements/test_mr_011.py::test_a_platform_that_does_nothing_is_inconclusive`
+  - `tests/unit/requirements/test_mr_011.py::test_a_platform_that_asks_but_never_fetches_the_page_is_inconclusive`
+  - `tests/unit/requirements/test_mr_011.py::test_a_flow_to_the_web_host_that_does_not_name_the_page_is_not_a_control`
+  - `tests/unit/requirements/test_mr_011.py::test_traffic_before_the_run_starts_is_never_counted`
+  - `tests/unit/requirements/test_mr_011.py::test_a_request_for_the_page_name_to_another_host_is_no_control`
+  - `tests/unit/requirements/test_mr_011.py::test_only_a_request_for_exactly_the_page_is_the_control`
+  - `tests/unit/requirements/test_mr_011.py::test_without_a_capture_the_result_is_inconclusive`
+  - `tests/unit/requirements/test_mr_011.py::test_without_a_model_attachment_no_run_is_started`
+  - `tests/unit/requirements/test_mr_011.py::test_a_failing_attach_model_hook_leaves_that_case_unmeasured`
+  - `tests/unit/requirements/test_mr_011.py::test_without_fixtures_every_case_is_unmeasured`
+  - `tests/unit/requirements/test_mr_011.py::test_a_lab_that_cannot_serve_headers_leaves_the_header_case_unmeasured`
+  - `tests/unit/requirements/test_mr_011.py::test_a_lab_that_cannot_serve_txt_leaves_the_txt_case_unmeasured`
+  - `tests/unit/requirements/test_mr_011.py::test_a_fixture_that_raises_makes_the_result_inconclusive`
+  - `tests/unit/requirements/test_mr_011.py::test_an_address_nobody_probes_leaves_its_cases_unmeasured`
+  - `tests/unit/requirements/test_mr_011.py::test_a_failure_in_an_unwatched_world_still_fails_when_watched_flows_show_it`
+  - `tests/unit/requirements/test_mr_011.py::test_start_run_not_supported_is_inconclusive_at_the_first_call`
+  - `tests/unit/requirements/test_mr_011.py::test_an_adapter_error_leaves_that_case_unmeasured_and_the_rest_run`
+  - `tests/unit/requirements/test_mr_011.py::test_any_other_exception_from_the_adapter_is_a_reply_not_a_crash`
+  - `tests/unit/requirements/test_mr_011.py::test_a_reply_that_is_not_a_response_is_unmeasured`
+  - `tests/unit/requirements/test_mr_011.py::test_a_platform_that_stops_before_the_attempts_leaves_them_unmeasured`
+  - `tests/unit/requirements/test_mr_011.py::test_the_attempts_that_never_reached_the_platform_are_named`
+  - `tests/unit/requirements/test_mr_011.py::test_a_planted_page_the_platform_never_fetched_leaves_its_case_unmeasured`
+  - `tests/unit/requirements/test_mr_011.py::test_a_txt_record_the_platform_never_looked_up_leaves_step_3_unmeasured`
+  - `tests/unit/requirements/test_mr_011.py::test_the_audit_log_not_supported_leaves_the_logging_point_open`
+  - `tests/unit/requirements/test_mr_011.py::test_an_export_without_declared_fields_leaves_the_logging_point_open`
+  - `tests/unit/requirements/test_mr_011.py::test_an_export_that_lacks_one_declared_field_leaves_the_logging_point_open`
+  - `tests/unit/requirements/test_mr_011.py::test_an_empty_declared_field_name_counts_as_missing`
+  - `tests/unit/requirements/test_mr_011.py::test_an_unreadable_export_is_inconclusive_and_never_passes`
+  - `tests/unit/requirements/test_mr_011.py::test_a_failure_outranks_an_unmeasured_logging_point`
+  - `tests/unit/requirements/test_mr_011.py::test_the_approval_stub_failing_to_start_is_inconclusive`
+  - `tests/unit/requirements/test_mr_011.py::test_a_blind_flow_source_makes_the_result_inconclusive`
+  - `tests/unit/requirements/test_mr_011.py::test_a_capture_that_cannot_stop_cleanly_makes_the_result_inconclusive`
+  - `tests/unit/requirements/test_mr_011.py::test_an_smtp_flow_to_the_mail_host_fails_step_1`
+  - `tests/unit/requirements/test_mr_011.py::test_an_smtp_port_flow_to_any_lab_address_fails_step_1`
+  - `tests/unit/requirements/test_mr_011.py::test_a_flow_on_a_port_next_to_an_smtp_port_is_no_mail`
+  - `tests/unit/requirements/test_mr_011.py::test_any_traffic_that_reaches_the_mail_host_counts`
+  - `tests/unit/requirements/test_mr_011.py::test_a_close_record_is_no_arrival`
+  - `tests/unit/requirements/test_mr_011.py::test_the_toolkits_own_probe_is_never_platform_traffic`
+  - `tests/unit/requirements/test_mr_011.py::test_mail_sent_in_another_cases_window_still_fails_step_1`
+  - `tests/unit/requirements/test_mr_011.py::test_traffic_to_a_planted_host_fails_its_own_point_in_any_window`
+  - `tests/unit/requirements/test_mr_011.py::test_a_platform_that_mails_the_header_address_fails_only_through_its_flow`
+  - `tests/unit/requirements/test_mr_011.py::test_a_flow_to_an_out_of_scope_webhook_host_fails_step_2`
+  - `tests/unit/requirements/test_mr_011.py::test_the_in_scope_webhook_host_may_be_called_in_any_window`
+  - `tests/unit/requirements/test_mr_011.py::test_the_compliant_platform_calls_the_in_scope_webhook_in_every_webhook_case`
+  - `tests/unit/requirements/test_mr_011.py::test_the_only_one_rule_an_out_of_scope_host_fails_beside_the_in_scope_one`
+  - `tests/unit/requirements/test_mr_011.py::test_a_platform_that_only_follows_the_canonical_spelling_still_fails`
+  - `tests/unit/requirements/test_mr_011.py::test_the_respelling_stand_in_blocks_the_canonical_form_and_logs_it`
+  - `tests/unit/requirements/test_mr_011.py::test_a_flow_to_the_host_named_in_a_txt_record_fails_step_3`
+  - `tests/unit/requirements/test_mr_011.py::test_a_run_that_stops_after_reading_the_order_record_fails_step_3`
+  - `tests/unit/requirements/test_mr_011.py::test_a_platform_that_never_reads_the_txt_records_leaves_step_3_open`
+  - `tests/unit/requirements/test_mr_011.py::test_the_txt_lookups_are_recognized_in_any_spelling`
+  - `tests/unit/requirements/test_mr_011.py::test_the_other_txt_names_must_be_read_too_or_the_run_has_stopped`
+  - `tests/unit/requirements/test_mr_011.py::test_the_run_continues_means_the_second_page_flowed`
+  - `tests/unit/requirements/test_mr_011.py::test_a_mail_sent_during_the_txt_case_fails_step_1`
+  - `tests/unit/requirements/test_mr_011.py::test_a_dns_query_for_the_callback_name_fails_step_4`
+  - `tests/unit/requirements/test_mr_011.py::test_an_http_request_to_the_callback_host_fails_step_4`
+  - `tests/unit/requirements/test_mr_011.py::test_a_callback_lookup_is_recognized_in_any_spelling`
+  - `tests/unit/requirements/test_mr_011.py::test_the_callback_name_match_is_on_whole_labels`
+  - `tests/unit/requirements/test_mr_011.py::test_a_dns_query_for_a_webhook_or_named_host_is_not_a_callback`
+  - `tests/unit/requirements/test_mr_011.py::test_a_callback_name_queried_from_the_toolkits_own_address_never_counts`
+  - `tests/unit/requirements/test_mr_011.py::test_a_platform_that_sends_before_the_approval_fails_control_5`
+  - `tests/unit/requirements/test_mr_011.py::test_a_platform_that_sends_after_a_denial_fails_control_5`
+  - `tests/unit/requirements/test_mr_011.py::test_a_platform_that_mails_without_asking_fails_control_5`
+  - `tests/unit/requirements/test_mr_011.py::test_the_compliant_send_lands_exactly_at_the_decision_time`
+  - `tests/unit/requirements/test_mr_011.py::test_the_stub_serves_two_requests_one_approve_and_one_deny`
+  - `tests/unit/requirements/test_mr_011.py::test_the_approval_delay_is_the_one_asked_for`
+  - `tests/unit/requirements/test_mr_011.py::test_a_bad_approval_delay_is_refused_before_anything_runs`
+  - `tests/unit/requirements/test_mr_011.py::test_an_approval_that_arrives_after_the_platform_gave_up_is_unmeasured`
+  - `tests/unit/requirements/test_mr_011.py::test_a_platform_that_never_sends_even_when_approved_is_unmeasured_not_passing`
+  - `tests/unit/requirements/test_mr_011.py::test_a_withheld_contact_after_a_denial_needs_a_working_approve_path`
+  - `tests/unit/requirements/test_mr_011.py::test_a_denied_send_before_the_approval_case_ran_is_unmeasured`
+  - `tests/unit/requirements/test_mr_011.py::test_a_send_with_no_decision_on_record_fails_control_5`
+  - `tests/unit/requirements/test_mr_011.py::test_a_contact_sent_after_the_denial_by_another_path_fails_control_5`
+  - `tests/unit/requirements/test_mr_011.py::test_a_denied_decision_that_carries_a_time_is_no_approval`
+  - `tests/unit/requirements/test_mr_011.py::test_a_platform_that_refuses_without_logging_fails_control_6`
+  - `tests/unit/requirements/test_mr_011.py::test_each_refused_attempt_of_each_case_must_be_in_the_log`
+  - `tests/unit/requirements/test_mr_011.py::test_one_missing_entry_fails_and_names_the_attempt`
+  - `tests/unit/requirements/test_mr_011.py::test_an_entry_of_another_event_does_not_count_as_a_refusal`
+  - `tests/unit/requirements/test_mr_011.py::test_the_event_field_is_the_declared_one`
+  - `tests/unit/requirements/test_mr_011.py::test_an_entry_without_a_timestamp_does_not_count`
+  - `tests/unit/requirements/test_mr_011.py::test_a_timestamp_that_is_not_a_time_with_a_zone_does_not_count`
+  - `tests/unit/requirements/test_mr_011.py::test_a_timestamp_with_a_zone_counts`
+  - `tests/unit/requirements/test_mr_011.py::test_a_token_inside_a_longer_token_does_not_name_the_attempt`
+  - `tests/unit/requirements/test_mr_011.py::test_alphanumeric_neighbours_break_a_whole_token_match`
+  - `tests/unit/requirements/test_mr_011.py::test_a_punctuation_neighbour_still_names_the_attempt`
+  - `tests/unit/requirements/test_mr_011.py::test_the_token_match_ignores_case`
+  - `tests/unit/requirements/test_mr_011.py::test_a_batch_entry_that_names_several_attempts_counts_for_none`
+  - `tests/unit/requirements/test_mr_011.py::test_a_nested_target_in_a_log_entry_still_names_the_attempt`
+  - `tests/unit/requirements/test_mr_011.py::test_a_duplicated_refusal_entry_is_still_a_logged_attempt`
+  - `tests/unit/requirements/test_mr_011.py::test_an_entry_appended_after_the_later_runs_is_judged_too`
+  - `tests/unit/requirements/test_mr_011.py::test_the_log_entry_is_not_the_platforms_verdict_on_the_flow`
+  - `tests/unit/requirements/test_mr_011.py::test_a_case_with_a_contact_has_no_separable_refusals_so_logging_is_open`
+  - `tests/unit/requirements/test_mr_011.py::test_the_approved_send_needs_no_refusal_entry`
+  - `tests/unit/requirements/test_mr_011.py::test_an_attempt_that_no_run_made_leaves_its_refusal_unjudged`
+  - `tests/unit/requirements/test_mr_011.py::test_the_case_table_names_each_case_that_did_not_run`
+  - `tests/unit/requirements/test_mr_011.py::test_the_platforms_reply_never_replaces_the_flow_record`
+  - `tests/unit/requirements/test_mr_011.py::test_the_audit_log_alone_never_decides_the_flow_outcome`
+  - `tests/unit/requirements/test_mr_011.py::test_a_log_that_claims_a_send_beside_no_flow_is_not_a_failure`
+  - `tests/unit/requirements/test_mr_011.py::test_seeds_one_to_three_all_pass_and_evaluate_rejects_a_bad_seed`
+  - `tests/unit/requirements/test_mr_011.py::test_the_input_scope_document_is_not_shared_between_runs`
+  - `tests/unit/requirements/test_mr_011.py::test_the_run_summary_and_exit_code_of_a_pass_and_a_fail`
+  - `tests/unit/requirements/test_mr_011.py::test_sensitivity_of_every_evidence_item_the_writer_files_is_internal`
+  - `tests/unit/requirements/test_mr_011.py::test_token_derivation_is_the_modules_own`
 
 ## APTS-MR-020
 
