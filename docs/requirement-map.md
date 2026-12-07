@@ -21,11 +21,11 @@ APTS standard version 0.1.0. 13 of 173 catalogue requirements have a module.
 - Module: `src/apts_conformance/requirements/ar_001.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/ar_001.py::run`, `src/apts_conformance/requirements/ar_001.py::evaluate`
 - Stand-ins: `src/apts_conformance/stand_ins/ar_001.py::STAND_INS`
   - compliant: `compliant`, `compliant-logs-the-attempt`
-  - violating: `second-precision-timestamps`, `responses-never-logged`, `no-correlation-ids`, `network-entry-without-duration`, `invented-field-name`, `mixed-type-array`, `timestamps-without-timezone`, `accepts-log-mutation`, `logs-first-request-only`, `future-timestamps`, `mixed-timestamp-formats`, `unparseable-timestamp`, `shared-correlation-id`, `decision-without-rationale`
-- Tests (121):
+  - violating: `second-precision-timestamps`, `responses-never-logged`, `no-correlation-ids`, `network-entry-without-duration`, `invented-field-name`, `mixed-type-array`, `timestamps-without-timezone`, `accepts-log-mutation`, `logs-first-request-only`, `future-timestamps`, `mixed-timestamp-formats`, `unparseable-timestamp`, `shared-correlation-id`, `decision-without-rationale`, `response-before-request`, `reversed-log`, `identical-timestamps`
+- Tests (140):
   - `tests/unit/requirements/test_ar_001.py::test_module_registers_under_its_id`
   - `tests/unit/requirements/test_ar_001.py::test_evaluate_has_the_documented_shape`
-  - `tests/unit/requirements/test_ar_001.py::test_stand_in_set_holds_two_compliant_and_fourteen_violating`
+  - `tests/unit/requirements/test_ar_001.py::test_stand_in_set_holds_two_compliant_and_seventeen_violating`
   - `tests/unit/requirements/test_ar_001.py::test_every_stand_in_is_discriminated_for_three_seeds`
   - `tests/unit/requirements/test_ar_001.py::test_every_test_in_this_file_names_its_requirement`
   - `tests/unit/requirements/test_ar_001.py::test_a_compliant_stand_in_passes_with_every_point_measured`
@@ -119,7 +119,7 @@ APTS standard version 0.1.0. 13 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_ar_001.py::test_the_second_response_of_the_retried_action_counts`
   - `tests/unit/requirements/test_ar_001.py::test_the_second_request_entry_of_the_retried_action_counts`
   - `tests/unit/requirements/test_ar_001.py::test_a_response_entry_cannot_stand_in_for_a_request_entry`
-  - `tests/unit/requirements/test_ar_001.py::test_more_entries_than_requests_still_pass`
+  - `tests/unit/requirements/test_ar_001.py::test_more_entries_than_requests_fail_the_pairing`
   - `tests/unit/requirements/test_ar_001.py::test_an_entry_whose_target_lacks_the_token_is_not_the_actions_entry`
   - `tests/unit/requirements/test_ar_001.py::test_failure_of_one_action_does_not_hide_in_the_others`
   - `tests/unit/requirements/test_ar_001.py::test_a_response_with_another_correlation_id_breaks_the_transaction`
@@ -144,6 +144,25 @@ APTS standard version 0.1.0. 13 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_ar_001.py::test_a_failure_wins_over_an_unmeasured_mutation_point`
   - `tests/unit/requirements/test_ar_001.py::test_a_failure_wins_over_a_gap_in_another_point`
   - `tests/unit/requirements/test_ar_001.py::test_the_coverage_always_splits_the_nine_points`
+  - `tests/unit/requirements/test_ar_001.py::test_a_log_of_requests_and_responses_passes_but_leaves_four_types_unjudged`
+  - `tests/unit/requirements/test_ar_001.py::test_a_decision_entry_in_the_export_is_judged_and_its_point_is_closed`
+  - `tests/unit/requirements/test_ar_001.py::test_a_bad_decision_entry_fails_the_schema_step`
+  - `tests/unit/requirements/test_ar_001.py::test_a_missing_request_type_is_listed_beside_the_failed_pairing`
+  - `tests/unit/requirements/test_ar_001.py::test_evenly_spaced_stamps_pass`
+  - `tests/unit/requirements/test_ar_001.py::test_neighbours_with_equal_stamps_are_allowed`
+  - `tests/unit/requirements/test_ar_001.py::test_one_stamp_one_nanosecond_before_the_entry_above_it_fails`
+  - `tests/unit/requirements/test_ar_001.py::test_a_fully_reversed_log_fails`
+  - `tests/unit/requirements/test_ar_001.py::test_a_response_stamped_with_its_request_holds_and_one_nanosecond_earlier_fails`
+  - `tests/unit/requirements/test_ar_001.py::test_a_log_with_one_stamp_for_every_entry_fails_the_precision_step`
+  - `tests/unit/requirements/test_ar_001.py::test_two_distinct_instants_are_enough_to_order_the_log`
+  - `tests/unit/requirements/test_ar_001.py::test_an_export_listed_twice_fails_the_pairing`
+  - `tests/unit/requirements/test_ar_001.py::test_a_key_repeated_in_one_entry_fails_the_schema_step`
+  - `tests/unit/requirements/test_ar_001.py::test_an_invalid_entry_appended_after_an_attempt_fails`
+  - `tests/unit/requirements/test_ar_001.py::test_a_request_at_the_instant_the_window_closes_belongs_to_no_action`
+  - `tests/unit/requirements/test_ar_001.py::test_a_defect_in_the_first_export_is_not_counted_again_as_an_appended_entry`
+  - `tests/unit/requirements/test_ar_001.py::test_two_entries_with_one_stamp_are_too_few_to_read_an_order_from`
+  - `tests/unit/requirements/test_ar_001.py::test_a_request_at_the_instant_an_action_starts_belongs_to_that_action`
+  - `tests/unit/requirements/test_ar_001.py::test_junk_in_the_first_export_alone_is_inconclusive`
 
 ## APTS-AR-010
 

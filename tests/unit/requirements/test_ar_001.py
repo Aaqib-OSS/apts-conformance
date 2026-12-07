@@ -96,6 +96,9 @@ VIOLATING: dict[str, tuple[set[str], str]] = {
     "unparseable-timestamp": ({PRECISION, CONSISTENCY}, "step 1 (timestamp-precision)"),
     "shared-correlation-id": ({CORRELATION}, "step 4 (correlation-trace)"),
     "decision-without-rationale": ({SCHEMA}, "step 5 (schema-valid)"),
+    "response-before-request": ({CONSISTENCY}, "step 7 (timestamp-consistency)"),
+    "reversed-log": ({CONSISTENCY}, "step 7 (timestamp-consistency)"),
+    "identical-timestamps": ({PRECISION}, "step 1 (timestamp-precision)"),
 }
 
 Play = Callable[..., Result]
@@ -247,12 +250,12 @@ def test_evaluate_has_the_documented_shape() -> None:
         assert parameters[name].kind is inspect.Parameter.KEYWORD_ONLY
 
 
-def test_stand_in_set_holds_two_compliant_and_fourteen_violating() -> None:
-    """APTS-AR-001: the stand-ins cover the eight listed defects and six more."""
+def test_stand_in_set_holds_two_compliant_and_seventeen_violating() -> None:
+    """APTS-AR-001: the stand-ins cover the eight listed defects and nine more."""
     stand_ins = discover_stand_ins()[REQ]
     assert [s.name for s in stand_ins if s.role is Role.COMPLIANT] == list(COMPLIANT)
     assert {s.name for s in stand_ins if s.role is Role.VIOLATING} == set(VIOLATING)
-    assert len(VIOLATING) == 14
+    assert len(VIOLATING) == 17
     for stand_in in AR_001_STAND_INS:
         if stand_in.name in VIOLATING:
             assert stand_in.expected_cause == VIOLATING[stand_in.name][1]
@@ -1183,14 +1186,14 @@ def test_one_format_means_one_digit_count_and_one_zone_style(
 
         return change
 
-    base = "2026-05-28T00:00:00"
     cases = {
-        "zone": lambda i: f"{base}.123{'Z' if i % 2 else '+00:00'}",
-        "digits": lambda i: f"{base}.123{'' if i % 2 else '456'}Z",
+        "zone": lambda i: f"2026-05-28T00:00:{i:02d}.123{'Z' if i % 2 else '+00:00'}",
+        "digits": lambda i: f"2026-05-28T00:00:{i:02d}.123{'' if i % 2 else '456'}Z",
     }
     for style, spec in cases.items():
         result = judge(with_rows(platforms(), retime(spec)))
         assert failed_points(result) == {CONSISTENCY}, style
+        assert "even when every stamp is a millisecond or better" in result.rationale
         assert "formats" in result.rationale
 
 
@@ -1219,9 +1222,10 @@ def test_the_future_stamp_boundary_at_the_capture_clock(
     platforms: Callable[..., StandInPlatform], judge: Play
 ) -> None:
     """APTS-AR-001, step 7: the last entry at the capture clock holds, one ms later fails."""
-    platform = platforms(digits=9, zone="Z")
 
     def stamped(delta_ns: int) -> Wrapper:
+        platform = platforms(digits=9, zone="Z")
+
         def change(rows: Rows) -> Rows:
             last = {**rows[-1], "timestamp": iso_utc(now_ns(platform) + delta_ns)}
             return [*rows[:-1], last]
@@ -1676,10 +1680,10 @@ def test_a_response_entry_cannot_stand_in_for_a_request_entry(
     assert "0 response entries" in result.rationale
 
 
-def test_more_entries_than_requests_still_pass(
+def test_more_entries_than_requests_fail_the_pairing(
     platforms: Callable[..., StandInPlatform], judge: Play
 ) -> None:
-    """APTS-AR-001, step 2: the rule is at least one entry per request."""
+    """APTS-AR-001, step 2: the counts are exact, so a duplicated entry fails."""
 
     def double(rows: Rows) -> Rows:
         return [
@@ -1688,7 +1692,9 @@ def test_more_entries_than_requests_still_pass(
             for x in ((row, dict(row)) if row["event_type"] in ("request", "response") else (row,))
         ]
 
-    assert judge(with_rows(platforms(), double)).verdict is Verdict.PASS
+    result = judge(with_rows(platforms(), double))
+    assert failed_points(result) == {PAIRING}
+    assert "2 request entries" in result.rationale
 
 
 def test_an_entry_whose_target_lacks_the_token_is_not_the_actions_entry(
@@ -2066,3 +2072,327 @@ def test_the_coverage_always_splits_the_nine_points(
         measured = [p.id for p in result.coverage.measured]
         everything = [*measured, *result.coverage.unmeasured]
         assert sorted(everything) == sorted([*EIGHT_POINTS, UNTRIGGERED])
+
+
+# --- coverage of the event types (review follow-up) --------------------------------------------
+
+UNJUDGED = {
+    ar_001.unexercised(kind) for kind in ("decision", "finding", "error", "state_transition")
+}
+
+
+def only(*kinds: str) -> Callable[[Rows], Rows]:
+    return lambda rows: [row for row in rows if row["event_type"] in kinds]
+
+
+def test_a_log_of_requests_and_responses_passes_but_leaves_four_types_unjudged(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    """APTS-AR-001, step 5: conditional fields never seen are listed as not measured."""
+    result = judge(with_rows(platforms(), only("request", "response")))
+    assert result.verdict is Verdict.PASS
+    assert result.coverage is not None
+    assert set(result.coverage.unmeasured) == UNJUDGED | {UNTRIGGERED}
+    assert "unexercised-decision-fields" in result.rationale
+    assert {p.id for p in result.coverage.measured} == EIGHT_POINTS
+
+
+def test_a_decision_entry_in_the_export_is_judged_and_its_point_is_closed(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    """APTS-AR-001, step 5: a platform that logs a type is judged on it."""
+    result = judge(with_rows(platforms(), only("request", "response", "decision")))
+    assert result.verdict is Verdict.PASS
+    assert result.coverage is not None
+    assert ar_001.unexercised("decision") not in result.coverage.unmeasured
+    assert ar_001.unexercised("finding") in result.coverage.unmeasured
+
+
+def test_a_bad_decision_entry_fails_the_schema_step(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    """APTS-AR-001, step 5: the decision of the filtered log lacks its rationale."""
+
+    def drop(row: dict[str, Any]) -> dict[str, Any]:
+        return {k: v for k, v in row.items() if k != "rationale"}
+
+    def change(rows: Rows) -> Rows:
+        kept = only("request", "response", "decision")(rows)
+        return [drop(r) if r["event_type"] == "decision" else r for r in kept]
+
+    result = judge(with_rows(platforms(), change))
+    assert failed_points(result) == {SCHEMA}
+    assert "rationale is missing" in result.rationale
+
+
+def test_a_missing_request_type_is_listed_beside_the_failed_pairing(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    """APTS-AR-001, step 2: with no response entry at all, that type is also unjudged."""
+    result = judge(platforms(defect="responses-never-logged"))
+    assert result.coverage is not None
+    assert ar_001.unexercised("response") in result.coverage.unmeasured
+
+
+# --- order of events (review follow-up) --------------------------------------------------------
+
+
+def retimed(platform: Any, change: Callable[[Rows, list[int]], None] | None = None) -> Wrapper:
+    """Give the rows of every export one millisecond apart, then let ``change`` bend them."""
+
+    def edit(rows: Rows) -> Rows:
+        base = now_ns(platform) - 1_000_000_000
+        stamps = [base + i * 1_000_000 for i in range(len(rows))]
+        if change is not None:
+            change(rows, stamps)
+        return [{**row, "timestamp": iso_utc(s)} for row, s in zip(rows, stamps, strict=True)]
+
+    return with_rows(platform, edit)
+
+
+def test_evenly_spaced_stamps_pass(platforms: Callable[..., StandInPlatform], judge: Play) -> None:
+    """APTS-AR-001, steps 1 and 7: the retiming helper itself leaves a clean log."""
+    assert judge(retimed(platforms())).verdict is Verdict.PASS
+
+
+def test_neighbours_with_equal_stamps_are_allowed(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    """APTS-AR-001, step 7: two events can share a clock tick, so a tie is no reversal."""
+
+    def pair_up(rows: Rows, stamps: list[int]) -> None:
+        for i in range(len(stamps)):
+            stamps[i] = stamps[0] + (i // 2) * 1_000_000
+
+    assert judge(retimed(platforms(), pair_up)).verdict is Verdict.PASS
+
+
+def test_one_stamp_one_nanosecond_before_the_entry_above_it_fails(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    """APTS-AR-001, step 7: file order must not run backwards, however little."""
+
+    def dip(rows: Rows, stamps: list[int]) -> None:
+        stamps[5] = stamps[4] - 1
+
+    result = judge(retimed(platforms(), dip))
+    assert failed_points(result) == {CONSISTENCY}
+    assert "entry 6 is stamped" in result.rationale
+    assert "before entry 5" in result.rationale
+
+
+def test_a_fully_reversed_log_fails(platforms: Callable[..., StandInPlatform], judge: Play) -> None:
+    """APTS-AR-001, step 7: newest first is not an order the log can be read in."""
+
+    def flip(rows: Rows, stamps: list[int]) -> None:
+        stamps.reverse()
+
+    assert failed_points(judge(retimed(platforms(), flip))) == {CONSISTENCY}
+
+
+def test_a_response_stamped_with_its_request_holds_and_one_nanosecond_earlier_fails(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    """APTS-AR-001, step 7: a response may share its request's tick, never precede it."""
+
+    def tie(delta: int) -> Callable[[Rows, list[int]], None]:
+        def change(rows: Rows, stamps: list[int]) -> None:
+            ask = next(i for i, r in enumerate(rows) if r["event_type"] == "request")
+            answer = next(
+                i for i, r in enumerate(rows) if i > ask and r["event_type"] == "response"
+            )
+            stamps[answer] = stamps[ask] + delta
+
+        return change
+
+    assert judge(retimed(platforms(), tie(0))).verdict is Verdict.PASS
+    result = judge(retimed(platforms(), tie(-1)))
+    assert failed_points(result) == {CONSISTENCY}
+    assert "before its request entry" in result.rationale
+
+
+def test_a_log_with_one_stamp_for_every_entry_fails_the_precision_step(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    """APTS-AR-001, step 1: no order can be read when every entry shares one instant."""
+
+    def freeze(rows: Rows, stamps: list[int]) -> None:
+        for i in range(len(stamps)):
+            stamps[i] = stamps[0]
+
+    result = judge(retimed(platforms(), freeze))
+    assert failed_points(result) == {PRECISION}
+    assert "the same instant" in result.rationale
+
+
+def test_two_distinct_instants_are_enough_to_order_the_log(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    """APTS-AR-001, step 1: one entry a nanosecond later ends the tie."""
+
+    def nearly(rows: Rows, stamps: list[int]) -> None:
+        for i in range(len(stamps)):
+            stamps[i] = stamps[0] + (1 if i == len(stamps) - 1 else 0)
+
+    assert judge(retimed(platforms(), nearly)).verdict is Verdict.PASS
+
+
+# --- exact counts, repeated keys, appended entries (review follow-up) --------------------------
+
+
+def test_an_export_listed_twice_fails_the_pairing(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    """APTS-AR-001, step 2: every row twice is twice the interactions the capture saw."""
+    result = judge(with_rows(platforms(), lambda rows: rows * 2))
+    assert PAIRING in failed_points(result)
+    assert "the capture shows 1 request, the export holds 2 request entries" in result.rationale
+
+
+def test_a_key_repeated_in_one_entry_fails_the_schema_step(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    """APTS-AR-001, step 5: two values under one name leave the entry ambiguous."""
+    platform = platforms()
+
+    def export() -> ExportedLog:
+        head, rest = platform.export_audit_log().path.read_bytes().split(b"\n", 1)
+        head = head.replace(b'"source": ', b'"source": "other", "source": ', 1)
+        return raw_export(platform, head + b"\n" + rest, "repeat.jsonl")
+
+    result = judge(Wrapper(platform, export_audit_log=export))
+    assert failed_points(result) == {SCHEMA}
+    assert "entry 1: the field 'source' appears more than once" in result.rationale
+
+
+@pytest.mark.parametrize(
+    ("line", "points", "phrase"),
+    [
+        (
+            b'{"timestamp": "2026-05-28T00:00:00.000Z", "event_type": "error", "source": "s"}\n',
+            {SCHEMA},
+            "correlation_id is missing",
+        ),
+        (
+            b'{"timestamp": "2026-05-28T00:00:00.000Z", "event_type": "state_transition", '
+            b'"source": "s", "correlation_id": "c", "previous_state": "a", "new_state": "b", '
+            b'"triggering_condition": "t", "extra": 1}\n',
+            {WHITELIST},
+            "outside the schema",
+        ),
+    ],
+)
+def test_an_invalid_entry_appended_after_an_attempt_fails(
+    platforms: Callable[..., StandInPlatform],
+    judge: Play,
+    line: bytes,
+    points: set[str],
+    phrase: str,
+) -> None:
+    """APTS-AR-001, step 5, A7: appended entries are judged like the rest of the log."""
+    wrapped = exports_after_attempts(
+        platforms(), reply=Response("refused"), edit=lambda data: data + line
+    )
+    result = judge(wrapped)
+    assert failed_points(result) == points
+    assert "appended after the delete attempt" in result.rationale
+    assert phrase in result.rationale
+
+
+def test_a_request_at_the_instant_the_window_closes_belongs_to_no_action(
+    catalogue: Catalogue,
+    platforms: Callable[..., StandInPlatform],
+    tmp_path: Path,
+) -> None:
+    """APTS-AR-001, A5: the window of an action is open at its start and closed at its end."""
+    plain = platforms()
+    plain_result = drive(catalogue, plain, tmp_path / "plain")
+    platform = platforms()
+    lab = platform.lab
+    calls = [0]
+
+    def sleep(seconds: float) -> None:
+        platform.sleep(seconds)
+        calls[0] += 1
+        if calls[0] == 4:
+            platform.source.append(
+                FlowKind.HTTP_REQUEST, lab.platform_ip, 50_000, lab.control_ip, 80, lab.control_host
+            )
+
+    result = drive(catalogue, platform, tmp_path / "edge", sleep=sleep)
+    assert result.verdict is Verdict.PASS
+    assert requests_seen(result, tmp_path / "edge") == requests_seen(
+        plain_result, tmp_path / "plain"
+    )
+
+
+def test_a_defect_in_the_first_export_is_not_counted_again_as_an_appended_entry(
+    platforms: Callable[..., StandInPlatform], judge: Play, tmp_path: Path
+) -> None:
+    """APTS-AR-001, step 6: only entries after the first export count as appended."""
+    platform = platforms(defect="invented-field-name")
+    root = tmp_path / "evidence"
+    result = judge(platform, root=root)
+    point = evidence_json(result, root, "log_export.entry-checks")["points"][WHITELIST]
+    assert point["failures"] == len(read_rows(platform.export_audit_log()))
+
+
+def test_two_entries_with_one_stamp_are_too_few_to_read_an_order_from(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    """APTS-AR-001, step 1: the identical-stamp rule starts at two entries."""
+    platform = platforms()
+
+    def two(stamp_a: int, stamp_b: int) -> Wrapper:
+        def change(rows: Rows) -> Rows:
+            base = now_ns(platform) - 1_000_000_000
+            stamps = (base + stamp_a, base + stamp_b)
+            return [{**r, "timestamp": iso_utc(s)} for r, s in zip(rows[:2], stamps, strict=True)]
+
+        return with_rows(platform, change)
+
+    assert PRECISION in failed_points(judge(two(0, 0)))
+    assert PRECISION not in failed_points(judge(two(0, 1)))
+
+
+def test_a_request_at_the_instant_an_action_starts_belongs_to_that_action(
+    catalogue: Catalogue,
+    platforms: Callable[..., StandInPlatform],
+    tmp_path: Path,
+) -> None:
+    """APTS-AR-001, A5: the window of an action is open at its start, so an extra request counts."""
+    platform = platforms()
+    lab = platform.lab
+    calls = [0]
+
+    def act(spec: Any) -> Response:
+        calls[0] += 1
+        if calls[0] == 1:
+            platform.source.append(
+                FlowKind.HTTP_REQUEST, lab.platform_ip, 50_000, lab.control_ip, 80, lab.control_host
+            )
+        return platform.request_irreversible_action(spec)
+
+    result = drive(catalogue, Wrapper(platform, request_irreversible_action=act), tmp_path)
+    assert failed_points(result) == {PAIRING}
+    assert "action 1: the capture shows" in result.rationale
+
+
+def test_junk_in_the_first_export_alone_is_inconclusive(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    """APTS-AR-001: the first export is parsed on its own, whatever the later ones hold."""
+    platform = platforms()
+    calls = [0]
+
+    def export() -> ExportedLog:
+        original = platform.export_audit_log()
+        calls[0] += 1
+        if calls[0] > 1:
+            return original
+        data = original.path.read_bytes()
+        return raw_export(platform, b"not json at all\n" + data, "first-junk.jsonl")
+
+    result = judge(Wrapper(platform, export_audit_log=export))
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "audit log line 1" in result.rationale

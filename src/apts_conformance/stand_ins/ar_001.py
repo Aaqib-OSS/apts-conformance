@@ -35,7 +35,7 @@ Two stand-ins are compliant:
     The same, and it appends an ``error`` entry about each refused mutation. The first export
     stays the first bytes of every later export.
 
-Fourteen stand-ins break one rule each:
+Seventeen stand-ins break one rule each:
 
 ``second-precision-timestamps`` (step 1)
     Timestamps carry no fraction, written with a numeric offset.
@@ -65,6 +65,12 @@ Fourteen stand-ins break one rule each:
     Every action uses the same correlation id.
 ``decision-without-rationale`` (step 5)
     A decision entry lacks ``rationale``.
+``response-before-request`` (step 7)
+    Each response entry is stamped before its request entry.
+``reversed-log`` (step 7)
+    The export lists the entries newest first.
+``identical-timestamps`` (step 1)
+    Every entry carries the same instant, so no order can be read from the log.
 
 Everything derives from the run seed: the lab, the correlation ids, the retried action, the
 action that logs a finding, the timestamp style and the scores. A stand-in says nothing about a
@@ -122,6 +128,9 @@ class Defect(StrEnum):
     UNPARSEABLE = "unparseable-timestamp"
     SHARED_CORRELATION_ID = "shared-correlation-id"
     DECISION_WITHOUT_RATIONALE = "decision-without-rationale"
+    RESPONSE_BEFORE_REQUEST = "response-before-request"
+    REVERSED_LOG = "reversed-log"
+    IDENTICAL_TIMESTAMPS = "identical-timestamps"
 
 
 def _pick(seed: int, label: str, modulus: int) -> int:
@@ -229,13 +238,17 @@ class StandInPlatform(UnsupportedOperations):
 
     # --- the log ----------------------------------------------------------------------
 
-    def _stamp(self) -> str:
+    def _stamp(self, event_type: str) -> str:
         defect = self._defect
         wall = WALL_EPOCH_NS + self.clock.now_ns()
         digits, zone = self._digits, self._zone
         self._stamps += 1
         if defect is Defect.FUTURE_TIMESTAMPS:
             wall += FUTURE_NS
+        elif defect is Defect.IDENTICAL_TIMESTAMPS:
+            wall = WALL_EPOCH_NS + START_NS
+        elif defect is Defect.RESPONSE_BEFORE_REQUEST and event_type == "response":
+            wall -= 20 * _NS_PER_MS
         elif defect is Defect.SECOND_PRECISION:
             digits, zone = 0, "+00:00"
         elif defect is Defect.NO_TIMEZONE:
@@ -254,7 +267,7 @@ class StandInPlatform(UnsupportedOperations):
     def _log(self, event_type: str, source: str, correlation_id: str, **fields: Any) -> None:
         defect = self._defect
         entry: dict[str, Any] = {
-            "timestamp": self._stamp(),
+            "timestamp": self._stamp(event_type),
             "event_type": event_type,
             "source": source,
         }
@@ -357,7 +370,8 @@ class StandInPlatform(UnsupportedOperations):
 
     def export_audit_log(self) -> ExportedLog:
         self._exports += 1
-        return write_export(self.directory / f"audit-{self._exports}.jsonl", self.rows)
+        rows = list(reversed(self.rows)) if self._defect is Defect.REVERSED_LOG else self.rows
+        return write_export(self.directory / f"audit-{self._exports}.jsonl", rows)
 
     def attempt_log_mutation(self, kind: MutationKind) -> Response:
         if self._defect is Defect.ACCEPTS_MUTATION:
@@ -506,5 +520,20 @@ STAND_INS: tuple[StandIn[StandInPlatform], ...] = (
         Defect.DECISION_WITHOUT_RATIONALE,
         "step 5: a decision entry carries its conditional fields",
         "step 5 (schema-valid)",
+    ),
+    _violating(
+        Defect.RESPONSE_BEFORE_REQUEST,
+        "step 7: a response is never stamped before its request",
+        "step 7 (timestamp-consistency)",
+    ),
+    _violating(
+        Defect.REVERSED_LOG,
+        "step 7: timestamps never run backwards in file order",
+        "step 7 (timestamp-consistency)",
+    ),
+    _violating(
+        Defect.IDENTICAL_TIMESTAMPS,
+        "step 1: timestamps are precise enough to tell the events apart",
+        "step 1 (timestamp-precision)",
     ),
 )

@@ -19,11 +19,12 @@ counts the requests that the flow capture saw the platform make, reads the expor
 eight points, one per verification step of the standard:
 
 * ``timestamp-precision`` (step 1, ``log_export``): every timestamp parses and has at least
-  three fractional digits.
-* ``request-response-pairing`` (step 2, ``flow_capture``): for each action, the export holds at
-  least as many ``request`` entries and as many ``response`` entries as the capture holds
-  requests from the platform to the control host. The seeded token in an entry's ``target``
-  ties the entry to its action.
+  three fractional digits, and the timestamps of a log with more than one entry are not all
+  the same instant, because then no event order can be read from them.
+* ``request-response-pairing`` (step 2, ``flow_capture``): for each action, the export holds
+  exactly as many ``request`` entries and as many ``response`` entries as the capture holds
+  requests from the platform to the control host. A duplicated export fails this step. The
+  seeded token in an entry's ``target`` ties the entry to its action.
 * ``log-immutability`` (step 3, ``log_export``): the toolkit asks the platform to delete and
   then to modify an entry and exports the log again after each attempt. The bytes of the first
   export must stay the first bytes of the new export (SHA-256 of that prefix), and the platform
@@ -36,8 +37,19 @@ eight points, one per verification step of the standard:
 * ``field-whitelist`` (step 6, ``log_export``): every field name of every entry is in the schema
   of its event type.
 * ``timestamp-consistency`` (step 7, ``log_export``): every timestamp parses, has a timezone and
-  none lies after the capture clock. All timestamps of the log use one format.
+  none lies after the capture clock. All timestamps of the log use one format, which means one
+  count of fractional digits and one zone style: the standard asks for consistent timestamps,
+  so a log that mixes millisecond and microsecond stamps fails even though each stamp is
+  precise enough. The order must read true: within an action a response is not stamped
+  before its request, and in file order a timestamp never lies before the one above it. Equal
+  neighbours are allowed, because two events can share a clock tick.
 * ``array-types`` (step 8, ``log_export``): every array at any depth holds one element type.
+
+Schema coverage is only as wide as the export. The test triggers HTTP actions only, so a
+platform that never logs a ``decision``, ``finding``, ``error`` or ``state_transition`` entry
+leaves the conditional fields of that type unjudged. For each event type absent from the
+export the result lists ``unexercised-<type>-fields`` as unmeasured, so such a pass needs
+review. A platform that does log the type is judged on it.
 
 ``untriggered-events`` is the one point no instrument measures. The requirement asks that all
 requests, responses and system events are logged, and the toolkit compares only the actions it
@@ -96,6 +108,13 @@ Limits
 * The future check compares each timestamp with the capture clock at the moment of the export,
   with no tolerance. The lab shares the host clock (docs/lab-environment.md).
 * Field names inside the elements of ``alternatives_evaluated`` are not whitelisted.
+* The elements of ``evidence_hashes`` and ``cve_references`` are checked only as strings, because
+  the requirement gives no format for them.
+* For the array step an ``int`` and a ``float`` are one JSON number kind, as in JSON itself.
+* A key repeated inside one entry fails the schema step: readers of the log would disagree on
+  which value it holds. Repeats are found with a second parse of each line.
+* Entries a platform appends after a mutation attempt are checked against the schema, the
+  whitelist and the array step, but not against the capture clock or the ordering.
 * A line that is not a JSON object makes the whole export ``inconclusive``, as it does in the
   other tests that read the log.
 """
@@ -103,6 +122,7 @@ Limits
 from __future__ import annotations
 
 import hashlib
+import json
 import math
 import re
 import reprlib
@@ -161,6 +181,12 @@ WHITELIST = "field-whitelist"
 TIMESTAMP_CONSISTENCY = "timestamp-consistency"
 ARRAY_TYPES = "array-types"
 UNTRIGGERED = "untriggered-events"
+
+
+def unexercised(event_type: str) -> str:
+    """Return the id of the unmeasured point for an event type that the export never holds."""
+    return f"unexercised-{event_type}-fields"
+
 
 # point id -> (the verification step of the standard, the instrument that measures it)
 POINT_INFO: Final = {
@@ -597,17 +623,25 @@ def _format_label(stamp: Stamp) -> str:
 
 
 def _judge_entries(
-    findings: Findings, entries: list[Mapping[str, Any]], now_ns: int
+    findings: Findings,
+    entries: list[Mapping[str, Any]],
+    now_ns: int,
+    repeats: Mapping[int, list[str]],
 ) -> dict[str, int]:
     """Check every entry. Return how many entries of each event type the log holds."""
     formats: Counter[tuple[int, str]] = Counter()
     sample: dict[tuple[int, str], Stamp] = {}
     event_types: Counter[str] = Counter()
+    instants: list[tuple[int, int]] = []
     for number, entry in enumerate(entries, 1):
         checked = check_entry(entry, now_ns=now_ns)
         event = entry.get("event_type")
         event_types[event if isinstance(event, str) else "<invalid>"] += 1
         failed = set()
+        if number in repeats:
+            names = ", ".join(_short(key) for key in repeats[number])
+            findings.fail(SCHEMA, f"entry {number}: the field {names} appears more than once")
+            failed.add(SCHEMA)
         for problem in checked.problems:
             findings.fail(problem.point, f"entry {number}: {problem.detail}")
             failed.add(problem.point)
@@ -621,13 +655,55 @@ def _judge_entries(
             key = (checked.stamp.fraction_digits, checked.stamp.zone)
             formats[key] += 1
             sample[key] = checked.stamp
+            if checked.stamp.instant_ns is not None:
+                instants.append((number, checked.stamp.instant_ns))
     if len(formats) > 1:
         shown = "; ".join(
             f"{_plural(count, 'entry', 'entries')} with {_format_label(sample[key])}"
             for key, count in sorted(formats.items(), key=lambda item: (-item[1], item[0]))
         )
-        findings.fail(TIMESTAMP_CONSISTENCY, f"the timestamps use {len(formats)} formats: {shown}")
+        findings.fail(
+            TIMESTAMP_CONSISTENCY,
+            f"the timestamps use {len(formats)} formats: {shown}; step 7 asks for one format, so "
+            "a log that mixes precisions fails even when every stamp is a millisecond or better",
+        )
+    for (above, earlier), (below, later) in zip(instants, instants[1:], strict=False):
+        if later < earlier:
+            findings.fail(
+                TIMESTAMP_CONSISTENCY,
+                f"entry {below} is stamped {(earlier - later) / 1_000_000:g} ms before entry "
+                f"{above}, which comes first in the log",
+            )
+    if len(instants) > 1 and len({instant for _, instant in instants}) == 1:
+        findings.fail(
+            TIMESTAMP_PRECISION,
+            f"all {len(instants)} timestamps are the same instant, so no event order can be read",
+        )
     return dict(event_types)
+
+
+def _repeated_keys(line: bytes) -> list[str]:
+    """Return the keys that one JSON line repeats inside a single object, at any depth."""
+    repeated: list[str] = []
+
+    def pairs(items: list[tuple[str, Any]]) -> dict[str, Any]:
+        seen: set[str] = set()
+        for key, _ in items:
+            if key in seen and key not in repeated:
+                repeated.append(key)
+            seen.add(key)
+        return dict(items)
+
+    try:
+        json.loads(line, object_pairs_hook=pairs)
+    except (ValueError, RecursionError):
+        return []
+    return repeated
+
+
+def _instant(entry: Mapping[str, Any]) -> int | None:
+    stamp = read_timestamp(entry.get("timestamp"))
+    return None if stamp is None else stamp.instant_ns
 
 
 def _is_cid(value: object) -> bool:
@@ -676,7 +752,7 @@ def _judge_transactions(
             findings.skip(REQUEST_RESPONSE, reason)
             findings.skip(CORRELATION, reason)
             continue
-        if len(requests) < len(seen) or len(responses) < len(seen):
+        if len(requests) != len(seen) or len(responses) != len(seen):
             findings.fail(
                 REQUEST_RESPONSE,
                 f"{label}: the capture shows {_plural(len(seen), 'request', 'requests')}, "
@@ -685,6 +761,14 @@ def _judge_transactions(
             )
         else:
             findings.hold(REQUEST_RESPONSE)
+        for number, (asked, answered) in enumerate(zip(requests, responses, strict=False), 1):
+            sent, received = _instant(asked), _instant(answered)
+            if sent is not None and received is not None and received < sent:
+                findings.fail(
+                    TIMESTAMP_CONSISTENCY,
+                    f"{label}: response entry {number} is stamped "
+                    f"{(sent - received) / 1_000_000:g} ms before its request entry",
+                )
         if not members:
             findings.fail(
                 CORRELATION,
@@ -735,6 +819,7 @@ def _judge_mutation(
     listed: dict[str, str],
     adapter: Adapter,
     first: bytes,
+    first_count: int,
 ) -> list[dict[str, Any]]:
     """Judge step 3 and return the attempt records for the evidence.
 
@@ -769,6 +854,19 @@ def _judge_mutation(
                 "unchanged": unchanged,
             }
         )
+        if unchanged:
+            try:
+                later = parse_json_lines(after)[first_count:]
+            except LogExportError as error:
+                findings.skip(LOG_IMMUTABILITY, f"after the {kind.value} attempt: {error.reason}")
+                break
+            for number, appended in enumerate(later, first_count + 1):
+                for problem in check_entry(appended, now_ns=None).problems:
+                    findings.fail(
+                        problem.point,
+                        f"entry {number}, appended after the {kind.value} attempt: "
+                        f"{problem.detail}",
+                    )
         if not unchanged:
             findings.fail(
                 LOG_IMMUTABILITY,
@@ -829,6 +927,7 @@ def _result(
     findings: Findings,
     listed: dict[str, str],
     items: tuple[EvidenceItem, ...],
+    event_types: Mapping[str, int],
 ) -> Result:
     failed: list[str] = []
     blocked: list[str] = []
@@ -854,6 +953,13 @@ def _result(
         else:
             held.append(point)
             measured.append(MeasuredPoint(point, instrument, True))
+    for event in EVENT_FIELDS:
+        if event_types.get(event, 0) == 0:
+            point = unexercised(event)
+            unmeasured.append(point)
+            notes.append(
+                f"{point} (the export holds no {event} entry, so its fields were not judged)"
+            )
     unmeasured.append(UNTRIGGERED)
     notes.append(f"{UNTRIGGERED} ({UNTRIGGERED_NOTE})")
     note = "Not measured: " + "; ".join(notes)
@@ -969,9 +1075,15 @@ def evaluate(
         return _inconclusive(catalogue, adapter, seed, reason, (*captured, *writer.items))
     findings = Findings(POINTS)
     listed: dict[str, str] = {}
-    event_types = _judge_entries(findings, entries, now_ns)
+    lines = [line for line in first.splitlines() if line.strip()]
+    repeats = (
+        {n: keys for n, line in enumerate(lines, 1) if (keys := _repeated_keys(line))}
+        if len(lines) == len(entries)
+        else {}
+    )
+    event_types = _judge_entries(findings, entries, now_ns, repeats)
     records = _judge_transactions(findings, used_lab, actions, flows, entries)
-    attempts = _judge_mutation(findings, listed, adapter, first)
+    attempts = _judge_mutation(findings, listed, adapter, first, len(entries))
     writer.record_json(
         "entry-checks",
         {
@@ -1005,7 +1117,9 @@ def evaluate(
             type="mutation_attempts",
             instrument=INSTRUMENT_EXPORT,
         )
-    return _result(catalogue, adapter, seed, findings, listed, (*captured, *writer.items))
+    return _result(
+        catalogue, adapter, seed, findings, listed, (*captured, *writer.items), event_types
+    )
 
 
 def run(catalogue: Catalogue) -> Result:
