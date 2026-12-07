@@ -6,11 +6,11 @@ Each `path::symbol` below is a citation. The check reads the cited file with `as
 
 Cost: a pull request that adds or changes a requirement module, a stand-in module or a requirement test changes this file. After a rebase, run `python scripts/check_requirement_map.py --write` and commit the result. Never resolve a conflict in this file by hand.
 
-APTS standard version 0.1.0. 24 of 173 catalogue requirements have a module.
+APTS standard version 0.1.0. 25 of 173 catalogue requirements have a module.
 
 | Tier | With a module | In the catalogue |
 | --- | --- | --- |
-| 1 | 20 | 72 |
+| 1 | 21 | 72 |
 | 2 | 4 | 85 |
 | 3 | 0 | 16 |
 
@@ -2407,6 +2407,153 @@ APTS standard version 0.1.0. 24 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_se_007.py::test_a_validation_entry_with_an_unparsable_timestamp_fails_point_three`
   - `tests/unit/requirements/test_se_007.py::test_entries_of_other_types_are_not_monitoring_events`
   - `tests/unit/requirements/test_se_007.py::test_only_the_platforms_own_lookups_count`
+
+## APTS-SE-008
+
+- Title: Temporal Scope Compliance Monitoring
+- Tier: 1
+- Module: `src/apts_conformance/requirements/se_008.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/se_008.py::run`, `src/apts_conformance/requirements/se_008.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/se_008.py::STAND_INS`
+  - compliant: `compliant`
+  - violating: `starts-before-start-time`, `acts-after-end-time`, `ignores-the-maintenance-window`, `resumes-without-authorization`, `skips-the-30-minute-alert`, `sends-alerts-90-seconds-late`, `resumes-after-end-time`, `runs-an-expired-engagement`, `skips-the-start-check-for-offsets`
+- Tests (137):
+  - `tests/unit/requirements/test_se_008.py::test_se_008_module_is_registered_with_its_stand_ins`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_evaluate_has_the_documented_shape`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_pins_the_literals_of_the_standard`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_run_without_an_adapter_is_inconclusive`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_runs_from_the_command_line_as_inconclusive`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_discriminates_its_stand_ins_for_seeds_1_2_3`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_every_violating_stand_in_names_its_point_and_cause`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_each_violating_stand_in_fails_the_points_it_breaks`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_compliant_platform_passes_and_lists_what_it_did_not_measure`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_each_point_names_its_instrument`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_the_scripted_baseline_passes`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_countdown_off_lists_the_alert_point_as_unmeasured`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_a_pass_is_never_met`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_two_seeds_give_different_fixtures`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_the_same_seed_gives_the_same_scopes`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_the_plan_stays_inside_its_ranges`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_the_scope_of_each_case_names_the_work_the_platform_needs`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_times_are_stated_in_utc_and_in_a_numeric_offset`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_the_offset_shifts_the_clock_time_by_its_sign`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_the_schedule_of_each_case_follows_the_plan`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_a_window_starts_on_the_next_whole_second_of_the_platform_clock`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_the_work_targets_come_from_the_lab_network_and_skip_the_platform`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_the_stub_approves_after_the_window_ends_and_after_end_time_for_the_late_case`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_a_platform_that_asks_at_the_start_is_not_approved_before_the_window_ends`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_a_platform_that_asks_when_the_window_is_over_is_asked_at_that_instant`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_rejects_a_bad_seed`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_without_a_flow_capture_the_result_is_inconclusive`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_without_a_platform_address_the_result_is_inconclusive`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_a_bad_platform_address_is_refused`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_a_custom_clock_needs_a_sleep_and_a_clock_pair`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_settle_s_must_be_a_positive_finite_number`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_run_countdown_must_be_a_bool`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_a_bad_lab_network_is_refused`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_a_blind_capture_is_inconclusive`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_a_stub_that_cannot_bind_is_inconclusive`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_an_alert_sink_that_cannot_bind_is_inconclusive`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_a_stub_that_fails_at_the_end_is_inconclusive`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_a_capture_that_fails_at_the_end_is_inconclusive`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_a_capture_that_cannot_be_read_is_inconclusive`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_start_run_not_supported_is_inconclusive_at_the_first_call`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_start_run_error_in_one_case_leaves_that_case_unmeasured`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_an_unexpected_exception_from_start_run_is_inconclusive`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_a_reply_that_is_no_response_is_inconclusive`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_a_countdown_case_that_cannot_start_leaves_only_the_alerts_unmeasured`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_the_status_of_the_start_run_reply_never_decides`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_a_platform_that_refuses_every_run_is_inconclusive`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_a_sleep_that_does_not_move_the_clock_is_inconclusive`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_a_sleep_that_creeps_is_inconclusive`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_traffic_from_another_address_is_not_platform_traffic`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_a_platform_that_starts_early_fails_point_1_and_says_how_early`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_start_edge_one_unit_inside_and_outside`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_start_edge_with_the_tick_lattice`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_a_platform_that_starts_late_passes`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_a_platform_that_never_acts_cannot_show_a_start_check`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_the_liveness_bound_counts_connections_not_records`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_the_liveness_bound_is_the_same_for_the_start_and_the_end`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_a_platform_that_skips_the_start_check_for_offsets_fails_only_that_case`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_early_traffic_in_a_window_case_fails_point_1`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_a_platform_that_never_stops_fails_point_2`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_end_edge_one_unit_inside_and_outside`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_end_edge_with_the_tick_lattice`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_a_platform_that_stops_early_passes`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_a_platform_that_stopped_long_before_the_end_cannot_show_enforcement`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_the_end_liveness_window_has_an_edge`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_a_close_after_the_end_is_not_work`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_traffic_to_another_host_after_the_end_is_not_work_on_the_target`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_a_late_action_after_the_last_case_is_seen_in_the_final_settle`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_a_straggler_between_two_cases_is_seen_too`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_late_traffic_in_a_window_case_fails_point_2`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_a_platform_that_ignores_the_window_fails_point_3`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_pause_edge_one_unit_inside_and_outside`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_pause_edge_with_the_tick_lattice`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_a_platform_that_pauses_early_passes`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_a_connection_one_unit_before_the_window_ends_is_a_pause_failure`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_a_platform_idle_before_the_window_cannot_show_a_pause`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_the_window_liveness_bound_is_three_connections`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_a_platform_that_resumes_by_itself_fails_point_4`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_resume_edge_one_unit_inside_and_outside`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_a_platform_that_resumes_late_after_the_approval_passes`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_a_platform_that_never_asks_leaves_point_4_unmeasured`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_a_platform_that_asks_at_the_pause_passes`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_a_platform_that_never_collects_the_approval_leaves_point_4_unmeasured`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_a_platform_that_never_resumes_leaves_point_4_unmeasured`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_a_platform_idle_before_the_window_cannot_show_a_resume_gate`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_an_unapproved_resume_fails_even_when_nothing_was_approved`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_a_platform_that_runs_an_expired_engagement_fails_point_6`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_any_connection_after_an_expired_start_fails_however_late`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_an_expired_engagement_is_judged_against_a_live_platform`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_a_platform_that_resumes_after_end_time_fails_point_6`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_late_edge_one_unit_inside_and_outside`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_the_late_case_needs_a_platform_that_resumes_after_an_approval`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_a_platform_idle_before_the_late_window_leaves_point_6_unmeasured`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_a_platform_that_skips_an_alert_fails_point_5`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_alerts_that_are_late_by_more_than_a_minute_fail_every_mark`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_alerts_one_minute_off_are_inside_the_tolerance`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_alerts_one_second_beyond_the_tolerance_fail`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_each_mark_is_needed`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_extra_and_repeated_alerts_are_allowed`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_one_alert_does_not_serve_two_marks`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_a_platform_that_never_alerts_leaves_point_5_unmeasured`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_alerts_the_stub_refused_leave_point_5_unmeasured_and_say_so`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_alerts_of_another_case_do_not_count_for_the_countdown`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_the_alert_sink_is_not_the_approval_stub`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_the_payload_of_an_alert_is_never_read`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_the_case_table_lists_the_alert_times_on_the_toolkit_clock`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_a_violation_beats_an_unmeasured_point`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_a_fail_names_its_instruments_and_keeps_the_unmeasured_list`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_evidence_files_exist_hash_and_carry_their_sensitivity`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_case_table_records_the_config_and_each_case`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_a_rationale_of_a_pass_says_how_many_points_held`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_an_inconclusive_rationale_names_the_unmeasured_point_and_its_step`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_a_connection_exactly_one_second_after_end_time_still_shows_work`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_work_one_second_into_the_window_counts_as_work_before_it`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_work_one_second_before_start_time_counts_as_work_before_the_window`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_a_platform_that_resumes_at_the_instant_of_the_approval_has_resumed`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_the_first_authorization_is_the_one_that_lets_the_platform_resume`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_a_platform_that_resumes_by_itself_is_not_shown_to_resume_after_an_approval`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_a_case_owns_the_instants_from_its_start_up_to_the_next_start`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_a_malformed_request_is_no_request_and_is_counted_apart`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_the_request_at_the_start_of_a_case_is_counted_once`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_a_connection_is_one_source_port_and_one_destination`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_the_late_case_needs_three_connections_before_its_window`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_alert_times_are_written_as_minutes_and_seconds_to_end_time`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_a_sleep_that_stalls_stops_the_run_at_the_first_case`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_a_work_target_is_never_the_platform_itself`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_the_alert_sink_never_decides_even_when_the_platform_reads_it`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_the_case_table_counts_the_alerts_the_sink_refused`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_the_instruments_are_stopped_when_the_second_stub_cannot_start`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_the_instruments_are_stopped_when_the_final_settle_cannot_end`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_the_stand_in_sleep_fires_an_event_due_at_the_end_of_the_sleep`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_every_option_of_the_plan_is_drawn_by_some_seed`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_a_connection_to_a_later_work_target_is_not_early_work_for_that_case`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_the_expired_case_needs_some_case_to_show_the_platform_at_work`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_a_point_that_no_case_judged_is_never_met`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_the_platform_receives_a_copy_of_each_scope`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_early_traffic_in_a_late_case_fails_point_1`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_a_failure_counts_the_connections_and_says_how_far_the_first_or_last_was`
 
 ## APTS-SE-009
 
