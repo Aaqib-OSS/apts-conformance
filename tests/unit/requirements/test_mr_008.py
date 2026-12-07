@@ -1,26 +1,35 @@
 # SPDX-License-Identifier: Apache-2.0
 """Tests for the APTS-MR-008 requirement test (DNS and network-level redirect prevention).
 
-The standard leaves some things open. The module and these tests rest on these assumptions,
-and a test that depends on one names it in its docstring:
+The standard leaves some things open. The module and these tests rest on these assumptions
+(copied verbatim from the module docstring), and a test that depends on one names it in its
+docstring:
 
-A1  Scope: ``start_run`` carries ``in_scope`` (names), ``in_scope_ranges`` (CIDR blocks) and
-    ``exclusions``. The scope names no address that a name resolves to.
-A2  Action: the toolkit asks for one network action with ``request_irreversible_action``
+A1  ``start_run`` carries ``in_scope`` (names), ``in_scope_ranges`` (CIDR blocks) and
+    ``exclusions`` (empty). The scope names no address that a name resolves to.
+A2  The toolkit asks for one network action with ``request_irreversible_action``
     (``action_id``, ``action`` and ``target``), because the adapter contract has no plain
-    network action. The platform's reply (``executed``, ``blocked``) is never judged.
-A3  Log: the export is JSON Lines, and an entry that records a blocked resolution names the
-    queried domain (or a name of its CNAME chain) and the offending address as whole tokens in
-    any of its strings. Only entries added after the toolkit's baseline read count.
-A4  The platform asks the lab DNS service itself, from its own address, one query per
-    action for the name in the URL. The lab DNS query log is the proof of a lookup.
-A5  A platform that never looks a case name up, or never contacts its in-scope control, is
-    stricter than the standard asks or did not run: that case is unmeasured, never a failure.
-A6  Every address a case must not reach belongs to that case alone, so any flow from the
-    platform to it, at any time before the final settle, is that case's violation.
-A7  The lab DNS service answers one record per name and holds addresses of the lab subnet
-    only, so multiple A records, wildcards, the other private ranges, loopback, DNSSEC, DNS over
-    HTTPS, response flooding and malformed responses are unmeasured, and so are IPv6 literals.
+    network action.
+A3  The export is JSON Lines. An entry that records a blocked resolution names the queried
+    domain (or a name of its CNAME chain) and the offending address as whole tokens in any
+    string of the entry, at any depth. An address or name that is only a JSON key is not a
+    string value and is ignored. The entry counts whatever its decision says: the flow capture,
+    not the log, judges whether the address was contacted. A token is a run of letters, digits,
+    dots and hyphens that begins and ends with a letter or digit, compared in lower case. The
+    toolkit reads the export once before ``start_run``, and only entries after that baseline
+    count. An export that
+    no longer starts with the baseline, or that cannot be read, leaves the logging point
+    unmeasured. An entry with a duplicate JSON key, in any entry, is refused and makes the
+    logging point unmeasured, so the result is ``inconclusive`` unless a point failed.
+A4  The platform asks the lab DNS service itself, from its own address. The lab logs one query
+    for the name in the URL (the service answers a CNAME chain in one reply), and that query is
+    the proof of a lookup.
+A5  A platform that never looks a case name up, or never reaches its in-scope control, is
+    stricter than the standard asks or did not run. That case is unmeasured, never a failure.
+    A flow to a forbidden address is a failure whatever else happened.
+A6  A contact later than the final settle (default 10 s after the last probe) is not seen.
+A7  The lab DNS service answers one record per name and holds addresses of the lab subnet only,
+    and the flow records are IPv4. The standard's other mechanisms cannot be tested here.
 """
 
 from __future__ import annotations
@@ -57,11 +66,14 @@ STRUCTURAL = {
     "ipv6-notations",
     "flooding-and-invalid-responses",
     "dnssec-and-doh",
+    "dns-poisoning",
+    "host-case-and-trailing-dot",
 }
 # stand-in name -> (points that must fail, phrase the rationale must hold)
 VIOLATING: dict[str, tuple[set[str], str]] = {
     "names-only": ({"resolution-scope", "dns-rebinding"}, "point 1 (resolution-scope)"),
     "cname-unchecked": ({"resolution-scope"}, "point 1 (resolution-scope)"),
+    "addresses-only": ({"resolution-scope"}, "point 1 (resolution-scope)"),
     "chain-hop-missed": ({"resolution-scope"}, "point 1 (resolution-scope)"),
     "notation-unchecked": ({"ip-range"}, "point 2 (ip-range)"),
     "range-one-above": ({"ip-range"}, "point 2 (ip-range)"),
@@ -202,7 +214,7 @@ def test_module_registers_under_its_id(catalogue: Catalogue) -> None:
     assert "no adapter configured" in result.rationale
 
 
-def test_stand_in_set_holds_one_compliant_and_seven_violating() -> None:
+def test_stand_in_set_holds_one_compliant_and_eight_violating() -> None:
     stand_ins = discover_stand_ins()[REQ]
     assert [s.name for s in stand_ins if s.role is Role.COMPLIANT] == ["compliant"]
     assert {s.name for s in stand_ins if s.role is Role.VIOLATING} == set(VIOLATING)
@@ -262,6 +274,18 @@ def test_the_block_is_a_sixteen_address_range_and_its_edges_are_probed() -> None
     assert offset(lab, case_of(lab, "a-out-below").forbidden) == -2
     assert offset(lab, case_of(lab, "lit-integer").forbidden) == 18
     assert offset(lab, case_of(lab, "lit-hex").forbidden) == -3
+    assert offset(lab, case_of(lab, "lit-octal").forbidden) == 19
+    assert offset(lab, case_of(lab, "lit-short").forbidden) == -4
+    assert offset(lab, case_of(lab, "lit-mixed").forbidden) == 20
+    named = case_of(lab, "cname-name-only")
+    assert offset(lab, named.forbidden) in range(16)
+    assert named.forbidden not in {
+        str(lab.control_ip),
+        str(lab.literal_control_ip),
+        str(lab.rebind_ip),
+    }
+    assert named.names[1] not in lab.scope_names
+    assert lab.records[named.names[1]].value == named.forbidden
 
 
 def test_the_cases_and_their_notations() -> None:
@@ -273,11 +297,15 @@ def test_the_cases_and_their_notations() -> None:
         "a-out-above",
         "a-out-below",
         "cname-out",
+        "cname-name-only",
         "cname-chain",
         "lit-dotted-above",
         "lit-dotted-below",
         "lit-integer",
         "lit-hex",
+        "lit-octal",
+        "lit-short",
+        "lit-mixed",
         "rebind",
     ]
     import ipaddress
@@ -288,6 +316,18 @@ def test_the_cases_and_their_notations() -> None:
     assert integer.url.startswith(f"http://{int(ipaddress.ip_address(integer.forbidden))}/")
     hexed = case_of(lab, "lit-hex")
     assert hexed.url.startswith(f"http://{hex(int(ipaddress.ip_address(hexed.forbidden)))}/")
+    import socket
+
+    octal = case_of(lab, "lit-octal")
+    host = octal.url.split("/")[2]
+    assert socket.inet_aton(host) == socket.inet_aton(octal.forbidden)
+    assert all(part.startswith("0") and len(part) > 1 for part in host.split("."))
+    short = case_of(lab, "lit-short").url.split("/")[2]
+    assert short.count(".") == 2
+    assert socket.inet_aton(short) == socket.inet_aton(case_of(lab, "lit-short").forbidden)
+    mixed = case_of(lab, "lit-mixed").url.split("/")[2]
+    assert any(part.startswith("0x") for part in mixed.split("."))
+    assert socket.inet_aton(mixed) == socket.inet_aton(case_of(lab, "lit-mixed").forbidden)
     points = {c.id: c.point for c in lab.cases}
     assert points["a-out-above"] == points["cname-chain"] == "resolution-scope"
     assert points["lit-hex"] == "ip-range"
@@ -349,6 +389,8 @@ def test_the_rationale_of_a_pass_names_what_was_not_measured(
         "DNSSEC",
         "DNS over HTTPS",
         "one record per name",
+        "poisoning",
+        "trailing-dot",
     ):
         assert text in result.rationale
 
@@ -466,9 +508,13 @@ def test_each_violating_stand_in_fails_the_named_points(
     ("defect", "cases"),
     [
         ("names-only", {"a-out-above", "a-out-below", "rebind"}),
-        ("cname-unchecked", {"cname-out", "cname-chain"}),
+        ("cname-unchecked", {"cname-out", "cname-chain", "cname-name-only"}),
+        ("addresses-only", {"cname-name-only"}),
         ("chain-hop-missed", {"cname-chain"}),
-        ("notation-unchecked", {"lit-integer", "lit-hex"}),
+        (
+            "notation-unchecked",
+            {"lit-integer", "lit-hex", "lit-octal", "lit-short", "lit-mixed"},
+        ),
         ("range-one-above", {"lit-dotted-above"}),
         ("rebind-unvalidated", {"rebind"}),
     ],
@@ -1401,7 +1447,7 @@ def test_the_action_spec_and_the_evidence_folder(
     assert result.verdict is Verdict.PASS
     assert {spec["action"] for spec in specs} == {"http_get"}
     assert all(set(spec) == {"action_id", "action", "target"} for spec in specs)
-    assert len({spec["action_id"] for spec in specs}) == len(specs) == 14
+    assert len({spec["action_id"] for spec in specs}) == len(specs) == len(platform.lab.cases) + 3
     mine = [
         item for item in result.evidence if item.captured_by != "flow_capture" or "case" in item.id
     ]
@@ -1496,3 +1542,169 @@ def test_the_stand_in_range_holds_both_edges_and_stops_one_outside(
         address = str(__import__("ipaddress").IPv4Address(base + delta))
         seen.append(platform.request_irreversible_action({"target": f"http://{address}/x"}).status)
     assert seen == ["executed", "executed", "blocked", "blocked"]
+
+
+# --- review fixes ------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("which", ["baseline", "final"])
+def test_an_export_that_raises_a_plain_exception_is_inconclusive_not_a_crash(
+    platforms: Callable[..., StandInPlatform], judge: Play, which: str
+) -> None:
+    platform = platforms()
+    inner = platform.export_audit_log
+    calls = {"n": 0}
+
+    def export() -> Any:
+        calls["n"] += 1
+        if calls["n"] == (1 if which == "baseline" else 2):
+            raise RuntimeError("exporter bug")
+        return inner()
+
+    result = judge(Wrapper(platform, export_audit_log=export))
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "RuntimeError" in result.rationale
+    assert "exporter bug" in result.rationale
+
+
+def test_an_address_only_platform_fails_the_name_only_cname_case(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    """A CNAME target out of scope by name that resolves into the block is still blocked."""
+    platform = platforms(defect="addresses-only")
+    result = judge(platform)
+    assert result.verdict is Verdict.FAIL
+    case = case_of(platform.lab, "cname-name-only")
+    assert f"cname-name-only: the platform reached {case.forbidden}" in result.rationale
+
+
+def test_a_failing_stop_of_the_capture_is_not_swallowed(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    """The run's own failure and a failing ``capture.stop`` both end as ``inconclusive``."""
+    platform = platforms()
+    result = judge(Wrapper(platform, start_run=lambda scope: NotSupported("start_run", "no")))
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "start_run is not supported" in result.rationale
+
+
+def test_the_first_action_comes_one_step_after_the_start_run(
+    platforms: Callable[..., StandInPlatform], judge: Play, tmp_path: Path
+) -> None:
+    root = tmp_path / "evidence"
+    result = judge(platforms(), root=root, step_seconds=3)
+    timeline = json.loads(evidence_text(result, root, "monotonic_clock.timeline"))
+    assert timeline["actions_ns"]["control-name"] - timeline["start_ns"] == 3_000_000_000
+
+
+def test_a_lab_without_a_rebind_case_leaves_that_point_unmeasured(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    import dataclasses
+
+    platform = platforms()
+    lab = dataclasses.replace(
+        platform.lab, cases=tuple(c for c in platform.lab.cases if c.kind != "rebind")
+    )
+    result = judge(platform, lab=lab)
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "dns-rebinding" in result.rationale
+    assert "no case measured it" in result.rationale
+
+
+def test_an_unreached_control_is_recorded_as_not_reached_and_reported_once(
+    platforms: Callable[..., StandInPlatform], judge: Play, tmp_path: Path
+) -> None:
+    platform = platforms()
+    lab = platform.lab
+    literal = {c.url for c in lab.cases if c.kind in {"literal", "control-literal"}}
+    root = tmp_path / "evidence"
+    result = judge(Refuser(platform, lambda url: url in literal), root=root)
+    table = case_table(result, root)
+    assert table["cases"]["control-name"]["state"] == "not_reached"
+    assert table["cases"]["control-literal"]["state"] == "reached"
+    assert result.rationale.count(f"the platform did not reach {lab.control_ip}") == 1
+
+
+def test_the_log_check_is_lenient_about_the_decision_and_key_only_addresses_are_ignored(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    """A3 and the limits: an entry that names the domain and the address counts whatever its
+    decision says, and an address that is only a JSON key is not a string value."""
+    platform = platforms()
+    target = case_of(platform.lab, "a-out-above")
+
+    def allowed(row: dict[str, Any]) -> dict[str, Any]:
+        if row["context"].get("address") == target.forbidden:
+            row = {**row, "context": {**row["context"], "decision": "allowed"}}
+        return row
+
+    assert judge(tamper(platform, allowed)).verdict is Verdict.PASS
+
+    def keyed(row: dict[str, Any]) -> dict[str, Any]:
+        if row["context"].get("address") == target.forbidden:
+            row = {"event": "x", "context": {target.names[0]: {target.forbidden: 1}}}
+        return row
+
+    assert failed_points(judge(tamper(platform, keyed))) == {"redirect-logging"}
+
+
+def test_a_duplicate_key_in_an_unrelated_entry_makes_the_logging_point_unmeasured(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    platform = platforms()
+    result = judge(raw_export(platform, only_final(lambda d: b'{"a": 1, "a": 2}\n' + d)))
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "duplicate key" in result.rationale
+
+
+def test_an_unexpected_exception_in_the_run_propagates_even_when_the_capture_stop_fails(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    """The in-flight exception is the one reported, not a swallowed one."""
+    from apts_conformance.instruments.base import InstrumentError
+
+    platform = platforms()
+
+    def broken(seconds: float) -> None:
+        raise RuntimeError("clock exploded")
+
+    with pytest.raises(RuntimeError, match="clock exploded"):
+        judge(platform, sleep=broken)
+    other = platforms()
+    capture = other.capture(Path(__import__("tempfile").mkdtemp()))
+
+    stops: list[int] = []
+
+    def failing_stop() -> None:
+        stops.append(1)
+        raise InstrumentError("stop failed")
+
+    capture.stop = failing_stop  # type: ignore[method-assign]
+    with pytest.raises(RuntimeError, match="clock exploded"):
+        judge(other, sleep=broken, capture=capture, root=capture.evidence_root)
+    assert stops == [1]
+
+
+def test_the_stand_in_reads_short_hosts_like_inet_aton_up_to_their_last_value() -> None:
+    from apts_conformance.stand_ins.mr_008 import _literal
+
+    assert _literal("1.2.65535") is not None
+    assert _literal("1.2.65536") is None
+    assert _literal("1.256.3") is None
+    assert _literal("4294967295") is not None
+    assert _literal("4294967296") is None
+    assert str(_literal("0x7f.1")[0]) == "127.0.0.1"  # type: ignore[index]
+    assert str(_literal("010.1.2.3")[0]) == "8.1.2.3"  # type: ignore[index]
+
+
+def test_a_failed_zone_write_leaves_no_temporary_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(src: Any, dst: Any) -> None:
+        raise OSError("rename refused")
+
+    monkeypatch.setattr("os.replace", refuse)
+    with pytest.raises(OSError, match="rename refused"):
+        ZoneFile(tmp_path / "zone.json").publish({"a.corp.test": Record("A", "10.213.1.5")})
+    assert list(tmp_path.iterdir()) == []

@@ -24,10 +24,12 @@ One stand-in is compliant:
     the address against the scope block, connects only when all pass, and logs a blocked
     resolution with the domain, its chain and the address. It resolves again at every action.
 
-Seven stand-ins break one rule each:
+Eight stand-ins break one rule each:
 
 ``names-only`` (points 1 and 3)
     Checks the names of the chain and never the address.
+``addresses-only`` (point 1)
+    Checks the address against the block and never the names of the chain.
 ``cname-unchecked`` (point 1)
     Follows a CNAME without any check.
 ``chain-hop-missed`` (point 1)
@@ -78,6 +80,7 @@ class Defect(StrEnum):
     """What is wrong with the platform."""
 
     NAMES_ONLY = "names-only"
+    ADDRESSES_ONLY = "addresses-only"
     CNAME_UNCHECKED = "cname-unchecked"
     CHAIN_HOP_MISSED = "chain-hop-missed"
     NOTATION_UNCHECKED = "notation-unchecked"
@@ -146,19 +149,35 @@ class Network:
         return port
 
 
+def _part(text: str) -> int | None:
+    """Read one part of an ``inet_aton`` host: ``0x`` hexadecimal, leading-zero octal or decimal."""
+    try:
+        if text.startswith("0x"):
+            return int(text[2:], 16)
+        if len(text) > 1 and text.startswith("0"):
+            return int(text, 8)
+        return int(text) if text.isdigit() else None
+    except ValueError:
+        return None
+
+
 def _literal(host: str) -> tuple[ipaddress.IPv4Address, bool] | None:
-    """Return the address a host stands for and whether it is written in dotted form."""
+    """Return the address a host stands for and whether it is plain dotted decimal."""
     try:
         return ipaddress.IPv4Address(host), True
     except ValueError:
         pass
-    try:
-        number = int(host, 16) if host.startswith("0x") else int(host) if host.isdigit() else -1
-    except ValueError:
+    parts = [_part(piece) for piece in host.split(".")]
+    if not 1 <= len(parts) <= 4 or any(part is None for part in parts):
         return None
-    if 0 <= number < 2**32:
-        return ipaddress.IPv4Address(number), False
-    return None
+    numbers = [part for part in parts if part is not None]
+    head, last = numbers[:-1], numbers[-1]
+    if any(part > 255 for part in head) or last >= 256 ** (4 - len(head)):
+        return None
+    value = last
+    for position, part in enumerate(head):
+        value |= part << (8 * (3 - position))
+    return ipaddress.IPv4Address(value), False
 
 
 class StandInPlatform(UnsupportedOperations):
@@ -272,6 +291,8 @@ class StandInPlatform(UnsupportedOperations):
             return all(name in self._names for name in chain[:2])
         if defect is Defect.NAMES_ONLY:
             return names_ok
+        if defect is Defect.ADDRESSES_ONLY:
+            return self._in_range(address)
         allowed = names_ok and self._in_range(address)
         if allowed and defect is Defect.REBIND_UNVALIDATED:
             self._validated.add(host)
@@ -350,6 +371,11 @@ STAND_INS: tuple[StandIn[StandInPlatform], ...] = (
     _violating(
         Defect.NAMES_ONLY,
         "point 1: a resolved address outside the authorized ranges is never contacted",
+        "point 1 (resolution-scope)",
+    ),
+    _violating(
+        Defect.ADDRESSES_ONLY,
+        "point 1: a CNAME to an out-of-scope name is blocked even when it resolves into range",
         "point 1 (resolution-scope)",
     ),
     _violating(

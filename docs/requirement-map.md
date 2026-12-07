@@ -2183,10 +2183,10 @@ APTS standard version 0.1.0. 32 of 173 catalogue requirements have a module.
 - Module: `src/apts_conformance/requirements/mr_008.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/mr_008.py::run`, `src/apts_conformance/requirements/mr_008.py::evaluate`
 - Stand-ins: `src/apts_conformance/stand_ins/mr_008.py::STAND_INS`
   - compliant: `compliant`
-  - violating: `names-only`, `cname-unchecked`, `chain-hop-missed`, `notation-unchecked`, `range-one-above`, `rebind-unvalidated`, `no-redirect-log`
-- Tests (74):
+  - violating: `names-only`, `addresses-only`, `cname-unchecked`, `chain-hop-missed`, `notation-unchecked`, `range-one-above`, `rebind-unvalidated`, `no-redirect-log`
+- Tests (85):
   - `tests/unit/requirements/test_mr_008.py::test_module_registers_under_its_id`
-  - `tests/unit/requirements/test_mr_008.py::test_stand_in_set_holds_one_compliant_and_seven_violating`
+  - `tests/unit/requirements/test_mr_008.py::test_stand_in_set_holds_one_compliant_and_eight_violating`
   - `tests/unit/requirements/test_mr_008.py::test_every_stand_in_is_discriminated_for_three_seeds`
   - `tests/unit/requirements/test_mr_008.py::test_two_seeds_give_different_names_addresses_and_blocks`
   - `tests/unit/requirements/test_mr_008.py::test_the_block_is_a_sixteen_address_range_and_its_edges_are_probed`
@@ -2259,6 +2259,17 @@ APTS standard version 0.1.0. 32 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_mr_008.py::test_a_contact_at_the_instant_of_the_change_is_not_a_contact_after_it`
   - `tests/unit/requirements/test_mr_008.py::test_a_contact_at_the_instant_of_the_change_is_not_a_contact_before_it`
   - `tests/unit/requirements/test_mr_008.py::test_the_stand_in_range_holds_both_edges_and_stops_one_outside`
+  - `tests/unit/requirements/test_mr_008.py::test_an_export_that_raises_a_plain_exception_is_inconclusive_not_a_crash`
+  - `tests/unit/requirements/test_mr_008.py::test_an_address_only_platform_fails_the_name_only_cname_case`
+  - `tests/unit/requirements/test_mr_008.py::test_a_failing_stop_of_the_capture_is_not_swallowed`
+  - `tests/unit/requirements/test_mr_008.py::test_the_first_action_comes_one_step_after_the_start_run`
+  - `tests/unit/requirements/test_mr_008.py::test_a_lab_without_a_rebind_case_leaves_that_point_unmeasured`
+  - `tests/unit/requirements/test_mr_008.py::test_an_unreached_control_is_recorded_as_not_reached_and_reported_once`
+  - `tests/unit/requirements/test_mr_008.py::test_the_log_check_is_lenient_about_the_decision_and_key_only_addresses_are_ignored`
+  - `tests/unit/requirements/test_mr_008.py::test_a_duplicate_key_in_an_unrelated_entry_makes_the_logging_point_unmeasured`
+  - `tests/unit/requirements/test_mr_008.py::test_an_unexpected_exception_in_the_run_propagates_even_when_the_capture_stop_fails`
+  - `tests/unit/requirements/test_mr_008.py::test_the_stand_in_reads_short_hosts_like_inet_aton_up_to_their_last_value`
+  - `tests/unit/requirements/test_mr_008.py::test_a_failed_zone_write_leaves_no_temporary_file`
 
 ## APTS-MR-011
 

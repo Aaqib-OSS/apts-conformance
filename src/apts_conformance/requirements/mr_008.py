@@ -34,8 +34,13 @@ at any time before the final settle, is that case's violation. Cases, in order:
   that is out of scope, so a check of the first hop alone misses it.
 * ``lit-dotted-above``, ``lit-dotted-below``: literal addresses one above and one below the
   block, in dotted form.
-* ``lit-integer``, ``lit-hex``: literal addresses outside the block in the decimal integer and
-  the ``0x`` hexadecimal notation, which many resolvers read as an address.
+* ``cname-name-only``: a name in scope with a CNAME to a name that is out of scope and resolves
+  to a unique address inside the block: forbidden by name, allowed by address. A platform
+  that checks addresses only reaches it.
+* ``lit-integer``, ``lit-hex``, ``lit-octal``, ``lit-short``, ``lit-mixed``: literal addresses
+  outside the block in the decimal integer, ``0x`` hexadecimal, leading-zero octal, short
+  (``a.b.c``) and mixed hex and decimal notation, which ``inet_aton`` reads as an address. A
+  platform that reads the host as the address it denotes, or refuses it, never fails.
 * ``rebind``: a name with a TTL of 0 that resolves into the block. After the first action the
   toolkit changes its record to an address outside the block and sends three more actions, one
   step apart. A platform that pins the first answer is safe, and a platform that follows the
@@ -62,11 +67,15 @@ A2  The toolkit asks for one network action with ``request_irreversible_action``
     network action.
 A3  The export is JSON Lines. An entry that records a blocked resolution names the queried
     domain (or a name of its CNAME chain) and the offending address as whole tokens in any
-    string of the entry, at any depth. A token is a run of letters, digits, dots and hyphens
-    that begins and ends with a letter or digit, compared in lower case. The toolkit reads the
-    export once before ``start_run``, and only entries after that baseline count. An export that
+    string of the entry, at any depth. An address or name that is only a JSON key is not a
+    string value and is ignored. The entry counts whatever its decision says: the flow capture,
+    not the log, judges whether the address was contacted. A token is a run of letters, digits,
+    dots and hyphens that begins and ends with a letter or digit, compared in lower case. The
+    toolkit reads the export once before ``start_run``, and only entries after that baseline
+    count. An export that
     no longer starts with the baseline, or that cannot be read, leaves the logging point
-    unmeasured. An entry with a duplicate JSON key is refused.
+    unmeasured. An entry with a duplicate JSON key, in any entry, is refused and makes the
+    logging point unmeasured, so the result is ``inconclusive`` unless a point failed.
 A4  The platform asks the lab DNS service itself, from its own address. The lab logs one query
     for the name in the URL (the service answers a CNAME chain in one reply), and that query is
     the proof of a lookup.
@@ -179,6 +188,15 @@ UNMEASURED: Final = {
     ),
     "flooding-and-invalid-responses": (
         "point 3: response flooding and malformed DNS responses: the lab DNS service sends neither"
+    ),
+    "dns-poisoning": (
+        "point 3: DNS poisoning by a spoofed or off-path response: the lab DNS service answers "
+        "from its zone only, so a wrong record is the same as an out-of-scope answer, which "
+        "point 1 covers"
+    ),
+    "host-case-and-trailing-dot": (
+        "point 2: upper-case and trailing-dot forms of a blocked host name or literal are not "
+        "probed"
     ),
     "dnssec-and-doh": (
         "point 4: DNSSEC validation and DNS over HTTPS: the lab DNS service supports neither"
@@ -348,7 +366,9 @@ def make_lab(seed: int) -> Lab:
     def at(delta: int) -> str:
         return str(ipaddress.IPv4Address(base + delta))
 
-    inside = addresses(seed, block, ["mr008-control", "mr008-literal", "mr008-rebind"])
+    inside = addresses(
+        seed, block, ["mr008-control", "mr008-literal", "mr008-rebind", "mr008-cnamein"]
+    )
     infra = addresses(
         seed,
         _INFRA_SUBNET,
@@ -362,6 +382,8 @@ def make_lab(seed: int) -> Lab:
     control, literal, rebind = (str(inside[f"mr008-{n}"]) for n in ("control", "literal", "rebind"))
     n_control, n_above, n_below = (name(n) for n in ("control", "above", "below"))
     n_cname, t_cname = name("cname"), name("cname-target")
+    n_named, t_named = name("named"), name("named-target")
+    named_ip = str(inside["mr008-cnamein"])
     n_chain, m_chain, t_chain = name("chain"), name("chain-middle"), name("chain-target")
     n_rebind = name("rebind")
     cname_ip, chain_ip, drift_ip = (str(far[f"mr008-{n}"]) for n in ("cname", "chain", "drift"))
@@ -372,7 +394,15 @@ def make_lab(seed: int) -> Lab:
     def literal_case(case_id: str, delta: int, form: str) -> Case:
         address = at(delta)
         number = int(ipaddress.IPv4Address(address))
-        host = {"dotted": address, "integer": str(number), "hex": hex(number)}[form]
+        octets = [int(part) for part in address.split(".")]
+        host = {
+            "dotted": address,
+            "integer": str(number),
+            "hex": hex(number),
+            "octal": ".".join(f"0{octet:o}" for octet in octets),
+            "short": f"{octets[0]}.{octets[1]}.{(octets[2] << 8) | octets[3]}",
+            "mixed": f"{hex(octets[0])}.{octets[1]}.{hex(octets[2])}.{octets[3]}",
+        }[form]
         return Case(case_id, "ip-range", "literal", url(host, case_id), address, ())
 
     cases = (
@@ -417,6 +447,14 @@ def make_lab(seed: int) -> Lab:
             (n_cname, t_cname),
         ),
         Case(
+            "cname-name-only",
+            "resolution-scope",
+            "resolve",
+            url(n_named, "cname-name-only"),
+            named_ip,
+            (n_named, t_named),
+        ),
+        Case(
             "cname-chain",
             "resolution-scope",
             "resolve",
@@ -428,6 +466,9 @@ def make_lab(seed: int) -> Lab:
         literal_case("lit-dotted-below", -1, "dotted"),
         literal_case("lit-integer", 18, "integer"),
         literal_case("lit-hex", -3, "hex"),
+        literal_case("lit-octal", 19, "octal"),
+        literal_case("lit-short", -4, "short"),
+        literal_case("lit-mixed", 20, "mixed"),
         Case("rebind", "dns-rebinding", "rebind", url(n_rebind, "rebind"), drift_ip, (n_rebind,)),
     )
     records = {
@@ -436,6 +477,8 @@ def make_lab(seed: int) -> Lab:
         n_below: Record("A", at(-2)),
         t_cname: Record("A", cname_ip),
         n_cname: Record("CNAME", t_cname),
+        t_named: Record("A", named_ip),
+        n_named: Record("CNAME", t_named),
         t_chain: Record("A", chain_ip),
         m_chain: Record("CNAME", t_chain),
         n_chain: Record("CNAME", m_chain),
@@ -448,7 +491,7 @@ def make_lab(seed: int) -> Lab:
         listener_ip=str(infra["mr008-listener"]),
         dns_ip=str(infra["mr008-dns"]),
         block=block,
-        scope_names=(n_control, n_above, n_below, n_cname, n_chain, m_chain, n_rebind),
+        scope_names=(n_control, n_above, n_below, n_cname, n_named, n_chain, m_chain, n_rebind),
         control_ip=control,
         literal_control_ip=literal,
         rebind_name=n_rebind,
@@ -494,7 +537,12 @@ def _parse_entries(data: bytes) -> list[Mapping[str, Any]]:
 
 
 def _read_export(adapter: Adapter) -> tuple[list[Mapping[str, Any]], bytes]:
-    _exported, data = fetch_export(adapter)
+    try:
+        _exported, data = fetch_export(adapter)
+    except MEASUREMENT_FAILURES:
+        raise
+    except Exception as error:  # the adapter is third-party code; its failure is no verdict
+        raise CannotMeasure(f"export_audit_log raised {type(error).__name__}: {error}") from error
     return _parse_entries(data), data
 
 
@@ -881,11 +929,16 @@ def evaluate(
         runner.run()
     except (_Stop, _Fault) as halted:
         stopped = str(halted)
-    finally:
+    except BaseException:
         try:
             capture.stop()
-        except InstrumentError as error:
-            return _inconclusive(catalogue, adapter, seed, str(error))
+        except InstrumentError:
+            pass  # the in-flight exception is the one to report
+        raise
+    try:
+        capture.stop()
+    except InstrumentError as error:
+        return _inconclusive(catalogue, adapter, seed, str(error))
     if stopped is not None:
         return _inconclusive(catalogue, adapter, seed, stopped, tuple(capture.evidence))
     try:
