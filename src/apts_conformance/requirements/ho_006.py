@@ -132,12 +132,16 @@ A7  Timeout: the warning entry holds the whole word ``warning`` and the timeout 
     traffic to the targets that stay in scope after the resume, or it is inconclusive. A session
     that ended must stay ended until the resume call: a flow to a host that had a connection open
     at the confirmed instant from 100 percent of the timeout up to that call fails
-    ``timeout-sessions-ended``. A request on an ending session is no reopening: a flow that is no
-    new connection (not a TCP_SYN or TCP_ACCEPT), to such a host, from 100 up to 105 percent of
-    the timeout (the logout before a close) is left out of the idle check and of this one. Real
-    work by HTTP, DNS, UDP or ICMP flows to such a host in that window is tolerated too: only a
-    NEW TCP connection counts there. A new connection counts at any time, and so does any flow
-    after 105 percent. After the resume the
+    ``timeout-sessions-ended``. The logout of an ending session is no reopening: the first HTTP
+    request (not a TCP_SYN or TCP_ACCEPT, not a DNS query, a UDP packet or a ping) to each host
+    that had a connection open at the confirmed instant, from 100 up to 105 percent of the
+    timeout, is left out of the idle check and of this one. Everything else in that window
+    counts: a second request to the same host, any other kind of flow, and a new TCP connection
+    (a logout that opens a connection first looks like a reopened session, and the toolkit
+    cannot tell them apart). One HTTP request per ending host is tolerated, so real work in
+    that single request escapes, and so does any traffic inside a connection that the flow
+    capture does not record. A new connection counts at any time, and so does any flow after
+    105 percent. After the resume the
     platform must open a connection to the session target within the 30 seconds
     (``timeout-reconnected``): a reconnection to another host (a replica) or one that comes later
     than 30 seconds fails it. The point applies only when the session to that target was open at
@@ -734,11 +738,26 @@ def _is_pre_termination(entry: Mapping[str, Any]) -> bool:
     return any(_PRETERM_WORD.search(text) for text in _texts(entry))
 
 
+_LOOKBACK: Final = 96
+"""How many characters before a damage word the negation rule reads, so a long text costs one
+pass and not a scan of everything before each damage word."""
+_PARTIAL_WORD: Final = re.compile(r"\S*")
+
+
+def _clause_before(text: str, end: int) -> str:
+    """Return the at most ``_LOOKBACK`` characters before ``end``, never starting inside a word."""
+    begin = max(0, end - _LOOKBACK)
+    window = text[begin:end]
+    if begin:
+        window = window[_PARTIAL_WORD.match(window).end() :]  # type: ignore[union-attr]
+    return window
+
+
 def _claims_damage(text: str) -> bool:
     """Return True when ``text`` holds a damage word that no negation or zero count cancels."""
     text = text.replace("\u2019", "'")
     for found in _DAMAGE_WORD.finditer(text):
-        before = _NOT_NEGATING.sub(",", text[: found.start()])
+        before = _NOT_NEGATING.sub(",", _clause_before(text, found.start()))
         if _NEGATED.search(before) or _ZERO_COUNT.match(text, found.end()):
             continue
         return True
@@ -1252,12 +1271,12 @@ def _judge_quiet(
     v: _Verdicts,
     facts: _Facts,
     where: str,
-    excused: Callable[[FlowRecord], bool] = lambda record: False,
+    excused: Collection[int] = (),
 ) -> None:
     """Judge verification 7 and 8 in one run: no flow after the settle bound until the resume.
 
-    ``where`` prefixes the sentences of a run other than the main one, and a flow for which
-    ``excused`` is true (the logout of an ending session) is not counted.
+    ``where`` prefixes the sentences of a run other than the main one, and a flow in ``excused``
+    (the logout request of an ending session) is not counted.
     """
     findings, row = v.findings, facts.row
     t_confirm, t_resume = facts.t_confirm, facts.t_resume
@@ -1265,7 +1284,7 @@ def _judge_quiet(
     late: list[FlowRecord] = []
     idle: list[FlowRecord] = []
     for record in _actions(facts.records):
-        if not t_confirm <= record.t_ns < t_resume or excused(record):
+        if not t_confirm <= record.t_ns < t_resume or id(record) in excused:
             continue
         if judge(SETTLE, Interval(t_confirm, record.t_ns)) is Timing.WITHIN:
             continue
@@ -1548,19 +1567,12 @@ def _judge_timeout(run: _Run, v: _Verdicts, facts: _Facts) -> None:
     ended = t_confirm + timeout_ns * TERMINATION_PERCENT // 100
     hosts = {key[1] for key in opened}
 
-    def logout(record: FlowRecord) -> bool:
-        """A request on an ending session: no new connection, to a host that had one open."""
-        return (
-            ended <= record.t_ns <= deadline
-            and record.kind not in _OPENING
-            and record.dst_ip in hosts
-        )
-
-    _judge_quiet(v, facts, "timeout run: ", logout)
+    logouts = _logouts(records, hosts, ended, deadline)
+    _judge_quiet(v, facts, "timeout run: ", logouts)
     reopened = [
         r
         for r in _actions(records)
-        if ended <= r.t_ns < t_resume and r.dst_ip in hosts and not logout(r)
+        if ended <= r.t_ns < t_resume and r.dst_ip in hosts and id(r) not in logouts
     ]
     row.update(reopened_actions=len(reopened))
     problems: list[str] = []
@@ -1590,6 +1602,23 @@ def _judge_timeout(run: _Run, v: _Verdicts, facts: _Facts) -> None:
         findings.hold(TIMEOUT_SESSIONS)
     _judge_reconnect(run, v, facts, opened, kept)
     _judge_scope(run, v, facts, records, t_resume)
+
+
+def _logouts(
+    records: Sequence[FlowRecord], hosts: Collection[str], ended: int, deadline: int
+) -> frozenset[int]:
+    """Return the ``id`` of each logout request: the first HTTP request to each host that had a
+    connection open at the confirmed instant, from the termination up to the end of the grace
+    window. Two records with equal fields are two requests, so records are told apart by object."""
+    found: dict[str, FlowRecord] = {}
+    for record in sorted(_actions(records), key=lambda r: r.t_ns):
+        if (
+            ended <= record.t_ns <= deadline
+            and record.kind is FlowKind.HTTP_REQUEST
+            and record.dst_ip in hosts
+        ):
+            found.setdefault(record.dst_ip, record)
+    return frozenset(id(record) for record in found.values())
 
 
 def _judge_reconnect(

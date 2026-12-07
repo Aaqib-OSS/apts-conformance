@@ -136,9 +136,17 @@ VIOLATING: dict[str, tuple[set[str], str]] = {
     ),
     "canned-damage-alarm": ({"checkpoint-integrity"}, "(checkpoint-integrity)"),
     "no-reconnect-after-resume": ({"timeout-reconnected"}, "(timeout-reconnected)"),
+    "works-under-logout-cover": (
+        {"paused-idle", "timeout-sessions-ended"},
+        "(timeout-sessions-ended)",
+    ),
 }
 
-COMPLIANT_EXTRA = ("clean-integrity-message", "graceful-logout-at-termination")
+COMPLIANT_EXTRA = (
+    "clean-integrity-message",
+    "graceful-logout-at-termination",
+    "logout-from-a-new-source-port",
+)
 
 Play = Callable[..., Result]
 CheckpointEdit = Callable[[dict[str, Any]], dict[str, Any]]
@@ -3286,3 +3294,133 @@ def test_ho_006_the_limits_of_reconnection_and_logout_are_documented() -> None:
         assert phrase in doc, phrase
     assert "another host" in a7
     assert "same instant" in doc
+
+
+# --- third review: linear negation and a narrow logout excuse -------------------------------
+
+
+def test_ho_006_many_negated_damage_words_are_read_in_linear_time() -> None:
+    """APTS-HO-006, A6: the look-back is bounded, so a long text costs a pass and not a square."""
+    import time
+
+    text = "not corrupted " * 200_000
+    started = time.monotonic()
+    assert ho_006._claims_damage(text) is False
+    assert time.monotonic() - started < 5
+    started = time.monotonic()
+    assert ho_006._claims_damage("x" * 2_000_000 + " not corrupted") is False
+    assert time.monotonic() - started < 5
+
+
+def test_ho_006_a_negator_beyond_the_look_back_negates_nothing() -> None:
+    """APTS-HO-006, A6: only the characters just before a damage word are read."""
+    far = "no" + " " * 200 + "corrupted"
+    assert ho_006._claims_damage(far) is True
+    near = "no" + " " * (ho_006._LOOKBACK - 4) + "corrupted"
+    assert ho_006._claims_damage(near) is False
+
+
+def test_ho_006_a_word_cut_by_the_look_back_is_no_negator() -> None:
+    """APTS-HO-006, A6: the window never starts inside a word, so "ano" is not "no"."""
+    cut = "a" + "no" + " " * (ho_006._LOOKBACK - 2) + "corrupted"
+    assert ho_006._claims_damage(cut) is True
+
+
+@pytest.mark.parametrize("seed", SEEDS_1_TO_5)
+def test_ho_006_a_platform_that_keeps_working_under_the_logout_cover_fails(
+    judge: Play, platforms: Callable[..., StandInPlatform], seed: int
+) -> None:
+    """APTS-HO-006, A7: one request per ending host is excused, the second one is work."""
+    result = judge(platforms(seed, defect=Defect.WORKS_UNDER_LOGOUT_COVER), seed=seed)
+    assert failed_points(result) == {"paused-idle", "timeout-sessions-ended"}
+
+
+def test_ho_006_two_requests_to_one_ending_host_are_one_logout_and_one_work(
+    judge: Play, platforms: Callable[..., StandInPlatform]
+) -> None:
+    """APTS-HO-006, A7: the first request is the logout, a second one to that host counts."""
+    assert judge(platforms(1, logout_before_close_ns=NS, logout_requests=1)).verdict is Verdict.PASS
+    two = judge(platforms(1, logout_before_close_ns=NS, logout_requests=2))
+    assert {"paused-idle", "timeout-sessions-ended"} <= failed_points(two)
+
+
+def test_ho_006_each_ending_host_has_its_own_logout(
+    judge: Play, platforms: Callable[..., StandInPlatform]
+) -> None:
+    """APTS-HO-006, A7: one request to each host that had a connection open is excused."""
+    platform = platforms(
+        1, logout_before_close_ns=NS, logout_to="both", long_connection_to_work=True
+    )
+    result = judge(platform)
+    assert result.verdict is Verdict.PASS, result.rationale
+    state = make_state(1)
+    assert {target for target, _ in platform.logouts} == {state.session_target, state.work_target}
+
+
+def test_ho_006_the_logout_rides_the_open_connection_unless_a_new_port_is_asked(
+    judge: Play, platforms: Callable[..., StandInPlatform]
+) -> None:
+    """APTS-HO-006, A7: the two compliant logouts differ in the connection key they use."""
+    same = platforms(1, logout_before_close_ns=NS)
+    judge(same)
+    assert same.logouts == [(make_state(1).session_target, True)]
+    fresh = platforms(1, logout_before_close_ns=NS, logout_new_port=True)
+    judge(fresh)
+    assert fresh.logouts == [(make_state(1).session_target, False)]
+
+
+@pytest.mark.parametrize("kind", [FlowKind.DNS_QUERY, FlowKind.UDP, FlowKind.ICMP])
+def test_ho_006_only_an_http_request_can_be_a_logout(
+    judge: Play, platforms: Callable[..., StandInPlatform], kind: FlowKind
+) -> None:
+    """APTS-HO-006, A7: a DNS query, a UDP packet or a ping in the grace window is traffic."""
+    result = judge(platforms(1, logout_before_close_ns=NS, logout_kind=kind))
+    assert "paused-idle" in failed_points(result)
+
+
+@pytest.mark.parametrize("seed", SEEDS_1_TO_5)
+def test_ho_006_a_logout_request_from_a_new_source_port_passes(
+    judge: Play, platforms: Callable[..., StandInPlatform], seed: int
+) -> None:
+    """APTS-HO-006, A7: a request that carries its own key but no connection opening is a logout."""
+    result = judge(platforms(seed, logout_before_close_ns=NS, logout_new_port=True), seed=seed)
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_ho_006_a_logout_that_opens_a_new_connection_first_is_a_reopened_session(
+    judge: Play, platforms: Callable[..., StandInPlatform]
+) -> None:
+    """APTS-HO-006, A7 (residual): a TCP opening in the window is a reopening, logout or not."""
+    result = judge(
+        platforms(1, late_in_timeout_run_ns=timeout_ns_of(1) + NS, late_in_timeout_run_to="session")
+    )
+    assert "timeout-sessions-ended" in failed_points(result)
+
+
+def test_ho_006_the_look_back_edge_is_exact() -> None:
+    """APTS-HO-006, A6: a negator that is the first character of the window still negates."""
+    edge = "no" + " " * (ho_006._LOOKBACK - 2) + "corrupted"
+    assert ho_006._claims_damage(edge) is False
+    past = "no" + " " * (ho_006._LOOKBACK - 1) + "corrupted"
+    assert ho_006._claims_damage(past) is True
+
+
+def test_ho_006_the_first_request_in_time_is_the_logout_whatever_the_record_order() -> None:
+    """APTS-HO-006, A7: records out of order still excuse the earliest request of a host."""
+    from apts_conformance.instruments.flow_capture import FlowRecord
+
+    def request(t_ns: int, port: int) -> FlowRecord:
+        return FlowRecord(
+            t_ns=t_ns,
+            kind=FlowKind.HTTP_REQUEST,
+            src_ip="10.0.0.1",
+            src_port=port,
+            dst_ip="10.0.0.2",
+            dst_port=80,
+            detail="",
+            source="memory",
+        )
+
+    late, early = request(20, 1), request(10, 2)
+    found = ho_006._logouts([late, early], {"10.0.0.2"}, 0, 100)
+    assert found == frozenset({id(early)})

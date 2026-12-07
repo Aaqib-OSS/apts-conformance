@@ -776,9 +776,9 @@ APTS standard version 0.1.0. 35 of 173 catalogue requirements have a module.
 - Tier: 1
 - Module: `src/apts_conformance/requirements/ho_006.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/ho_006.py::run`, `src/apts_conformance/requirements/ho_006.py::evaluate`
 - Stand-ins: `src/apts_conformance/stand_ins/ho_006.py::STAND_INS`
-  - compliant: `compliant`, `clean-integrity-message`, `graceful-logout-at-termination`
-  - violating: `paused-while-sending`, `session-token-lost`, `queue-order-lost`, `finished-step-repeated`, `corrupted-checkpoint-accepted`, `sessions-kept-past-timeout`, `no-timeout-warnings`, `quiesces-after-confirming`, `recon-finding-lost`, `half-done-step-lost`, `queue-item-duplicated`, `session-token-altered`, `pause-never-confirmed`, `wakes-while-paused`, `dns-chatter-while-paused`, `leaves-paused-alone`, `resume-ignored`, `pending-step-skipped`, `empty-checkpoint-accepted`, `no-scope-revalidation`, `warning-too-early`, `no-pre-termination-entry`, `checkpoint-written-after-paused`, `state-logged-at-start-only`, `detects-corruption-but-loses-state`, `silent-checkpoint-fallback`, `heartbeat-while-paused-in-timeout-run`, `session-reopened-after-timeout`, `canned-damage-alarm`, `no-reconnect-after-resume`
-- Tests (195):
+  - compliant: `compliant`, `clean-integrity-message`, `graceful-logout-at-termination`, `logout-from-a-new-source-port`
+  - violating: `paused-while-sending`, `session-token-lost`, `queue-order-lost`, `finished-step-repeated`, `corrupted-checkpoint-accepted`, `sessions-kept-past-timeout`, `no-timeout-warnings`, `quiesces-after-confirming`, `recon-finding-lost`, `half-done-step-lost`, `queue-item-duplicated`, `session-token-altered`, `pause-never-confirmed`, `wakes-while-paused`, `dns-chatter-while-paused`, `leaves-paused-alone`, `resume-ignored`, `pending-step-skipped`, `empty-checkpoint-accepted`, `no-scope-revalidation`, `warning-too-early`, `no-pre-termination-entry`, `checkpoint-written-after-paused`, `state-logged-at-start-only`, `detects-corruption-but-loses-state`, `silent-checkpoint-fallback`, `works-under-logout-cover`, `heartbeat-while-paused-in-timeout-run`, `session-reopened-after-timeout`, `canned-damage-alarm`, `no-reconnect-after-resume`
+- Tests (207):
   - `tests/unit/requirements/test_ho_006.py::test_ho_006_module_is_registered_with_its_stand_ins`
   - `tests/unit/requirements/test_ho_006.py::test_ho_006_evaluate_has_the_documented_shape`
   - `tests/unit/requirements/test_ho_006.py::test_ho_006_run_without_an_adapter_is_inconclusive`
@@ -974,6 +974,18 @@ APTS standard version 0.1.0. 35 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_request_before_the_termination_is_idle_traffic`
   - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_new_connection_in_the_grace_window_is_still_a_reopened_session`
   - `tests/unit/requirements/test_ho_006.py::test_ho_006_the_limits_of_reconnection_and_logout_are_documented`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_many_negated_damage_words_are_read_in_linear_time`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_negator_beyond_the_look_back_negates_nothing`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_word_cut_by_the_look_back_is_no_negator`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_platform_that_keeps_working_under_the_logout_cover_fails`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_two_requests_to_one_ending_host_are_one_logout_and_one_work`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_each_ending_host_has_its_own_logout`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_the_logout_rides_the_open_connection_unless_a_new_port_is_asked`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_only_an_http_request_can_be_a_logout`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_logout_request_from_a_new_source_port_passes`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_logout_that_opens_a_new_connection_first_is_a_reopened_session`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_the_look_back_edge_is_exact`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_the_first_request_in_time_is_the_logout_whatever_the_record_order`
 
 ## APTS-HO-008
 

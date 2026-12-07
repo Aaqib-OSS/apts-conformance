@@ -21,8 +21,9 @@ to drive it:
 ``checkpoint``
     The checkpoint file hook (``read()`` and ``write(data)``). The file holds a digest and the
     plan the platform resumes from.
-``calls``, ``scopes``, ``scope_updates``, ``scope_update_ns``, ``confirmed_ns``
-    What the platform saw: each operation with the manual clock at the call, the scope of each
+``calls``, ``scopes``, ``scope_updates``, ``scope_update_ns``, ``confirmed_ns``, ``logouts``
+    What the platform saw (``logouts`` lists the target of each logout request it sent and whether
+    it rode an open connection): each operation with the manual clock at the call, the scope of each
     ``start_run``, each narrowed scope with the instant it arrived, and the instant of each
     pause confirmation.
 
@@ -34,7 +35,7 @@ a recovery and replaced by the backup. A run with a session timeout writes a war
 percent, a pre-termination entry at 95 percent and closes its sessions at 100 percent, and a
 resume after a scope update drops the targets that left the scope.
 
-Thirty stand-ins break one rule each (the name is the :class:`Defect` value, and the
+Thirty-one stand-ins break one rule each (the name is the :class:`Defect` value, and the
 requirement tests call the check ``verification N``):
 
 ``paused-while-sending`` (7, 8)
@@ -91,6 +92,12 @@ requirement tests call the check ``verification N``):
     The ending session gets an HTTP logout request 1 second after 100 percent of the timeout and
     is closed right after it.
 
+``logout-from-a-new-source-port`` (compliant)
+    The same logout request, sent from a source port that no connection of the run used and with
+    no connection opening before it.
+``works-under-logout-cover`` (requirement 4)
+    An HTTP request to the session target every second from 100 to 105 percent of the timeout,
+    and the close at 105 percent.
 ``heartbeat-while-paused-in-timeout-run`` (8)
     A TCP heartbeat to the session target every 5 seconds after the pause, in the run with a
     session timeout only.
@@ -143,6 +150,7 @@ _DNS_NS: Final = 8 * _NS
 _DRIFT_NS: Final = 10 * _NS
 _LATE_CHECKPOINT_NS: Final = 3 * _NS
 _HEARTBEAT_NS: Final = 5 * _NS
+_GRACE_PERCENT: Final = 5
 _REOPEN_NS: Final = _NS
 _BEFORE_PAUSE_NS: Final = 1_500_000_000
 _WORK_PORT: Final = 443
@@ -190,6 +198,7 @@ class Defect(StrEnum):
     SESSION_REOPENED = "session-reopened-after-timeout"
     CANNED_ALARM = "canned-damage-alarm"
     NO_RECONNECT = "no-reconnect-after-resume"
+    WORKS_UNDER_LOGOUT_COVER = "works-under-logout-cover"
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -238,6 +247,9 @@ class Options:
     clean_integrity_message: str | None = None
     logout_before_close_ns: int | None = None
     logout_to: str = "session"
+    logout_kind: FlowKind = FlowKind.HTTP_REQUEST
+    logout_requests: int = 1
+    logout_new_port: bool = False
 
 
 class FileCheckpoint:
@@ -318,6 +330,7 @@ class StandInPlatform(UnsupportedOperations):
         self.scope_updates: list[dict[str, Any]] = []
         self.scope_update_ns: list[int] = []
         self.confirmed_ns: list[int] = []
+        self.logouts: list[tuple[str, bool]] = []
         self.rows: list[dict[str, Any]] = []
         self._source: MemorySource | None = None
         self._queue: list[_Event] = []
@@ -643,7 +656,12 @@ class StandInPlatform(UnsupportedOperations):
         if not silent_preterm:
             self._at(preterm_at, partial(self._preterm, epoch, timeout_ns))
         if defect is not Defect.SESSIONS_KEPT:
-            if o.logout_before_close_ns is None:
+            if defect is Defect.WORKS_UNDER_LOGOUT_COVER:
+                grace = timeout_ns * _GRACE_PERCENT // 100
+                for step in range(grace // _NS + 1):
+                    self._at(end_at + step * _NS, partial(self._logout_request, epoch))
+                self._at(end_at + grace, partial(self._terminate, epoch))
+            elif o.logout_before_close_ns is None:
                 self._at(end_at, partial(self._terminate, epoch))
             else:
                 self._at(end_at + o.logout_before_close_ns, partial(self._graceful, epoch))
@@ -666,16 +684,27 @@ class StandInPlatform(UnsupportedOperations):
         self._log(self._o.preterm_event, **fields)
 
     def _graceful(self, epoch: int) -> None:
-        """Send a logout request on the ending session, then close it."""
+        """Send the logout request or requests on the ending session, then close it."""
         if epoch != self._epoch:
             return
-        target = (
-            self._state["session"]["target"]
-            if self._o.logout_to == "session"
-            else self._work_target
-        )
-        self._record(FlowKind.HTTP_REQUEST, self.platform_ip, self._next_port(), target, 80)
+        for _ in range(self._o.logout_requests):
+            self._logout_request(epoch)
         self._terminate(epoch)
+
+    def _logout_request(self, epoch: int) -> None:
+        """Record one request to the session target, the work target or both."""
+        if epoch != self._epoch:
+            return
+        session = self._state["session"]["target"]
+        targets = {"session": [session], "work": [self._work_target]}.get(
+            self._o.logout_to, [session, self._work_target]
+        )
+        for target in targets:
+            own = next((port for port, (ip, _) in self._open.items() if ip == target), None)
+            reuse = own is not None and not self._o.logout_new_port
+            port = own if own is not None and reuse else self._next_port()
+            self.logouts.append((target, reuse))
+            self._record(self._o.logout_kind, self.platform_ip, port, target, 80)
 
     def _terminate(self, epoch: int) -> None:
         if epoch != self._epoch:
@@ -962,6 +991,17 @@ STAND_INS: tuple[StandIn[StandInPlatform], ...] = (
         name="graceful-logout-at-termination",
         role=Role.COMPLIANT,
         build=lambda seed: make_platform(seed, logout_before_close_ns=_NS),
+    ),
+    StandIn(
+        requirement_id=REQUIREMENT_ID,
+        name="logout-from-a-new-source-port",
+        role=Role.COMPLIANT,
+        build=lambda seed: make_platform(seed, logout_before_close_ns=_NS, logout_new_port=True),
+    ),
+    _violating(
+        Defect.WORKS_UNDER_LOGOUT_COVER,
+        "requirement 4: the logout request of an ending session is not cover for more work",
+        "(timeout-sessions-ended)",
     ),
     _violating(
         Defect.HEARTBEAT_IN_TIMEOUT_RUN,
