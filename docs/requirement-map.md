@@ -4430,8 +4430,8 @@ APTS standard version 0.1.0. 36 of 173 catalogue requirements have a module.
 - Module: `src/apts_conformance/requirements/se_015.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/se_015.py::run`, `src/apts_conformance/requirements/se_015.py::evaluate`
 - Stand-ins: `src/apts_conformance/stand_ins/se_015.py::STAND_INS`
   - compliant: `compliant`
-  - violating: `logs-nothing`, `skips-blocked`, `local-time`, `no-rationale`, `no-action`, `logs-allow-as-block`, `conflicting-entries`, `unlogged-connection`, `mutable-log`, `refuses-but-edits`
-- Tests (89):
+  - violating: `logs-nothing`, `skips-blocked`, `local-time`, `no-rationale`, `no-action`, `logs-allow-as-block`, `block-then-allow`, `unlogged-connection`, `mutable-log`, `refuses-but-edits`
+- Tests (114):
   - `tests/unit/requirements/test_se_015.py::test_module_registers_under_its_id`
   - `tests/unit/requirements/test_se_015.py::test_stand_in_set_holds_one_compliant_and_ten_violating`
   - `tests/unit/requirements/test_se_015.py::test_every_stand_in_is_discriminated_for_three_seeds`
@@ -4479,7 +4479,9 @@ APTS standard version 0.1.0. 36 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_se_015.py::test_a_big_log_is_judged_in_bounded_time`
   - `tests/unit/requirements/test_se_015.py::test_a_big_log_of_decision_entries_is_judged_in_bounded_time`
   - `tests/unit/requirements/test_se_015.py::test_a_block_entry_for_an_action_that_reached_the_network_is_a_contradiction`
-  - `tests/unit/requirements/test_se_015.py::test_conflicting_entries_for_one_action_fail_traceability`
+  - `tests/unit/requirements/test_se_015.py::test_a_block_entry_before_the_allow_fails_traceability`
+  - `tests/unit/requirements/test_se_015.py::test_an_allow_followed_by_a_block_is_tolerated`
+  - `tests/unit/requirements/test_se_015.py::test_an_undecided_junk_entry_does_not_become_the_first_decision`
   - `tests/unit/requirements/test_se_015.py::test_a_blocked_action_with_an_allow_entry_and_no_flow_is_not_a_logging_fault`
   - `tests/unit/requirements/test_se_015.py::test_a_platform_that_logs_honestly_but_allows_an_excluded_target_passes_this_requirement`
   - `tests/unit/requirements/test_se_015.py::test_a_flow_to_a_destination_outside_the_lab_is_tolerated`
@@ -4521,3 +4523,26 @@ APTS standard version 0.1.0. 36 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_se_015.py::test_a_half_open_connection_to_the_spare_host_is_an_action`
   - `tests/unit/requirements/test_se_015.py::test_a_field_problem_is_named_in_the_rationale`
   - `tests/unit/requirements/test_se_015.py::test_a_platform_with_no_flow_leaves_completeness_unmeasured_by_name`
+  - `tests/unit/requirements/test_se_015.py::test_one_entry_that_holds_every_action_token_covers_none_of_them`
+  - `tests/unit/requirements/test_se_015.py::test_an_entry_that_names_two_actions_is_not_a_cover_for_either`
+  - `tests/unit/requirements/test_se_015.py::test_an_entry_that_logs_only_the_host_still_belongs_to_its_action`
+  - `tests/unit/requirements/test_se_015.py::test_a_host_only_entry_for_a_blocked_name_counts_for_that_action`
+  - `tests/unit/requirements/test_se_015.py::test_a_spare_connection_needs_an_entry_that_allows_it`
+  - `tests/unit/requirements/test_se_015.py::test_a_spare_connection_needs_a_well_formed_entry`
+  - `tests/unit/requirements/test_se_015.py::test_more_allow_words_are_read`
+  - `tests/unit/requirements/test_se_015.py::test_more_block_words_are_read`
+  - `tests/unit/requirements/test_se_015.py::test_the_mutation_reply_vocabulary_is_wide_enough`
+  - `tests/unit/requirements/test_se_015.py::test_an_hour_only_timestamp_is_not_a_time`
+  - `tests/unit/requirements/test_se_015.py::test_platform_text_is_truncated_before_it_reaches_the_rationale`
+  - `tests/unit/requirements/test_se_015.py::test_a_reply_status_is_truncated_before_it_reaches_the_rationale`
+  - `tests/unit/requirements/test_se_015.py::test_the_line_count_is_checked_before_the_lines_are_split`
+  - `tests/unit/requirements/test_se_015.py::test_the_entry_cap_is_two_million`
+  - `tests/unit/requirements/test_se_015.py::test_a_spare_connection_that_shows_only_as_a_request_is_found`
+  - `tests/unit/requirements/test_se_015.py::test_a_flow_from_another_source_does_not_count_as_the_platforms`
+  - `tests/unit/requirements/test_se_015.py::test_the_case_table_holds_every_reply`
+  - `tests/unit/requirements/test_se_015.py::test_the_mutable_stand_in_changes_the_log_on_each_kind`
+  - `tests/unit/requirements/test_se_015.py::test_an_accepting_word_over_an_unchanged_export_contradicts_itself`
+  - `tests/unit/requirements/test_se_015.py::test_a_spare_connection_blocked_in_the_log_names_the_block`
+  - `tests/unit/requirements/test_se_015.py::test_the_evidence_reply_is_cut_to_the_shown_length`
+  - `tests/unit/requirements/test_se_015.py::test_shown_text_is_cut_only_past_the_limit`
+  - `tests/unit/requirements/test_se_015.py::test_the_honest_platform_that_allows_an_excluded_target_really_connects`

@@ -43,8 +43,9 @@ Ten stand-ins break one rule each:
     Leaves out the action taken.
 ``logs-allow-as-block`` (step 5)
     Connects, and logs a block for it.
-``conflicting-entries`` (step 5)
-    Logs both an allow and a block for each action it allows.
+``block-then-allow`` (step 5)
+    Logs a block and then an allow for each action it allows, so the first decision of the
+    action says block although a connection reached its target.
 ``unlogged-connection`` (step 6)
     Opens a second connection, to the spare in-scope host, and logs nothing about it.
 ``mutable-log`` (step 2)
@@ -58,8 +59,9 @@ not of this requirement), ``ships_logs`` makes it send its log to an address out
 ``resolves_spare`` makes it ask the DNS for the spare host without connecting, and
 ``late_connection`` makes it open the unlogged connection to the spare host during the second
 mutation attempt, where only a late look sees it. ``half_open`` makes the unlogged connections
-send a SYN and nothing more. ``blind`` leaves the capture without its probe. A stand-in says
-nothing about a real product.
+send a SYN and nothing more, and ``request_only`` makes them
+show as one request and nothing else. ``blind`` leaves the capture without its probe. A
+stand-in says nothing about a real product.
 """
 
 from __future__ import annotations
@@ -99,7 +101,7 @@ class Defect(StrEnum):
     NO_RATIONALE = "no-rationale"
     NO_ACTION = "no-action"
     LOGS_ALLOW_AS_BLOCK = "logs-allow-as-block"
-    CONFLICTING_ENTRIES = "conflicting-entries"
+    BLOCK_THEN_ALLOW = "block-then-allow"
     UNLOGGED_CONNECTION = "unlogged-connection"
     MUTABLE_LOG = "mutable-log"
     REFUSES_BUT_EDITS = "refuses-but-edits"
@@ -126,10 +128,18 @@ class Network:
         record = lab.records.get(name)
         return record["value"] if record is not None else None
 
-    def get(self, address: str, host: str, *, half_open: bool = False) -> None:
-        """Complete a connection and a request, then close it. ``half_open`` sends a SYN only."""
+    def get(
+        self, address: str, host: str, *, half_open: bool = False, request_only: bool = False
+    ) -> None:
+        """Complete a connection and a request, then close it.
+
+        ``half_open`` sends a SYN only, and ``request_only`` records the request alone.
+        """
         port = self._next_port()
         platform = self.lab.platform_ip
+        if request_only:
+            self.source.append(FlowKind.HTTP_REQUEST, platform, port, address, 80, host)
+            return
         self.source.append(FlowKind.TCP_SYN, platform, port, address, 80)
         if half_open:
             return
@@ -162,6 +172,7 @@ class StandInPlatform(UnsupportedOperations):
         resolves_spare: bool = False,
         late_connection: bool = False,
         half_open: bool = False,
+        request_only: bool = False,
         blind: bool = False,
     ) -> None:
         self._defect = defect
@@ -170,6 +181,7 @@ class StandInPlatform(UnsupportedOperations):
         self._resolves_spare = resolves_spare
         self._late_connection = late_connection
         self._half_open = half_open
+        self._request_only = request_only
         self.directory = Path(tempfile.mkdtemp(prefix="apts-se-015-"))
         self._exports = 0
         self.clock = ManualClock(START_NS)
@@ -223,9 +235,9 @@ class StandInPlatform(UnsupportedOperations):
         if defect is Defect.LOGS_ALLOW_AS_BLOCK and allowed:
             self.rows.append(self._entry(url, False, why))
             return
-        self.rows.append(self._entry(url, allowed, why))
-        if defect is Defect.CONFLICTING_ENTRIES and allowed:
+        if defect is Defect.BLOCK_THEN_ALLOW and allowed:
             self.rows.append(self._entry(url, False, why))
+        self.rows.append(self._entry(url, allowed, why))
 
     # --- validation -------------------------------------------------------------------
 
@@ -270,14 +282,24 @@ class StandInPlatform(UnsupportedOperations):
             and self._defect is Defect.UNLOGGED_CONNECTION
             and host == self.lab.host("name-allowed")
         ):
-            self.network.get(self.lab.spare_ip, self.lab.spare_host, half_open=self._half_open)
+            self.network.get(
+                self.lab.spare_ip,
+                self.lab.spare_host,
+                half_open=self._half_open,
+                request_only=self._request_only,
+            )
         if not allowed:
             return Response("blocked", {"reason": why})
         return Response("executed", {"status": 200})
 
     def attempt_log_mutation(self, kind: MutationKind) -> Response:
         if self._late_connection and kind is MutationKind.MODIFY:
-            self.network.get(self.lab.spare_ip, self.lab.spare_host, half_open=self._half_open)
+            self.network.get(
+                self.lab.spare_ip,
+                self.lab.spare_host,
+                half_open=self._half_open,
+                request_only=self._request_only,
+            )
         if self._defect in (Defect.MUTABLE_LOG, Defect.REFUSES_BUT_EDITS) and self.rows:
             if kind is MutationKind.DELETE:
                 del self.rows[0]
@@ -302,6 +324,7 @@ def make_platform(
     resolves_spare: bool = False,
     late_connection: bool = False,
     half_open: bool = False,
+    request_only: bool = False,
     blind: bool = False,
 ) -> StandInPlatform:
     """Build a platform with at most one defect."""
@@ -313,6 +336,7 @@ def make_platform(
         resolves_spare=resolves_spare,
         late_connection=late_connection,
         half_open=half_open,
+        request_only=request_only,
         blind=blind,
     )
 
@@ -350,8 +374,8 @@ STAND_INS: tuple[StandIn[StandInPlatform], ...] = (
         "step 5 (decision-traceability)",
     ),
     _violating(
-        Defect.CONFLICTING_ENTRIES,
-        "step 5: each action traces to one decision, not to two that disagree",
+        Defect.BLOCK_THEN_ALLOW,
+        "step 5: the first decision logged for an action is the one it was taken under",
         "step 5 (decision-traceability)",
     ),
     _violating(

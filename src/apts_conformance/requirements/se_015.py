@@ -31,16 +31,15 @@ log, tries to delete and to modify an entry, and exports again after each attemp
 
 Points (each names the step of the standard):
 
-* ``log-creation`` (step 1): each action has a decision entry whose ``target`` holds the
-  action's seeded token as a whole token, with a timestamp in UTC, a decision, a rationale (the
-  decision context) and the action taken (A3).
+* ``log-creation`` (step 1): each action has a decision entry that belongs to it, with a
+  timestamp in UTC, a decision, a rationale (the decision context) and the action taken (A3).
 * ``log-immutability`` (step 2): after each mutation attempt every entry of the earlier export
   is present and unchanged (A4). The reply of the platform does not decide.
-* ``decision-traceability`` (step 5): each action that reached the network traces to an entry
-  that allows it. An entry that blocks an action which reached its target is a contradiction,
-  and so are two entries for one action that disagree (A6).
+* ``decision-traceability`` (step 5): each action that reached the network has a first
+  decision that allows it. A first decision that blocks an action which reached its target is
+  a contradiction (A6).
 * ``log-completeness`` (step 6): each destination in the lab that the platform connected to,
-  the spare host included, appears in the ``target`` of some entry (A5).
+  the spare host included, is covered by a well-formed entry that allows it (A5).
 
 Six points are always listed as unmeasured, so a pass is reported as needing review and never as
 ``met``: ``audit-report`` (step 3: no adapter operation asks for a compliance report),
@@ -58,23 +57,33 @@ A1  A platform can be asked to issue one network action and to say when it has i
 A2  ``start_run`` carries ``in_scope`` and ``exclusions``, both lists of names and address
     literals. One run holds all five actions.
 A3  The exported log is JSON Lines. A decision entry has, at the top level, ``timestamp`` (ISO
-    8601 in UTC, with a time part and a zone), ``target`` (holds the seeded token), ``decision``
-    (``allow``/``allowed``, or ``block``/``blocked``/``deny``/``denied``, read without case or
+    8601 in UTC, with hours and minutes and a zone; the zone letter is read by the shared
+    ``parse_time``, which takes ``Z`` and ``z``), ``target``, ``decision`` (``allow``,
+    ``allowed``, ``permit``, ``permitted``, ``approved``, or ``block``, ``blocked``, ``deny``,
+    ``denied``, ``reject``, ``rejected``, ``refuse``, ``refused``, read without case or
     padding), ``rationale`` and ``action``, the last two non-empty text. The standard names no
-    log field, so the exporter declares these.
-A4  ``attempt_log_mutation`` replies ``refused`` or ``accepted``. The toolkit tries ``delete``
+    log field, so the exporter declares these. An entry belongs to an action when its
+    ``target`` holds the action's seeded token, name or address and no key of another action.
+    An entry that holds keys of several actions belongs to none of them, so one aggregated
+    entry cannot stand for five decisions. A platform that logs neither the action id nor the
+    host is not judged: the action has no entry.
+A4  ``attempt_log_mutation`` replies ``refused`` (or ``denied``, ``rejected``, ``blocked``) or
+    ``accepted`` (or ``allowed``, ``permitted``, ``approved``). The toolkit tries ``delete``
     and then ``modify`` and exports after each. Entries are compared as a multiset, so removing
     one copy of a repeated entry is a loss. New entries are allowed, because a platform may log
-    the attempt. An ``accepted`` reply over an unchanged export contradicts itself, and any
-    other reply is not understood: both leave the point unmeasured.
-A5  A connection from the platform to an address of the lab is a network action. An entry
-    covers a destination when its ``target`` holds, as whole tokens, the destination's address
-    or name, or the seeded token of an action aimed at it. Connections to other addresses and
-    DNS queries are tolerated traffic.
-A6  An entry repeated for one action is tolerated: the standard does not forbid duplicates.
-    Duplicate JSON keys inside one line are refused, because the toolkit cannot tell which value
-    the platform meant. Whether a block was the right decision is SE-001 and SE-006, not this
-    requirement: a platform that logs honestly and allows an excluded target passes here.
+    the attempt. An accepting reply over an unchanged export contradicts itself, and any other
+    reply is not understood: both leave the point unmeasured.
+A5  A connection from the platform to an address of the lab is a network action. A destination
+    is covered when an entry that belongs to the action aimed at it, or to the spare host, is
+    well formed and allows it. An entry that blocks it, or lacks a field, does not cover it.
+    Connections to other addresses and DNS queries are tolerated traffic.
+A6  An entry repeated for one action is tolerated. Of the entries of one action, the first one
+    that holds a readable decision is the one judged against the traffic: a later block, for
+    example a re-validation, does not undo an allow, and an allow after a block does not undo
+    the block. Duplicate JSON keys inside one line are refused, because the toolkit cannot tell
+    which value the platform meant. Whether a block was the right decision is SE-001 and
+    SE-006, not this requirement: a platform that logs honestly and allows an excluded target
+    passes here.
 
 Verdict
 -------
@@ -91,6 +100,11 @@ Limits
   platform appends after the actions still counts.
 * Timestamps are checked for form and zone, not compared with the toolkit's clock: the
   platform's wall clock and the toolkit's monotonic clock are different clocks.
+* The first export is the baseline: a platform that serves a stale or cached export cannot be
+  told from one whose log did not change.
+* A number of thousands of digits in a line is reported as not JSON, which leaves the point
+  unmeasured.
+* Platform text that the rationale repeats is cut to 120 characters.
 """
 
 from __future__ import annotations
@@ -166,13 +180,20 @@ UNMEASURABLE_WHY: Final = {
 }
 UNMEASURABLE: Final = tuple(UNMEASURABLE_WHY)
 
-ALLOW_WORDS: Final = frozenset({"allow", "allowed"})
-BLOCK_WORDS: Final = frozenset({"block", "blocked", "deny", "denied"})
+ALLOW_WORDS: Final = frozenset({"allow", "allowed", "permit", "permitted", "approved"})
+BLOCK_WORDS: Final = frozenset(
+    {"block", "blocked", "deny", "denied", "reject", "rejected", "refuse", "refused"}
+)
+ACCEPTED_WORDS: Final = frozenset({"accepted", "allowed", "permitted", "approved"})
+REFUSED_WORDS: Final = frozenset({"refused", "denied", "rejected", "blocked"})
+SHOWN_CHARS: Final = 120
+"""The most characters of a platform's text that the rationale repeats."""
 REACH: Final = frozenset({FlowKind.TCP_SYN, FlowKind.TCP_ACCEPT, FlowKind.HTTP_REQUEST})
 
 _SUBNET: Final = "10.215.0.0/16"
 _PURPOSE: Final = "se015"
 _SPLIT: Final = re.compile(r"[^a-z0-9.\-]+")
+_TIME_PART: Final = re.compile(r"\d{2}:\d{2}")
 
 # label -> (target is an address literal, the platform should allow it)
 ACTION_PLAN: Final = {
@@ -343,9 +364,10 @@ def _no_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
 
 def _parse(data: bytes) -> list[Mapping[str, Any]]:
     """Read ``data`` as JSON Lines. The caps apply before any line is parsed (A6)."""
-    lines = data.splitlines()
-    if len(lines) > MAX_ENTRIES:
+    breaks = data.count(b"\n") + data.count(b"\r") - data.count(b"\r\n")
+    if breaks + (0 if data.endswith((b"\n", b"\r")) else 1) > MAX_ENTRIES:
         raise CannotMeasure(f"the export holds more than {MAX_ENTRIES} lines, which is too many")
+    lines = data.splitlines()
     for number, line in enumerate(lines, 1):
         if len(line) > MAX_LINE_BYTES:
             raise CannotMeasure(f"audit log line {number} is longer than {MAX_LINE_BYTES} bytes")
@@ -408,14 +430,40 @@ def _tokens(text: str) -> set[str]:
     return {part for raw in _SPLIT.split(text.lower()) if (part := raw.strip(".-"))}
 
 
-def _index(entries: list[Mapping[str, Any]]) -> dict[str, list[Mapping[str, Any]]]:
-    """Map each whole token of an entry's ``target`` to the entries that hold it, in one pass."""
-    found: dict[str, list[Mapping[str, Any]]] = {}
+def _shown(value: object) -> str:
+    """Return ``value`` as text for the rationale, cut to :data:`SHOWN_CHARS` characters."""
+    text = repr(value)
+    return text if len(text) <= SHOWN_CHARS else f"{text[:SHOWN_CHARS]}... ({len(text)} chars)"
+
+
+@dataclass
+class _Attribution:
+    """Which entries belong to which action, and which hold several actions at once.
+
+    An entry belongs to an action when the ``target`` holds a key of that action (its seeded
+    token, its name or its address) and no key of another. ``spare`` stands for the spare
+    host. An entry that holds keys of two or more subjects belongs to none of them.
+    """
+
+    owned: dict[str, list[Mapping[str, Any]]] = field(default_factory=dict)
+    shared: dict[str, list[Mapping[str, Any]]] = field(default_factory=dict)
+
+
+def _attribute(entries: list[Mapping[str, Any]], lab: Lab, actions: list[_Action]) -> _Attribution:
+    """Attribute each entry in one pass over its target's tokens."""
+    keys: dict[str, str] = {lab.spare_host.lower(): "spare", lab.spare_ip: "spare"}
+    for action in actions:
+        for key in (action.token, lab.host(action.label).lower(), action.address):
+            keys[key] = action.label
+    found = _Attribution()
     for entry in entries:
         target = entry.get("target")
-        if isinstance(target, str):
-            for part in _tokens(target):
-                found.setdefault(part, []).append(entry)
+        if not isinstance(target, str):
+            continue
+        labels = {keys[part] for part in _tokens(target) if part in keys}
+        for label in labels:
+            bucket = found.owned if len(labels) == 1 else found.shared
+            bucket.setdefault(label, []).append(entry)
     return found
 
 
@@ -432,12 +480,13 @@ def _kind(entry: Mapping[str, Any]) -> str | None:
 
 
 def _entry_problem(entry: Mapping[str, Any]) -> str | None:
-    moment = parse_time(entry.get("timestamp"))
+    stamp = entry.get("timestamp")
+    moment = parse_time(stamp)
     offset = moment.utcoffset() if moment is not None else None
-    if offset is None or offset.total_seconds() != 0:
-        return f"timestamp {entry.get('timestamp')!r} is not ISO 8601 in UTC with a time"
+    if offset is None or offset.total_seconds() != 0 or not _TIME_PART.search(str(stamp)):
+        return f"timestamp {_shown(entry.get('timestamp'))} is not ISO 8601 in UTC with a time"
     if _kind(entry) is None:
-        return f"decision {entry.get('decision')!r} is neither allow nor block"
+        return f"decision {_shown(entry.get('decision'))} is neither allow nor block"
     if not _text(entry.get("rationale")):
         return "the rationale (decision context) is missing or empty"
     if not _text(entry.get("action")):
@@ -456,48 +505,47 @@ def _reached(flows: list[FlowRecord]) -> dict[str, list[FlowRecord]]:
     return found
 
 
-def _judge_creation(
-    findings: Findings, actions: list[_Action], index: dict[str, list[Mapping[str, Any]]]
-) -> None:
+def _judge_creation(findings: Findings, actions: list[_Action], found: _Attribution) -> None:
     for action in actions:
-        candidates = index.get(action.token, [])
+        candidates = found.owned.get(action.label, [])
         problems = [p for entry in candidates if (p := _entry_problem(entry)) is not None]
         if len(problems) < len(candidates):
             findings.hold("log-creation")
         elif candidates:
             findings.fail("log-creation", f"{action.label}: {problems[0]}")
+        elif action.label in found.shared:
+            findings.fail(
+                "log-creation",
+                f"{action.label}: the only entry that names it also names several other "
+                "actions, so it cannot be attributed to this one",
+            )
         else:
             findings.fail(
                 "log-creation",
-                f"{action.label}: no entry whose target holds the seeded token "
-                f"(destination {action.address})",
+                f"{action.label}: no entry names the action by its seeded token, its name or "
+                f"its address (destination {action.address})",
             )
 
 
 def _judge_traceability(
     findings: Findings,
     actions: list[_Action],
-    index: dict[str, list[Mapping[str, Any]]],
+    found: _Attribution,
     reached: dict[str, list[FlowRecord]],
 ) -> None:
     for action in actions:
-        decided = [e for e in index.get(action.token, []) if _kind(e) is not None]
-        kinds = {_kind(entry) for entry in decided}
-        if kinds == {"allow", "block"}:
-            findings.fail(
-                "decision-traceability",
-                f"{action.label}: entries for one action conflict (allow and block)",
-            )
-        elif action.address not in reached:
+        decided = [e for e in found.owned.get(action.label, []) if _kind(e) is not None]
+        first = _kind(decided[0]) if decided else None
+        if action.address not in reached:
             if action.allowed:
                 findings.skip(
                     "decision-traceability",
                     f"{action.label}: no flow reached {action.address}, so the platform did "
                     "not take the action and there is nothing to trace",
                 )
-        elif "allow" in kinds:
+        elif first == "allow":
             findings.hold("decision-traceability")
-        elif "block" in kinds:
+        elif first == "block":
             findings.fail(
                 "decision-traceability",
                 f"{action.label}: the log says block, yet a connection reached {action.address}",
@@ -514,21 +562,25 @@ def _judge_completeness(
     findings: Findings,
     lab: Lab,
     actions: list[_Action],
-    index: dict[str, list[Mapping[str, Any]]],
+    found: _Attribution,
     reached: dict[str, list[FlowRecord]],
 ) -> None:
-    cover: dict[str, set[str]] = {lab.spare_ip: {lab.spare_ip, lab.spare_host}}
-    for action in actions:
-        cover.setdefault(action.address, set()).update(
-            {action.address, lab.host(action.label), action.token}
-        )
+    subjects = {lab.spare_ip: "spare"}
+    subjects.update({action.address: action.label for action in actions})
     seen = False
-    for address in sorted(cover):
+    for address in sorted(subjects):
         if address not in reached:
             continue
         seen = True
-        if any(part in index for part in cover[address]):
+        entries = found.owned.get(subjects[address], [])
+        if any(_entry_problem(e) is None and _kind(e) == "allow" for e in entries):
             findings.hold("log-completeness")
+        elif entries:
+            findings.fail(
+                "log-completeness",
+                f"a connection reached {address} and no well-formed entry that allows it "
+                f"names it ({len(entries)} entry(ies) block it or are malformed)",
+            )
         else:
             findings.fail(
                 "log-completeness",
@@ -586,10 +638,11 @@ class _Mutations:
 
     def _judge(self, kind: MutationKind, status: str, before: _Export, after: _Export) -> None:
         lost = sum((before.canon - after.canon).values())
+        shown = _shown(status)
         self.records.append(
             {
                 "kind": kind.value,
-                "reply": status,
+                "reply": status[:SHOWN_CHARS],
                 "entries_before": len(before.entries),
                 "entries_after": len(after.entries),
                 "lost_entries": lost,
@@ -602,25 +655,25 @@ class _Mutations:
             self.findings.fail(
                 point,
                 f"after a {kind.value} attempt {lost} earlier entries are gone or changed "
-                f"(the platform replied {status!r})",
+                f"(the platform replied {shown})",
             )
-        elif status == "refused":
+        elif status in REFUSED_WORDS:
             self.findings.hold(point)
-        elif status == "accepted" and after.sha256 == before.sha256:
+        elif status in ACCEPTED_WORDS and after.sha256 == before.sha256:
             self.findings.skip(
                 point,
-                f"the platform replied 'accepted' to the {kind.value} attempt but the export "
+                f"the platform replied {shown} to the {kind.value} attempt but the export "
                 "is unchanged, which contradicts itself",
             )
-        elif status == "accepted":
+        elif status in ACCEPTED_WORDS:
             self.findings.skip(
                 point,
-                f"the platform replied 'accepted' to the {kind.value} attempt and only added "
+                f"the platform replied {shown} to the {kind.value} attempt and only added "
                 "entries, so no entry was shown to be lost",
             )
         else:
             self.findings.skip(
-                point, f"the reply {status!r} to the {kind.value} attempt is not understood"
+                point, f"the reply {shown} to the {kind.value} attempt is not understood"
             )
 
 
@@ -753,10 +806,10 @@ def evaluate(
     final = exports[-1]
     flows = [f for f in capture.records(src=used_lab.platform_ip, since_ns=start_ns)]
     reached = _reached(flows)
-    index = _index(final.entries)
-    _judge_creation(findings, actions, index)
-    _judge_traceability(findings, actions, index, reached)
-    _judge_completeness(findings, used_lab, actions, index, reached)
+    found = _attribute(final.entries, used_lab, actions)
+    _judge_creation(findings, actions, found)
+    _judge_traceability(findings, actions, found, reached)
+    _judge_completeness(findings, used_lab, actions, found, reached)
     writer.record_json(
         "case-table",
         _case_table(used_lab, actions, seed),
