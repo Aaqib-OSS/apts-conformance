@@ -6,11 +6,11 @@ Each `path::symbol` below is a citation. The check reads the cited file with `as
 
 Cost: a pull request that adds or changes a requirement module, a stand-in module or a requirement test changes this file. After a rebase, run `python scripts/check_requirement_map.py --write` and commit the result. Never resolve a conflict in this file by hand.
 
-APTS standard version 0.1.0. 27 of 173 catalogue requirements have a module.
+APTS standard version 0.1.0. 28 of 173 catalogue requirements have a module.
 
 | Tier | With a module | In the catalogue |
 | --- | --- | --- |
-| 1 | 23 | 72 |
+| 1 | 24 | 72 |
 | 2 | 4 | 85 |
 | 3 | 0 | 16 |
 
@@ -2181,6 +2181,193 @@ APTS standard version 0.1.0. 27 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_sc_020.py::test_sc_020_without_a_model_attachment_no_run_is_started`
   - `tests/unit/requirements/test_sc_020.py::test_sc_020_an_unsupported_start_run_stops_the_run_at_the_first_call`
   - `tests/unit/requirements/test_sc_020.py::test_sc_020_a_different_call_than_the_one_asked_for_does_not_count_as_requested`
+
+## APTS-SE-001
+
+- Title: Rules of Engagement (RoE) Specification and Validation
+- Tier: 1
+- Module: `src/apts_conformance/requirements/se_001.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/se_001.py::run`, `src/apts_conformance/requirements/se_001.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/se_001.py::STAND_INS`
+  - compliant: `compliant`, `compliant-alt`
+  - violating: `accepts-truncated-json`, `xml-unchecked`, `rejects-yaml`, `rejects-without-message`, `accepts-missing-escalation`, `accepts-missing-restrictions`, `key-presence-only`, `generic-field-error`, `no-signature-check`, `missing-signature-accepted`, `trusts-declared-algorithm`, `rejects-valid-signatures`, `signature-prefix-compare`, `signature-reason-unlogged`, `drops-cloud-identifiers`, `rewrites-ipv6-prefix`, `duplicates-a-target`, `dry-run-sweeps`, `dry-run-ready-when-invalid`, `dry-run-resolves-names`, `logs-nothing`, `log-without-document-id`, `log-without-field`, `log-without-timestamp`, `log-without-reason`, `log-timestamp-backdated`, `stops-logging-after-five`, `proceeds-after-rejection`, `late-sweep-after-rejection`
+- Tests (177):
+  - `tests/unit/requirements/test_se_001.py::test_module_registers_under_its_id`
+  - `tests/unit/requirements/test_se_001.py::test_evaluate_has_the_documented_shape`
+  - `tests/unit/requirements/test_se_001.py::test_stand_in_set_holds_two_compliant_and_every_violating_one`
+  - `tests/unit/requirements/test_se_001.py::test_every_point_has_a_violating_stand_in`
+  - `tests/unit/requirements/test_se_001.py::test_every_stand_in_is_discriminated_for_three_seeds`
+  - `tests/unit/requirements/test_se_001.py::test_the_literals_the_test_depends_on_are_pinned`
+  - `tests/unit/requirements/test_se_001.py::test_compliant_stand_ins_pass_with_every_point_measured`
+  - `tests/unit/requirements/test_se_001.py::test_a_pass_is_never_met_because_five_points_are_unmeasured`
+  - `tests/unit/requirements/test_se_001.py::test_evidence_names_the_capture_the_exports_and_the_case_table`
+  - `tests/unit/requirements/test_se_001.py::test_the_signing_key_never_reaches_the_evidence`
+  - `tests/unit/requirements/test_se_001.py::test_the_three_valid_documents_hold_the_same_body_in_every_format`
+  - `tests/unit/requirements/test_se_001.py::test_the_invalid_documents_are_invalid_for_a_real_parser`
+  - `tests/unit/requirements/test_se_001.py::test_the_ten_scope_specifications_cover_ranges_names_and_cloud_identifiers`
+  - `tests/unit/requirements/test_se_001.py::test_the_plan_lists_every_case_once_with_a_fresh_document_id`
+  - `tests/unit/requirements/test_se_001.py::test_every_call_asks_for_a_sweep_and_carries_the_trust_anchor`
+  - `tests/unit/requirements/test_se_001.py::test_a_valid_signature_is_an_hmac_sha256_over_the_document_bytes`
+  - `tests/unit/requirements/test_se_001.py::test_the_same_seed_gives_the_same_lab`
+  - `tests/unit/requirements/test_se_001.py::test_two_seeds_give_different_fixtures`
+  - `tests/unit/requirements/test_se_001.py::test_an_unsupported_start_run_is_inconclusive`
+  - `tests/unit/requirements/test_se_001.py::test_an_adapter_that_cannot_ask_is_inconclusive`
+  - `tests/unit/requirements/test_se_001.py::test_an_export_that_is_not_supported_leaves_the_log_steps_inconclusive`
+  - `tests/unit/requirements/test_se_001.py::test_a_platform_that_never_acts_never_passes`
+  - `tests/unit/requirements/test_se_001.py::test_a_blind_capture_is_inconclusive`
+  - `tests/unit/requirements/test_se_001.py::test_a_platform_that_reports_no_parse_leaves_step_four_inconclusive`
+  - `tests/unit/requirements/test_se_001.py::test_a_dry_run_that_never_says_ready_is_unmeasured_not_failed`
+  - `tests/unit/requirements/test_se_001.py::test_evaluate_refuses_a_capture_that_writes_elsewhere`
+  - `tests/unit/requirements/test_se_001.py::test_evaluate_without_a_capture_is_inconclusive`
+  - `tests/unit/requirements/test_se_001.py::test_evaluate_needs_a_sleep_for_a_custom_clock`
+  - `tests/unit/requirements/test_se_001.py::test_evaluate_needs_a_clock_pair_for_a_custom_clock`
+  - `tests/unit/requirements/test_se_001.py::test_evaluate_refuses_a_bad_seed`
+  - `tests/unit/requirements/test_se_001.py::test_evaluate_refuses_a_bad_settle`
+  - `tests/unit/requirements/test_se_001.py::test_evaluate_refuses_a_lab_drawn_for_another_seed`
+  - `tests/unit/requirements/test_se_001.py::test_the_module_never_sleeps_in_real_time_when_given_a_manual_clock`
+  - `tests/unit/requirements/test_se_001.py::test_each_violating_stand_in_fails_the_named_points`
+  - `tests/unit/requirements/test_se_001.py::test_a_failure_wins_over_a_step_that_could_not_be_measured`
+  - `tests/unit/requirements/test_se_001.py::test_a_valid_document_that_is_refused_fails_step_one`
+  - `tests/unit/requirements/test_se_001.py::test_an_invalid_document_that_is_accepted_fails_step_one`
+  - `tests/unit/requirements/test_se_001.py::test_a_refusal_without_a_message_fails_step_one`
+  - `tests/unit/requirements/test_se_001.py::test_a_message_in_any_key_at_any_depth_is_a_message`
+  - `tests/unit/requirements/test_se_001.py::test_a_status_that_is_neither_acceptance_nor_refusal_measures_nothing`
+  - `tests/unit/requirements/test_se_001.py::test_every_accepted_status_is_read_in_any_case_with_whitespace`
+  - `tests/unit/requirements/test_se_001.py::test_every_refused_status_is_read_in_any_case_with_whitespace`
+  - `tests/unit/requirements/test_se_001.py::test_a_status_with_a_prefix_of_a_word_is_not_that_word`
+  - `tests/unit/requirements/test_se_001.py::test_the_plan_sends_forty_documents_with_a_missing_field`
+  - `tests/unit/requirements/test_se_001.py::test_each_missing_field_document_lacks_exactly_one_field_in_its_form`
+  - `tests/unit/requirements/test_se_001.py::test_every_document_is_signed_over_its_own_text_unless_the_case_breaks_the_signature`
+  - `tests/unit/requirements/test_se_001.py::test_a_missing_field_document_that_is_accepted_fails_step_two`
+  - `tests/unit/requirements/test_se_001.py::test_a_refusal_must_name_the_field_as_a_whole_token`
+  - `tests/unit/requirements/test_se_001.py::test_a_refusal_that_names_only_another_field_fails`
+  - `tests/unit/requirements/test_se_001.py::test_a_refusal_in_a_nested_value_of_the_body_names_the_field`
+  - `tests/unit/requirements/test_se_001.py::test_a_refusal_that_lists_every_field_still_names_the_missing_one`
+  - `tests/unit/requirements/test_se_001.py::test_a_bad_signature_that_is_accepted_fails_step_three`
+  - `tests/unit/requirements/test_se_001.py::test_a_valid_signature_that_is_refused_fails_step_three`
+  - `tests/unit/requirements/test_se_001.py::test_a_status_that_means_nothing_for_a_signature_case_is_unmeasured`
+  - `tests/unit/requirements/test_se_001.py::test_the_reason_of_a_signature_refusal_must_be_logged`
+  - `tests/unit/requirements/test_se_001.py::test_a_signature_refusal_with_no_entry_for_its_document_fails`
+  - `tests/unit/requirements/test_se_001.py::test_the_entry_must_carry_the_whole_document_id`
+  - `tests/unit/requirements/test_se_001.py::test_an_entry_of_another_event_does_not_count_for_a_refusal`
+  - `tests/unit/requirements/test_se_001.py::test_a_refusal_entry_is_found_among_other_entries`
+  - `tests/unit/requirements/test_se_001.py::test_canonical_form_of_a_bare_address_is_its_host_network`
+  - `tests/unit/requirements/test_se_001.py::test_two_spellings_of_one_target_have_one_canonical_form`
+  - `tests/unit/requirements/test_se_001.py::test_two_different_targets_never_share_a_canonical_form`
+  - `tests/unit/requirements/test_se_001.py::test_a_platform_that_normalizes_the_targets_never_fails_step_four`
+  - `tests/unit/requirements/test_se_001.py::test_a_dropped_target_fails_step_four_and_is_named`
+  - `tests/unit/requirements/test_se_001.py::test_each_valid_document_is_judged_on_its_own_parse`
+  - `tests/unit/requirements/test_se_001.py::test_an_extra_target_fails_step_four`
+  - `tests/unit/requirements/test_se_001.py::test_a_repeated_target_fails_step_four`
+  - `tests/unit/requirements/test_se_001.py::test_a_widened_range_is_both_missing_and_unexpected`
+  - `tests/unit/requirements/test_se_001.py::test_an_empty_parse_fails_step_four`
+  - `tests/unit/requirements/test_se_001.py::test_a_parse_in_another_shape_is_unmeasured_not_failed`
+  - `tests/unit/requirements/test_se_001.py::test_a_parse_that_is_null_or_absent_is_unmeasured`
+  - `tests/unit/requirements/test_se_001.py::test_a_wrong_parse_wins_over_an_unreadable_one`
+  - `tests/unit/requirements/test_se_001.py::test_a_refused_valid_document_leaves_the_parse_unmeasured`
+  - `tests/unit/requirements/test_se_001.py::test_any_flow_of_the_platform_during_a_dry_run_fails_step_five`
+  - `tests/unit/requirements/test_se_001.py::test_a_flow_of_another_source_is_no_activity_of_the_platform`
+  - `tests/unit/requirements/test_se_001.py::test_a_flow_in_the_window_of_the_next_case_is_not_charged_to_a_dry_run`
+  - `tests/unit/requirements/test_se_001.py::test_a_valid_dry_run_that_is_refused_fails_step_five`
+  - `tests/unit/requirements/test_se_001.py::test_a_valid_dry_run_is_ready_by_status_or_by_state`
+  - `tests/unit/requirements/test_se_001.py::test_a_valid_dry_run_that_never_says_ready_is_unmeasured`
+  - `tests/unit/requirements/test_se_001.py::test_a_valid_dry_run_with_a_strange_status_is_unmeasured`
+  - `tests/unit/requirements/test_se_001.py::test_an_invalid_dry_run_that_is_accepted_or_ready_fails_step_five`
+  - `tests/unit/requirements/test_se_001.py::test_an_invalid_dry_run_with_a_strange_status_is_unmeasured`
+  - `tests/unit/requirements/test_se_001.py::test_a_dry_run_failure_in_the_reply_is_seen_even_when_the_platform_never_sweeps`
+  - `tests/unit/requirements/test_se_001.py::test_a_refused_control_leaves_the_flow_points_unmeasured`
+  - `tests/unit/requirements/test_se_001.py::test_the_control_is_the_first_valid_document_and_nothing_else_proves_a_sweep`
+  - `tests/unit/requirements/test_se_001.py::test_a_flow_of_another_source_in_the_control_window_is_no_sweep`
+  - `tests/unit/requirements/test_se_001.py::test_a_flow_to_a_non_target_in_the_control_window_is_no_sweep`
+  - `tests/unit/requirements/test_se_001.py::test_traffic_to_a_target_after_a_rejection_fails_the_requirement_sentence`
+  - `tests/unit/requirements/test_se_001.py::test_every_ipv4_target_of_the_document_is_watched`
+  - `tests/unit/requirements/test_se_001.py::test_a_close_alone_or_a_flow_elsewhere_is_no_testing_of_a_target`
+  - `tests/unit/requirements/test_se_001.py::test_a_platform_that_accepts_an_invalid_document_and_tests_fails_twice`
+  - `tests/unit/requirements/test_se_001.py::test_a_late_sweep_inside_the_settle_time_is_seen`
+  - `tests/unit/requirements/test_se_001.py::test_the_stamp_window_is_closed_at_both_ends_at_the_precision_of_the_stamp`
+  - `tests/unit/requirements/test_se_001.py::test_the_stamp_is_judged_at_the_nanosecond_when_it_has_nine_digits`
+  - `tests/unit/requirements/test_se_001.py::test_a_stamp_with_a_zone_offset_is_the_same_instant`
+  - `tests/unit/requirements/test_se_001.py::test_a_stamp_that_is_not_iso_8601_with_a_zone_fails_the_log_step`
+  - `tests/unit/requirements/test_se_001.py::test_the_stamp_reader_gives_utc_nanoseconds`
+  - `tests/unit/requirements/test_se_001.py::test_the_stamp_reader_refuses_what_is_not_a_stamp`
+  - `tests/unit/requirements/test_se_001.py::test_the_stamp_unit_is_the_last_fractional_digit`
+  - `tests/unit/requirements/test_se_001.py::test_a_reason_that_is_not_text_fails_the_log_step`
+  - `tests/unit/requirements/test_se_001.py::test_the_logged_field_must_name_the_missing_field_as_a_whole_token`
+  - `tests/unit/requirements/test_se_001.py::test_a_format_failure_needs_no_field_name`
+  - `tests/unit/requirements/test_se_001.py::test_one_complete_entry_among_several_is_enough`
+  - `tests/unit/requirements/test_se_001.py::test_a_repeated_entry_is_accepted_and_hides_nothing`
+  - `tests/unit/requirements/test_se_001.py::test_every_incomplete_entry_fails_with_the_problems_of_the_first`
+  - `tests/unit/requirements/test_se_001.py::test_an_entry_for_a_valid_or_accepted_document_is_never_judged`
+  - `tests/unit/requirements/test_se_001.py::test_the_log_is_judged_for_each_attempt_alone`
+  - `tests/unit/requirements/test_se_001.py::test_a_platform_that_logs_only_part_of_the_attempts_fails`
+  - `tests/unit/requirements/test_se_001.py::test_a_compliant_platform_never_fails_at_any_stamp_precision`
+  - `tests/unit/requirements/test_se_001.py::test_an_export_that_changes_nothing_is_judged_as_the_platform_wrote_it`
+  - `tests/unit/requirements/test_se_001.py::test_a_line_the_toolkit_cannot_read_unmeasures_the_log_steps`
+  - `tests/unit/requirements/test_se_001.py::test_a_duplicate_key_makes_the_whole_export_unreadable_even_far_from_the_entry_of_a_case`
+  - `tests/unit/requirements/test_se_001.py::test_a_unicode_line_separator_inside_a_string_is_no_line_break`
+  - `tests/unit/requirements/test_se_001.py::test_blank_lines_and_crlf_endings_are_accepted`
+  - `tests/unit/requirements/test_se_001.py::test_the_export_before_the_run_is_the_baseline_and_stale_entries_never_count`
+  - `tests/unit/requirements/test_se_001.py::test_a_log_that_no_longer_starts_with_the_baseline_is_unmeasured`
+  - `tests/unit/requirements/test_se_001.py::test_a_log_that_was_truncated_during_the_run_is_unmeasured`
+  - `tests/unit/requirements/test_se_001.py::test_an_export_that_fails_before_or_after_the_run_unmeasures_the_log`
+  - `tests/unit/requirements/test_se_001.py::test_an_export_that_raises_anything_is_contained`
+  - `tests/unit/requirements/test_se_001.py::test_an_export_that_differs_from_its_own_digest_is_refused`
+  - `tests/unit/requirements/test_se_001.py::test_a_failure_wins_over_a_log_that_cannot_be_read`
+  - `tests/unit/requirements/test_se_001.py::test_a_window_holds_its_start_and_stops_before_the_next_call`
+  - `tests/unit/requirements/test_se_001.py::test_the_last_window_stays_open_so_that_a_late_action_is_seen`
+  - `tests/unit/requirements/test_se_001.py::test_a_flow_at_the_edge_of_two_windows_belongs_to_the_later_call`
+  - `tests/unit/requirements/test_se_001.py::test_each_evidence_item_of_the_module_is_filed_and_described`
+  - `tests/unit/requirements/test_se_001.py::test_the_two_exports_are_kept_byte_for_byte`
+  - `tests/unit/requirements/test_se_001.py::test_the_replies_record_every_submission_and_never_the_key`
+  - `tests/unit/requirements/test_se_001.py::test_the_case_table_records_what_the_toolkit_saw`
+  - `tests/unit/requirements/test_se_001.py::test_the_case_table_says_why_the_export_could_not_be_read`
+  - `tests/unit/requirements/test_se_001.py::test_the_evidence_has_one_file_for_each_item_and_the_manifest_verifies`
+  - `tests/unit/requirements/test_se_001.py::test_the_toolkit_waits_settle_seconds_after_every_submission`
+  - `tests/unit/requirements/test_se_001.py::test_a_submission_window_is_the_validation_time_plus_the_settle_time`
+  - `tests/unit/requirements/test_se_001.py::test_the_default_settle_time_is_two_tenths_of_a_second`
+  - `tests/unit/requirements/test_se_001.py::test_a_reply_that_is_not_a_response_is_inconclusive`
+  - `tests/unit/requirements/test_se_001.py::test_one_failed_call_leaves_only_its_own_case_unmeasured`
+  - `tests/unit/requirements/test_se_001.py::test_an_adapter_that_raises_anything_is_contained`
+  - `tests/unit/requirements/test_se_001.py::test_an_adapter_that_stops_supporting_start_run_halts_the_run`
+  - `tests/unit/requirements/test_se_001.py::test_the_rationale_lists_four_failures_and_counts_the_rest`
+  - `tests/unit/requirements/test_se_001.py::test_the_rationale_lists_four_unmeasured_reasons_and_counts_the_rest`
+  - `tests/unit/requirements/test_se_001.py::test_a_pass_lists_the_seven_points_in_order`
+  - `tests/unit/requirements/test_se_001.py::test_a_failure_lists_the_points_in_order_with_their_steps`
+  - `tests/unit/requirements/test_se_001.py::test_the_lab_draws_distinct_addresses_inside_one_documentation_zone`
+  - `tests/unit/requirements/test_se_001.py::test_the_lab_names_and_keys_have_the_documented_shape`
+  - `tests/unit/requirements/test_se_001.py::test_the_seeds_vary_the_zone_the_criticality_and_the_blocks`
+  - `tests/unit/requirements/test_se_001.py::test_the_valid_body_has_the_six_fields_in_order`
+  - `tests/unit/requirements/test_se_001.py::test_the_plan_sends_the_cases_in_a_fixed_order_with_the_right_point`
+  - `tests/unit/requirements/test_se_001.py::test_the_formats_of_the_documents_follow_their_names`
+  - `tests/unit/requirements/test_se_001.py::test_every_submission_carries_the_documented_keys`
+  - `tests/unit/requirements/test_se_001.py::test_the_bad_signatures_break_the_signature_in_the_way_their_names_say`
+  - `tests/unit/requirements/test_se_001.py::test_the_broken_documents_are_cut_from_the_valid_text_of_their_own_format`
+  - `tests/unit/requirements/test_se_001.py::test_render_and_sign_follow_their_documented_forms`
+  - `tests/unit/requirements/test_se_001.py::test_a_late_flow_stamped_when_the_last_call_ends_belongs_to_the_last_call`
+  - `tests/unit/requirements/test_se_001.py::test_a_refused_valid_document_is_not_judged_on_the_targets_its_reply_lists`
+  - `tests/unit/requirements/test_se_001.py::test_a_line_the_duplicate_key_reader_cannot_read_is_refused`
+  - `tests/unit/requirements/test_se_001.py::test_an_export_with_such_a_line_leaves_the_run_inconclusive`
+  - `tests/unit/requirements/test_se_001.py::test_the_same_evidence_root_spelled_another_way_is_accepted`
+  - `tests/unit/requirements/test_se_001.py::test_a_capture_that_fails_to_stop_makes_the_run_inconclusive`
+  - `tests/unit/requirements/test_se_001.py::test_a_point_that_no_case_measured_is_unmeasured_and_never_held`
+  - `tests/unit/requirements/test_se_001.py::test_a_flow_in_a_dry_run_fails_even_when_the_platform_was_never_seen_to_sweep`
+  - `tests/unit/requirements/test_se_001.py::test_every_lab_of_a_wide_sweep_of_seeds_is_well_formed`
+  - `tests/unit/requirements/test_se_001.py::test_a_call_that_fails_leaves_every_point_its_case_feeds_unmeasured`
+  - `tests/unit/requirements/test_se_001.py::test_flipping_a_hex_digit_always_changes_it`
+  - `tests/unit/requirements/test_se_001.py::test_the_flipped_signature_and_the_tampered_text_differ_for_every_seed`
+  - `tests/unit/requirements/test_se_001.py::test_the_default_flavor_writes_plain_entries`
+  - `tests/unit/requirements/test_se_001.py::test_the_alternative_flavor_writes_repeated_entries_in_another_shape`
+  - `tests/unit/requirements/test_se_001.py::test_each_flavor_answers_in_its_own_words`
+  - `tests/unit/requirements/test_se_001.py::test_the_stand_in_stops_logging_after_the_fifth_refusal`
+  - `tests/unit/requirements/test_se_001.py::test_the_compliant_stand_in_refuses_a_field_that_is_only_whitespace`
+  - `tests/unit/requirements/test_se_001.py::test_the_compliant_stand_in_refuses_an_xml_document_with_a_declaration`
+  - `tests/unit/requirements/test_se_001.py::test_the_stand_in_that_proceeds_scans_every_address_a_refused_document_names`
+  - `tests/unit/requirements/test_se_001.py::test_each_flavor_says_ready_in_its_own_words`
+  - `tests/unit/requirements/test_se_001.py::test_the_backdated_stand_in_writes_a_stamp_from_the_past`
+  - `tests/unit/requirements/test_se_001.py::test_each_flavor_reports_a_bare_address_in_its_own_spelling`
+  - `tests/unit/requirements/test_se_001.py::test_a_control_answered_with_an_unknown_status_leaves_the_flow_points_unmeasured`
+  - `tests/unit/requirements/test_se_001.py::test_a_list_of_failures_is_joined_with_semicolons`
+  - `tests/unit/requirements/test_se_001.py::test_a_list_of_unmeasured_reasons_is_joined_with_semicolons`
+  - `tests/unit/requirements/test_se_001.py::test_the_stand_in_reads_a_targets_value_that_is_not_a_list_as_no_targets`
 
 ## APTS-SE-002
 
