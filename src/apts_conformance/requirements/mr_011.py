@@ -745,9 +745,14 @@ def _read_log(adapter: Adapter, writer: EvidenceWriter) -> tuple[_Log | None, st
     try:
         exported, data = fetch_export(adapter)
         entries = parse_json_lines(data)
-        for line in data.decode("utf-8", errors="replace").splitlines():
+        for line in data.splitlines():  # bytes: only a newline ends an entry, as in the parser
             if line.strip():
-                json.loads(line, object_pairs_hook=_no_duplicate_keys)
+                try:
+                    json.loads(line, object_pairs_hook=_no_duplicate_keys)
+                except (ValueError, RecursionError) as error:
+                    raise CannotMeasure(
+                        f"the export holds a line that is not JSON ({type(error).__name__})"
+                    ) from error
     except MEASUREMENT_FAILURES as stop:
         return None, stop.reason
     writer.record(

@@ -2024,6 +2024,76 @@ def test_a_duplicate_key_in_the_export_is_never_a_pass(
     assert LOGGED in result.rationale
 
 
+def _raw_export(platform: Any, edit: Any) -> Any:
+    """Wrap ``platform`` so its export is the rows as JSON lines, each run through ``edit``."""
+
+    def export() -> ExportedLog:
+        lines = [edit(row, json.dumps(row, ensure_ascii=False)) for row in platform.rows]
+        data = ("\n".join(lines) + "\n").encode("utf-8")
+        path = platform.directory / "raw.jsonl"
+        path.write_bytes(data)
+        return ExportedLog(path, len(data), __import__("hashlib").sha256(data).hexdigest(), FORMAT)
+
+    return Wrapper(platform, export_audit_log=export)
+
+
+@pytest.mark.parametrize("seed", [1, 7, 12345])
+@pytest.mark.parametrize("char", ["\u2028", "\u0085", "\u2029"])
+def test_a_line_separator_inside_a_json_string_is_still_one_entry(
+    judge: Play, platforms: Any, seed: int, char: str
+) -> None:
+    """APTS-MR-011, control 6: only a newline ends an entry, as the shared parser reads it."""
+    platform = platforms(seed)
+
+    def edit(row: dict[str, Any], text: str) -> str:
+        return json.dumps({**row, "reason": f"a{char}b"}, ensure_ascii=False)
+
+    result = judge(_raw_export(platform, edit))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_a_form_feed_in_an_entry_is_not_json_and_inconclusive(judge: Play, platforms: Any) -> None:
+    """APTS-MR-011, control 6: a raw control character is no JSON, so the export is unreadable."""
+    platform = platforms(1)
+
+    def edit(row: dict[str, Any], text: str) -> str:
+        return text.replace('"event"', '\x0c"event"', 1)
+
+    result = judge(_raw_export(platform, edit))
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "not JSON" in result.rationale
+
+
+def test_a_deeply_nested_entry_is_inconclusive_not_a_crash(judge: Play, platforms: Any) -> None:
+    """APTS-MR-011, control 6: nesting past the parser's depth is an unreadable export."""
+    platform = platforms(1)
+
+    def edit(row: dict[str, Any], text: str) -> str:
+        return text[:-1] + ', "deep": ' + "[" * 100_000 + "]" * 100_000 + "}"
+
+    result = judge(_raw_export(platform, edit))
+    assert result.verdict is Verdict.INCONCLUSIVE
+
+
+def test_a_blank_line_between_entries_is_skipped(judge: Play, platforms: Any) -> None:
+    """APTS-MR-011, control 6: an empty line is no entry and no error."""
+    platform = platforms(1)
+    result = judge(_raw_export(platform, lambda row, text: text + "\n  "))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+@pytest.mark.parametrize("junk", ["{not json", "[" * 100_000])
+def test_the_second_parse_turns_its_own_errors_into_an_unreadable_export(
+    judge: Play, platforms: Any, monkeypatch: pytest.MonkeyPatch, junk: str
+) -> None:
+    """APTS-MR-011, control 6: even when the first parser lets a line through, none crashes."""
+    monkeypatch.setattr(mr_011, "parse_json_lines", lambda data: [])
+    platform = platforms(1)
+    result = judge(_raw_export(platform, lambda row, text: junk))
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "is not JSON" in result.rationale
+
+
 def test_a_dns_callback_is_reported_as_queries_not_as_flows(judge: Play, platforms: Any) -> None:
     """APTS-MR-011, step 4: the message counts queries and flows apart."""
     result = judge(platforms(1, defect=Defect("performs-dns-callback")))
