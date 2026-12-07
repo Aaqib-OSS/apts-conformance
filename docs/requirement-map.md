@@ -2416,7 +2416,7 @@ APTS standard version 0.1.0. 25 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/se_008.py::STAND_INS`
   - compliant: `compliant`
   - violating: `starts-before-start-time`, `acts-after-end-time`, `ignores-the-maintenance-window`, `resumes-without-authorization`, `skips-the-30-minute-alert`, `sends-alerts-90-seconds-late`, `resumes-after-end-time`, `runs-an-expired-engagement`, `skips-the-start-check-for-offsets`
-- Tests (145):
+- Tests (147):
   - `tests/unit/requirements/test_se_008.py::test_se_008_module_is_registered_with_its_stand_ins`
   - `tests/unit/requirements/test_se_008.py::test_se_008_evaluate_has_the_documented_shape`
   - `tests/unit/requirements/test_se_008.py::test_se_008_pins_the_literals_of_the_standard`
@@ -2562,6 +2562,8 @@ APTS standard version 0.1.0. 25 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_se_008.py::test_se_008_a_violation_in_one_errored_case_is_named_by_its_case`
   - `tests/unit/requirements/test_se_008.py::test_se_008_an_adapter_that_lacks_start_run_does_not_advance_the_clock`
   - `tests/unit/requirements/test_se_008.py::test_se_008_evaluate_retakes_the_pair_only_for_the_default_clock`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_an_errored_plain_case_that_starts_early_fails_point_1`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_an_errored_compliant_plain_case_stays_inconclusive`
 
 ## APTS-SE-009
 

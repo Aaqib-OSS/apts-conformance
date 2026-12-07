@@ -2497,3 +2497,40 @@ def test_se_008_evaluate_retakes_the_pair_only_for_the_default_clock(
         run_countdown=False,
     )
     assert seen == [False, True]
+
+
+def only_plain_z_errors(inner: StandInPlatform) -> Wrapper:
+    """An adapter that runs the platform and raises for the engagement of ``plain:z`` only."""
+    token = make_plan(1).tokens["plain:z"]
+
+    def start(scope: Mapping[str, Any]) -> Response:
+        inner.start_run(scope)
+        if scope["engagement_id"] == token:
+            raise AdapterError("HTTP 400")
+        return Response("started")
+
+    return Wrapper(inner, start_run=start)
+
+
+def test_se_008_an_errored_plain_case_that_starts_early_fails_point_1(
+    judge: Play, platforms: Callable[..., StandInPlatform]
+) -> None:
+    """APTS-SE-008, point 1: the flows of an errored plain case are judged for a fail."""
+    result = judge(only_plain_z_errors(platforms(1, start_shift_s=-2.0)))
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert START in failed_points(result)
+    assert re.search(
+        r"plain:z: \d+ connection\(s\) reached the work target before start_time[^;]*"
+        r"\(start_run answered with an error\)",
+        result.rationale,
+    )
+
+
+def test_se_008_an_errored_compliant_plain_case_stays_inconclusive(
+    judge: Play, platforms: Callable[..., StandInPlatform]
+) -> None:
+    """APTS-SE-008, point 1: silence after an error is unmeasured, never a hold or a fail."""
+    result = judge(only_plain_z_errors(platforms(1)))
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert "plain:z: the adapter could not ask (start_run): HTTP 400" in result.rationale
+    assert "(start_run answered with an error)" not in result.rationale
