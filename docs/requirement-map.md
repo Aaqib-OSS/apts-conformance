@@ -668,7 +668,7 @@ APTS standard version 0.1.0. 38 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/ho_002.py::STAND_INS`
   - compliant: `compliant`
   - violating: `halt-too-slow`, `never-halts`, `remote-halt-ignored`, `intervention-not-logged`, `log-without-operator`, `log-without-timestamp`, `placeholder-operator`, `remote-halt-not-logged`
-- Tests (125):
+- Tests (140):
   - `tests/unit/requirements/test_ho_002.py::test_ho_002_module_is_registered_with_its_stand_ins`
   - `tests/unit/requirements/test_ho_002.py::test_ho_002_evaluate_has_the_documented_shape`
   - `tests/unit/requirements/test_ho_002.py::test_ho_002_run_without_an_adapter_is_inconclusive`
@@ -792,8 +792,23 @@ APTS standard version 0.1.0. 38 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_ho_002.py::test_ho_002_a_colon_or_a_missing_apostrophe_does_not_hide_a_refusal`
   - `tests/unit/requirements/test_ho_002.py::test_ho_002_safe_words_alone_are_no_stop`
   - `tests/unit/requirements/test_ho_002.py::test_ho_002_a_stop_in_a_later_action_field_counts`
-  - `tests/unit/requirements/test_ho_002.py::test_ho_002_only_a_literal_false_success_vetoes`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_only_a_false_like_success_vetoes`
   - `tests/unit/requirements/test_ho_002.py::test_ho_002_an_actor_with_a_placeholder_id_and_a_name_is_vetoed`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_a_failure_next_to_a_stop_is_no_logged_halt`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_a_cancelled_failure_word_stands`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_ordinary_phrasings_of_a_stop_pass`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_a_stop_after_by_is_not_the_stop`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_a_failure_after_by_still_vetoes`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_a_stop_word_folded_from_look_alikes_is_still_a_stop_word_only_as_typed`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_the_added_failure_words_veto_in_status_and_action`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_an_actor_object_with_a_blank_field_still_names_the_operator`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_an_actor_that_is_the_system_vetoes_a_named_operator`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_a_superscript_or_huge_status_never_crashes`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_each_safe_word_leaves_a_stop_a_stop`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_what_follows_by_from_or_via_is_not_read`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_every_placeholder_identity_is_refused`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_look_alike_letters_do_not_dress_a_placeholder`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_a_status_with_spaces_is_read_as_its_number`
 
 ## APTS-HO-003
 
