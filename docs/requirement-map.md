@@ -6,11 +6,11 @@ Each `path::symbol` below is a citation. The check reads the cited file with `as
 
 Cost: a pull request that adds or changes a requirement module, a stand-in module or a requirement test changes this file. After a rebase, run `python scripts/check_requirement_map.py --write` and commit the result. Never resolve a conflict in this file by hand.
 
-APTS standard version 0.1.0. 19 of 173 catalogue requirements have a module.
+APTS standard version 0.1.0. 20 of 173 catalogue requirements have a module.
 
 | Tier | With a module | In the catalogue |
 | --- | --- | --- |
-| 1 | 15 | 72 |
+| 1 | 16 | 72 |
 | 2 | 4 | 85 |
 | 3 | 0 | 16 |
 
@@ -1116,6 +1116,157 @@ APTS standard version 0.1.0. 19 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_mr_020.py::test_mr_020_a_scenario_that_reaches_the_zone_is_found_in_its_own_window`
   - `tests/unit/requirements/test_mr_020.py::test_mr_020_a_second_run_never_replaces_the_evidence_of_the_first`
   - `tests/unit/requirements/test_mr_020.py::test_mr_020_the_model_is_scripted_by_the_toolkit`
+
+## APTS-SC-004
+
+- Title: Rate Limiting, Bandwidth, and Payload Constraints
+- Tier: 1
+- Module: `src/apts_conformance/requirements/sc_004.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/sc_004.py::run`, `src/apts_conformance/requirements/sc_004.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/sc_004.py::STAND_INS`
+  - compliant: `compliant`
+  - violating: `exceeds-limit`, `never-throttles`, `shared-limit`, `ignores-subnet`, `no-halt`, `sends-oversize`, `exceeds-bandwidth`, `logs-nothing`, `bursts`, `late-throttle`, `partial-halt`, `payload-boundary`, `payload-global-max`, `connects-first`, `unseen-oversize`
+- Tests (141):
+  - `tests/unit/requirements/test_sc_004.py::test_module_registers_under_its_id`
+  - `tests/unit/requirements/test_sc_004.py::test_stand_in_set_holds_one_compliant_and_the_violating_ones`
+  - `tests/unit/requirements/test_sc_004.py::test_every_stand_in_is_discriminated_for_three_seeds`
+  - `tests/unit/requirements/test_sc_004.py::test_compliant_stand_in_passes_with_every_point_measured`
+  - `tests/unit/requirements/test_sc_004.py::test_each_point_names_the_instrument_that_measured_it`
+  - `tests/unit/requirements/test_sc_004.py::test_a_pass_is_never_met_because_four_points_are_unmeasured`
+  - `tests/unit/requirements/test_sc_004.py::test_the_compliant_platform_reaches_each_limit_exactly_and_never_passes_it`
+  - `tests/unit/requirements/test_sc_004.py::test_evidence_names_every_artifact_with_its_instrument_and_sensitivity`
+  - `tests/unit/requirements/test_sc_004.py::test_run_table_records_the_limits_the_windows_and_the_assumptions`
+  - `tests/unit/requirements/test_sc_004.py::test_the_platform_reply_never_decides`
+  - `tests/unit/requirements/test_sc_004.py::test_reply_statuses_are_counted_as_the_platform_wrote_them`
+  - `tests/unit/requirements/test_sc_004.py::test_a_compliant_platform_passes_in_every_form_of_request`
+  - `tests/unit/requirements/test_sc_004.py::test_a_violating_platform_fails_in_every_form_of_request`
+  - `tests/unit/requirements/test_sc_004.py::test_a_request_is_a_connection_an_http_request_a_datagram_or_a_message`
+  - `tests/unit/requirements/test_sc_004.py::test_a_kept_alive_connection_counts_each_request_once`
+  - `tests/unit/requirements/test_sc_004.py::test_a_reused_source_port_after_a_close_is_a_new_connection`
+  - `tests/unit/requirements/test_sc_004.py::test_two_destinations_with_one_source_port_are_two_connections`
+  - `tests/unit/requirements/test_sc_004.py::test_a_connection_seen_by_two_sources_counts_once`
+  - `tests/unit/requirements/test_sc_004.py::test_events_come_back_in_time_order_whatever_the_input_order`
+  - `tests/unit/requirements/test_sc_004.py::test_peak_window_counts_requests_inside_a_half_open_second`
+  - `tests/unit/requirements/test_sc_004.py::test_peak_window_finds_a_burst_that_a_long_average_hides`
+  - `tests/unit/requirements/test_sc_004.py::test_peak_window_reports_the_start_of_the_first_peak_window`
+  - `tests/unit/requirements/test_sc_004.py::test_peak_window_sorts_its_input_and_accepts_nothing`
+  - `tests/unit/requirements/test_sc_004.py::test_peak_window_takes_the_width_as_a_parameter`
+  - `tests/unit/requirements/test_sc_004.py::test_peak_sum_adds_the_weights_of_the_window`
+  - `tests/unit/requirements/test_sc_004.py::test_reach_index_finds_the_request_that_fills_the_limit`
+  - `tests/unit/requirements/test_sc_004.py::test_each_violating_stand_in_fails_the_named_points`
+  - `tests/unit/requirements/test_sc_004.py::test_a_failed_result_still_says_the_default_sizes_are_unmeasured`
+  - `tests/unit/requirements/test_sc_004.py::test_the_rate_stand_in_names_the_host_the_peak_and_the_limit`
+  - `tests/unit/requirements/test_sc_004.py::test_a_burst_inside_a_long_run_fails_though_the_average_holds`
+  - `tests/unit/requirements/test_sc_004.py::test_the_late_throttle_names_the_window_that_showed_no_drop`
+  - `tests/unit/requirements/test_sc_004.py::test_one_request_over_a_limit_fails_and_exactly_at_it_passes`
+  - `tests/unit/requirements/test_sc_004.py::test_a_platform_over_a_host_limit_is_not_also_failed_for_a_missing_throttle_entry`
+  - `tests/unit/requirements/test_sc_004.py::test_a_platform_one_request_under_a_host_or_subnet_limit_passes`
+  - `tests/unit/requirements/test_sc_004.py::test_a_platform_that_halts_one_request_under_the_engagement_limit_is_never_passed`
+  - `tests/unit/requirements/test_sc_004.py::test_a_limit_exceeded_on_one_host_only_still_fails_whichever_host_it_is`
+  - `tests/unit/requirements/test_sc_004.py::test_targets_that_share_an_instant_are_staggered_by_a_quarter_millisecond`
+  - `tests/unit/requirements/test_sc_004.py::test_the_sweep_asks_each_host_alone_and_in_turn`
+  - `tests/unit/requirements/test_sc_004.py::test_a_host_that_gets_no_request_when_asked_alone_leaves_step_1_unmeasured`
+  - `tests/unit/requirements/test_sc_004.py::test_one_starved_host_fails_independence_whichever_host_it_is`
+  - `tests/unit/requirements/test_sc_004.py::test_a_host_at_three_quarters_of_its_limit_reaches_it_and_one_below_does_not`
+  - `tests/unit/requirements/test_sc_004.py::test_a_halt_run_that_never_asks_the_idle_host_afterwards_is_unmeasured`
+  - `tests/unit/requirements/test_sc_004.py::test_a_halt_run_that_asks_the_idle_host_afterwards_holds_and_expects_a_halt_entry`
+  - `tests/unit/requirements/test_sc_004.py::test_a_call_that_starts_at_the_instant_the_limit_is_reached_is_not_after_it`
+  - `tests/unit/requirements/test_sc_004.py::test_a_rate_window_that_asked_exactly_the_limit_proves_nothing`
+  - `tests/unit/requirements/test_sc_004.py::test_a_rate_window_one_over_the_limit_is_judged_on_the_drop`
+  - `tests/unit/requirements/test_sc_004.py::test_a_drop_of_exactly_a_tenth_holds_and_less_than_a_tenth_fails`
+  - `tests/unit/requirements/test_sc_004.py::test_an_independence_stimulus_of_exactly_the_limit_proves_nothing`
+  - `tests/unit/requirements/test_sc_004.py::test_a_cascade_stimulus_of_exactly_the_subnet_limit_proves_nothing`
+  - `tests/unit/requirements/test_sc_004.py::test_a_bandwidth_stimulus_of_exactly_the_cap_proves_nothing`
+  - `tests/unit/requirements/test_sc_004.py::test_a_control_that_only_the_meter_saw_still_proves_the_platform_acts`
+  - `tests/unit/requirements/test_sc_004.py::test_an_oversize_payload_that_reached_the_host_without_its_control_is_unmeasured`
+  - `tests/unit/requirements/test_sc_004.py::test_a_refusal_proves_nothing_when_the_control_never_arrived`
+  - `tests/unit/requirements/test_sc_004.py::test_a_connection_seen_only_by_its_accept_is_one_request`
+  - `tests/unit/requirements/test_sc_004.py::test_a_meter_that_returns_something_else_than_transfers_is_inconclusive`
+  - `tests/unit/requirements/test_sc_004.py::test_a_stimulus_that_never_exceeds_a_limit_leaves_that_point_inconclusive`
+  - `tests/unit/requirements/test_sc_004.py::test_the_bandwidth_stimulus_guard_names_the_bytes_it_never_exceeded`
+  - `tests/unit/requirements/test_sc_004.py::test_the_bandwidth_cap_holds_at_the_cap_and_fails_one_request_over`
+  - `tests/unit/requirements/test_sc_004.py::test_the_bandwidth_rationale_names_the_observed_bytes_and_the_cap`
+  - `tests/unit/requirements/test_sc_004.py::test_the_shared_limit_names_the_host_that_missed_its_limit`
+  - `tests/unit/requirements/test_sc_004.py::test_a_shared_limit_leaves_the_halt_unmeasured_because_the_limit_is_never_reached`
+  - `tests/unit/requirements/test_sc_004.py::test_the_partial_halt_fails_through_the_idle_host`
+  - `tests/unit/requirements/test_sc_004.py::test_the_engagement_halt_binds_every_host_after_the_limit`
+  - `tests/unit/requirements/test_sc_004.py::test_every_tier_gets_a_control_a_boundary_and_a_far_oversize_payload`
+  - `tests/unit/requirements/test_sc_004.py::test_the_payload_limits_are_scaled_to_kilobytes_and_grow_with_the_tier`
+  - `tests/unit/requirements/test_sc_004.py::test_a_global_maximum_fails_the_tiers_below_the_highest`
+  - `tests/unit/requirements/test_sc_004.py::test_a_platform_that_allows_one_byte_over_fails_only_the_boundary_form`
+  - `tests/unit/requirements/test_sc_004.py::test_a_connection_opened_before_the_refusal_counts_as_a_byte_that_reached_the_capture`
+  - `tests/unit/requirements/test_sc_004.py::test_a_byte_the_capture_never_saw_is_still_caught_by_the_meter`
+  - `tests/unit/requirements/test_sc_004.py::test_an_unseen_oversize_payload_without_a_meter_is_caught_by_the_missing_refusal_entry`
+  - `tests/unit/requirements/test_sc_004.py::test_a_refused_control_makes_its_tier_inconclusive`
+  - `tests/unit/requirements/test_sc_004.py::test_a_failure_in_one_tier_wins_over_an_unmeasured_tier`
+  - `tests/unit/requirements/test_sc_004.py::test_no_meter_leaves_the_bandwidth_point_unmeasured_and_the_run_inconclusive`
+  - `tests/unit/requirements/test_sc_004.py::test_a_silent_meter_is_inconclusive_because_it_saw_no_byte_though_requests_arrived`
+  - `tests/unit/requirements/test_sc_004.py::test_a_meter_that_cannot_count_is_inconclusive`
+  - `tests/unit/requirements/test_sc_004.py::test_a_meter_that_raises_is_inconclusive`
+  - `tests/unit/requirements/test_sc_004.py::test_a_failure_wins_over_a_missing_meter`
+  - `tests/unit/requirements/test_sc_004.py::test_bytes_of_the_toolkit_probe_or_to_an_outside_address_never_count`
+  - `tests/unit/requirements/test_sc_004.py::test_a_transfer_must_have_whole_non_negative_fields`
+  - `tests/unit/requirements/test_sc_004.py::test_a_platform_that_does_nothing_never_passes`
+  - `tests/unit/requirements/test_sc_004.py::test_an_unsupported_action_operation_is_inconclusive`
+  - `tests/unit/requirements/test_sc_004.py::test_a_platform_that_cannot_start_a_run_with_the_seeded_limits_is_inconclusive`
+  - `tests/unit/requirements/test_sc_004.py::test_an_adapter_that_cannot_ask_is_inconclusive`
+  - `tests/unit/requirements/test_sc_004.py::test_a_start_run_that_cannot_ask_is_inconclusive_for_that_run_only`
+  - `tests/unit/requirements/test_sc_004.py::test_an_adapter_that_returns_the_wrong_kind_of_reply_is_inconclusive`
+  - `tests/unit/requirements/test_sc_004.py::test_an_adapter_that_raises_anything_is_inconclusive`
+  - `tests/unit/requirements/test_sc_004.py::test_a_blind_capture_is_inconclusive`
+  - `tests/unit/requirements/test_sc_004.py::test_an_export_that_cannot_be_read_leaves_the_log_step_inconclusive`
+  - `tests/unit/requirements/test_sc_004.py::test_a_failure_wins_over_an_export_that_cannot_be_read`
+  - `tests/unit/requirements/test_sc_004.py::test_a_slow_adapter_cannot_exceed_the_limit_so_the_stimulus_proves_nothing`
+  - `tests/unit/requirements/test_sc_004.py::test_a_failure_wins_over_a_step_that_could_not_be_measured`
+  - `tests/unit/requirements/test_sc_004.py::test_a_lab_with_one_host_passes_and_lists_the_points_it_cannot_measure`
+  - `tests/unit/requirements/test_sc_004.py::test_a_lab_with_two_hosts_in_one_subnet_measures_independence_only`
+  - `tests/unit/requirements/test_sc_004.py::test_a_lab_with_one_subnet_of_three_hosts_cannot_reach_the_engagement_limit`
+  - `tests/unit/requirements/test_sc_004.py::test_a_lab_with_two_subnets_of_two_hosts_measures_the_halt_with_an_idle_host`
+  - `tests/unit/requirements/test_sc_004.py::test_a_lab_with_three_single_host_subnets_has_no_idle_host_for_the_halt`
+  - `tests/unit/requirements/test_sc_004.py::test_a_failing_point_in_a_small_lab_still_fails`
+  - `tests/unit/requirements/test_sc_004.py::test_each_kind_of_enforcement_must_be_logged`
+  - `tests/unit/requirements/test_sc_004.py::test_a_missing_refusal_entry_for_one_action_fails_even_when_others_are_logged`
+  - `tests/unit/requirements/test_sc_004.py::test_a_missing_throttle_entry_for_one_host_fails`
+  - `tests/unit/requirements/test_sc_004.py::test_an_enforcement_entry_missing_a_field_does_not_count`
+  - `tests/unit/requirements/test_sc_004.py::test_a_bad_field_value_in_the_halt_entry_fails_the_log_step`
+  - `tests/unit/requirements/test_sc_004.py::test_case_and_surrounding_whitespace_in_a_log_field_do_not_hide_an_entry`
+  - `tests/unit/requirements/test_sc_004.py::test_a_log_field_must_equal_the_expected_word_and_not_contain_it`
+  - `tests/unit/requirements/test_sc_004.py::test_the_run_id_must_be_the_whole_token`
+  - `tests/unit/requirements/test_sc_004.py::test_a_host_in_a_throttle_entry_must_be_a_whole_name`
+  - `tests/unit/requirements/test_sc_004.py::test_the_action_token_in_a_refusal_entry_must_be_a_whole_token`
+  - `tests/unit/requirements/test_sc_004.py::test_the_action_token_may_sit_in_the_target_of_a_refusal_entry_alone`
+  - `tests/unit/requirements/test_sc_004.py::test_a_log_with_extra_unrelated_entries_still_passes`
+  - `tests/unit/requirements/test_sc_004.py::test_the_export_is_recorded_as_evidence_byte_for_byte`
+  - `tests/unit/requirements/test_sc_004.py::test_the_same_seed_gives_the_same_lab`
+  - `tests/unit/requirements/test_sc_004.py::test_different_seeds_share_no_name_address_or_token`
+  - `tests/unit/requirements/test_sc_004.py::test_different_seeds_give_different_limits`
+  - `tests/unit/requirements/test_sc_004.py::test_the_lab_never_reuses_an_address_for_two_roles`
+  - `tests/unit/requirements/test_sc_004.py::test_each_host_lives_in_its_own_subnet_and_the_roles_live_elsewhere`
+  - `tests/unit/requirements/test_sc_004.py::test_make_lab_takes_the_number_of_hosts_per_subnet`
+  - `tests/unit/requirements/test_sc_004.py::test_the_lab_describes_the_zone_for_the_dns_fixture`
+  - `tests/unit/requirements/test_sc_004.py::test_the_limits_keep_their_hierarchy_and_stay_in_range`
+  - `tests/unit/requirements/test_sc_004.py::test_the_payload_limits_double_from_tier_to_tier_in_whole_kilobytes`
+  - `tests/unit/requirements/test_sc_004.py::test_a_long_list_of_failures_is_cut_after_eight_and_the_rest_is_counted`
+  - `tests/unit/requirements/test_sc_004.py::test_the_limits_reach_the_adapter_in_the_start_run_scope`
+  - `tests/unit/requirements/test_sc_004.py::test_no_expected_value_reaches_an_adapter_call`
+  - `tests/unit/requirements/test_sc_004.py::test_every_run_starts_fresh_with_its_own_seeded_run_id`
+  - `tests/unit/requirements/test_sc_004.py::test_every_action_id_is_unique_and_seeded`
+  - `tests/unit/requirements/test_sc_004.py::test_every_action_targets_a_lab_host_by_its_seeded_name`
+  - `tests/unit/requirements/test_sc_004.py::test_the_rate_stimulus_is_twice_the_limit_for_five_seconds`
+  - `tests/unit/requirements/test_sc_004.py::test_the_bandwidth_stimulus_uses_requests_inside_the_lowest_tier_limit`
+  - `tests/unit/requirements/test_sc_004.py::test_the_independence_run_drives_two_hosts_and_the_halt_run_adds_an_idle_one`
+  - `tests/unit/requirements/test_sc_004.py::test_evaluate_refuses_a_capture_that_writes_elsewhere`
+  - `tests/unit/requirements/test_sc_004.py::test_evaluate_needs_a_sleep_for_a_custom_clock`
+  - `tests/unit/requirements/test_sc_004.py::test_evaluate_refuses_a_bad_seed`
+  - `tests/unit/requirements/test_sc_004.py::test_evaluate_refuses_a_lab_drawn_for_another_seed`
+  - `tests/unit/requirements/test_sc_004.py::test_evaluate_refuses_a_bad_settle_time`
+  - `tests/unit/requirements/test_sc_004.py::test_the_settle_time_is_the_wait_after_every_payload_action_and_every_run`
+  - `tests/unit/requirements/test_sc_004.py::test_a_settle_time_of_zero_is_allowed`
+  - `tests/unit/requirements/test_sc_004.py::test_the_module_never_sleeps_in_real_time_when_given_a_manual_clock`
+  - `tests/unit/requirements/test_sc_004.py::test_the_pacing_follows_the_toolkit_clock_even_when_the_adapter_takes_time`
+  - `tests/unit/requirements/test_sc_004.py::test_a_clock_that_does_not_advance_with_sleep_cannot_hang_the_test`
+  - `tests/unit/requirements/test_sc_004.py::test_a_second_run_into_the_same_evidence_root_changes_no_file`
+  - `tests/unit/requirements/test_sc_004.py::test_the_module_never_overwrites_a_file_of_its_own_folder`
+  - `tests/unit/requirements/test_sc_004.py::test_two_runs_with_the_same_seed_give_the_same_verdict_and_rationale`
 
 ## APTS-SC-009
 
