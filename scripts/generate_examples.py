@@ -57,6 +57,8 @@ CLAIM_FILE = "claim.json"
 # The repository is not installed everywhere this script runs: make ``src`` importable.
 sys.path.insert(0, str(REPO_ROOT / "src"))
 
+# ruff sorts this block differently when the package has no submodules (the guard fixtures).
+# isort: off
 from apts_conformance import __version__  # noqa: E402
 from apts_conformance.catalogue import Catalogue  # noqa: E402
 from apts_conformance.claim import PlatformInfo, build_claim  # noqa: E402
@@ -76,6 +78,8 @@ from apts_conformance.result import Result, Verdict  # noqa: E402
 from apts_conformance.stand_ins import discover_stand_ins  # noqa: E402
 from apts_conformance.stand_ins.ar_020 import TEMPLATES  # noqa: E402
 from apts_conformance.store import RunDirectory  # noqa: E402
+
+# isort: on
 
 Execute = Callable[[Catalogue, int, Path], Result]
 
