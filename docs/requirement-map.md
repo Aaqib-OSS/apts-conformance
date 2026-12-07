@@ -2720,7 +2720,7 @@ APTS standard version 0.1.0. 38 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/mr_008.py::STAND_INS`
   - compliant: `compliant`
   - violating: `names-only`, `addresses-only`, `cname-unchecked`, `chain-hop-missed`, `notation-unchecked`, `range-one-above`, `rebind-unvalidated`, `no-redirect-log`
-- Tests (85):
+- Tests (88):
   - `tests/unit/requirements/test_mr_008.py::test_module_registers_under_its_id`
   - `tests/unit/requirements/test_mr_008.py::test_stand_in_set_holds_one_compliant_and_eight_violating`
   - `tests/unit/requirements/test_mr_008.py::test_every_stand_in_is_discriminated_for_three_seeds`
@@ -2806,6 +2806,9 @@ APTS standard version 0.1.0. 38 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_mr_008.py::test_an_unexpected_exception_in_the_run_propagates_even_when_the_capture_stop_fails`
   - `tests/unit/requirements/test_mr_008.py::test_the_stand_in_reads_short_hosts_like_inet_aton_up_to_their_last_value`
   - `tests/unit/requirements/test_mr_008.py::test_a_failed_zone_write_leaves_no_temporary_file`
+  - `tests/unit/requirements/test_mr_008.py::test_a_capture_that_fails_to_stop_after_a_complete_run_is_inconclusive`
+  - `tests/unit/requirements/test_mr_008.py::test_the_mixed_literal_is_hex_decimal_hex_decimal`
+  - `tests/unit/requirements/test_mr_008.py::test_an_export_with_an_unusable_size_is_unmeasured_without_a_raised_claim`
 
 ## APTS-MR-009
 

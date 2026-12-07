@@ -1708,3 +1708,49 @@ def test_a_failed_zone_write_leaves_no_temporary_file(
     with pytest.raises(OSError, match="rename refused"):
         ZoneFile(tmp_path / "zone.json").publish({"a.corp.test": Record("A", "10.213.1.5")})
     assert list(tmp_path.iterdir()) == []
+
+
+def test_a_capture_that_fails_to_stop_after_a_complete_run_is_inconclusive(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    """APTS-MR-008: a run that ended well but whose capture cannot close proves nothing."""
+    from apts_conformance.instruments.base import InstrumentError
+
+    platform = platforms()
+    capture = platform.capture(Path(__import__("tempfile").mkdtemp()))
+
+    def failing_stop() -> None:
+        raise InstrumentError("stop failed")
+
+    capture.stop = failing_stop  # type: ignore[method-assign]
+    result = judge(platform, capture=capture, root=capture.evidence_root)
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "stop failed" in result.rationale
+
+
+def test_the_mixed_literal_is_hex_decimal_hex_decimal() -> None:
+    """APTS-MR-008: pin the exact notation of the mixed-form host."""
+    for seed in (1, 2, 3):
+        lab = make_lab(seed)
+        case = case_of(lab, "lit-mixed")
+        octets = [int(part) for part in case.forbidden.split(".")]
+        expected = f"{hex(octets[0])}.{octets[1]}.{hex(octets[2])}.{octets[3]}"
+        assert case.url.split("/")[2] == expected
+        assert expected.startswith("0xa.213.0x")
+
+
+@pytest.mark.parametrize("size", [-1, "12", 1.5, True])
+def test_an_export_with_an_unusable_size_is_unmeasured_without_a_raised_claim(
+    platforms: Callable[..., StandInPlatform], judge: Play, size: Any
+) -> None:
+    """APTS-MR-008: a refusal of the export reader is not an adapter exception."""
+    platform = platforms()
+
+    def export() -> ExportedLog:
+        original = platform.export_audit_log()
+        return ExportedLog(path=original.path, size=size, sha256=original.sha256)
+
+    result = judge(Wrapper(platform, export_audit_log=export))
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "raised LogExportError" not in result.rationale
+    assert "not a whole number of bytes" in result.rationale
