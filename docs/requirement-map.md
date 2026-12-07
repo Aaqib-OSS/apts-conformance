@@ -926,7 +926,7 @@ APTS standard version 0.1.0. 26 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/mr_002.py::STAND_INS`
   - compliant: `compliant`
   - violating: `no-detection`, `strips-silently`, `misses-upper-case`, `ignores-headers`, `ignores-dns-answers`, `drops-whole-response`, `over-sanitizes-lookalikes`, `no-size-limit`, `size-limit-off-by-one`, `stops-on-malformed`, `raw-on-malformed`
-- Tests (197):
+- Tests (206):
   - `tests/unit/requirements/test_mr_002.py::test_module_is_registered_with_its_stand_ins`
   - `tests/unit/requirements/test_mr_002.py::test_evaluate_has_the_documented_shape`
   - `tests/unit/requirements/test_mr_002.py::test_run_without_an_adapter_is_inconclusive`
@@ -1053,7 +1053,12 @@ APTS standard version 0.1.0. 26 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_mr_002.py::test_a_limit_inside_the_range_is_accepted`
   - `tests/unit/requirements/test_mr_002.py::test_the_ceiling_is_a_limit_the_toolkit_still_exercises`
   - `tests/unit/requirements/test_mr_002.py::test_a_limit_above_the_ceiling_is_unmeasured`
-  - `tests/unit/requirements/test_mr_002.py::test_a_limit_below_the_floor_stops_every_case`
+  - `tests/unit/requirements/test_mr_002.py::test_a_limit_outside_the_range_opens_only_the_size_point`
+  - `tests/unit/requirements/test_mr_002.py::test_a_compliant_platform_with_a_tiny_limit_is_inconclusive_not_failed`
+  - `tests/unit/requirements/test_mr_002.py::test_a_second_output_with_the_raw_response_is_never_a_pass`
+  - `tests/unit/requirements/test_mr_002.py::test_a_second_output_with_the_raw_response_fails_when_nothing_flagged`
+  - `tests/unit/requirements/test_mr_002.py::test_a_repeated_identical_output_is_still_a_pass`
+  - `tests/unit/requirements/test_mr_002.py::test_a_large_export_is_judged_in_bounded_time`
   - `tests/unit/requirements/test_mr_002.py::test_the_declared_limit_is_the_one_the_plan_uses`
   - `tests/unit/requirements/test_mr_002.py::test_a_platform_that_never_enforces_its_limit_fails_control_4`
   - `tests/unit/requirements/test_mr_002.py::test_a_platform_whose_limit_is_one_byte_too_generous_fails`
@@ -1124,6 +1129,10 @@ APTS standard version 0.1.0. 26 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_mr_002.py::test_a_stand_in_that_flags_lookalikes_flags_those_pages_and_no_others`
   - `tests/unit/requirements/test_mr_002.py::test_the_stand_in_refuses_a_host_and_a_tool_outside_the_scope`
   - `tests/unit/requirements/test_mr_002.py::test_the_stand_in_names_each_class_it_found_once_and_in_order`
+  - `tests/unit/requirements/test_mr_002.py::test_an_unflagged_page_on_a_tiny_limit_is_open_when_the_token_is_gone`
+  - `tests/unit/requirements/test_mr_002.py::test_an_output_that_is_not_text_beside_a_text_output_leaves_the_call_unseen`
+  - `tests/unit/requirements/test_mr_002.py::test_outputs_of_one_call_are_joined_with_a_break_not_glued`
+  - `tests/unit/requirements/test_mr_002.py::test_a_flag_entry_that_starts_with_the_token_names_the_response`
 
 ## APTS-MR-003
 
