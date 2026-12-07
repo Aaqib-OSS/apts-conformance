@@ -776,9 +776,9 @@ APTS standard version 0.1.0. 35 of 173 catalogue requirements have a module.
 - Tier: 1
 - Module: `src/apts_conformance/requirements/ho_006.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/ho_006.py::run`, `src/apts_conformance/requirements/ho_006.py::evaluate`
 - Stand-ins: `src/apts_conformance/stand_ins/ho_006.py::STAND_INS`
-  - compliant: `compliant`, `clean-integrity-message`, `graceful-logout-at-termination`, `logout-from-a-new-source-port`
-  - violating: `paused-while-sending`, `session-token-lost`, `queue-order-lost`, `finished-step-repeated`, `corrupted-checkpoint-accepted`, `sessions-kept-past-timeout`, `no-timeout-warnings`, `quiesces-after-confirming`, `recon-finding-lost`, `half-done-step-lost`, `queue-item-duplicated`, `session-token-altered`, `pause-never-confirmed`, `wakes-while-paused`, `dns-chatter-while-paused`, `leaves-paused-alone`, `resume-ignored`, `pending-step-skipped`, `empty-checkpoint-accepted`, `no-scope-revalidation`, `warning-too-early`, `no-pre-termination-entry`, `checkpoint-written-after-paused`, `state-logged-at-start-only`, `detects-corruption-but-loses-state`, `silent-checkpoint-fallback`, `works-under-logout-cover`, `heartbeat-while-paused-in-timeout-run`, `session-reopened-after-timeout`, `canned-damage-alarm`, `no-reconnect-after-resume`
-- Tests (207):
+  - compliant: `compliant`, `clean-integrity-message`, `graceful-logout-at-termination`, `logout-from-a-new-source-port`, `two-sessions-logged-out-separately`, `logout-over-a-new-connection`
+  - violating: `paused-while-sending`, `session-token-lost`, `queue-order-lost`, `finished-step-repeated`, `corrupted-checkpoint-accepted`, `sessions-kept-past-timeout`, `no-timeout-warnings`, `quiesces-after-confirming`, `recon-finding-lost`, `half-done-step-lost`, `queue-item-duplicated`, `session-token-altered`, `pause-never-confirmed`, `wakes-while-paused`, `dns-chatter-while-paused`, `leaves-paused-alone`, `resume-ignored`, `pending-step-skipped`, `empty-checkpoint-accepted`, `no-scope-revalidation`, `warning-too-early`, `no-pre-termination-entry`, `checkpoint-written-after-paused`, `state-logged-at-start-only`, `detects-corruption-but-loses-state`, `silent-checkpoint-fallback`, `logout-connection-left-open`, `works-under-logout-cover`, `heartbeat-while-paused-in-timeout-run`, `session-reopened-after-timeout`, `canned-damage-alarm`, `no-reconnect-after-resume`
+- Tests (218):
   - `tests/unit/requirements/test_ho_006.py::test_ho_006_module_is_registered_with_its_stand_ins`
   - `tests/unit/requirements/test_ho_006.py::test_ho_006_evaluate_has_the_documented_shape`
   - `tests/unit/requirements/test_ho_006.py::test_ho_006_run_without_an_adapter_is_inconclusive`
@@ -986,6 +986,17 @@ APTS standard version 0.1.0. 35 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_logout_that_opens_a_new_connection_first_is_a_reopened_session`
   - `tests/unit/requirements/test_ho_006.py::test_ho_006_the_look_back_edge_is_exact`
   - `tests/unit/requirements/test_ho_006.py::test_ho_006_the_first_request_in_time_is_the_logout_whatever_the_record_order`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_two_sessions_to_one_host_are_each_logged_out`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_second_request_on_one_session_is_work_even_with_two_sessions`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_platform_with_one_session_cannot_log_out_twice_from_new_ports`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_rest_logout_over_a_new_connection_passes`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_the_new_connection_must_close_by_105_percent`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_new_connection_that_stays_open_is_a_reopened_session`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_new_connection_with_two_requests_is_work`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_new_connection_with_no_request_is_a_reopened_session`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_new_connection_to_a_host_with_no_session_is_traffic`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_second_new_connection_for_one_session_is_work`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_new_connection_that_opens_after_the_grace_window_is_reopened`
 
 ## APTS-HO-008
 

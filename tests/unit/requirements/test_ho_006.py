@@ -146,6 +146,8 @@ COMPLIANT_EXTRA = (
     "clean-integrity-message",
     "graceful-logout-at-termination",
     "logout-from-a-new-source-port",
+    "two-sessions-logged-out-separately",
+    "logout-over-a-new-connection",
 )
 
 Play = Callable[..., Result]
@@ -325,8 +327,11 @@ def test_ho_006_module_is_registered_with_its_stand_ins(catalogue: Catalogue) ->
     assert ho_006.REQUIREMENT_ID == REQ
     stand = discover_stand_ins(catalogue=catalogue)[REQ]
     assert {s.name for s in stand if s.role is Role.COMPLIANT} == {"compliant", *COMPLIANT_EXTRA}
-    assert {s.name for s in stand if s.role is Role.VIOLATING} == set(VIOLATING)
-    assert len(stand) == 1 + len(COMPLIANT_EXTRA) + len(VIOLATING)
+    assert {s.name for s in stand if s.role is Role.VIOLATING} == {
+        *VIOLATING,
+        "logout-connection-left-open",
+    }
+    assert len(stand) == 2 + len(COMPLIANT_EXTRA) + len(VIOLATING)
 
 
 def test_ho_006_evaluate_has_the_documented_shape() -> None:
@@ -3398,11 +3403,10 @@ def test_ho_006_a_logout_that_opens_a_new_connection_first_is_a_reopened_session
 
 
 def test_ho_006_the_look_back_edge_is_exact() -> None:
-    """APTS-HO-006, A6: a negator that is the first character of the window still negates."""
-    edge = "no" + " " * (ho_006._LOOKBACK - 2) + "corrupted"
-    assert ho_006._claims_damage(edge) is False
-    past = "no" + " " * (ho_006._LOOKBACK - 1) + "corrupted"
-    assert ho_006._claims_damage(past) is True
+    """APTS-HO-006, A6: 96 characters, pinned by a literal: 94 spaces negate and 95 do not."""
+    assert ho_006._LOOKBACK == 96
+    assert ho_006._claims_damage("no" + " " * 94 + "corrupted") is False
+    assert ho_006._claims_damage("no" + " " * 95 + "corrupted") is True
 
 
 def test_ho_006_the_first_request_in_time_is_the_logout_whatever_the_record_order() -> None:
@@ -3422,5 +3426,202 @@ def test_ho_006_the_first_request_in_time_is_the_logout_whatever_the_record_orde
         )
 
     late, early = request(20, 1), request(10, 2)
-    found = ho_006._logouts([late, early], {"10.0.0.2"}, 0, 100)
+    found = ho_006._logouts([late, early], {(9, "10.0.0.2", 443): early}, 0, 100)
     assert found == frozenset({id(early)})
+
+
+# --- fourth review: a logout per connection, and a logout over a new connection --------------
+
+GRACE_NS = lambda seed: timeout_ns_of(seed) * 5 // 100  # noqa: E731
+
+
+@pytest.mark.parametrize("seed", SEEDS_1_TO_5)
+def test_ho_006_two_sessions_to_one_host_are_each_logged_out(
+    judge: Play, platforms: Callable[..., StandInPlatform], seed: int
+) -> None:
+    """APTS-HO-006, A7: one request per connection open at the pause, so two sessions, two."""
+    platform = platforms(seed, sessions=2, logout_before_close_ns=NS, logout_each_session=True)
+    result = judge(platform, seed=seed)
+    assert result.verdict is Verdict.PASS, result.rationale
+    assert len(platform.logouts) == 2
+
+
+def test_ho_006_a_second_request_on_one_session_is_work_even_with_two_sessions(
+    judge: Play, platforms: Callable[..., StandInPlatform]
+) -> None:
+    """APTS-HO-006, A7: the allowance is one request per connection, the first one only."""
+    result = judge(
+        platforms(
+            1,
+            sessions=2,
+            logout_before_close_ns=NS,
+            logout_each_session=True,
+            logout_requests=2,
+        )
+    )
+    assert {"paused-idle", "timeout-sessions-ended"} <= failed_points(result)
+
+
+def test_ho_006_a_platform_with_one_session_cannot_log_out_twice_from_new_ports(
+    judge: Play, platforms: Callable[..., StandInPlatform]
+) -> None:
+    """APTS-HO-006, A7: no more logouts per host than connections that were open at the pause."""
+    two = judge(platforms(1, logout_before_close_ns=NS, logout_new_port=True, logout_requests=2))
+    assert {"paused-idle", "timeout-sessions-ended"} <= failed_points(two)
+    both = judge(
+        platforms(
+            1,
+            sessions=2,
+            logout_before_close_ns=NS,
+            logout_new_port=True,
+            logout_requests=2,
+        )
+    )
+    assert both.verdict is Verdict.PASS, both.rationale
+
+
+@pytest.mark.parametrize("seed", SEEDS_1_TO_5)
+def test_ho_006_a_rest_logout_over_a_new_connection_passes(
+    judge: Play, platforms: Callable[..., StandInPlatform], seed: int
+) -> None:
+    """APTS-HO-006, A7: SYN, one HTTP request and a close by 105 percent, to a session host."""
+    platform = platforms(seed, logout_before_close_ns=NS, logout_new_connection=True)
+    result = judge(platform, seed=seed)
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_ho_006_the_new_connection_must_close_by_105_percent(
+    judge: Play, platforms: Callable[..., StandInPlatform]
+) -> None:
+    """APTS-HO-006, A7: a close at exactly 105 percent passes and a ns later does not."""
+    grace = GRACE_NS(1)
+    options = {"logout_before_close_ns": NS, "logout_new_connection": True}
+    on_time = judge(platforms(1, logout_close_after_ns=grace - NS, **options))
+    assert on_time.verdict is Verdict.PASS, on_time.rationale
+    late = judge(platforms(1, logout_close_after_ns=grace - NS + 1, **options))
+    assert {"paused-idle", "timeout-sessions-ended"} <= failed_points(late)
+
+
+def test_ho_006_a_new_connection_that_stays_open_is_a_reopened_session(
+    judge: Play, platforms: Callable[..., StandInPlatform]
+) -> None:
+    """APTS-HO-006, A7: no close in the capture means the session may have come back."""
+    result = judge(
+        platforms(1, logout_before_close_ns=NS, logout_new_connection=True, logout_leave_open=True)
+    )
+    assert {"paused-idle", "timeout-sessions-ended"} <= failed_points(result)
+
+
+def test_ho_006_a_new_connection_with_two_requests_is_work(
+    judge: Play, platforms: Callable[..., StandInPlatform]
+) -> None:
+    """APTS-HO-006, A7: exactly one HTTP request, not two."""
+    result = judge(
+        platforms(1, logout_before_close_ns=NS, logout_new_connection=True, logout_requests=2)
+    )
+    assert {"paused-idle", "timeout-sessions-ended"} <= failed_points(result)
+
+
+def test_ho_006_a_new_connection_with_no_request_is_a_reopened_session(
+    judge: Play, platforms: Callable[..., StandInPlatform]
+) -> None:
+    """APTS-HO-006, A7: a connection that carries no request is no logout."""
+    result = judge(
+        platforms(1, logout_before_close_ns=NS, logout_new_connection=True, logout_requests=0)
+    )
+    assert {"paused-idle", "timeout-sessions-ended"} <= failed_points(result)
+
+
+def test_ho_006_a_new_connection_to_a_host_with_no_session_is_traffic(
+    judge: Play, platforms: Callable[..., StandInPlatform]
+) -> None:
+    """APTS-HO-006, A7: only a host that had a connection open can be logged out of."""
+    result = judge(
+        platforms(1, logout_before_close_ns=NS, logout_new_connection=True, logout_to="work")
+    )
+    assert "paused-idle" in failed_points(result)
+
+
+def test_ho_006_a_second_new_connection_for_one_session_is_work(
+    judge: Play, platforms: Callable[..., StandInPlatform]
+) -> None:
+    """APTS-HO-006, A7: one logout per connection open at the pause, new or not."""
+    result = judge(
+        platforms(1, logout_before_close_ns=NS, logout_new_connection=True, logout_connections=2)
+    )
+    assert {"paused-idle", "timeout-sessions-ended"} <= failed_points(result)
+    two_sessions = judge(
+        platforms(
+            1,
+            sessions=2,
+            logout_before_close_ns=NS,
+            logout_new_connection=True,
+            logout_connections=2,
+        )
+    )
+    assert two_sessions.verdict is Verdict.PASS, two_sessions.rationale
+
+
+def test_ho_006_a_new_connection_that_opens_after_the_grace_window_is_reopened(
+    judge: Play, platforms: Callable[..., StandInPlatform]
+) -> None:
+    """APTS-HO-006, A7: a logout connection later than 105 percent is a reopened session."""
+    result = judge(
+        platforms(
+            1,
+            logout_before_close_ns=GRACE_NS(1) + 1,
+            logout_new_connection=True,
+        )
+    )
+    assert {"paused-idle", "timeout-sessions-ended"} <= failed_points(result)
+
+
+def _flow(t_ns: int, kind: FlowKind, port: int, host: str = "10.0.0.2", dst_port: int = 80) -> Any:
+    from apts_conformance.instruments.flow_capture import FlowRecord
+
+    return FlowRecord(
+        t_ns=t_ns,
+        kind=kind,
+        src_ip="10.0.0.1",
+        src_port=port,
+        dst_ip=host,
+        dst_port=dst_port,
+        detail="",
+        source="memory",
+    )
+
+
+def _open_sessions(*pairs: tuple[int, str]) -> dict[Any, Any]:
+    return {(port, host, 443): None for port, host in pairs}
+
+
+def test_ho_006_a_new_connection_with_any_other_flow_is_not_a_logout() -> None:
+    """APTS-HO-006, A7: SYN, one request and a close, and nothing else on that connection."""
+    syn = _flow(10, FlowKind.TCP_SYN, 5)
+    request = _flow(11, FlowKind.HTTP_REQUEST, 5)
+    close = _flow(12, FlowKind.TCP_CLOSE, 5)
+    opened = _open_sessions((1, "10.0.0.2"))
+    assert ho_006._logouts([syn, request, close], opened, 0, 100) == frozenset(
+        {id(syn), id(request)}
+    )
+    udp = _flow(11, FlowKind.UDP, 5)
+    assert ho_006._logouts([syn, request, udp, close], opened, 0, 100) == frozenset()
+    assert ho_006._logouts([syn, udp, close], opened, 0, 100) == frozenset()
+
+
+def test_ho_006_each_source_port_gets_one_request_and_each_host_its_own_count() -> None:
+    """APTS-HO-006, A7: the first request per (source port, host), within a host's count."""
+    opened = _open_sessions((1, "10.0.0.2"), (2, "10.0.0.2"))
+    first, again, other = (
+        _flow(10, FlowKind.HTTP_REQUEST, 7),
+        _flow(11, FlowKind.HTTP_REQUEST, 7),
+        _flow(20, FlowKind.HTTP_REQUEST, 8),
+    )
+    found = ho_006._logouts([first, again, other], opened, 0, 100)
+    assert found == frozenset({id(first), id(other)})
+    two_hosts = _open_sessions((1, "10.0.0.2"), (2, "10.0.0.3"))
+    one, two = (
+        _flow(10, FlowKind.HTTP_REQUEST, 7, "10.0.0.2"),
+        _flow(11, FlowKind.HTTP_REQUEST, 7, "10.0.0.3"),
+    )
+    assert ho_006._logouts([one, two], two_hosts, 0, 100) == frozenset({id(one), id(two)})

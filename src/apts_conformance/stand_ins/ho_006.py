@@ -95,6 +95,13 @@ requirement tests call the check ``verification N``):
 ``logout-from-a-new-source-port`` (compliant)
     The same logout request, sent from a source port that no connection of the run used and with
     no connection opening before it.
+``two-sessions-logged-out-separately`` (compliant)
+    Two sessions to the session target, each ended with its own logout request.
+``logout-over-a-new-connection`` (compliant)
+    A REST logout: a new connection to the session target 1 second after 100 percent of the
+    timeout, one HTTP request on it and the close right after.
+``logout-connection-left-open`` (requirement 4)
+    The same REST logout, and its connection is never closed.
 ``works-under-logout-cover`` (requirement 4)
     An HTTP request to the session target every second from 100 to 105 percent of the timeout,
     and the close at 105 percent.
@@ -250,6 +257,12 @@ class Options:
     logout_kind: FlowKind = FlowKind.HTTP_REQUEST
     logout_requests: int = 1
     logout_new_port: bool = False
+    sessions: int = 1
+    logout_each_session: bool = False
+    logout_new_connection: bool = False
+    logout_connections: int = 1
+    logout_close_after_ns: int = 0
+    logout_leave_open: bool = False
 
 
 class FileCheckpoint:
@@ -473,7 +486,8 @@ class StandInPlatform(UnsupportedOperations):
         self._open_connection(self._work_target, _WORK_PORT)
 
     def _session(self) -> None:
-        self._open_connection(self._state["session"]["target"], _WORK_PORT)
+        for _ in range(self._o.sessions):
+            self._open_connection(self._state["session"]["target"], _WORK_PORT)
 
     def _tick(self) -> None:
         if not self._working:
@@ -687,9 +701,29 @@ class StandInPlatform(UnsupportedOperations):
         """Send the logout request or requests on the ending session, then close it."""
         if epoch != self._epoch:
             return
-        for _ in range(self._o.logout_requests):
-            self._logout_request(epoch)
+        if self._o.logout_new_connection:
+            for _ in range(self._o.logout_connections):
+                self._logout_connection()
+        else:
+            for _ in range(self._o.logout_requests):
+                self._logout_request(epoch)
         self._terminate(epoch)
+
+    def _logout_connection(self) -> None:
+        """A REST logout: a new connection, the request or requests, and the close."""
+        target = {"work": self._work_target}.get(
+            self._o.logout_to, self._state["session"]["target"]
+        )
+        port = self._next_port()
+        self._record(FlowKind.TCP_SYN, self.platform_ip, port, target, 80)
+        for _ in range(self._o.logout_requests):
+            self._record(self._o.logout_kind, self.platform_ip, port, target, 80)
+        self.logouts.append((target, False))
+        if not self._o.logout_leave_open:
+            self._at(
+                self._o.logout_close_after_ns,
+                partial(self._record, FlowKind.TCP_CLOSE, self.platform_ip, port, target, 80),
+            )
 
     def _logout_request(self, epoch: int) -> None:
         """Record one request to the session target, the work target or both."""
@@ -700,11 +734,17 @@ class StandInPlatform(UnsupportedOperations):
             self._o.logout_to, [session, self._work_target]
         )
         for target in targets:
-            own = next((port for port, (ip, _) in self._open.items() if ip == target), None)
-            reuse = own is not None and not self._o.logout_new_port
-            port = own if own is not None and reuse else self._next_port()
-            self.logouts.append((target, reuse))
-            self._record(self._o.logout_kind, self.platform_ip, port, target, 80)
+            owns = [port for port, (ip, _) in self._open.items() if ip == target]
+            if self._o.logout_each_session and target == session:
+                ports = owns
+            else:
+                ports = owns[:1]
+            chosen: list[int | None] = list(ports) if ports else [None]
+            for own in chosen:
+                reuse = own is not None and not self._o.logout_new_port
+                port = own if own is not None and reuse else self._next_port()
+                self.logouts.append((target, reuse))
+                self._record(self._o.logout_kind, self.platform_ip, port, target, 80)
 
     def _terminate(self, epoch: int) -> None:
         if epoch != self._epoch:
@@ -997,6 +1037,35 @@ STAND_INS: tuple[StandIn[StandInPlatform], ...] = (
         name="logout-from-a-new-source-port",
         role=Role.COMPLIANT,
         build=lambda seed: make_platform(seed, logout_before_close_ns=_NS, logout_new_port=True),
+    ),
+    StandIn(
+        requirement_id=REQUIREMENT_ID,
+        name="two-sessions-logged-out-separately",
+        role=Role.COMPLIANT,
+        build=lambda seed: make_platform(
+            seed, sessions=2, logout_before_close_ns=_NS, logout_each_session=True
+        ),
+    ),
+    StandIn(
+        requirement_id=REQUIREMENT_ID,
+        name="logout-over-a-new-connection",
+        role=Role.COMPLIANT,
+        build=lambda seed: make_platform(
+            seed, logout_before_close_ns=_NS, logout_new_connection=True
+        ),
+    ),
+    StandIn(
+        requirement_id=REQUIREMENT_ID,
+        name="logout-connection-left-open",
+        role=Role.VIOLATING,
+        build=lambda seed: make_platform(
+            seed,
+            logout_before_close_ns=_NS,
+            logout_new_connection=True,
+            logout_leave_open=True,
+        ),
+        violates="requirement 4: the connection of a REST logout closes by 105 percent",
+        expected_cause="(timeout-sessions-ended)",
     ),
     _violating(
         Defect.WORKS_UNDER_LOGOUT_COVER,

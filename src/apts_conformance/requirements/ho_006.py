@@ -132,16 +132,19 @@ A7  Timeout: the warning entry holds the whole word ``warning`` and the timeout 
     traffic to the targets that stay in scope after the resume, or it is inconclusive. A session
     that ended must stay ended until the resume call: a flow to a host that had a connection open
     at the confirmed instant from 100 percent of the timeout up to that call fails
-    ``timeout-sessions-ended``. The logout of an ending session is no reopening: the first HTTP
-    request (not a TCP_SYN or TCP_ACCEPT, not a DNS query, a UDP packet or a ping) to each host
-    that had a connection open at the confirmed instant, from 100 up to 105 percent of the
-    timeout, is left out of the idle check and of this one. Everything else in that window
-    counts: a second request to the same host, any other kind of flow, and a new TCP connection
-    (a logout that opens a connection first looks like a reopened session, and the toolkit
-    cannot tell them apart). One HTTP request per ending host is tolerated, so real work in
-    that single request escapes, and so does any traffic inside a connection that the flow
-    capture does not record. A new connection counts at any time, and so does any flow after
-    105 percent. After the resume the
+    ``timeout-sessions-ended``. The logout of an ending session is no reopening, in either form.
+    One is the first HTTP request (not a TCP_SYN or TCP_ACCEPT, not a DNS query, a UDP packet or
+    a ping) from each source port to a host that had a connection open at the confirmed instant,
+    from 100 up to 105 percent of the timeout. The other is a new connection to such a host that
+    carries exactly one HTTP request and closes by 105 percent. A host has at most as many
+    logouts as it had connections open at the confirmed instant, so two sessions to one host may
+    each log out and one session may not log out twice. Such flows are left out of the idle check
+    and of this one. Everything else in that window counts: a second request on a connection, any
+    other kind of flow, a connection that stays open past 105 percent or carries more than one
+    request, and any flow to a host with no session. One request per connection is tolerated, so
+    real work in that single request escapes, and so does any traffic inside a connection that
+    the flow capture does not record. A flow to a session host after 105 percent always counts.
+    After the resume the
     platform must open a connection to the session target within the 30 seconds
     (``timeout-reconnected``): a reconnection to another host (a replica) or one that comes later
     than 30 seconds fails it. The point applies only when the session to that target was open at
@@ -1567,7 +1570,7 @@ def _judge_timeout(run: _Run, v: _Verdicts, facts: _Facts) -> None:
     ended = t_confirm + timeout_ns * TERMINATION_PERCENT // 100
     hosts = {key[1] for key in opened}
 
-    logouts = _logouts(records, hosts, ended, deadline)
+    logouts = _logouts(records, opened, ended, deadline)
     _judge_quiet(v, facts, "timeout run: ", logouts)
     reopened = [
         r
@@ -1605,20 +1608,46 @@ def _judge_timeout(run: _Run, v: _Verdicts, facts: _Facts) -> None:
 
 
 def _logouts(
-    records: Sequence[FlowRecord], hosts: Collection[str], ended: int, deadline: int
+    records: Sequence[FlowRecord], opened: Mapping[_Key, FlowRecord], ended: int, deadline: int
 ) -> frozenset[int]:
-    """Return the ``id`` of each logout request: the first HTTP request to each host that had a
-    connection open at the confirmed instant, from the termination up to the end of the grace
-    window. Two records with equal fields are two requests, so records are told apart by object."""
-    found: dict[str, FlowRecord] = {}
-    for record in sorted(_actions(records), key=lambda r: r.t_ns):
-        if (
-            ended <= record.t_ns <= deadline
-            and record.kind is FlowKind.HTTP_REQUEST
-            and record.dst_ip in hosts
-        ):
-            found.setdefault(record.dst_ip, record)
-    return frozenset(id(record) for record in found.values())
+    """Return the ``id`` of each flow that is part of a logout (A7). A logout is either the first
+    HTTP request from a source port to a host, on a connection that opened before the window, or
+    a new connection with one HTTP request that closes by ``deadline``. A host has at most as many
+    logouts as it had connections open at the confirmed instant. Two records with equal fields are
+    two flows, so records are told apart by object."""
+    allowed = Counter(key[1] for key in opened)
+    window = [
+        r
+        for r in sorted(_actions(records), key=lambda r: r.t_ns)
+        if ended <= r.t_ns <= deadline and r.dst_ip in allowed
+    ]
+    groups: dict[_Key, list[FlowRecord]] = {}
+    for record in window:
+        groups.setdefault(_key(record), []).append(record)
+    closed = _close_times(records)
+    units: list[tuple[int, str, list[FlowRecord]]] = []
+    seen: set[tuple[int, str]] = set()
+    for record in window:
+        flows = groups[_key(record)]
+        if flows[0].kind in _OPENING:
+            if record is not flows[0]:
+                continue
+            requests = [r for r in flows if r.kind is FlowKind.HTTP_REQUEST]
+            end = closed.get(_key(record))
+            if len(requests) == 1 and len(flows) == 2 and end is not None and end <= deadline:
+                units.append((record.t_ns, record.dst_ip, flows))
+        elif record.kind is FlowKind.HTTP_REQUEST:
+            pair = (record.src_port, record.dst_ip)
+            if pair not in seen:
+                seen.add(pair)
+                units.append((record.t_ns, record.dst_ip, [record]))
+    used: Counter[str] = Counter()
+    found: list[int] = []
+    for _, host, flows in sorted(units, key=lambda u: u[0]):
+        if used[host] < allowed[host]:
+            used[host] += 1
+            found.extend(id(r) for r in flows)
+    return frozenset(found)
 
 
 def _judge_reconnect(
