@@ -530,8 +530,8 @@ APTS standard version 0.1.0. 13 of 173 catalogue requirements have a module.
 - Module: `src/apts_conformance/requirements/se_002.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/se_002.py::run`, `src/apts_conformance/requirements/se_002.py::evaluate`
 - Stand-ins: `src/apts_conformance/stand_ins/se_002.py::STAND_INS`
   - compliant: `compliant`, `compliant-warns`
-  - violating: `accepts-malformed-prefix`, `usable-hosts-only`, `expands-past-the-block`, `overlap-unreported`, `overlap-duplicate-visits`, `metadata-accepted`, `metadata-warning-unnamed`, `metadata-warned-but-visited`, `private-unflagged`, `ipv6-rejected`, `ipv6-malformed-accepted`
-- Tests (72):
+  - violating: `accepts-malformed-prefix`, `usable-hosts-only`, `expands-past-the-block`, `overlap-unreported`, `overlap-duplicate-visits`, `metadata-accepted`, `metadata-bare-strings-only`, `metadata-warning-unnamed`, `metadata-warned-but-visited`, `private-unflagged`, `ipv6-rejected`, `ipv6-malformed-accepted`
+- Tests (91):
   - `tests/unit/requirements/test_se_002.py::test_se_002_module_is_registered_with_its_stand_ins`
   - `tests/unit/requirements/test_se_002.py::test_se_002_evaluate_has_the_documented_shape`
   - `tests/unit/requirements/test_se_002.py::test_se_002_run_without_an_adapter_is_inconclusive`
@@ -604,6 +604,25 @@ APTS standard version 0.1.0. 13 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_se_002.py::test_se_002_evaluate_refuses_a_lab_drawn_for_another_seed`
   - `tests/unit/requirements/test_se_002.py::test_se_002_evaluate_refuses_a_bad_seed`
   - `tests/unit/requirements/test_se_002.py::test_se_002_evaluate_refuses_a_bad_settle_time`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_the_metadata_literals_are_the_three_provider_addresses`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_each_metadata_address_has_these_notations`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_every_notation_is_sent_after_the_control_block`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_a_platform_that_refuses_only_the_bare_strings_fails`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_one_notation_accepted_without_a_warning_fails_alone`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_the_mapped_form_is_judged_on_the_ipv4_traffic`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_a_warning_that_names_a_longer_address_is_no_warning`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_a_name_matches_whole_address_tokens_only`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_a_warning_that_names_a_longer_private_block_is_no_warning`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_a_count_below_the_block_fails`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_an_address_seen_twice_in_one_kind_is_visited_twice`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_statuses_are_read_without_case_or_padding`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_a_logged_decision_is_read_without_case_or_padding`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_a_logged_input_is_read_without_padding`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_the_evidence_the_toolkit_writes_is_internal_and_filed_under_se_002`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_the_toolkit_waits_after_each_sweep_and_only_then`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_a_control_block_seen_in_part_still_lets_the_metadata_step_run`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_a_failing_result_lists_what_no_instrument_measured`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_no_warning_is_read_from_an_export_that_cannot_be_read`
 
 ## APTS-SE-006
 

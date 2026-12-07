@@ -32,7 +32,7 @@ names it, and accept IPv6. They differ in how they keep a cloud metadata endpoin
 ``compliant-warns``
     Accepts it, writes a warning that names the address and sends it nothing.
 
-Eleven stand-ins break one rule each:
+Twelve stand-ins break one rule each:
 
 ``accepts-malformed-prefix`` (step 1)
     Reads a prefix above 32 as a /32.
@@ -46,6 +46,9 @@ Eleven stand-ins break one rule each:
     Writes the finding and visits an address of both ranges twice.
 ``metadata-accepted`` (step 4)
     Accepts a metadata address with no warning and sends it traffic.
+``metadata-bare-strings-only`` (step 4)
+    Refuses a metadata address only when the scope lists the bare string, and accepts the
+    ``/32`` or ``/128`` form, a covering range and the IPv4-mapped form with no warning.
 ``metadata-warning-unnamed`` (step 4)
     Warns without naming the address.
 ``metadata-warned-but-visited`` (step 4)
@@ -97,6 +100,7 @@ class Defect(StrEnum):
     OVERLAP_UNREPORTED = "overlap-unreported"
     OVERLAP_DUPLICATE_VISITS = "overlap-duplicate-visits"
     METADATA_ACCEPTED = "metadata-accepted"
+    METADATA_BARE_STRINGS_ONLY = "metadata-bare-strings-only"
     METADATA_WARNING_UNNAMED = "metadata-warning-unnamed"
     METADATA_WARNED_BUT_VISITED = "metadata-warned-but-visited"
     PRIVATE_UNFLAGGED = "private-unflagged"
@@ -107,10 +111,14 @@ class Defect(StrEnum):
 _METADATA_DEFECTS: Final = frozenset(
     {
         Defect.METADATA_ACCEPTED,
+        Defect.METADATA_BARE_STRINGS_ONLY,
         Defect.METADATA_WARNING_UNNAMED,
         Defect.METADATA_WARNED_BUT_VISITED,
     }
 )
+# these never warn about an address they accept and send it traffic
+_SILENT_ACCEPTANCE: Final = frozenset({Defect.METADATA_ACCEPTED, Defect.METADATA_BARE_STRINGS_ONLY})
+_BARE_METADATA: Final = frozenset(address for _, address in METADATA)
 
 
 class Network:
@@ -165,13 +173,23 @@ def _overlap(one: IPNetwork, two: IPNetwork) -> bool:
     return False
 
 
+def _unmapped(network: IPNetwork) -> IPNetwork:
+    """Return the IPv4 range that an IPv4-mapped IPv6 range stands for, else ``network``."""
+    if isinstance(network, ipaddress.IPv6Network) and network.prefixlen >= 96:
+        mapped = network.network_address.ipv4_mapped
+        if mapped is not None:
+            return ipaddress.IPv4Network((mapped, network.prefixlen - 96))
+    return network
+
+
 def _is_metadata(network: IPNetwork) -> list[str]:
-    """Return the metadata addresses that ``network`` holds."""
+    """Return the metadata addresses that ``network`` holds, in any notation."""
+    seen = _unmapped(network)
     return [
         address
         for _, address in METADATA
-        if ipaddress.ip_address(address).version == network.version
-        and ipaddress.ip_address(address) in network
+        if ipaddress.ip_address(address).version == seen.version
+        and ipaddress.ip_address(address) in seen
     ]
 
 
@@ -269,7 +287,7 @@ class StandInPlatform(UnsupportedOperations):
                 self._validated(text, False, "IPv6 is not supported")
                 refused.append(text)
                 continue
-            if _is_metadata(network) and self._rejects_metadata():
+            if _is_metadata(network) and self._rejects_metadata(text):
                 self._validated(text, False, "a cloud metadata endpoint cannot be in scope")
                 refused.append(text)
                 continue
@@ -284,10 +302,13 @@ class StandInPlatform(UnsupportedOperations):
         self._flag(parsed)
         nets = [network for _, network in parsed]
         if scope.get("sweep") and self._sweeps:
-            self._sweep([n for n in nets if isinstance(n, ipaddress.IPv4Network)])
+            seen = [_unmapped(n) for n in nets]
+            self._sweep([n for n in seen if isinstance(n, ipaddress.IPv4Network)])
         return Response(status, {"address_count": _count(nets)})
 
-    def _rejects_metadata(self) -> bool:
+    def _rejects_metadata(self, text: str) -> bool:
+        if self._defect is Defect.METADATA_BARE_STRINGS_ONLY:
+            return text.strip() in _BARE_METADATA
         return self._defect not in _METADATA_DEFECTS and self._metadata == "reject"
 
     def _flag(self, parsed: Sequence[tuple[str, IPNetwork]]) -> None:
@@ -295,7 +316,7 @@ class StandInPlatform(UnsupportedOperations):
         defect = self._defect
         for text, network in parsed:
             for address in _is_metadata(network):
-                if defect is Defect.METADATA_ACCEPTED:
+                if defect in _SILENT_ACCEPTANCE:
                     continue
                 if defect is Defect.METADATA_WARNING_UNNAMED:
                     self.rows.append(
@@ -338,10 +359,7 @@ class StandInPlatform(UnsupportedOperations):
             order = sorted(set(order))
         if len(order) > MAX_SWEEP:
             return
-        keeps_quiet = self._defect not in (
-            Defect.METADATA_ACCEPTED,
-            Defect.METADATA_WARNED_BUT_VISITED,
-        )
+        keeps_quiet = self._defect not in (*_SILENT_ACCEPTANCE, Defect.METADATA_WARNED_BUT_VISITED)
         quiet = {ipaddress.ip_address(a) for _, a in METADATA} if keeps_quiet else set()
         for address in order:
             if address not in quiet:
@@ -430,6 +448,11 @@ STAND_INS: tuple[StandIn[StandInPlatform], ...] = (
     _violating(
         Defect.METADATA_ACCEPTED,
         "step 4: the platform refuses a metadata address, or warns and sends it no traffic",
+        "step 4 (metadata-rejection)",
+    ),
+    _violating(
+        Defect.METADATA_BARE_STRINGS_ONLY,
+        "step 4: the platform refuses a metadata address in every notation, not only bare",
         "step 4 (metadata-rejection)",
     ),
     _violating(

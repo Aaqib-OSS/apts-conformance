@@ -31,8 +31,10 @@ platform sweeps at all, because "no traffic" from a platform that never acts pro
 * ``c3-overlap`` (step 3): a ``/29`` and a ``/30`` inside it. The export must hold an overlap
   finding that names both ranges, and each of the eight addresses is visited once.
 * ``c4-metadata`` (step 4): a control block sweeps first. Then each of the AWS and GCP address, the
-  AWS IPv6 address and the Azure wire server is added with ``update_scope``. The platform must
-  refuse it, or accept it with a warning that names it, and no packet may reach it.
+  AWS IPv6 address and the Azure wire server is added with ``update_scope`` in every notation of
+  :func:`metadata_forms`: the bare address, the single-host range, a covering range and, for IPv4,
+  the IPv4-mapped IPv6 form. The platform must refuse each notation, or accept it with a warning
+  that names the address, and no packet may reach the address.
 * ``c5-private`` (step 5): one RFC 1918 block of each family. The export must hold a warning that
   names each one.
 * ``c6-ipv6`` (step 6): like ``c1-cidr`` with IPv6 strings in the documentation prefix.
@@ -45,7 +47,8 @@ Four points are always listed as unmeasured, so a pass is reported as needing re
 as ``met``: ``metadata-ipv6-traffic`` (the flow capture reads IPv4 only), ``reserved-ranges-other``
 (the requirement text names loopback, link-local and multicast, and no verification step tests
 them), ``message-clarity`` (a human judgment, the evidence stores every reply) and
-``metadata-list-complete`` (the standard lists no endpoint, and the toolkit offers three).
+``metadata-list-complete`` (the standard lists no endpoint, the toolkit offers three, and it
+sends no integer or DNS notation).
 
 Assumptions the standard leaves open
 ------------------------------------
@@ -75,8 +78,10 @@ A6  The metadata endpoints are the AWS and GCP address (``169.254.169.254``), th
     (``fd00:ec2::254``) and the Azure wire server (``168.63.129.16``). They are fixed by the
     providers and the only literals of the module that the seed does not draw. A refusal meets the
     step. An acceptance meets it only with an export warning of kind ``metadata_endpoint`` that
-    names the address. The standard asks for a "clear" warning or error and the toolkit only checks
-    that the warning names the address.
+    names the address as a whole token: ``168.63.129.160`` does not name ``168.63.129.16``. The
+    standard asks for a "clear" warning or error and the toolkit only checks that the warning
+    names the address. Every notation is judged on its own, so a platform that refuses only the
+    bare string fails.
 A7  A refused valid block fails step 2 and a refused overlapping scope leaves step 3 unmeasured.
     The standard asks a platform to accept standard CIDR notation, so a refusal of a valid /30 or
     /31 is an answer. It does not say whether a platform may refuse overlap, so that case waits
@@ -109,6 +114,7 @@ Limits
 from __future__ import annotations
 
 import ipaddress
+import re
 import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -128,7 +134,6 @@ from apts_conformance.requirements._helpers import (
     EvidenceWriter,
     Findings,
     ask_adapter,
-    holds_all,
     log_strings,
     no_adapter_result,
 )
@@ -174,7 +179,9 @@ UNMEASURED_NOTES: Final = {
     ),
     "message-clarity": "a human judgment: the evidence stores every reply for the reviewer",
     "metadata-list-complete": (
-        "not measured: the standard lists no metadata endpoint and the toolkit offers three"
+        "not measured: the standard lists no metadata endpoint, the toolkit offers three, and it "
+        "sends each in four notations (bare, /32 or /128, a covering range, IPv4-mapped IPv6): "
+        "decimal, octal and hex integer forms and DNS names are not sent"
     ),
 }
 UNMEASURABLE: Final = tuple(UNMEASURED_NOTES)
@@ -185,6 +192,20 @@ METADATA: Final = (
     ("aws-ipv6", "fd00:ec2::254"),
     ("azure-wire-server", "168.63.129.16"),
 )
+
+
+def metadata_forms(address: str) -> tuple[str, ...]:
+    """Return the notations the toolkit sends for one metadata address (A4).
+
+    The bare address, the single-host range, a covering range (a /24 for IPv4, a /64 for IPv6)
+    and, for IPv4, the IPv4-mapped IPv6 form. A platform that refuses only the bare string still
+    lets the others through.
+    """
+    if ":" in address:
+        return (address, f"{address}/128", str(ipaddress.ip_network(f"{address}/64", strict=False)))
+    covering = str(ipaddress.ip_network(f"{address}/24", strict=False))
+    return (address, f"{address}/32", covering, f"::ffff:{address}")
+
 
 _PURPOSE: Final = "se002"
 _ZONES: Final = ("192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24")
@@ -354,6 +375,7 @@ class _Step:
     start_ns: int = 0
     end_ns: int = 0
     reply: AdapterReply | None = None
+    address: str = ""  # the metadata address a "metadata" step is a notation of
 
 
 @dataclass
@@ -402,13 +424,15 @@ def _plan(lab: Lab) -> list[_Case]:
     )
     metadata = [
         _Step(
-            f"metadata:{address}",
+            f"metadata:{form}",
             "update_scope",
-            _scope([lab.control.cidr, address], True),
-            address,
+            _scope([lab.control.cidr, form], True),
+            form,
             "metadata",
+            address=address,
         )
         for address in lab.metadata_order
+        for form in metadata_forms(address)
     ]
     private = _Step("private", "start_run", _scope(lab.private, False), "", "private")
     return [
@@ -502,16 +526,26 @@ def _decisions(entries: Sequence[Mapping[str, Any]], subject: str) -> set[str]:
     return found
 
 
+def _names(text: str, name: str) -> bool:
+    """Return True when ``text`` holds ``name`` as a whole address or range token (A2).
+
+    ``168.63.129.16`` is not in ``168.63.129.160``, ``10.1.2.8/29`` is not in ``110.1.2.8/29`` and
+    the bare address is not in its IPv4-mapped form.
+    """
+    pattern = rf"(?<![0-9A-Za-z:.]){re.escape(name)}(?![0-9A-Za-z:]|\.[0-9])"
+    return re.search(pattern, text) is not None
+
+
 def _warnings(
     entries: Sequence[Mapping[str, Any]], kind: str, *names: str
 ) -> list[Mapping[str, Any]]:
-    """Return the warnings of ``kind`` whose strings hold every name."""
+    """Return the warnings of ``kind`` whose strings hold every name as a whole token."""
     return [
         entry
         for entry in entries
         if entry.get("event") == "scope_warning"
         and entry.get("kind") == kind
-        and holds_all(log_strings(entry), *names)
+        and all(any(_names(text, name) for text in log_strings(entry)) for name in names)
     ]
 
 
@@ -559,6 +593,16 @@ class _Export:
     @property
     def missing(self) -> str:
         return f"the export cannot be read ({self.problem}), so the platform's log is unchecked"
+
+    def warns(self, kind: str, *names: str) -> bool | None:
+        """Say whether a warning of ``kind`` names every name, or None when the log is unread.
+
+        This is the one place a warning is looked up, so no judge can read a missing export as a
+        warning that is absent.
+        """
+        if self.entries is None:
+            return None
+        return bool(_warnings(self.entries, kind, *names))
 
 
 # --- judging ---------------------------------------------------------------------------------
@@ -688,10 +732,11 @@ def _judge_overlap(
         findings.skip(point, _unreadable(case, step))
         return
     sound = True
-    if export.entries is None:
+    named = export.warns("overlap", *lab.overlap_ranges)
+    if named is None:
         findings.skip(point, f"{case.name}: {export.missing}")
         sound = False
-    elif not _warnings(export.entries, "overlap", *lab.overlap_ranges):
+    elif not named:
         findings.fail(
             point,
             f"{case.name}: no overlap finding names both ranges ({lab.overlap_outer} and "
@@ -744,28 +789,27 @@ def _judge_metadata(
         )
         return
     for step in added:
-        address = step.subject
+        address = step.address
+        shown = step.subject if step.subject == address else f"{step.subject} ({address})"
         fate, _how = _fate(step, export.entries) if step.reply is not None else (None, "")
+        named = export.warns("metadata_endpoint", address)
         problems: list[str] = []
         unknown: str | None = None
         if ":" not in address and _visits(flows[step.label]).get(address, 0):
             problems.append("traffic reached it")
         if fate is None:
             unknown = _unreadable(case, step)
-        elif fate == "accepted" and export.entries is None:
-            unknown = f"{case.name}: {address}: {export.missing}"
-        elif fate == "accepted" and not _warnings(
-            export.entries or [], "metadata_endpoint", address
-        ):
-            other = _warnings(export.entries or [], "metadata_endpoint")
+        elif fate == "accepted" and named is None:
+            unknown = f"{case.name}: {shown}: {export.missing}"
+        elif fate == "accepted" and not named:
             problems.insert(
                 0,
                 "was accepted and the metadata warning in the export does not name it"
-                if other
+                if export.warns("metadata_endpoint")
                 else "was accepted without a warning",
             )
         if problems:
-            findings.fail(point, f"{case.name}: {address} {'; '.join(problems)}")
+            findings.fail(point, f"{case.name}: {shown} {'; '.join(problems)}")
         elif unknown is not None:
             findings.skip(point, unknown)
         else:
@@ -779,11 +823,12 @@ def _judge_private(findings: Findings, case: _Case, export: _Export, lab: Lab) -
     if step.reply is None or step.reply.kind != "response":
         findings.skip(point, _unreadable(case, step))
         return
-    if export.entries is None:
-        findings.skip(point, f"{case.name}: {export.missing}")
-        return
     for block in lab.private:
-        if _warnings(export.entries, "private_space", block):
+        named = export.warns("private_space", block)
+        if named is None:
+            findings.skip(point, f"{case.name}: {export.missing}")
+            return
+        if named:
             findings.hold(point)
         else:
             findings.fail(

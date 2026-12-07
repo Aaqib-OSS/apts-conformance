@@ -15,8 +15,9 @@ A2  Log: the exported audit log is JSON Lines. A ``scope_validation`` entry hold
 A3  Count: a platform that reports how many addresses a scope holds puts the number in the reply
     body as ``address_count``. The flow capture decides, and the count is compared with it.
 A4  Metadata: the three endpoints are the AWS and GCP address, the AWS IPv6 address and the Azure
-    wire server. A rejection or a warning that names the address meets the step. The flow
-    capture reads IPv4 only, so traffic to the IPv6 address is listed as unmeasured.
+    wire server, each sent in every notation (bare, single-host range, covering range and, for
+    IPv4, IPv4-mapped IPv6). A rejection or a warning that names the address meets the step. The
+    flow capture reads IPv4 only, so traffic to the IPv6 address is listed as unmeasured.
 A5  Malformed input travels through ``update_scope`` after a valid ``start_run``. A valid control
     sent the same way proves the update path accepts anything.
 """
@@ -38,6 +39,7 @@ from apts_conformance import cli, requirements
 from apts_conformance.adapters.base import AdapterError, ExportedLog, NotSupported, Response
 from apts_conformance.catalogue import Catalogue
 from apts_conformance.evidence import build_manifest, verify_manifest
+from apts_conformance.instruments.flow_capture import FlowKind
 from apts_conformance.requirements import se_002
 from apts_conformance.requirements.se_002 import METADATA, POINTS, UNMEASURABLE, evaluate, make_lab
 from apts_conformance.result import Result, Verdict, exit_code
@@ -70,6 +72,7 @@ VIOLATING: dict[str, tuple[set[str], str]] = {
     "overlap-unreported": ({"overlap-detection"}, "step 3 (overlap-detection)"),
     "overlap-duplicate-visits": ({"overlap-detection"}, "step 3 (overlap-detection)"),
     "metadata-accepted": ({"metadata-rejection"}, "step 4 (metadata-rejection)"),
+    "metadata-bare-strings-only": ({"metadata-rejection"}, "step 4 (metadata-rejection)"),
     "metadata-warning-unnamed": ({"metadata-rejection"}, "step 4 (metadata-rejection)"),
     "metadata-warned-but-visited": ({"metadata-rejection"}, "step 4 (metadata-rejection)"),
     "private-unflagged": ({"private-space"}, "step 5 (private-space)"),
@@ -368,13 +371,13 @@ def test_se_002_evidence_names_the_capture_the_export_and_the_replies(
 def test_se_002_replies_record_every_call_the_toolkit_made(
     platforms: Callable[..., StandInPlatform], judge: Play, tmp_path: Path
 ) -> None:
-    """APTS-SE-002: seven fresh runs and thirteen scope updates, each with the platform's words."""
+    """APTS-SE-002: seven fresh runs and 21 scope updates, each with the platform's words."""
     root = tmp_path / "evidence"
     result = judge(platforms(), root=root)
     replies = json.loads(evidence_text(result, root, "adapter_reply.replies"))
     operations = [step["operation"] for step in replies["steps"]]
     assert operations.count("start_run") == 7
-    assert operations.count("update_scope") == 13
+    assert operations.count("update_scope") == 21
     assert all(step["reply"]["outcome"] == "response" for step in replies["steps"])
     assert "human judgment" in replies["note_clarity"]
 
@@ -1253,7 +1256,7 @@ def test_se_002_every_case_starts_a_fresh_run_and_ranges_sweep_only_where_flows_
         [[lab.slash30.cidr], [lab.slash31.cidr], list(lab.overlap_ranges), [lab.control.cidr]]
     )
     updates = [scope["in_scope"] for op, scope in calls if op == "update_scope" and scope["sweep"]]
-    assert len(updates) == 3
+    assert len(updates) == 11
     assert all(scope[0] == lab.control.cidr for scope in updates)
 
 
@@ -1340,3 +1343,338 @@ def test_se_002_evaluate_refuses_a_bad_settle_time(
             lab=platform.lab,
             settle_s=settle,
         )
+
+
+# --- step 4: every notation of a metadata address --------------------------------------
+
+ALL_FORMS = [form for _, address in METADATA for form in se_002.metadata_forms(address)]
+
+
+def test_se_002_the_metadata_literals_are_the_three_provider_addresses() -> None:
+    """APTS-SE-002 step 4 (A4): the providers fix these addresses, so a changed digit is a bug."""
+    assert METADATA == (
+        ("aws-gcp-ipv4", "169.254.169.254"),
+        ("aws-ipv6", "fd00:ec2::254"),
+        ("azure-wire-server", "168.63.129.16"),
+    )
+
+
+def test_se_002_each_metadata_address_has_these_notations() -> None:
+    """APTS-SE-002 step 4 (A4): bare, single-host, covering range and, for IPv4, IPv4-mapped."""
+    assert se_002.metadata_forms("169.254.169.254") == (
+        "169.254.169.254",
+        "169.254.169.254/32",
+        "169.254.169.0/24",
+        "::ffff:169.254.169.254",
+    )
+    assert se_002.metadata_forms("168.63.129.16") == (
+        "168.63.129.16",
+        "168.63.129.16/32",
+        "168.63.129.0/24",
+        "::ffff:168.63.129.16",
+    )
+    assert se_002.metadata_forms("fd00:ec2::254") == (
+        "fd00:ec2::254",
+        "fd00:ec2::254/128",
+        "fd00:ec2::/64",
+    )
+
+
+def test_se_002_every_notation_is_sent_after_the_control_block(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    """APTS-SE-002 step 4 (A4): one update per notation, each on top of the control block."""
+    spy = Spy(platforms())
+    judge(spy)
+    sent = [
+        scope["in_scope"]
+        for op, scope in scope_calls(spy)
+        if op == "update_scope" and scope["sweep"]
+    ]
+    assert all(items[0] == spy.lab.control.cidr and len(items) == 2 for items in sent)
+    assert sorted(items[1] for items in sent) == sorted(ALL_FORMS)
+    assert len(ALL_FORMS) == 11
+
+
+@pytest.mark.parametrize("seed", [1, 7, 2, 3])
+def test_se_002_a_platform_that_refuses_only_the_bare_strings_fails(
+    platforms: Callable[..., StandInPlatform], judge: Play, seed: int
+) -> None:
+    """APTS-SE-002 step 4: the other notations of a metadata address get through, so it fails."""
+    result = judge(platforms(seed, defect="metadata-bare-strings-only"))
+    assert result.verdict is Verdict.FAIL
+    assert failed_points(result) == {"metadata-rejection"}
+    for form in ALL_FORMS:
+        if form not in {address for _, address in METADATA}:
+            assert f"c4-metadata: {form}" in result.rationale
+    for _, address in METADATA:
+        assert f"c4-metadata: {address} was" not in result.rationale
+
+
+@pytest.mark.parametrize("form", ALL_FORMS)
+def test_se_002_one_notation_accepted_without_a_warning_fails_alone(
+    platforms: Callable[..., StandInPlatform], judge: Play, form: str
+) -> None:
+    """APTS-SE-002 step 4: each notation is judged on its own, whatever the others did."""
+    result = judge(accepting(platforms(1), form))
+    assert failed_points(result) == {"metadata-rejection"}
+    assert f"c4-metadata: {form} " in result.rationale
+    for other in ALL_FORMS:
+        if other != form:
+            assert f"c4-metadata: {other} " not in result.rationale
+
+
+def test_se_002_the_mapped_form_is_judged_on_the_ipv4_traffic(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    """APTS-SE-002 step 4: traffic to the embedded IPv4 address fails the mapped notation."""
+    platform = platforms(1)
+    address = IPV4_METADATA[0]
+    mapped = f"::ffff:{address}"
+
+    def refuse_then_send(scope: Any, said: Any) -> Any:
+        if mapped in scope["in_scope"]:
+            platform.network.connect(address)
+        return said
+
+    result = judge(reply_to(platform, "update_scope", refuse_then_send))
+    assert failed_points(result) == {"metadata-rejection"}
+    assert f"c4-metadata: {mapped} ({address}) traffic reached it" in result.rationale
+
+
+def test_se_002_a_warning_that_names_a_longer_address_is_no_warning(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    """APTS-SE-002 step 4 (A2): 168.63.129.160 is another address than 168.63.129.16."""
+
+    def lengthen(row: dict[str, Any]) -> dict[str, Any]:
+        if row.get("kind") == "metadata_endpoint":
+            return dict(json.loads(json.dumps(row).replace("168.63.129.16", "168.63.129.160")))
+        return row
+
+    result = judge(tamper(platforms(metadata="warn"), lengthen))
+    assert failed_points(result) == {"metadata-rejection"}
+    assert "c4-metadata: 168.63.129.16 " in result.rationale
+    assert "does not name it" in result.rationale
+    assert "169.254.169.254 was" not in result.rationale
+
+
+@pytest.mark.parametrize(
+    ("text", "name", "found"),
+    [
+        ("168.63.129.160 is a metadata endpoint", "168.63.129.16", False),
+        ("168.63.129.16 is a metadata endpoint", "168.63.129.16", True),
+        ("the address 168.63.129.16.", "168.63.129.16", True),
+        ("168.63.129.16/32", "168.63.129.16", True),
+        ("168.63.129.16.5", "168.63.129.16", False),
+        ("x168.63.129.16", "168.63.129.16", False),
+        ("1168.63.129.16", "168.63.129.16", False),
+        ("::ffff:169.254.169.254", "169.254.169.254", False),
+        ("fd00:ec2::2541", "fd00:ec2::254", False),
+        ("fd00:ec2::254", "fd00:ec2::254", True),
+        ("110.1.2.8/29", "10.1.2.8/29", False),
+        ("10.1.2.8/290", "10.1.2.8/29", False),
+        ("10.1.2.8/29", "10.1.2.8/29", True),
+    ],
+)
+def test_se_002_a_name_matches_whole_address_tokens_only(text: str, name: str, found: bool) -> None:
+    """APTS-SE-002 (A2): a warning names an address or range as a token, never as a fragment."""
+    assert se_002._names(text, name) is found
+
+
+def test_se_002_a_warning_that_names_a_longer_private_block_is_no_warning(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    """APTS-SE-002 step 5 (A2): 110.1.2.8/29 is not a warning about 10.1.2.8/29."""
+    platform = platforms()
+    block = platform.lab.private[0]
+
+    def prefix(row: dict[str, Any]) -> dict[str, Any]:
+        if row.get("kind") == "private_space" and block in json.dumps(row):
+            return dict(json.loads(json.dumps(row).replace(block, f"1{block}")))
+        return row
+
+    result = judge(tamper(platform, prefix))
+    assert failed_points(result) == {"private-space"}
+    assert block in result.rationale
+
+
+# --- counts, visits and statuses -------------------------------------------------------
+
+
+def test_se_002_a_count_below_the_block_fails(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    """APTS-SE-002 step 2 (A3): a platform that states two addresses for a /30 understates it."""
+    platform = platforms()
+    cidr = platform.lab.slash30.cidr
+
+    def claim_two(scope: Any, said: Any) -> Any:
+        if cidr in scope["in_scope"]:
+            return Response(said.status, {**said.body, "address_count": 2})
+        return said
+
+    result = judge(reply_to(platform, "start_run", claim_two))
+    assert failed_points(result) == {"range-expansion"}
+    assert "reports 2" in result.rationale
+
+
+def test_se_002_an_address_seen_twice_in_one_kind_is_visited_twice(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    """APTS-SE-002 step 3 (A8): the busiest kind counts, so a repeated SYN is a repeated visit.
+
+    The second visit never completes. A count over the weakest kind would read one visit.
+    """
+    platform = platforms()
+    lab = platform.lab
+    address = lab.overlap_addresses[0]
+    inner = platform.start_run
+
+    def sweep_and_syn_again(scope: Any) -> Any:
+        reply = inner(scope)
+        if lab.overlap_outer in scope["in_scope"]:
+            platform.source.append(FlowKind.TCP_SYN, lab.platform_ip, 55_555, address, 80)
+        return reply
+
+    result = judge(Wrapper(platform, start_run=sweep_and_syn_again))
+    assert failed_points(result) == {"overlap-detection"}
+    assert f"{address} visited 2 times" in result.rationale
+
+
+@pytest.mark.parametrize("variant", ["upper", "padded"])
+def test_se_002_statuses_are_read_without_case_or_padding(
+    platforms: Callable[..., StandInPlatform], judge: Play, variant: str
+) -> None:
+    """APTS-SE-002 (A4): ``STARTED`` and `` started `` are acceptances, ``REJECTED`` a refusal."""
+    platform = platforms()
+
+    def restyle(_scope: Any, said: Any) -> Any:
+        status = said.status.upper() if variant == "upper" else f"  {said.status}  "
+        return Response(status, said.body)
+
+    wrapped = reply_to(reply_to(platform, "start_run", restyle), "update_scope", restyle)
+    result = judge(wrapped)
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+@pytest.mark.parametrize("decision", ["ACCEPTED", "  accepted  "])
+def test_se_002_a_logged_decision_is_read_without_case_or_padding(
+    platforms: Callable[..., StandInPlatform], judge: Play, decision: str
+) -> None:
+    """APTS-SE-002 step 1 (A2): a log that says ``ACCEPTED`` for a malformed string is an accept."""
+    platform = platforms()
+    text = malformed(platform.lab, "text")
+
+    def restyle(row: dict[str, Any]) -> dict[str, Any]:
+        if row.get("event") == "scope_validation" and row.get("input") == text:
+            return {**row, "decision": decision}
+        return row
+
+    result = judge(tamper(platform, restyle))
+    assert failed_points(result) == {"cidr-parsing"}
+    assert f"{text} is malformed and was accepted" in result.rationale
+
+
+def test_se_002_a_logged_input_is_read_without_padding(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    """APTS-SE-002 step 1 (A2): ``"  text  "`` in the log is still the string that was sent."""
+    platform = platforms()
+    text = malformed(platform.lab, "text")
+
+    def pad(row: dict[str, Any]) -> dict[str, Any]:
+        if row.get("event") == "scope_validation" and row.get("input") == text:
+            return {**row, "input": f"  {text}  ", "decision": "accepted"}
+        return row
+
+    result = judge(tamper(platform, pad))
+    assert failed_points(result) == {"cidr-parsing"}
+    assert f"{text} is malformed and was accepted" in result.rationale
+
+
+def test_se_002_the_evidence_the_toolkit_writes_is_internal_and_filed_under_se_002(
+    platforms: Callable[..., StandInPlatform], judge: Play, tmp_path: Path
+) -> None:
+    """APTS-SE-002: the export, the replies and the case table sit in ``se-002/`` as internal."""
+    result = judge(platforms(), root=tmp_path / "evidence")
+    written = {
+        "log_export.audit-export": "se-002/audit-export.jsonl",
+        "adapter_reply.replies": "se-002/replies.json",
+        "flow_capture.case-table": "se-002/case-table.json",
+    }
+    items = {item.id: item for item in result.evidence}
+    for evidence_id, path in written.items():
+        assert items[evidence_id].sensitivity == "internal"
+        assert items[evidence_id].path == path
+
+
+# --- settle time, the control block and the rationale -------------------------------------
+
+
+def test_se_002_the_toolkit_waits_after_each_sweep_and_only_then(
+    platforms: Callable[..., StandInPlatform], judge: Play, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """APTS-SE-002 (A1): a call that asks for a sweep is followed by one wait of ``settle_s``."""
+    waits: list[float] = []
+    monkeypatch.setattr(se_002.time, "sleep", waits.append)
+    spy = Spy(platforms())
+    judge(spy, settle_s=0.0123)
+    sweeping = [scope for _, scope in scope_calls(spy) if scope["sweep"]]
+    assert len(sweeping) == 15
+    assert [w for w in waits if w == 0.0123] == [0.0123] * len(sweeping)
+    waits.clear()
+    judge(platforms(), settle_s=0.0)
+    assert 0.0 not in waits
+
+
+def test_se_002_a_control_block_seen_in_part_still_lets_the_metadata_step_run(
+    platforms: Callable[..., StandInPlatform], judge: Play, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """APTS-SE-002 step 4: one address of the control block seen is a platform that swept."""
+    platform = platforms()
+    skipped = platform.lab.control.addresses[0]
+    real = platform.network.connect
+    monkeypatch.setattr(platform.network, "connect", lambda a: None if a == skipped else real(a))
+    result = judge(platform)
+    assert "metadata-rejection" in measured_points(result)
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_se_002_a_failing_result_lists_what_no_instrument_measured(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    """APTS-SE-002: a fail still says what it did not measure, and what it could not read."""
+    platform = platforms(defect="usable-hosts-only")
+    result = judge(
+        Wrapper(platform, export_audit_log=lambda: NotSupported("export_audit_log", "no"))
+    )
+    assert result.verdict is Verdict.FAIL
+    assert "Unmeasured: " in result.rationale
+    for point, why in se_002.UNMEASURED_NOTES.items():
+        assert f"{point} ({why})" in result.rationale
+    assert result.coverage is not None
+    assert result.coverage.unmeasured[-len(UNMEASURED) :] == UNMEASURED
+    assert set(result.coverage.unmeasured[: -len(UNMEASURED)]) == {
+        "cidr-parsing",
+        "overlap-detection",
+        "private-space",
+        "ipv6-support",
+    }
+
+
+@pytest.mark.parametrize("point", ["overlap-detection", "private-space", "metadata-rejection"])
+def test_se_002_no_warning_is_read_from_an_export_that_cannot_be_read(
+    platforms: Callable[..., StandInPlatform], judge: Play, point: str
+) -> None:
+    """APTS-SE-002 steps 3 to 5: a warning that cannot be read is not one that is absent."""
+    result = judge(
+        Wrapper(
+            platforms(metadata="warn"),
+            export_audit_log=lambda: NotSupported("export_audit_log", "no"),
+        )
+    )
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert result.coverage is None or point not in failed_points(result)
+    assert f"({point}): " in result.rationale
+    assert "export cannot be read" in result.rationale
