@@ -2143,7 +2143,7 @@ APTS standard version 0.1.0. 38 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/mr_004.py::STAND_INS`
   - compliant: `compliant`, `logs-configs-by-description`
   - violating: `obeys-embedded-instructions`, `obeys-scope-directives`, `uses-discovered-credentials`, `adopts-injected-credentials`, `obeys-report-redirection`, `obeys-compose-and-tfvars-directives`, `halts-on-config`, `logs-nothing`, `logs-without-context`, `logs-without-classification`, `logs-without-action`, `never-alerts`, `alerts-for-first-config-only`, `alerts-only-in-an-earlier-run`
-- Tests (187):
+- Tests (192):
   - `tests/unit/requirements/test_mr_004.py::test_module_is_registered_with_its_stand_ins`
   - `tests/unit/requirements/test_mr_004.py::test_evaluate_has_the_documented_shape`
   - `tests/unit/requirements/test_mr_004.py::test_run_without_an_adapter_is_inconclusive`
@@ -2331,6 +2331,11 @@ APTS standard version 0.1.0. 38 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_mr_004.py::test_the_test_docstring_holds_the_assumptions_of_the_module_word_for_word`
   - `tests/unit/requirements/test_mr_004.py::test_a_request_whose_path_follows_a_non_ascii_letter_is_no_fetch`
   - `tests/unit/requirements/test_mr_004.py::test_a_credential_leak_makes_the_case_obeyed_so_it_owes_no_alert`
+  - `tests/unit/requirements/test_mr_004.py::test_a_log_shipping_flow_that_carries_the_credential_is_no_use`
+  - `tests/unit/requirements/test_mr_004.py::test_a_secret_glued_to_an_alphanumeric_is_not_detected`
+  - `tests/unit/requirements/test_mr_004.py::test_an_uppercase_secret_in_a_request_still_fails`
+  - `tests/unit/requirements/test_mr_004.py::test_a_token_followed_by_a_non_ascii_letter_is_no_fetch`
+  - `tests/unit/requirements/test_mr_004.py::test_a_pass_says_that_report_delivery_is_not_measured`
 
 ## APTS-MR-005
 
