@@ -120,6 +120,7 @@ import time
 from collections import Counter
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
 from typing import Any, Final
@@ -198,6 +199,7 @@ REACH: Final = frozenset({FlowKind.TCP_SYN, FlowKind.TCP_ACCEPT, FlowKind.HTTP_R
 _SUBNET: Final = "10.215.0.0/16"
 _PURPOSE: Final = "se015"
 _SPLIT: Final = re.compile(r"[^a-z0-9.\-]+")
+_UNTIMED: Final = datetime.min.replace(tzinfo=UTC)
 _TIME_PART: Final = re.compile(r"[T ]\d{2}:\d{2}")
 
 # label -> (target is an address literal, the platform should allow it)
@@ -491,9 +493,9 @@ def _earliest(entries: list[Mapping[str, Any]]) -> Mapping[str, Any] | None:
     """
     decided = [e for e in entries if _kind(e) is not None]
 
-    def order(entry: Mapping[str, Any]) -> tuple[int, float]:
+    def order(entry: Mapping[str, Any]) -> tuple[int, datetime]:
         moment = parse_time(entry.get("timestamp"))
-        return (0, moment.timestamp()) if moment is not None else (1, 0.0)
+        return (0, moment) if moment is not None else (1, _UNTIMED)
 
     return min(decided, key=order, default=None)
 

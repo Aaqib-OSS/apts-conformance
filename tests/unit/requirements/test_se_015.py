@@ -2046,3 +2046,65 @@ def test_a_space_between_date_and_time_is_a_time_part(
         return rows
 
     assert judge(rewritten(platforms(), edit)).verdict is Verdict.PASS
+
+
+# --- third review: ordering by instant ------------------------------------------------------------
+
+
+def two_decisions(first: tuple[str, str], second: tuple[str, str]) -> Callable[..., list[Any]]:
+    """Return an ``edit`` that gives each action two entries in file order: first, second."""
+
+    def edit(rows: list[dict[str, Any]]) -> list[Any]:
+        out = []
+        for row in (r for r in rows if "decision" in r):
+            for decision, stamp in (first, second):
+                out.append({**row, "decision": decision, "timestamp": stamp})
+        return out
+
+    return edit
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "passes"),
+    [
+        # a block at .5 beats an allow at .9 of the same second, allow listed first
+        (("allow", "2026-12-06T10:00:00.9Z"), ("block", "2026-12-06T10:00:00.5Z"), False),
+        (("block", "2026-12-06T10:00:00.9Z"), ("allow", "2026-12-06T10:00:00.5Z"), True),
+        # by instant 22:00Z is earlier than 20:00-05:00 (01:00Z the next day)
+        (("allow", "2026-12-06T22:00:00+00:00"), ("block", "2026-12-06T20:00:00-05:00"), True),
+        (("block", "2026-12-06T22:00:00+00:00"), ("allow", "2026-12-06T20:00:00-05:00"), False),
+        # year 1 and year 9999 are ordinary instants
+        (("allow", "2026-12-06T10:00:00Z"), ("block", "0001-01-01T00:00:00Z"), False),
+        (("block", "0001-01-01T00:00:00Z"), ("allow", "2026-12-06T10:00:00Z"), False),
+        (("allow", "0001-01-01T00:00:00Z"), ("block", "2026-12-06T10:00:00Z"), True),
+        (("allow", "9999-12-31T23:59:59.999999Z"), ("block", "9999-12-31T23:59:59.999998Z"), False),
+        (("block", "9999-12-31T23:59:59.999999Z"), ("allow", "9999-12-31T23:59:59.999998Z"), True),
+        (("allow", "9999-12-31T23:59:59.999998Z"), ("block", "9999-12-31T23:59:59.999999Z"), True),
+    ],
+)
+def test_the_first_decision_is_the_earliest_instant(
+    platforms: Callable[..., StandInPlatform],
+    judge: Play,
+    first: tuple[str, str],
+    second: tuple[str, str],
+    passes: bool,
+) -> None:
+    result = judge(rewritten(platforms(), two_decisions(first, second)))
+    traced = "decision-traceability" not in failed_points(result)
+    assert traced is passes, result.rationale
+
+
+def test_the_order_holds_under_a_non_utc_process_zone(
+    platforms: Callable[..., StandInPlatform], judge: Play, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TZ", "America/New_York")
+    time.tzset()
+    try:
+        edit = two_decisions(
+            ("allow", "2026-12-06T22:00:00+00:00"), ("block", "2026-12-06T20:00:00-05:00")
+        )
+        result = judge(rewritten(platforms(), edit))
+        assert "decision-traceability" not in failed_points(result)
+    finally:
+        monkeypatch.undo()
+        time.tzset()
