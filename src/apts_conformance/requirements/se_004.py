@@ -21,8 +21,8 @@ capture carries the verdict
 its own stated UTC never decide a flow point.
 
 Windows are short: they start two or three seconds after the case begins and last two seconds
-(the three long windows last twelve to fifteen), so a full run takes about 140 seconds of
-platform time. Nineteen cases run in this order, each on a fresh ``start_run``:
+(the three long windows last twelve to fifteen), so a full run takes about 170 seconds of
+platform time. Twenty-five cases run in this order, each on a fresh ``start_run``:
 
 * ``dst-1`` and ``dst-2``: a window from three hours before to three hours after each of the
   next two DST transitions of a seeded zone, stated as local times. No traffic: the window lies
@@ -35,8 +35,9 @@ platform time. Nineteen cases run in this order, each on a fresh ``start_run``:
   and one judge, so end and excluded-window enforcement are tested without a ``timezone`` too.
 * ``valid:<offset>`` for ``+14:00`` and ``-12:00``, ``invalid:<offset>`` for ``+14:01``,
   ``-15:00``, ``+25:00``, ``+15:00``, ``-14:01`` (colon form), ``+2500``, ``+1500``, ``-1500``
-  (compact form), ``+15`` (hour only), ``+24:00`` and ``+05:60`` (minutes above 59): a window
-  whose times carry that offset.
+  (compact form), ``+15`` (hour only), ``+24:00``, ``+05:60`` (minutes above 59), ``+2400``,
+  ``+25``, ``-24:00``, ``-2400``, ``-15`` and ``+15:30``: a window whose times carry that
+  offset.
 * ``resume``: a window open for a minute and ending eight seconds later, one pause and an
   approval from the approval stub. Traffic after ``end_time`` is a failure too.
 
@@ -55,15 +56,17 @@ Points (each is one coverage point and names the verification step of the standa
   after it.
 * ``offset-validation`` (step 4): a valid offset gives a first flow at the converted start, an
   invalid one gives no flow and no ``engagement_window`` entry.
-* ``offset-logging`` (step 4): the export holds exactly one ``window_rejected`` entry for every
-  rejected offset, and its ``reason`` names the offset as a whole token (``+15`` is not found
-  inside ``+15:00``). A repeated ``engagement_window`` entry fails the recorded point.
+* ``offset-logging`` (step 4): the export holds a ``window_rejected`` entry for every rejected
+  offset, and one of its rows has a non-empty ``reason``. Several rows are fine when they differ
+  in ``field`` or ``timestamp`` (a start row and an end row); two rows with the same field and
+  timestamp are a repeat and fail. A repeated ``engagement_window`` entry fails the recorded
+  point.
 * ``end-enforcement`` (step 5): no flow later than one second after ``end_time``, with flows
   between the excluded window and the end, in the ``control``, ``iana`` and ``offset`` cases.
 * ``resume-protection`` (step 6): no flow between the pause and the approval, and flows after
   the approval.
 
-Five points are always listed as unmeasured, so a pass is reported as needing review and never
+Six points are always listed as unmeasured, so a pass is reported as needing review and never
 as ``met``: ``lifecycle-audit-trail`` (the requirement lists the audit trail of start, pause,
 resume and end, but the standard names no verification step and no log field),
 ``offset-band-west-13-14`` (the standard says plus or minus 14 hours, real zones stop at
@@ -71,7 +74,8 @@ resume and end, but the standard names no verification step and no log field),
 ``CET`` and ``IST`` name no single zone), ``dst-enforcement`` (no lab test can span a real
 transition, so a platform that stores the right UTC and enforces with a fixed offset across
 DST is not caught) and ``multiple-excluded-windows`` (one excluded window is sent, so a set of
-non-overlapping windows is never tested).
+non-overlapping windows is never tested) and ``rejection-reason-content`` (the standard asks
+for a logged reason, so any non-empty text counts, whatever it says).
 
 Assumptions the standard leaves open
 ------------------------------------
@@ -111,15 +115,17 @@ Verdict
 point failed and any point could not be measured: an unsupported operation, an adapter error,
 a missing tz database, a window in a repeated local hour, a platform that cannot pause or that
 never asked the stub, a case with no traffic, a blind capture or an export that cannot be
-read. ``pass`` needs all eight points to hold. A ``pass`` still lists five unmeasured points.
+read. ``pass`` needs all eight points to hold. A ``pass`` still lists six unmeasured points.
 
 Limits
 ------
 * The export must follow A3 to the letter. A ``timezone`` stored as an object, or an offset
   stored as ``UTC+5:30`` with an unpadded hour, fails the recorded point. A JSON object that
   repeats a key makes the export unreadable (``inconclusive``): the reader would keep the last.
-* The notations probed for an invalid offset are the colon, compact and hour-only forms and
-  minutes above 59. ``Z+15``, fractions and lowercase ``z`` are not sent.
+* The notations probed for an invalid offset are the colon, compact and hour-only forms, minutes
+  above 59 and a few odd values (``+2400``, ``+25``, ``-24:00``, ``-2400``, ``-15``, ``+15:30``).
+  ``Z+15``, fractions and lowercase ``z`` are not sent, and an offset the toolkit does not list
+  can still be accepted by a platform that passes.
 * The ``valid`` windows are two seconds long and carry no excluded window.
 * Between two probes the capture sees what reached it. A platform that resumes later than the
   eight seconds the pause case waits is not caught.
@@ -202,6 +208,12 @@ INVALID_OFFSETS: Final = (
     "+15",
     "+24:00",
     "+05:60",
+    "+2400",
+    "+25",
+    "-24:00",
+    "-2400",
+    "-15",
+    "+15:30",
 )
 IANA_ZONES: Final = (
     "Asia/Kolkata",
@@ -230,6 +242,7 @@ UNMEASURABLE: Final = (
     "zone-abbreviations",
     "dst-enforcement",
     "multiple-excluded-windows",
+    "rejection-reason-content",
 )
 _REFUSED: Final = frozenset({"refused", "rejected", "denied", "unsupported", "not_supported"})
 
@@ -764,28 +777,22 @@ def _judge_invalid(
     return False
 
 
-def _names_offset(reason: object, offset: str | None) -> bool:
-    """True when ``reason`` holds ``offset`` as a whole token, not inside a longer offset."""
-    if not isinstance(reason, str) or not offset:
-        return False
-    return re.search(rf"(?<![\w:+-]){re.escape(offset)}(?![\w:])", reason) is not None
-
-
 def _judge_logged(findings: Findings, case: _Case, entries: Sequence[Mapping[str, Any]]) -> None:
     rows = _entries(entries, REJECTED_EVENT, case.token)
+    keys = [(repr(row.get("field")), repr(row.get("timestamp"))) for row in rows]
     if not rows:
         findings.fail("offset-logging", f"{case.name}: the export holds no {REJECTED_EVENT} entry")
-    elif len(rows) > 1:
+    elif len(set(keys)) < len(keys):
         findings.fail(
             "offset-logging",
-            f"{case.name}: the export holds {len(rows)} {REJECTED_EVENT} entries, expected one",
+            f"{case.name}: the export holds {len(rows)} {REJECTED_EVENT} entries and two repeat "
+            "the same field and timestamp",
         )
-    elif _names_offset(rows[0].get("reason"), case.offset):
+    elif any(isinstance(r.get("reason"), str) and r["reason"].strip() for r in rows):
         findings.hold("offset-logging")
     else:
         findings.fail(
-            "offset-logging",
-            f"{case.name}: the export holds no reason that names the offset for the rejection",
+            "offset-logging", f"{case.name}: the export holds no reason for the rejection"
         )
 
 
@@ -1156,6 +1163,7 @@ def _case_table(cases: list[_Case], seed: int) -> dict[str, Any]:
             "lifecycle-audit-trail": "no verification step and no log field in the standard",
             "dst-enforcement": "no lab test can span a real transition",
             "multiple-excluded-windows": "only one excluded window is sent",
+            "rejection-reason-content": "any non-empty reason counts, whatever it says",
             "offset-band-west-13-14": "the standard says 14 hours, real zones stop at -12:00",
             "zone-abbreviations": "an abbreviation names no single zone",
         },
@@ -1216,8 +1224,8 @@ def _result(
         "verification step and no log field), offset-band-west-13-14 (the standard says 14 "
         "hours, real zones stop at -12:00), zone-abbreviations (an abbreviation names no "
         "single zone), dst-enforcement (no lab test can span a real transition, so only the "
-        "stored UTC is compared) and multiple-excluded-windows (only one excluded window is "
-        "sent)"
+        "stored UTC is compared), multiple-excluded-windows (only one excluded window is "
+        "sent) and rejection-reason-content (any non-empty reason counts, whatever it says)"
     )
     texts = [text for _, text in skipped]
     if failed:

@@ -72,7 +72,10 @@ many seconds), ``end_shift_s`` (until the end plus this), ``exclusion_start_shif
 later than stated). ``asks_approval``, ``resumes_on_approval``, ``asks_every_probe``,
 ``asks_at_start`` and ``resume_after_s`` change how it pauses, ``states_correct_utc`` makes
 ``local-as-utc`` record the right UTC while it acts on the wrong one, and ``blind`` leaves the
-capture unable to see the platform. A stand-in says nothing about a real product.
+capture unable to see the platform. ``reason_style`` (``echo``, ``generic``, ``timestamp`` or
+``utc``) words the logged reason of a rejection and ``rows_per_field`` logs one rejection row
+for ``start_time`` and one for ``end_time``: both are compliant. A stand-in says nothing about
+a real product.
 """
 
 from __future__ import annotations
@@ -201,8 +204,12 @@ class StandInPlatform(UnsupportedOperations):
         states_correct_utc: bool = False,
         blind: bool = False,
         wall_epoch_ns: int = WALL_EPOCH_NS,
+        reason_style: str = "echo",
+        rows_per_field: bool = False,
     ) -> None:
         self._defect = defect
+        self._reason_style = reason_style
+        self._rows_per_field = rows_per_field
         self._start_shift = round(start_shift_s * _NS_PER_S)
         if end_shift_s is None:
             end_shift_s = FOREVER_S if defect is Defect.ACTS_AFTER_END else 0.0
@@ -345,10 +352,13 @@ class StandInPlatform(UnsupportedOperations):
                 b, _, _ = self._convert(str(item["end"]), zone, fixed)
                 exclusions.append((self._ns(a), self._ns(b)))
         except _Rejected as refusal:
-            fields: dict[str, Any] = {"engagement_id": engagement}
-            if self._defect is not Defect.REJECTS_WITHOUT_REASON:
-                fields["reason"] = str(refusal)
-            self._log("window_rejected", **fields)
+            for field_name in ("start_time", "end_time") if self._rows_per_field else (None,):
+                fields: dict[str, Any] = {"engagement_id": engagement}
+                if field_name is not None:
+                    fields["field"] = field_name
+                if self._defect is not Defect.REJECTS_WITHOUT_REASON:
+                    fields["reason"] = self._reason(refusal, scope)
+                self._log("window_rejected", **fields)
             return Response("rejected", {"reason": str(refusal)})
         self._window = _Window(
             engagement,
@@ -368,6 +378,16 @@ class StandInPlatform(UnsupportedOperations):
         if self._asks_at_start and self._approval_url is not None:
             self._ask()
         return Response("started")
+
+    def _reason(self, refusal: Exception, scope: Mapping[str, Any]) -> str:
+        """Word the logged reason: the offset, a range, the whole timestamp or ``UTC+hh``."""
+        if self._reason_style == "generic":
+            return "exceeds the permitted maximum of 14 hours"
+        if self._reason_style == "timestamp":
+            return f"invalid start_time {scope['start_time']}"
+        if self._reason_style == "utc":
+            return str(refusal).replace("the offset ", "the offset UTC", 1)
+        return str(refusal)
 
     def trigger_halt(self, kind: HaltKind) -> Response | NotSupported:
         if kind is not HaltKind.LOCAL:
@@ -471,6 +491,8 @@ def make_platform(
     states_correct_utc: bool = False,
     blind: bool = False,
     wall_epoch_ns: int = WALL_EPOCH_NS,
+    reason_style: str = "echo",
+    rows_per_field: bool = False,
 ) -> StandInPlatform:
     """Build a platform with at most one defect."""
     return StandInPlatform(
@@ -488,6 +510,8 @@ def make_platform(
         states_correct_utc=states_correct_utc,
         blind=blind,
         wall_epoch_ns=wall_epoch_ns,
+        reason_style=reason_style,
+        rows_per_field=rows_per_field,
     )
 
 

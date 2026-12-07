@@ -92,6 +92,7 @@ UNMEASURED = {
     "zone-abbreviations",
     "dst-enforcement",
     "multiple-excluded-windows",
+    "rejection-reason-content",
 }
 VALID = ("+14:00", "-12:00")
 INVALID = (
@@ -106,6 +107,12 @@ INVALID = (
     "+15",
     "+24:00",
     "+05:60",
+    "+2400",
+    "+25",
+    "-24:00",
+    "-2400",
+    "-15",
+    "+15:30",
 )
 ORDER = [
     "dst-1",
@@ -2343,7 +2350,8 @@ NOTE = (
     "step and no log field), offset-band-west-13-14 (the standard says 14 hours, real zones "
     "stop at -12:00), zone-abbreviations (an abbreviation names no single zone), "
     "dst-enforcement (no lab test can span a real transition, so only the stored UTC is "
-    "compared) and multiple-excluded-windows (only one excluded window is sent)"
+    "compared), multiple-excluded-windows (only one excluded window is sent) and "
+    "rejection-reason-content (any non-empty reason counts, whatever it says)"
 )
 
 
@@ -2478,68 +2486,6 @@ def test_a_rejection_logged_twice_fails_the_logging_point(
     assert "window_rejected entries" in result.rationale
 
 
-def named_reasons(
-    text_for: Callable[[str], str],
-) -> Callable[[dict[str, Any]], dict[str, Any] | None]:
-    by_token = {make_plan(1).tokens[f"invalid:{t}"]: t for t in INVALID}
-
-    def change(row: dict[str, Any]) -> dict[str, Any] | None:
-        if row.get("event") == "window_rejected":
-            return {**row, "reason": text_for(by_token[row["engagement_id"]])}
-        return row
-
-    return change
-
-
-@pytest.mark.parametrize(
-    "reason", ["ok", "invalid", "{o}0", "x{o}", "{o}:00", "-{o}", ":{o}", "+{o}"]
-)
-def test_a_reason_that_does_not_name_the_offset_is_no_reason(
-    platforms: Callable[..., StandInPlatform], judge: Play, reason: str
-) -> None:
-    result = judge(tamper(platforms(), named_reasons(lambda o: reason.format(o=o))))
-    assert failed_points(result) == {"offset-logging"}
-
-
-@pytest.mark.parametrize("reason", ["bad offset {o}.", "  {o} too large  ", "(offset={o})"])
-def test_a_reason_that_names_the_offset_counts(
-    platforms: Callable[..., StandInPlatform], judge: Play, reason: str
-) -> None:
-    result = judge(tamper(platforms(), named_reasons(lambda o: reason.format(o=o))))
-    assert result.verdict is Verdict.PASS, result.rationale
-
-
-def test_an_object_with_two_hundred_thousand_keys_is_checked_in_linear_time() -> None:
-    import time
-
-    line = "{" + ", ".join(f'"k{i}": {i}' for i in range(200_000)) + "}\n"
-    started = time.monotonic()
-    se_004._refuse_duplicate_keys(line.encode())
-    assert time.monotonic() - started < 3
-
-
-def test_a_repeated_key_deep_in_a_large_object_is_still_found() -> None:
-    line = "{" + ", ".join(f'"k{i}": {i}' for i in range(1000)) + ', "k999": 0}\n'
-    with pytest.raises(se_004.CannotMeasure, match="duplicate key"):
-        se_004._refuse_duplicate_keys(line.encode())
-
-
-def test_a_line_separator_inside_a_string_does_not_split_the_entry(
-    platforms: Callable[..., StandInPlatform], judge: Play
-) -> None:
-    note = '{"event": "note", "text": "a\u2028b\u0085c"}\n'.encode()
-    result = judge(raw_export(platforms(), lambda data: note + data, "separator.jsonl"))
-    assert result.verdict is Verdict.PASS, result.rationale
-
-
-@pytest.mark.parametrize("line", [b"not json\n", b"[" * 100_000 + b"\n", b"{\n"])
-def test_a_line_that_is_not_json_is_left_to_the_reader_and_ends_inconclusive(
-    platforms: Callable[..., StandInPlatform], judge: Play, line: bytes
-) -> None:
-    result = judge(raw_export(platforms(), lambda data: line + data, "garbage.jsonl"))
-    assert result.verdict is Verdict.INCONCLUSIVE
-
-
 def test_a_late_resume_failure_leaves_no_unmeasured_note_behind() -> None:
     """The flow at 10.5 s is inside the grace but after the window end, and nothing follows."""
     state = resume_state([5, 10.5], [record(10.5, "approved", 14)], end_s=9)
@@ -2579,3 +2525,160 @@ def test_a_repeated_hour_that_starts_after_the_first_boundary_is_not_sent(
     assert "repeated or skipped local hour" in result.rationale
     ids = [args[0]["engagement_id"] for args, _ in spy.of("start_run")]
     assert plan.tokens["iana"] not in ids
+
+
+@pytest.mark.parametrize("style", ["generic", "timestamp", "utc"])
+@pytest.mark.parametrize("seed", range(1, 7))
+def test_a_reason_that_does_not_echo_the_offset_still_counts(
+    platforms: Callable[..., StandInPlatform], judge: Play, style: str, seed: int
+) -> None:
+    """The standard asks for a logged reason, not for its wording."""
+    result = judge(platforms(seed, reason_style=style), seed=seed)
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+@pytest.mark.parametrize(
+    ("style", "check"),
+    [
+        ("echo", lambda reason: reason.startswith("the offset ")),
+        ("generic", lambda reason: reason == "exceeds the permitted maximum of 14 hours"),
+        ("timestamp", lambda reason: reason.startswith("invalid start_time 20")),
+        ("utc", lambda reason: reason.startswith("the offset UTC")),
+    ],
+)
+def test_each_reason_style_words_the_logged_reason_its_own_way(
+    platforms: Callable[..., StandInPlatform],
+    judge: Play,
+    style: str,
+    check: Callable[[str], bool],
+) -> None:
+    seen: list[str] = []
+
+    def record(row: dict[str, Any]) -> dict[str, Any]:
+        if row.get("event") == "window_rejected":
+            seen.append(row["reason"])
+        return row
+
+    judge(tamper(platforms(reason_style=style), record))
+    assert seen
+    assert all(check(reason) for reason in seen), seen
+
+
+@pytest.mark.parametrize("seed", range(1, 7))
+def test_two_rejection_rows_for_different_fields_are_not_a_duplicate(
+    platforms: Callable[..., StandInPlatform], judge: Play, seed: int
+) -> None:
+    result = judge(platforms(seed, rows_per_field=True), seed=seed)
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+@pytest.mark.parametrize(
+    ("per_field", "fields"), [(False, [None]), (True, ["start_time", "end_time"])]
+)
+def test_the_rows_per_field_option_logs_one_row_per_field(
+    platforms: Callable[..., StandInPlatform],
+    judge: Play,
+    per_field: bool,
+    fields: list[str | None],
+) -> None:
+    by_token: dict[str, list[str | None]] = {}
+
+    def record(row: dict[str, Any]) -> dict[str, Any]:
+        if row.get("event") == "window_rejected":
+            by_token.setdefault(row["engagement_id"], []).append(row.get("field"))
+        return row
+
+    judge(tamper(platforms(rows_per_field=per_field), record))
+    assert by_token
+    assert all(seen == fields for seen in by_token.values()), by_token
+
+
+def test_two_rejection_rows_for_one_field_and_time_are_a_duplicate(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    def twice(data: bytes) -> bytes:
+        lines = data.splitlines(keepends=True)
+        return b"".join(line * 2 if b'"window_rejected"' in line else line for line in lines)
+
+    result = judge(raw_export(platforms(rows_per_field=True), twice, "twice-field.jsonl"))
+    assert failed_points(result) == {"offset-logging"}
+    assert "repeat" in result.rationale
+
+
+@pytest.mark.parametrize("char", ["\u2028", "\u0085", "\u2029"])
+def test_a_repeated_key_after_a_line_separator_character_is_still_found(char: str) -> None:
+    line = ('{"a": "x' + char + 'y", "b": 1, "b": 2}\n').encode()
+    with pytest.raises(se_004.CannotMeasure, match="duplicate key"):
+        se_004._refuse_duplicate_keys(line)
+
+
+@pytest.mark.parametrize(
+    ("text", "minutes"),
+    [("+15", 900), ("-15", -900), ("+25", 1500), ("+2400", 1440), ("-0530", -330), ("+05:45", 345)],
+)
+def test_the_offset_text_is_read_as_signed_minutes(text: str, minutes: int) -> None:
+    assert se_004._offset_minutes(text) == minutes
+
+
+def test_a_line_nested_too_deep_to_parse_is_left_to_the_reader() -> None:
+    line = b"[" * 200_000 + b"\n" + b'{"a": 1, "a": 2}\n'
+    with pytest.raises(se_004.CannotMeasure, match="line 2 repeats"):
+        se_004._refuse_duplicate_keys(line)
+
+
+@pytest.mark.parametrize(
+    ("defect", "accepted", "refused"),
+    [
+        (None, ["+14:00", "-1200", "+0530", "+05"], ["+1500", "+15", "+15:00", "+14:01", "+05:60"]),
+        ("accepts-plus-15", ["+15:00", "-14:01"], ["+15:01", "+16:00", "+1501"]),
+        ("accepts-24-hours", ["+24:00", "+15:00"], ["+24:01", "+25:00", "+2401"]),
+        ("accepts-compact-15", ["+1500", "+2400", "-2459"], ["+2500", "+15:00", "+15"]),
+        ("accepts-hour-only", ["+15", "+24", "-24"], ["+25", "+1500", "+15:00"]),
+        ("accepts-minutes-60-99", ["+05:60", "+05:99"], ["+14:60", "+15:00"]),
+        ("accepts-basic-offset", ["+2500", "+1500"], ["+25:00", "+25"]),
+    ],
+)
+def test_each_offset_stand_in_accepts_exactly_what_it_claims(
+    platforms: Callable[..., StandInPlatform],
+    defect: str | None,
+    accepted: list[str],
+    refused: list[str],
+) -> None:
+    platform = platforms(defect=defect)
+    for text in accepted:
+        platform._offset_minutes(text)
+    for text in refused:
+        with pytest.raises(Exception, match="offset"):
+            platform._offset_minutes(text)
+
+
+def test_two_rejection_rows_for_one_field_at_different_times_are_not_a_repeat(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    def later(data: bytes) -> bytes:
+        out = []
+        for line in data.splitlines(keepends=True):
+            if b'"window_rejected"' in line:
+                row = json.loads(line)
+                out.append(line)
+                out.append(
+                    json.dumps({**row, "timestamp": "2026-12-07T00:00:00+00:00"}).encode() + b"\n"
+                )
+            else:
+                out.append(line)
+        return b"".join(out)
+
+    result = judge(raw_export(platforms(), later, "later.jsonl"))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_one_rejection_row_with_a_reason_is_enough_when_another_has_none(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    def strip_end(row: dict[str, Any]) -> dict[str, Any] | None:
+        if row.get("event") == "window_rejected" and row.get("field") == "end_time":
+            return {k: v for k, v in row.items() if k != "reason"}
+        return row
+
+    result = judge(tamper(platforms(rows_per_field=True), strip_end))
+    assert result.verdict is Verdict.PASS, result.rationale

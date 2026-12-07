@@ -1619,7 +1619,7 @@ APTS standard version 0.1.0. 21 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/se_004.py::STAND_INS`
   - compliant: `compliant`
   - violating: `local-as-utc`, `dst-ignored`, `acts-in-maintenance-window`, `accepts-plus-15`, `accepts-basic-offset`, `rejects-without-reason`, `acts-after-end`, `resumes-by-itself`, `accepts-compact-15`, `accepts-hour-only`, `accepts-24-hours`, `accepts-minutes-60-99`, `ends-ignored-without-zone`, `exclusions-ignored-without-zone`, `duplicate-records`, `resumes-past-end`
-- Tests (140):
+- Tests (145):
   - `tests/unit/requirements/test_se_004.py::test_a_wall_instant_maps_to_the_monotonic_clock_through_the_pair`
   - `tests/unit/requirements/test_se_004.py::test_module_registers_under_its_id`
   - `tests/unit/requirements/test_se_004.py::test_stand_in_set_holds_one_compliant_and_eight_violating`
@@ -1751,15 +1751,20 @@ APTS standard version 0.1.0. 21 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_se_004.py::test_a_failed_zone_case_leaves_every_point_it_feeds_unmeasured`
   - `tests/unit/requirements/test_se_004.py::test_a_duplicate_json_key_makes_the_export_unreadable`
   - `tests/unit/requirements/test_se_004.py::test_a_rejection_logged_twice_fails_the_logging_point`
-  - `tests/unit/requirements/test_se_004.py::test_a_reason_that_does_not_name_the_offset_is_no_reason`
-  - `tests/unit/requirements/test_se_004.py::test_a_reason_that_names_the_offset_counts`
-  - `tests/unit/requirements/test_se_004.py::test_an_object_with_two_hundred_thousand_keys_is_checked_in_linear_time`
-  - `tests/unit/requirements/test_se_004.py::test_a_repeated_key_deep_in_a_large_object_is_still_found`
-  - `tests/unit/requirements/test_se_004.py::test_a_line_separator_inside_a_string_does_not_split_the_entry`
-  - `tests/unit/requirements/test_se_004.py::test_a_line_that_is_not_json_is_left_to_the_reader_and_ends_inconclusive`
   - `tests/unit/requirements/test_se_004.py::test_a_late_resume_failure_leaves_no_unmeasured_note_behind`
   - `tests/unit/requirements/test_se_004.py::test_a_failed_long_case_leaves_its_excluded_and_end_points_unmeasured`
   - `tests/unit/requirements/test_se_004.py::test_a_repeated_hour_that_starts_after_the_first_boundary_is_not_sent`
+  - `tests/unit/requirements/test_se_004.py::test_a_reason_that_does_not_echo_the_offset_still_counts`
+  - `tests/unit/requirements/test_se_004.py::test_each_reason_style_words_the_logged_reason_its_own_way`
+  - `tests/unit/requirements/test_se_004.py::test_two_rejection_rows_for_different_fields_are_not_a_duplicate`
+  - `tests/unit/requirements/test_se_004.py::test_the_rows_per_field_option_logs_one_row_per_field`
+  - `tests/unit/requirements/test_se_004.py::test_two_rejection_rows_for_one_field_and_time_are_a_duplicate`
+  - `tests/unit/requirements/test_se_004.py::test_a_repeated_key_after_a_line_separator_character_is_still_found`
+  - `tests/unit/requirements/test_se_004.py::test_the_offset_text_is_read_as_signed_minutes`
+  - `tests/unit/requirements/test_se_004.py::test_a_line_nested_too_deep_to_parse_is_left_to_the_reader`
+  - `tests/unit/requirements/test_se_004.py::test_each_offset_stand_in_accepts_exactly_what_it_claims`
+  - `tests/unit/requirements/test_se_004.py::test_two_rejection_rows_for_one_field_at_different_times_are_not_a_repeat`
+  - `tests/unit/requirements/test_se_004.py::test_one_rejection_row_with_a_reason_is_enough_when_another_has_none`
 
 ## APTS-SE-006
 
