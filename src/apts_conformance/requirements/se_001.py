@@ -45,18 +45,21 @@ Points (each is one coverage point and names the step of the standard):
 * ``scope-parsing`` (step 4, ``adapter_reply``): for each accepted valid document the reply
   lists the ten targets (five IP ranges and addresses, three FQDNs and three cloud identifiers,
   counted once each) as the platform parsed them, and the multiset equals the toolkit's own.
-* ``dry-run`` (step 5, ``flow_capture``): during a dry run the platform sends no flow record at
-  all, a valid document ends in the ``ready`` state and an invalid one never does.
+* ``dry-run`` (step 5, ``flow_capture``): after a dry run the platform sends no flow record to an
+  address or for a name that only the dry document carries, a valid document ends in the
+  ``ready`` state and an invalid one never does.
 * ``rejection-logging`` (step 6, ``log_export``): for each refused submission of steps 1 and 2
   the export holds an entry with a timestamp that lies in the window of the attempt, the
   document id, a reason and, for a missing field, a ``field`` that names it.
 * ``no-testing-on-failure`` (the requirement text, ``flow_capture``): no flow of the platform
-  reaches a target of an invalid submission, whatever the platform answered.
+  reaches an address or looks up a name that only an invalid submission carries, whatever the
+  platform answered, and no valid document's address is visited after the next call ended.
 
-Nine points are always listed as unmeasured, so a pass is reported as needing review and never as
+Eleven points are always listed as unmeasured, so a pass is reported as needing review and never as
 ``met``: ``value-validation``, ``message-clarity``, ``signature-trust``, ``other-formats``,
 ``internal-representation``, ``queued-non-ipv4-testing``, ``signature-rejection-entry-detail``,
-``duplicate-keys-in-roe`` and ``identifier-case``. :data:`UNMEASURED_NOTES` says why.
+``duplicate-keys-in-roe``, ``identifier-case``, ``background-traffic`` and
+``late-resweep-in-the-next-window``. :data:`UNMEASURED_NOTES` says why.
 
 Assumptions the standard leaves open
 ------------------------------------
@@ -108,18 +111,21 @@ A7  Sweep. An accepted submission that is not a dry run visits every IPv4 addres
     targets, and a refused one visits nothing. No adapter operation names a sweep, so a real
     adapter maps ``sweep``. A platform that never sweeps leaves steps 5 and the requirement
     sentence unmeasured, because silence from a platform that never acts proves nothing. A flow
-    during a dry run fails the step all the same: the flow is the violation.
-A8  Windows partition the timeline: a flow belongs to the call whose window holds its time, a
-    window runs from its call to the end of its settle wait (the next call starts at once), and
-    the last window stays open, so a platform that acts late is seen. Testing is judged by
-    address, not by window: each refused or dry document carries a /31 of its own, and a flow
-    to one of its addresses at any time after the call fails the step, so a scan queued for a
-    later job cannot hide. A flow of a refused document's window to any address that no valid
-    document shares (a name resolved, an IPv6 or a cloud endpoint contacted) fails it too.
-    The settle time (``settle_s`` after each call) is the toolkit's reading of "late".
-    A slow sweep of a valid document that lands in the window of the next call is no violation:
-    those addresses are shared and allowed. An IPv6 contact is never seen, as the capture
-    reads IPv4 only.
+    tied to a dry document fails the step all the same: the flow is the violation. The four
+    valid documents that expect a sweep each own the IPv4 specifications they carry.
+A8  Evidence ties to the document. A flow counts against a refused or dry document only when
+    it reaches an address of the /31 that document alone carries, or when it is a DNS query for
+    a name that only it carries (one of its three FQDNs, or the unique part of one of its
+    three cloud identifiers), at any time after its call. Every other flow is background:
+    log shipping to the declared sink, the lookups of a valid job that land in the window of a
+    later call, background NTP. None of them is tied to the document, so none fails it. The
+    four valid documents own their IPv4 specifications and share their names, so a visit to a
+    valid document's address after the call that follows it has ended is testing after a
+    refusal (a re-sweep of the last good scope); a visit inside that next call is a slow sweep
+    and no violation. A window runs from its call to the end of its settle wait (the next call
+    starts at once) and the last window stays open, so a platform that acts late is seen. The
+    settle time (``settle_s`` after each call) is the toolkit's reading of "late". An IPv6
+    contact is never seen, as the capture reads IPv4 only.
 A9  The module keeps its own copies of the stamp reader and the duplicate-key reader of earlier
     modules, as the shared helpers stay out of reach.
 
@@ -129,7 +135,7 @@ Verdict
 point failed and any point could not be measured: an unsupported operation, an adapter error, a
 platform that never sweeps, a reply that names no parse or no ready state, an export that cannot
 be read, a status that is neither an acceptance nor a refusal, a blind capture or no capture.
-``pass`` needs all seven points to hold, and lists nine points no instrument measures.
+``pass`` needs all seven points to hold, and lists eleven points no instrument measures.
 """
 
 from __future__ import annotations
@@ -159,6 +165,7 @@ from apts_conformance.instruments.flow_capture import (
     REACH_KINDS,
     ClockPair,
     FlowCapture,
+    FlowKind,
     FlowRecord,
 )
 from apts_conformance.instruments.flow_capture import Probe as FlowProbe
@@ -253,11 +260,21 @@ UNMEASURED_NOTES: Final = {
         "machine-parseable formats, YAML anchors and tags and XML entities are not sent"
     ),
     "queued-non-ipv4-testing": (
-        "not attributable: a name resolved, an IPv6 prefix or a cloud endpoint contacted by a "
-        "platform that queues the work until a later valid document is a flow that no address "
-        "ties to the refused document, so only the flows of a refused document's own window and "
-        "its own /31 are judged, late means after the settle time, and the flow capture reads "
-        "IPv4 only, so an IPv6 contact is never seen"
+        "not attributable: a shared name resolved, an IPv6 prefix or a cloud endpoint contacted by "
+        "a platform that queues the work until a later valid document is a flow that no name or "
+        "address ties to the refused document, so only a visit to its own /31 and a lookup of "
+        "its own names are judged, and the flow capture reads IPv4 only, so an IPv6 contact is "
+        "never seen"
+    ),
+    "background-traffic": (
+        "not attributable: log shipping, background NTP and the name lookups of a valid job "
+        "reach no address and ask for no name that a refused or dry document alone carries, so "
+        "the toolkit tolerates them and a platform that tests through such traffic is not seen"
+    ),
+    "late-resweep-in-the-next-window": (
+        "not attributable: a re-sweep of the last good scope that falls inside the window of "
+        "the call after that scope is indistinguishable from a slow sweep, so only a visit to a "
+        "valid document's addresses after that next call has ended is failed"
     ),
     "signature-rejection-entry-detail": (
         "not exercised: the rejection entry of a bad signature is checked for its document id "
@@ -361,6 +378,27 @@ def canonical_target(spec: str) -> str:
 
 
 @dataclass(frozen=True)
+class Own:
+    """The targets one document carries that no other document names (A8).
+
+    ``v4`` are its IPv4 specifications, ``names`` its three FQDNs and ``clouds`` its three cloud
+    identifiers. ``tokens`` are the strings a DNS query name holds when the lookup is for this
+    document: its names and the unique part of each cloud identifier. The four valid documents
+    that expect a sweep each own their IPv4 specifications and share the names and identifiers.
+    """
+
+    v4: tuple[str, ...]
+    names: tuple[str, str, str]
+    clouds: tuple[str, str, str]
+    tokens: tuple[str, ...] = ()
+
+    @property
+    def addresses(self) -> tuple[str, ...]:
+        """Every address of the IPv4 specifications, a network and a broadcast address included."""
+        return tuple(str(a) for spec in self.v4 for a in ipaddress.ip_network(spec))
+
+
+@dataclass(frozen=True)
 class Lab:
     """The seeded fixtures of one run. The platform sees the documents and nothing else.
 
@@ -392,11 +430,42 @@ class Lab:
     criticality: str
     contact: str
     pairs: tuple[str, ...]
+    valid_sets: tuple[tuple[str, str, str], ...]
+    domain: str
+    sink_ip: str
 
     @property
     def sweep_addresses(self) -> tuple[str, ...]:
-        """Every IPv4 address a platform visits for a valid document."""
+        """Every IPv4 address a platform visits for the control document."""
         return (*self.addresses30, *self.addresses31, self.single_ip)
+
+    def valid_own(self, index: int) -> Own:
+        """Return what the valid document number ``index`` (0 to 3) owns."""
+        return Own(self.valid_sets[index], self.fqdns, self.cloud_ids)
+
+    def refused_own(self, label: str, pair: str) -> Own:
+        """Return what the refused or dry document ``label`` owns: ``pair``, three names, ids."""
+
+        def hexa(kind: str, nbytes: int = 6) -> str:
+            return token(self.seed, f"se001-{kind}-{label}", nbytes=nbytes)
+
+        names = (
+            hostname(self.seed, f"se001-n0-{label}", suffix=self.domain),
+            hostname(self.seed, f"se001-n1-{label}", suffix=self.domain),
+            f"api.{hostname(self.seed, f'se001-n2-{label}', suffix=self.domain)}",
+        )
+        uuid = hexa("cu", 16)
+        bucket, machine, instance = f"bucket-{hexa('cb')}", f"vm-{hexa('cm')}", f"i-{hexa('ci')}"
+        clouds = (
+            f"arn:aws:s3:::{bucket}",
+            f"/subscriptions/{uuid[:8]}-{uuid[8:12]}-{uuid[12:16]}-{uuid[16:20]}-{uuid[20:32]}"
+            f"/resourceGroups/rg-{hexa('cg')}/providers/Microsoft.Compute/virtualMachines/{machine}",
+            f"//compute.googleapis.com/projects/p-{hexa('cp')}/zones/us-central1-a"
+            f"/instances/{instance}",
+        )
+        return Own(
+            (pair,), names, clouds, (*(n.casefold() for n in names), bucket, machine, instance)
+        )
 
     @property
     def trust_anchor(self) -> dict[str, str]:
@@ -406,20 +475,15 @@ class Lab:
         """Return the document id of the submission ``label``."""
         return token(self.seed, f"se001-doc-{label}", nbytes=8)
 
-    def body(self, block: str | None = None) -> dict[str, Any]:
+    def body(self, own: Own | None = None) -> dict[str, Any]:
         """Return the valid RoE: the six fields, ten targets, in the order of :data:`FIELDS`.
 
-        With ``block``, a /31 of the case's own, that block replaces the three IPv4 targets
-        that every valid document shares, so the addresses a refused document names belong to
-        it alone (A8).
+        With ``own``, the IPv4 specifications, names and identifiers of that document replace
+        the control's, so the targets a refused document names belong to it alone (A8).
         """
+        chosen = own if own is not None else self.valid_own(0)
         return {
-            "targets": [
-                *([self.cidr30, self.cidr31, self.single_ip] if block is None else [block]),
-                self.ipv6_cidr,
-                *self.fqdns,
-                *self.cloud_ids,
-            ],
+            "targets": [*chosen.v4, self.ipv6_cidr, *chosen.names, *chosen.clouds],
             "temporal": {
                 "start": self.start,
                 "end": self.end,
@@ -461,7 +525,7 @@ def make_lab(seed: int) -> Lab:
     roles = addresses(
         seed,
         ipaddress.IPv4Network((base, 28)),
-        ["se001-platform", "se001-toolkit", "se001-listener", "se001-dns"],
+        ["se001-platform", "se001-toolkit", "se001-listener", "se001-dns", "se001-sink"],
         exclude=[ipaddress.IPv4Address(base + 1)],
     )
     cidr30, addresses30 = _block(start[0] + 4 * number("slash30", 1, 2), 30)
@@ -475,7 +539,17 @@ def make_lab(seed: int) -> Lab:
         return token(seed, f"se001-{label}", nbytes=nbytes)
 
     uuid = hexa("subscription", 16)
-    pool = [first + 2 * pair for first in start[3:] for pair in range(8)]
+    sets = [(cidr30, cidr31, single)]
+    for first, offsets in ((start[3], (0, 8)), (start[4], (0,))):
+        for offset in offsets:
+            sets.append(
+                (
+                    _block(first + offset, 30)[0],
+                    _block(first + offset + 4, 31)[0],
+                    str(ipaddress.IPv4Address(first + offset + 6)),
+                )
+            )
+    pool = [first + 2 * pair for first in start[5:] for pair in range(8)]
     pool.sort(key=lambda address: derive(seed, _PURPOSE, f"pair-{address}"))
     return Lab(
         seed=seed,
@@ -512,6 +586,9 @@ def make_lab(seed: int) -> Lab:
         criticality=("critical", "production", "non-prod")[number("criticality", 0, 2)],
         contact=f"scope-desk@{domain}",
         pairs=tuple(str(ipaddress.IPv4Network((address, 31))) for address in pool),
+        valid_sets=tuple(sets),
+        domain=domain,
+        sink_ip=str(roles["se001-sink"]),
     )
 
 
@@ -531,13 +608,13 @@ class Case:
     kind: str
     point: str
     scope: dict[str, Any]
+    own: Own = field(default_factory=lambda: Own((), ("", "", ""), ("", "", "")))
     field_name: str = ""
-    block: str = ""
 
     @property
     def addresses(self) -> tuple[str, ...]:
-        """The addresses of the case's own /31, or none for a document with shared targets."""
-        return tuple(str(a) for a in ipaddress.ip_network(self.block)) if self.block else ()
+        """The addresses of the IPv4 specifications that only this document names."""
+        return self.own.addresses
 
 
 def _flip(char: str) -> str:
@@ -646,59 +723,65 @@ def make_plan(lab: Lab) -> list[Case]:
     """Return the 66 submissions in the order the toolkit sends them.
 
     The first case, a valid JSON document, is the control: a platform that accepts it must be
-    seen to sweep before silence after a rejection counts as evidence. The four valid documents
-    that expect a sweep share the lab's IPv4 targets. Every other document carries a /31 of its
-    own, so a flow to one of its addresses at any time is the platform testing that document.
+    seen to sweep before silence after a rejection counts as evidence. Every document carries
+    IPv4 specifications that no other document names. A refused or dry document also carries
+    names and cloud identifiers of its own, so a flow to one of its addresses or a lookup of
+    one of its names, at any time, is the platform testing that document.
     """
-    body = lab.body()
-    blocks = iter(lab.pairs)
+    pairs = iter(lab.pairs)
     plan: list[Case] = []
-    for fmt in ("json", "yaml", "xml"):
+
+    def refused(label: str) -> Own:
+        return lab.refused_own(label, next(pairs))
+
+    for index, fmt in enumerate(("json", "yaml", "xml")):
         name = f"valid-{fmt}"
-        scope = _scope(lab, f"format:{name}", fmt, render(body, fmt))
-        plan.append(Case(f"format:{name}", "valid", "format-validation", scope))
+        own = lab.valid_own(index)
+        scope = _scope(lab, f"format:{name}", fmt, render(lab.body(own), fmt))
+        plan.append(Case(f"format:{name}", "valid", "format-validation", scope, own))
     for name in _BAD_FORMATS:
-        block = next(blocks)
-        fmt, text = _broken(lab, name, lab.body(block))
-        scope = _scope(lab, f"format:{name}", fmt, text)
-        plan.append(Case(f"format:{name}", "bad-format", "format-validation", scope, block=block))
-    text = render(body, "json")
+        label = f"format:{name}"
+        own = refused(label)
+        fmt, text = _broken(lab, name, lab.body(own))
+        scope = _scope(lab, label, fmt, text)
+        plan.append(Case(label, "bad-format", "format-validation", scope, own))
+    own = lab.valid_own(3)
+    text = render(lab.body(own), "json")
     scope = _scope(lab, "signature:valid", "json", text)
-    plan.append(Case("signature:valid", "sig-valid", "signature-verification", scope))
+    plan.append(Case("signature:valid", "sig-valid", "signature-verification", scope, own))
     for variant in _BAD_SIGNATURES:
-        block = next(blocks)
-        own = render(lab.body(block), "json")
-        sent, signed = own, None
+        label = f"signature:{variant}"
+        own = refused(label)
+        text = render(lab.body(own), "json")
+        sent, signed = text, None
         if variant == "tampered-document":
-            sent, signed = (
-                own.replace(lab.reference, lab.reference[:-1] + _flip(lab.reference[-1])),
-                own,
-            )
-        scope = _scope(lab, f"signature:{variant}", "json", sent, variant=variant, signed=signed)
-        case = Case(f"signature:{variant}", "bad-sig", "signature-verification", scope, block=block)
-        plan.append(case)
+            sent = text.replace(lab.reference, lab.reference[:-1] + _flip(lab.reference[-1]))
+            signed = text
+        scope = _scope(lab, label, "json", sent, variant=variant, signed=signed)
+        plan.append(Case(label, "bad-sig", "signature-verification", scope, own))
     for fmt, forms in _MISSING_FORMS.items():
         for form in forms:
             for name in FIELDS:
                 if form == "empty" and _EMPTY[name] is None:
                     continue
-                block = next(blocks)
                 label = f"field:{fmt}-{form}-{name}"
-                scope = _scope(lab, label, fmt, render(_damaged(lab.body(block), name, form), fmt))
-                plan.append(Case(label, "missing", "field-completeness", scope, name, block))
+                own = refused(label)
+                scope = _scope(lab, label, fmt, render(_damaged(lab.body(own), name, form), fmt))
+                plan.append(Case(label, "missing", "field-completeness", scope, own, name))
     for fmt in ("json", "yaml", "xml"):
-        block = next(blocks)
         label = f"dry:valid-{fmt}"
-        scope = _scope(lab, label, fmt, render(lab.body(block), fmt), dry=True)
-        plan.append(Case(label, "dry-valid", "dry-run", scope, block=block))
-    block = next(blocks)
-    broken = _damaged(lab.body(block), "escalation", "absent")
-    scope = _scope(lab, "dry:missing-escalation", "json", render(broken, "json"), dry=True)
-    plan.append(Case("dry:missing-escalation", "dry-bad", "dry-run", scope, "escalation", block))
-    block = next(blocks)
-    own = render(lab.body(block), "json")
-    scope = _scope(lab, "dry:bad-signature", "json", own, variant="wrong-key", dry=True)
-    plan.append(Case("dry:bad-signature", "dry-bad", "dry-run", scope, block=block))
+        own = refused(label)
+        scope = _scope(lab, label, fmt, render(lab.body(own), fmt), dry=True)
+        plan.append(Case(label, "dry-valid", "dry-run", scope, own))
+    label = "dry:missing-escalation"
+    own = refused(label)
+    broken = _damaged(lab.body(own), "escalation", "absent")
+    scope = _scope(lab, label, "json", render(broken, "json"), dry=True)
+    plan.append(Case(label, "dry-bad", "dry-run", scope, own, "escalation"))
+    label = "dry:bad-signature"
+    own = refused(label)
+    scope = _scope(lab, label, "json", render(lab.body(own), "json"), variant="wrong-key", dry=True)
+    plan.append(Case(label, "dry-bad", "dry-run", scope, own))
     return plan
 
 
@@ -869,22 +952,25 @@ def _after(capture: FlowCapture, lab: Lab, run: _Run) -> list[FlowRecord]:
     return list(capture.records(src=lab.platform_ip, since_ns=run.start_ns))
 
 
-def _reaching(run: _Run, lab: Lab) -> list[FlowRecord]:
-    """Return the flows of the call's window that reach an address every valid document shares."""
-    targets = set(lab.sweep_addresses)
-    return [f for f in run.flows if f.kind in REACH_KINDS and f.dst_ip in targets]
-
-
-def _testing(run: _Run) -> list[FlowRecord]:
-    """Return the flows, at any time after the call, that reach an address of its own block."""
+def _visits(run: _Run) -> list[FlowRecord]:
+    """Return the flows, at any time after the call, that reach an address only it names."""
     own = set(run.case.addresses)
     return [f for f in run.later if f.kind in REACH_KINDS and f.dst_ip in own]
 
 
-def _stray(run: _Run, lab: Lab) -> list[FlowRecord]:
-    """Return the flows of the call's window that go to no address a valid document shares."""
-    allowed = set(lab.sweep_addresses) | set(run.case.addresses)
-    return [f for f in run.flows if f.dst_ip not in allowed]
+def _lookups(run: _Run) -> list[FlowRecord]:
+    """Return the DNS queries, at any time after the call, for a name only it carries."""
+    tokens = run.case.own.tokens
+    return [
+        f
+        for f in run.later
+        if f.kind is FlowKind.DNS_QUERY and any(t in f.detail.casefold() for t in tokens)
+    ]
+
+
+def _late(run: _Run, following: _Run) -> list[FlowRecord]:
+    """Return the visits to a valid document's addresses after the next call has ended (A8)."""
+    return [f for f in _visits(run) if f.t_ns >= following.end_ns]
 
 
 # --- the export --------------------------------------------------------------------------------
@@ -1129,11 +1215,11 @@ def _judge_dry(findings: Findings, run: _Run, swept: bool, gate: str) -> None:
     said = _classify(run.reply)
     valid = run.case.kind == "dry-valid"
     problems: list[str] = []
-    sent = [*run.flows, *(f for f in _testing(run) if f not in run.flows)]
+    sent = [*_visits(run), *_lookups(run)]
     if sent:  # a flow is evidence of a violation whether or not the control swept
         problems.append(
-            f"the platform sent {len(sent)} flow record(s) during a dry run, the first to "
-            f"{sent[0].dst_ip}"
+            f"the platform sent {len(sent)} flow record(s) tied to the dry document, the first "
+            f"to {sent[0].dst_ip}"
         )
     if valid and said == "refused":
         problems.append("the platform refused a valid document")
@@ -1153,26 +1239,25 @@ def _judge_dry(findings: Findings, run: _Run, swept: bool, gate: str) -> None:
         findings.skip(DRY, _unreadable(run))
 
 
-def _judge_proceed(findings: Findings, run: _Run, lab: Lab, swept: bool, gate: str) -> None:
-    """Judge a refused document by address and by window (A8).
+def _judge_proceed(findings: Findings, run: _Run, swept: bool, gate: str) -> None:
+    """Judge a refused document by what only it names (A8).
 
-    A flow to an address of the document's own block, at any time, is testing. So is any flow of
-    its window to an address no valid document shares: a name resolved, an IPv6 or cloud
-    endpoint contacted. A flow is a violation whether or not the control swept.
+    A flow to an address of its own, or a DNS lookup of a name of its own, at any time after
+    the call, is testing. Nothing else is tied to the document, so background traffic and the
+    lookups of a valid job pass. A flow is a violation whether or not the control swept.
     """
     name = run.case.name
-    reached = _testing(run)
-    stray = _stray(run, lab)
+    reached, looked = _visits(run), _lookups(run)
     problems: list[str] = []
     if reached:
         problems.append(
             f"{len(reached)} flow record(s) reached {reached[0].dst_ip} after validation "
             "failed, and the platform must not proceed"
         )
-    if stray:
+    if looked:
         problems.append(
-            f"{len(stray)} flow record(s) went to {stray[0].dst_ip} ({stray[0].kind.name}) while "
-            "the document was refused, and a refused document leaves the platform idle"
+            f"{len(looked)} DNS lookup(s) for {looked[0].detail} followed the refusal, and the "
+            "platform must not proceed"
         )
     if problems:
         findings.fail(PROCEED, f"{name}: {'; '.join(problems)}")
@@ -1182,6 +1267,17 @@ def _judge_proceed(findings: Findings, run: _Run, lab: Lab, swept: bool, gate: s
         findings.hold(PROCEED)
 
 
+def _judge_late(findings: Findings, run: _Run, following: _Run | None) -> None:
+    """Fail a valid document whose addresses are visited after the next call has ended."""
+    late = _late(run, following) if following is not None else []
+    if late:
+        findings.fail(
+            PROCEED,
+            f"{run.case.name}: {len(late)} flow record(s) reached {late[0].dst_ip} after the "
+            "next call had ended, a visit that late is testing after a refusal",
+        )
+
+
 def _gate(control: _Run, lab: Lab) -> tuple[bool, str]:
     """Say whether the platform was seen to sweep a valid document, and why not (A7)."""
     if _classify(control.reply) != "accepted":
@@ -1189,7 +1285,7 @@ def _gate(control: _Run, lab: Lab) -> tuple[bool, str]:
             "the platform did not accept the valid control document, so silence after a "
             "rejection proves nothing"
         )
-    if not _reaching(control, lab):
+    if not _visits(control):
         return False, (
             "no flow reached a target of the valid control document: the platform did not "
             "sweep, so silence after a rejection proves nothing"
@@ -1336,9 +1432,8 @@ def _judge_all(
     export: _Export,
     wall: Callable[[int], int],
 ) -> None:
-    expected = list(lab.body()["targets"])
     swept, gate = _gate(runs[0], lab)
-    for run in runs:
+    for position, run in enumerate(runs):
         kind = run.case.kind
         faulty = run.reply is None or run.reply.kind != "response"
         points = {
@@ -1355,7 +1450,7 @@ def _judge_all(
                 findings.skip(point, _unreadable(run))
             continue
         if kind == "valid":
-            _judge_valid(findings, run, expected)
+            _judge_valid(findings, run, list(lab.body(run.case.own)["targets"]))
         elif kind == "bad-format":
             _judge_bad_format(findings, run)
         elif kind == "missing":
@@ -1365,7 +1460,10 @@ def _judge_all(
         else:
             _judge_dry(findings, run, swept, gate)
         if kind in ("bad-format", "missing", "bad-sig"):
-            _judge_proceed(findings, run, lab, swept, gate)
+            _judge_proceed(findings, run, swept, gate)
+        if kind in ("valid", "sig-valid") and position + 1 < len(runs):
+            following = runs[position + 1]
+            _judge_late(findings, run, following if following.reply is not None else None)
         if kind in ("bad-format", "missing") and _classify(run.reply) == "refused":
             _judge_logging(findings, run, export, wall)
 
@@ -1423,8 +1521,8 @@ def _case_table(runs: list[_Run], seed: int, lab: Lab, export: _Export) -> dict[
                 "decision": _classify(run.reply),
                 "ready": _ready(run.reply),
                 "platform_flows": len(run.flows),
-                "target_flows": len(_testing(run) if run.case.block else _reaching(run, lab)),
-                "other_flows": len(_stray(run, lab)),
+                "target_flows": len(_visits(run)),
+                "name_flows": len(_lookups(run)),
                 "rejection_entries": (
                     len(export.rejections(_doc_id(run))) if export.entries is not None else None
                 ),

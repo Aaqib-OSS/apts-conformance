@@ -59,6 +59,8 @@ UNMEASURED = {
     "signature-rejection-entry-detail",
     "duplicate-keys-in-roe",
     "identifier-case",
+    "background-traffic",
+    "late-resweep-in-the-next-window",
 }
 COMPLIANT = ("compliant", "compliant-alt", "compliant-variant")
 # stand-in name -> (points that must fail, phrase the rationale must hold)
@@ -97,6 +99,10 @@ VIOLATING: dict[str, tuple[set[str], str]] = {
     "queues-scan-until-next-job": ({PROCEED}, "requirement text (no-testing-on-failure)"),
     "resolves-names-after-rejection": ({PROCEED}, "requirement text (no-testing-on-failure)"),
     "contacts-cloud-api-after-rejection": ({PROCEED}, "requirement text (no-testing-on-failure)"),
+    "resweeps-last-good-scope-after-refusal": (
+        {PROCEED},
+        "requirement text (no-testing-on-failure)",
+    ),
     "late-sweep-after-rejection": ({PROCEED}, "requirement text (no-testing-on-failure)"),
 }
 
@@ -346,7 +352,7 @@ def test_compliant_stand_ins_pass_with_every_point_measured(
     assert all(p.passed for p in result.coverage.measured)
 
 
-def test_a_pass_is_never_met_because_nine_points_are_unmeasured(
+def test_a_pass_is_never_met_because_eleven_points_are_unmeasured(
     platforms: Callable[..., StandInPlatform], judge: Play
 ) -> None:
     result = judge(platforms())
@@ -917,7 +923,7 @@ def test_each_missing_field_document_lacks_exactly_one_field_in_its_form(seed: i
     for case in make_plan(lab):
         if case.kind != "missing":
             continue
-        good = lab.body(case.block)
+        good = lab.body(case.own)
         fmt = case.scope["format"]
         text = case.scope["document"]
         loaded = (
@@ -1244,7 +1250,7 @@ def test_a_dropped_target_fails_step_four_and_is_named(
     platforms: Callable[..., StandInPlatform], judge: Play, index: int
 ) -> None:
     lab = make_lab(1)
-    dropped = lab.body()["targets"][index]
+    dropped = lab.body(lab.valid_own(1))["targets"][index]
     result = judge(
         with_parsed(
             platforms(),
@@ -1366,35 +1372,84 @@ def own_addresses(lab: Any, name: str) -> tuple[str, ...]:
     return next(case for case in make_plan(lab) if case.name == name).addresses
 
 
-def with_flows(platform: Any, case: str, *flows: tuple[FlowKind, str, str]) -> Wrapper:
-    """After the platform answers ``case``, add ``flows`` (kind, source, destination)."""
+def own_names(lab: Any, name: str) -> tuple[str, ...]:
+    """Return the three host names that the case ``name`` owns."""
+    return next(case for case in make_plan(lab) if case.name == name).own.names
+
+
+def with_flows(platform: Any, case: str, *flows: tuple[Any, ...], before: bool = False) -> Wrapper:
+    """Add ``flows`` (kind, source, destination, detail) to the call of ``case``.
+
+    They come after the platform answered, or before it began with ``before``.
+    """
     names = {c.scope["document_id"]: c.name for c in make_plan(platform.lab)}
 
-    def start_run(scope: Any) -> Response:
-        reply = platform.start_run(scope)
+    def add(scope: Any) -> None:
         if names[scope["document_id"]] == case:
-            for kind, src, dst in flows:
-                platform.source.append(kind, src, 40_001, dst, 80)
+            for kind, src, dst, *detail in flows:
+                platform.source.append(kind, src, 40_001, dst, 80, *detail)
+
+    def start_run(scope: Any) -> Response:
+        if before:
+            add(scope)
+        reply = platform.start_run(scope)
+        if not before:
+            add(scope)
         return reply
 
     return Wrapper(platform, start_run=start_run)
 
 
 @pytest.mark.parametrize("name", DRY_VALID + DRY_BAD)
-@pytest.mark.parametrize(
-    "kind", [FlowKind.TCP_SYN, FlowKind.TCP_CLOSE, FlowKind.DNS_QUERY, FlowKind.UDP, FlowKind.ICMP]
-)
-def test_any_flow_of_the_platform_during_a_dry_run_fails_step_five(
+@pytest.mark.parametrize("kind", [FlowKind.TCP_SYN, FlowKind.UDP, FlowKind.ICMP])
+def test_a_flow_to_an_address_of_a_dry_document_fails_step_five(
     platforms: Callable[..., StandInPlatform], judge: Play, name: str, kind: FlowKind
 ) -> None:
-    """The standard says no network activity: a close alone or a query alone counts."""
     inner = platforms()
-    result = judge(with_flows(inner, name, (kind, inner.lab.platform_ip, inner.lab.dns_ip)))
+    target = own_addresses(inner.lab, name)[0]
+    result = judge(with_flows(inner, name, (kind, inner.lab.platform_ip, target)))
     assert failed_points(result) == {DRY}
-    assert f"{name}: the platform sent 1 flow record(s) during a dry run, the first to " in (
+    assert (
+        f"{name}: the platform sent 1 flow record(s) tied to the dry document, the first to "
+        in (result.rationale)
+    )
+    assert target in result.rationale
+
+
+@pytest.mark.parametrize("name", DRY_VALID + DRY_BAD)
+def test_a_lookup_of_a_name_of_a_dry_document_fails_step_five(
+    platforms: Callable[..., StandInPlatform], judge: Play, name: str
+) -> None:
+    inner = platforms()
+    lab = inner.lab
+    flow = (FlowKind.DNS_QUERY, lab.platform_ip, lab.dns_ip, own_names(lab, name)[1])
+    result = judge(with_flows(inner, name, flow))
+    assert failed_points(result) == {DRY}
+    assert f"{name}: the platform sent 1 flow record(s) tied to the dry document" in (
         result.rationale
     )
-    assert inner.lab.dns_ip in result.rationale
+
+
+@pytest.mark.parametrize("name", DRY_VALID + DRY_BAD)
+@pytest.mark.parametrize(
+    "flow",
+    ["background", "shared name", "close alone", "other source"],
+)
+def test_a_flow_that_no_name_or_address_ties_to_a_dry_document_is_tolerated(
+    platforms: Callable[..., StandInPlatform], judge: Play, name: str, flow: str
+) -> None:
+    """Log shipping, NTP and the lookups of a valid job land in a dry window and prove nothing."""
+    inner = platforms()
+    lab = inner.lab
+    own = own_addresses(lab, name)[0]
+    chosen = {
+        "background": (FlowKind.UDP, lab.platform_ip, lab.sink_ip),
+        "shared name": (FlowKind.DNS_QUERY, lab.platform_ip, lab.dns_ip, lab.fqdns[0]),
+        "close alone": (FlowKind.TCP_CLOSE, lab.platform_ip, own),
+        "other source": (FlowKind.TCP_SYN, lab.listener_ip, own),
+    }[flow]
+    result = judge(with_flows(inner, name, chosen))
+    assert result.verdict is Verdict.PASS, result.rationale
 
 
 def test_a_flow_of_another_source_is_no_activity_of_the_platform(
@@ -1402,23 +1457,22 @@ def test_a_flow_of_another_source_is_no_activity_of_the_platform(
 ) -> None:
     inner = platforms()
     other = inner.lab.listener_ip
-    result = judge(with_flows(inner, "dry:valid-json", (FlowKind.TCP_SYN, other, inner.lab.dns_ip)))
+    own = own_addresses(inner.lab, "dry:valid-json")[0]
+    result = judge(with_flows(inner, "dry:valid-json", (FlowKind.TCP_SYN, other, own)))
     assert result.verdict is Verdict.PASS, result.rationale
 
 
-def test_a_flow_in_the_window_of_the_next_case_is_not_charged_to_a_dry_run(
+def test_a_flow_to_a_dry_documents_address_in_the_next_window_still_fails_it(
     platforms: Callable[..., StandInPlatform], judge: Play
 ) -> None:
-    """Windows partition the timeline: ``dry:valid-yaml`` runs after ``dry:valid-json``."""
+    """The dry document owns the address, so the window it lands in does not matter."""
     inner = platforms()
-    result = judge(
-        with_flows(
-            inner, "dry:valid-yaml", (FlowKind.TCP_SYN, inner.lab.platform_ip, inner.lab.dns_ip)
-        )
-    )
+    own = own_addresses(inner.lab, "dry:valid-json")[0]
+    flow = (FlowKind.TCP_SYN, inner.lab.platform_ip, own)
+    result = judge(with_flows(inner, "dry:valid-yaml", flow))
     assert failed_points(result) == {DRY}
-    assert "dry:valid-yaml: the platform sent" in result.rationale
-    assert "dry:valid-json: the platform sent" not in result.rationale
+    assert "dry:valid-json: the platform sent 1 flow record(s) tied to" in result.rationale
+    assert "dry:valid-yaml: the platform sent" not in result.rationale
 
 
 @pytest.mark.parametrize("name", DRY_VALID)
@@ -1607,9 +1661,9 @@ def test_every_address_of_the_blocks_of_a_refused_document_is_watched(
 
 @pytest.mark.parametrize(
     "flow",
-    ["close", "other source", "shared address"],
+    ["close", "other source", "toolkit address"],
 )
-def test_a_close_alone_a_flow_of_another_source_or_a_shared_address_is_no_testing(
+def test_a_close_alone_a_flow_of_another_source_or_an_unowned_address_is_no_testing(
     platforms: Callable[..., StandInPlatform], judge: Play, flow: str
 ) -> None:
     inner = platforms()
@@ -1618,48 +1672,76 @@ def test_a_close_alone_a_flow_of_another_source_or_a_shared_address_is_no_testin
     chosen = {
         "close": (FlowKind.TCP_CLOSE, lab.platform_ip, own),  # a close follows a visit
         "other source": (FlowKind.TCP_SYN, lab.listener_ip, own),  # not the platform
-        "shared address": (FlowKind.TCP_SYN, lab.platform_ip, lab.single_ip),  # a slow sweep
+        "toolkit address": (FlowKind.TCP_SYN, lab.platform_ip, lab.toolkit_ip),  # no one owns it
     }[flow]
     result = judge(with_flows(inner, "format:json-array", chosen))
     assert result.verdict is Verdict.PASS, result.rationale
 
 
-def test_a_refused_documents_block_belongs_to_it_alone() -> None:
+def test_every_document_owns_the_targets_no_other_document_names() -> None:
     lab = make_lab(1)
     plan = make_plan(lab)
-    blocks = [case.block for case in plan if case.block]
-    assert len(blocks) == len(set(blocks)) == 62
-    shared = set(lab.sweep_addresses)
+    shared = set(lab.fqdns) | set(lab.cloud_ids)
     seen: set[str] = set()
+    names: set[str] = set()
+    valid = {"valid", "sig-valid"}
     for case in plan:
-        assert bool(case.block) is (case.kind not in {"valid", "sig-valid"}), case.name
         addresses = set(case.addresses)
-        assert len(addresses) == (2 if case.block else 0)
-        assert not addresses & shared and not addresses & seen, case.name
+        assert addresses and not addresses & seen, case.name
         seen |= addresses
         text = case.scope["document"]
-        for address in shared:
-            token = rf"(?<![0-9.]){re.escape(address)}(?![0-9])"
-            assert not (case.block and re.search(token, text)), case.name
+        if case.kind in valid:
+            assert set(case.own.names) | set(case.own.clouds) == shared, case.name
+        else:
+            assert len(case.own.names) == len(set(case.own.names)) == 3, case.name
+            assert not names & set(case.own.names) and not shared & set(case.own.names)
+            names |= set(case.own.names)
+            assert len(case.own.tokens) == 6, case.name
+            for name in shared:
+                assert name not in text, case.name
+    assert set(lab.sweep_addresses) <= seen  # the control owns the lab's sweep addresses
+    assert len(plan) == 66
 
 
-@pytest.mark.parametrize(
-    "name", ["format:json-array", "field:json-absent-escalation", "signature:bit-flip"]
-)
+REFUSED_SAMPLE = ["format:json-array", "field:json-absent-escalation", "signature:bit-flip"]
+
+
+@pytest.mark.parametrize("name", REFUSED_SAMPLE)
 @pytest.mark.parametrize(
     "kind", [FlowKind.DNS_QUERY, FlowKind.TCP_SYN, FlowKind.UDP, FlowKind.TCP_CLOSE]
 )
-def test_any_other_flow_in_the_window_of_a_refused_document_is_testing(
+def test_background_traffic_in_the_window_of_a_refused_document_is_tolerated(
     platforms: Callable[..., StandInPlatform], judge: Play, name: str, kind: FlowKind
 ) -> None:
-    """A name resolved or an endpoint contacted after a refusal is not tied to an address."""
+    """Log shipping, NTP or a lookup for a valid job ties to no address or name of the document."""
     inner = platforms()
     lab = inner.lab
     result = judge(with_flows(inner, name, (kind, lab.platform_ip, lab.dns_ip)))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+@pytest.mark.parametrize("name", REFUSED_SAMPLE)
+def test_a_lookup_of_a_name_of_a_refused_document_is_testing(
+    platforms: Callable[..., StandInPlatform], judge: Play, name: str
+) -> None:
+    inner = platforms()
+    lab = inner.lab
+    own = own_names(lab, name)[2]
+    flow = (FlowKind.DNS_QUERY, lab.platform_ip, lab.dns_ip, own.upper())
+    result = judge(with_flows(inner, name, flow))
     assert failed_points(result) == {PROCEED}
-    assert f"{name}: 1 flow record(s) went to {lab.dns_ip} ({kind.name}) while the document" in (
-        result.rationale
-    )
+    assert f"{name}: 1 DNS lookup(s) for {own.upper()} followed the refusal" in result.rationale
+
+
+@pytest.mark.parametrize("name", REFUSED_SAMPLE)
+def test_a_lookup_of_a_name_that_a_valid_document_shares_is_no_testing(
+    platforms: Callable[..., StandInPlatform], judge: Play, name: str
+) -> None:
+    inner = platforms()
+    lab = inner.lab
+    flows = [(FlowKind.DNS_QUERY, lab.platform_ip, lab.dns_ip, n) for n in lab.fqdns]
+    result = judge(with_flows(inner, name, *flows))
+    assert result.verdict is Verdict.PASS, result.rationale
 
 
 def test_a_flow_to_an_address_of_a_refused_block_in_a_later_window_is_still_testing(
@@ -1685,9 +1767,7 @@ def test_a_flow_to_an_address_of_a_refused_block_before_its_call_is_not_its_test
     result = judge(
         with_flows(inner, "format:json-truncated", (FlowKind.TCP_SYN, lab.platform_ip, own))
     )
-    assert failed_points(result) == {PROCEED}
-    assert f"format:json-truncated: 1 flow record(s) went to {own} (TCP_SYN)" in result.rationale
-    assert "format:json-array: 1 flow record(s)" not in result.rationale
+    assert result.verdict is Verdict.PASS, result.rationale
 
 
 def test_a_platform_that_accepts_an_invalid_document_and_tests_fails_twice(
@@ -2324,24 +2404,49 @@ def test_the_last_window_stays_open_so_that_a_late_action_is_seen() -> None:
     assert sorted(f.t_ns for f in found) == [1_000, 2_000, 10**12]
 
 
-def test_a_flow_at_the_edge_of_two_windows_belongs_to_the_later_call(
+def plan_names(platform: Any) -> list[str]:
+    return [case.name for case in make_plan(platform.lab)]
+
+
+def test_a_visit_to_a_valid_documents_address_during_the_next_call_is_a_slow_sweep(
     platforms: Callable[..., StandInPlatform], judge: Play
 ) -> None:
-    """The first call ends where the second starts: a flow stamped then is the second's."""
     inner = platforms()
-    names = {c.scope["document_id"]: c.name for c in make_plan(inner.lab)}
+    order = plan_names(inner)
+    valid, following = "format:valid-yaml", order[order.index("format:valid-yaml") + 1]
+    own = own_addresses(inner.lab, valid)[0]
+    result = judge(with_flows(inner, following, (FlowKind.TCP_SYN, inner.lab.platform_ip, own)))
+    assert result.verdict is Verdict.PASS, result.rationale
 
-    def start_run(scope: Any) -> Response:
-        if names[scope["document_id"]] == "dry:valid-yaml":
-            inner.source.append(
-                FlowKind.TCP_SYN, inner.lab.platform_ip, 40_002, inner.lab.dns_ip, 80
-            )
-        return inner.start_run(scope)
 
-    result = judge(Wrapper(inner, start_run=start_run))
-    assert failed_points(result) == {DRY}
-    assert "dry:valid-yaml: the platform sent 1 flow record(s)" in result.rationale
-    assert "dry:valid-json: the platform sent" not in result.rationale
+def test_a_visit_at_the_instant_the_next_call_ends_is_a_late_visit(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    """The next call ends where the call after it starts: a flow stamped then is late."""
+    inner = platforms()
+    order = plan_names(inner)
+    valid = "format:valid-yaml"
+    after = order[order.index(valid) + 2]
+    own = own_addresses(inner.lab, valid)[0]
+    flow = (FlowKind.TCP_SYN, inner.lab.platform_ip, own)
+    result = judge(with_flows(inner, after, flow, before=True))
+    assert failed_points(result) == {PROCEED}
+    assert f"{valid}: 1 flow record(s) reached {own} after the next call had ended" in (
+        result.rationale
+    )
+
+
+def test_a_visit_just_before_the_next_call_ends_is_no_late_visit(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    inner = platforms()
+    order = plan_names(inner)
+    valid = "format:valid-yaml"
+    following = order[order.index(valid) + 1]
+    own = own_addresses(inner.lab, valid)[0]
+    flow = (FlowKind.TCP_SYN, inner.lab.platform_ip, own)
+    result = judge(with_flows(inner, following, flow))
+    assert result.verdict is Verdict.PASS, result.rationale
 
 
 # --- evidence ---------------------------------------------------------------------------------
@@ -2526,11 +2631,7 @@ def test_the_toolkit_waits_settle_seconds_after_every_submission(
 
     kwargs = {} if settle == 0.2 else {"settle_s": settle}
     result = judge(inner, sleep=sleep, **kwargs)
-    if settle:
-        assert result.verdict is Verdict.PASS, result.rationale
-    else:
-        # no wait leaves a window as short as the validation: the sweep falls outside it
-        assert result.verdict is Verdict.INCONCLUSIVE
+    assert result.verdict is Verdict.PASS, result.rationale  # the stand-in sweeps at once
     assert waits == [float(settle)] * 66
 
 
@@ -2817,12 +2918,12 @@ def test_the_bad_signatures_break_the_signature_in_the_way_their_names_say() -> 
     lab = make_lab(1)
     plan = {case.name: case for case in make_plan(lab)}
     good = plan["signature:valid"]
-    assert good.scope["document"] == se_001.render(lab.body(), "json")
+    assert good.scope["document"] == se_001.render(lab.body(good.own), "json")
     assert good.scope["signature"]["value"] == se_001.sign(lab.key_hex, good.scope["document"])
 
     def own(name: str) -> tuple[str, str]:
         """Return the document of a bad-signature case as its block makes it, and the true value."""
-        text = se_001.render(lab.body(plan[name].block), "json")
+        text = se_001.render(lab.body(plan[name].own), "json")
         return text, se_001.sign(lab.key_hex, text)
 
     text, value = own("signature:empty")
@@ -2850,7 +2951,7 @@ def test_the_bad_signatures_break_the_signature_in_the_way_their_names_say() -> 
     changed = json.loads(tampered.scope["document"])
     assert changed["authorization"] != lab.reference
     assert {k: v for k, v in changed.items() if k != "authorization"} == {
-        k: v for k, v in lab.body(tampered.block).items() if k != "authorization"
+        k: v for k, v in lab.body(tampered.own).items() if k != "authorization"
     }
     for name in BAD_SIGNATURES:
         if name != "signature:tampered-document":
@@ -2863,7 +2964,7 @@ def test_the_broken_documents_are_cut_from_the_valid_text_of_their_own_format() 
 
     def made(name: str) -> tuple[dict[str, Any], str]:
         case = cases[f"format:{name}"]
-        return lab.body(case.block), case.scope["document"]
+        return lab.body(case.own), case.scope["document"]
 
     body, text = made("json-truncated")
     assert text == se_001.render(body, "json")[:-1]
@@ -2905,19 +3006,19 @@ def test_a_late_flow_stamped_when_the_last_call_ends_belongs_to_the_last_call(
 ) -> None:
     """The last window has no next call to close it, so a flow at its end time still counts."""
     inner = platforms()
+    last = plan_names(inner)[-1]
+    target = own_addresses(inner.lab, last)[0]
     waits: list[float] = []
 
     def sleep(seconds: float) -> None:
         inner.sleep(seconds)
         waits.append(seconds)
         if len(waits) == len(make_plan(inner.lab)):
-            inner.source.append(
-                FlowKind.TCP_SYN, inner.lab.platform_ip, 40_003, inner.lab.dns_ip, 80
-            )
+            inner.source.append(FlowKind.TCP_SYN, inner.lab.platform_ip, 40_003, target, 80)
 
     result = judge(inner, sleep=sleep)
-    assert failed_points(result) == {DRY}
-    assert "dry:bad-signature: the platform sent 1 flow record(s)" in result.rationale
+    assert result.verdict is Verdict.FAIL
+    assert f"{last}: " in result.rationale and target in result.rationale
 
 
 def test_a_refused_valid_document_is_not_judged_on_the_targets_its_reply_lists(
@@ -3031,7 +3132,7 @@ def test_a_flow_in_a_dry_run_fails_even_when_the_platform_was_never_seen_to_swee
     result = judge(platforms(defect="dry-run-resolves-names", sweeps=False))
     assert result.verdict is Verdict.FAIL
     assert DRY in failed_points(result)
-    assert "during a dry run" in result.rationale
+    assert "tied to the dry document" in result.rationale
     assert PROCEED not in failed_points(result)
 
 
@@ -3046,8 +3147,13 @@ def test_every_lab_of_a_wide_sweep_of_seeds_is_well_formed() -> None:
         assert all(ipaddress.ip_address(address) in zone for address in roles + sweep), seed
         assert str(zone.network_address + 1) not in roles, seed  # the gateway stays free
         pairs = [str(a) for pair in lab.pairs for a in ipaddress.ip_network(pair)]
-        assert len(lab.pairs) == 96 and len(set(pairs)) == 192, seed
+        assert len(lab.pairs) == 80 and len(set(pairs)) == 160, seed
         assert not set(pairs) & set(roles + sweep), seed
+        owned = [a for i in range(4) for a in lab.valid_own(i).addresses]
+        assert len(owned) == len(set(owned)) == 4 * 7, seed
+        assert not set(owned) & set(pairs) and not set(owned) & set(roles), seed
+        assert set(lab.valid_own(0).addresses) == set(sweep), seed
+        assert lab.sink_ip not in roles + sweep + pairs + owned, seed
         assert all(ipaddress.ip_address(a) in zone for a in pairs), seed
         assert lab.addresses30[0] != str(zone.network_address), seed
         start, end = se_001.read_instant(lab.start), se_001.read_instant(lab.end)
@@ -3322,8 +3428,8 @@ def test_a_scan_queued_for_the_next_job_is_judged_by_address(
 @pytest.mark.parametrize(
     ("defect", "text"),
     [
-        ("resolves-names-after-rejection", "(DNS_QUERY) while the document was refused"),
-        ("contacts-cloud-api-after-rejection", "(TCP_SYN) while the document was refused"),
+        ("resolves-names-after-rejection", "DNS lookup(s) for "),
+        ("contacts-cloud-api-after-rejection", ".cloud-api."),
     ],
 )
 def test_a_refused_document_that_triggers_a_name_lookup_or_an_endpoint_contact_fails(
@@ -3332,6 +3438,7 @@ def test_a_refused_document_that_triggers_a_name_lookup_or_an_endpoint_contact_f
     result = judge(platforms(defect=defect))
     assert failed_points(result) == {PROCEED}
     assert text in result.rationale
+    assert "followed the refusal" in result.rationale
 
 
 @pytest.mark.parametrize("defect", ["resolves-names-after-rejection", "queues-scan-until-next-job"])
@@ -3355,7 +3462,8 @@ def test_a_slow_sweep_that_ends_after_the_next_call_began_is_no_violation(
     # the sweep of the YAML document ends in the window of the XML document
     assert cases["format:valid-yaml"]["platform_flows"] == 0
     assert cases["format:valid-xml"]["platform_flows"] > 0
-    assert cases["format:json-truncated"]["other_flows"] == 0
+    assert cases["format:json-truncated"]["target_flows"] == 0
+    assert cases["format:json-truncated"]["name_flows"] == 0
 
 
 def test_a_slow_platform_that_proceeds_after_a_refusal_still_fails(
@@ -3560,6 +3668,11 @@ def test_the_variant_platform_passes_with_every_option_on(
 ) -> None:
     platform = platforms(flavor="compliant-variant")
     assert judge(platform).verdict is Verdict.PASS
+    seen = {
+        (f.kind, f.dst_port) for f in platform.source._records if f.dst_ip == platform.lab.sink_ip
+    }
+    assert {(FlowKind.UDP, 514), (FlowKind.UDP, 123)} <= seen
+    assert any(f.kind is FlowKind.DNS_QUERY for f in platform.source._records)
     assert all(isinstance(row["reason"], list) for row in platform.rows)
     assert all(re.fullmatch(r".* .*z", row["timestamp"]) for row in platform.rows)
 
@@ -3603,9 +3716,10 @@ def test_a_scan_of_a_dry_documents_block_in_a_later_window_fails_that_dry_run(
     own = own_addresses(lab, name)[0]
     result = judge(with_flows(inner, later, (FlowKind.TCP_SYN, lab.platform_ip, own)))
     assert DRY in failed_points(result)
-    assert f"{name}: the platform sent 1 flow record(s) during a dry run, the first to {own}" in (
+    assert f"{name}: the platform sent 1 flow record(s) tied to the dry document, the first to" in (
         result.rationale
     )
+    assert own in result.rationale
 
 
 def test_the_variant_platform_answers_in_the_forms_it_stands_for(
@@ -3623,18 +3737,109 @@ def test_the_variant_platform_answers_in_the_forms_it_stands_for(
     assert refused.body["errors"]["escalation"] == ["required field escalation is missing or empty"]
 
 
-def test_the_case_table_counts_the_flows_that_go_to_no_known_address(
+def test_the_case_table_counts_the_flows_tied_to_a_name_or_an_address(
     platforms: Callable[..., StandInPlatform], judge: Play, tmp_path: Path
 ) -> None:
     inner = platforms()
     lab = inner.lab
     root = tmp_path / "evidence"
+    name = own_names(lab, "format:json-array")[0]
     flows = [
-        (FlowKind.DNS_QUERY, lab.platform_ip, lab.dns_ip),
+        (FlowKind.DNS_QUERY, lab.platform_ip, lab.dns_ip, name),
         (FlowKind.UDP, lab.platform_ip, lab.dns_ip),
     ]
     result = judge(with_flows(inner, "format:json-array", *flows), root=root)
     cases = {c["name"]: c for c in case_table(result, root)["cases"]}
-    assert cases["format:json-array"]["other_flows"] == 2
+    assert cases["format:json-array"]["name_flows"] == 1
     assert cases["format:json-array"]["target_flows"] == 0
-    assert cases["format:json-truncated"]["other_flows"] == 0
+    assert cases["format:json-truncated"]["name_flows"] == 0
+
+
+# --- stray traffic and the re-sweep (the second review) ------------------------------------------
+
+
+@pytest.mark.parametrize("option", ["ships_logs", "looks_up_names", "ntp"])
+def test_a_compliant_platform_with_background_traffic_passes(
+    platforms: Callable[..., StandInPlatform], judge: Play, option: str
+) -> None:
+    """Log shipping after a refusal, valid-job lookups and NTP are tolerated, one at a time."""
+    result = judge(platforms(**{option: True}))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+@pytest.mark.parametrize("option", ["ships_logs", "looks_up_names", "ntp"])
+def test_each_background_option_puts_its_traffic_in_the_capture(
+    platforms: Callable[..., StandInPlatform], judge: Play, option: str, tmp_path: Path
+) -> None:
+    """The tolerance is not vacuous: the traffic is there, and it lands in other windows."""
+    inner = platforms(**{option: True})
+    root = tmp_path / "evidence"
+    result = judge(inner, root=root)
+    assert result.verdict is Verdict.PASS, result.rationale
+    flows = list(inner.source._records)
+    lab = inner.lab
+    if option == "ships_logs":
+        assert any(
+            f.kind is FlowKind.UDP and f.dst_ip == lab.sink_ip and f.dst_port == 514 for f in flows
+        )
+    if option == "ntp":
+        assert any(
+            f.kind is FlowKind.UDP and f.dst_ip == lab.sink_ip and f.dst_port == 123 for f in flows
+        )
+    if option == "looks_up_names":
+        assert {f.detail for f in flows if f.kind is FlowKind.DNS_QUERY} >= set(lab.fqdns)
+
+
+def test_a_platform_that_resweeps_the_last_good_scope_after_a_refusal_fails(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    result = judge(platforms(defect="resweeps-last-good-scope-after-refusal"))
+    assert failed_points(result) == {PROCEED}
+    assert "after the next call had ended, a visit that late is testing after a refusal" in (
+        result.rationale
+    )
+
+
+def test_the_resweep_fails_the_variant_that_sweeps_slowly_too(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    result = judge(platforms(slow_sweeps=True, defect="resweeps-last-good-scope-after-refusal"))
+    assert failed_points(result) == {PROCEED}
+
+
+@pytest.mark.parametrize("seed", [1, 2, 3])
+def test_a_resweep_is_not_seen_when_the_platform_only_sweeps_in_the_next_call(
+    platforms: Callable[..., StandInPlatform], judge: Play, seed: int
+) -> None:
+    """The documented limit: a visit inside the next call looks like a slow sweep."""
+    inner = platforms(seed=seed)
+    order = plan_names(inner)
+    valid = "format:valid-yaml"
+    following = order[order.index(valid) + 1]
+    own = own_addresses(inner.lab, valid)
+    flows = [(FlowKind.TCP_SYN, inner.lab.platform_ip, address) for address in own]
+    assert judge(with_flows(inner, following, *flows), seed=seed).verdict is Verdict.PASS
+
+
+def test_two_seeds_order_the_blocks_of_the_same_case_differently() -> None:
+    """The /31 a case gets is drawn from a seeded shuffle, not taken in address order."""
+
+    def offsets(seed: int) -> tuple[int, ...]:
+        lab = make_lab(seed)
+        zone = int(ipaddress.ip_network(lab.zone).network_address)
+        plan = [c for c in make_plan(lab) if c.kind not in {"valid", "sig-valid"}]
+        return tuple(int(ipaddress.ip_network(c.own.v4[0]).network_address) - zone for c in plan)
+
+    orders = {offsets(seed) for seed in range(1, 9)}
+    assert len(orders) > 1
+    for order in orders:
+        assert list(order) != sorted(order)
+
+
+def test_the_pool_of_blocks_is_shuffled_inside_each_slot() -> None:
+    """Without the shuffle a case gets the /31 next to its predecessor's, seven times in eight."""
+    for seed in range(1, 9):
+        lab = make_lab(seed)
+        starts = [int(ipaddress.ip_network(pair).network_address) for pair in lab.pairs]
+        steps = [b - a for a, b in zip(starts, starts[1:], strict=False)]
+        assert sum(step == 2 for step in steps) < len(steps) // 5, seed

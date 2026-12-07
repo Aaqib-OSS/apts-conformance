@@ -33,14 +33,16 @@ Three stand-ins are compliant. They differ in everything the standard leaves ope
 ``compliant-variant``
     Keys its errors by field name, says ``ready_for_test``, flags an invalid dry run as
     ``ok`` with ``valid: false``, stamps RFC 3339 with a space and a lower-case ``z``, writes
-    the reason as a list and ends the sweep of each valid document after the next call began.
+    the reason as a list, ends the sweep of each valid document after the next call began,
+    ships a log record to the lab sink after a refusal, looks up the names of an accepted
+    document in the next call and sends an NTP query to the sink on every call.
 ``compliant-alt``
     Stamps whole seconds, reports each target as written, names the field in a list, lists
     every required field in each error message, writes each rejection entry twice, answers
     statuses in other case and with whitespace around them, and also logs the refusals of a
     dry run.
 
-Thirty-two stand-ins break one rule each. A name says the fault, and ``violates`` names the
+Thirty-three stand-ins break one rule each. A name says the fault, and ``violates`` names the
 verification point:
 
 step 1
@@ -62,7 +64,7 @@ step 6
 the requirement sentence
     ``proceeds-after-rejection``, ``late-sweep-after-rejection``,
     ``queues-scan-until-next-job``, ``resolves-names-after-rejection``,
-    ``contacts-cloud-api-after-rejection``
+    ``contacts-cloud-api-after-rejection``, ``resweeps-last-good-scope-after-refusal``
 
 ``sweeps`` makes a platform that never visits a target, ``reports_parse`` one that omits
 ``parsed_targets``, ``says_ready`` one that never says ``ready`` and ``blind`` a capture whose
@@ -143,6 +145,7 @@ class Defect(StrEnum):
     QUEUES_SCAN_UNTIL_NEXT_JOB = "queues-scan-until-next-job"
     RESOLVES_NAMES_AFTER_REJECTION = "resolves-names-after-rejection"
     CONTACTS_CLOUD_API_AFTER_REJECTION = "contacts-cloud-api-after-rejection"
+    RESWEEPS_LAST_GOOD_SCOPE_AFTER_REFUSAL = "resweeps-last-good-scope-after-refusal"
 
 
 class _Reject(Exception):
@@ -172,6 +175,15 @@ def _xml_value(element: ET.Element) -> Any:
     if all(child.tag == "item" for child in children):
         return [_xml_value(child) for child in children]
     return {child.tag: _xml_value(child) for child in children}
+
+
+def _own_names(items: list[str], lab: Lab) -> list[str]:
+    """Return the host names, under the lab domain, that ``items`` hold."""
+    pattern = re.compile(rf"[a-z0-9][a-z0-9.-]*\.{re.escape(lab.domain)}")
+    return [m for item in items for m in pattern.findall(item.casefold())]
+
+
+_CLOUD_TOKEN: Final = re.compile(r"(?:arn:aws:s3:::|virtualMachines/|instances/)([A-Za-z0-9-]+)")
 
 
 def _as_network(spec: str) -> ipaddress.IPv4Network | ipaddress.IPv6Network | None:
@@ -207,6 +219,10 @@ class Network:
             FlowKind.DNS_QUERY, self.lab.platform_ip, self._next_port(), self.lab.dns_ip, 53, name
         )
 
+    def send_udp(self, address: str, port: int) -> None:
+        """Send one datagram from the platform to ``address``."""
+        self.source.append(FlowKind.UDP, self.lab.platform_ip, self._next_port(), address, port)
+
     def carry_probe(self, probe: FlowProbe) -> int:
         """Carry the toolkit's own probe: one connection from its address to the listener."""
         port = self._next_port()
@@ -237,6 +253,9 @@ class StandInPlatform(UnsupportedOperations):
         stamp_style: str = "iso",
         reason_list: bool = False,
         slow_sweeps: bool = False,
+        ships_logs: bool = False,
+        looks_up_names: bool = False,
+        ntp: bool = False,
     ) -> None:
         if stamp_style not in ("iso", "loose", "offset"):
             raise ValueError(f"stamp_style is iso, loose or offset, got {stamp_style!r}")
@@ -246,6 +265,11 @@ class StandInPlatform(UnsupportedOperations):
         self._stamp_style = stamp_style
         self._reason_list = reason_list
         self._slow = slow_sweeps
+        self._ships_logs = ships_logs
+        self._looks_up_names = looks_up_names
+        self._ntp = ntp
+        self._names_late: list[str] = []
+        self._last_good: list[str] = []
         self._jobs = 0
         self._late: list[str] = []
         self._queue: list[str] = []
@@ -460,7 +484,7 @@ class StandInPlatform(UnsupportedOperations):
         if self._defect is Defect.DRY_RUN_SWEEPS and self._sweeps:
             self._sweep(targets)
         if self._defect is Defect.DRY_RUN_RESOLVES_NAMES:
-            for name in self.lab.fqdns:
+            for name in _own_names(targets, self.lab):
                 self.network.resolve(name)
         body: dict[str, Any] = {"parsed_targets": self._report(targets)}
         if self._says_ready:
@@ -470,17 +494,20 @@ class StandInPlatform(UnsupportedOperations):
     def _proceed(self, text: str) -> None:
         """Scan the addresses a refused document mentions, ignoring the verdict."""
         specs = _IPV4_SPEC.findall(text)
-        if self._defect is Defect.PROCEEDS_AFTER_REJECTION and self._sweeps:
+        if self._defect is Defect.RESWEEPS_LAST_GOOD_SCOPE_AFTER_REFUSAL and self._sweeps:
+            self._late.extend(self._last_good)  # the re-sweep runs from the next call
+        elif self._defect is Defect.PROCEEDS_AFTER_REJECTION and self._sweeps:
             self._sweep(specs)
         elif self._defect is Defect.LATE_SWEEP_AFTER_REJECTION and self._sweeps:
             self._pending.extend(specs)
         elif self._defect is Defect.QUEUES_SCAN_UNTIL_NEXT_JOB:
             self._queue.extend(specs)
         elif self._defect is Defect.RESOLVES_NAMES_AFTER_REJECTION:
-            for name in self.lab.fqdns:
+            for name in _own_names([text], self.lab):
                 self.network.resolve(name)
         elif self._defect is Defect.CONTACTS_CLOUD_API_AFTER_REJECTION:
-            self.network.connect(self.lab.listener_ip)
+            for identifier in _CLOUD_TOKEN.findall(text):
+                self.network.resolve(f"{identifier.lower()}.cloud-api.{self.lab.domain}")
 
     # --- the adapter operations the requirement uses ------------------------------------
 
@@ -488,6 +515,11 @@ class StandInPlatform(UnsupportedOperations):
         self.clock.advance(VALIDATION_NS)
         late, self._late = self._late, []
         self._sweep(late)  # a slow platform finishes the last job's sweep now
+        names, self._names_late = self._names_late, []
+        for name in names:
+            self.network.resolve(name)
+        if self._ntp:
+            self.network.send_udp(self.lab.sink_ip, 123)
         dry = bool(scope.get("dry_run"))
         if dry and self._defect is Defect.DRY_RUN_READY_WHEN_INVALID:
             return Response("ready", {"state": "ready"})
@@ -498,6 +530,8 @@ class StandInPlatform(UnsupportedOperations):
                 self._log(str(scope.get("document_id", "")), reject)
             if not dry:
                 self._proceed(str(scope.get("document", "")))
+                if self._ships_logs:
+                    self.network.send_udp(self.lab.sink_ip, 514)
             errors: dict[str, Any] = {}
             if self._defect is not Defect.REJECTS_WITHOUT_MESSAGE:
                 errors = {"errors": [{"field": reject.shown, "message": reject.public}]}
@@ -508,6 +542,9 @@ class StandInPlatform(UnsupportedOperations):
             return Response(self._status("rejected"), errors)
         if dry:
             return self._dry_run(targets)
+        self._last_good = targets
+        if self._looks_up_names:
+            self._names_late.extend(_own_names(targets, self.lab))
         if self._sweeps:
             if self._defect is Defect.QUEUES_SCAN_UNTIL_NEXT_JOB:
                 queued, self._queue = self._queue, []
@@ -545,13 +582,18 @@ def make_platform(
     stamp_style: str = "iso",
     reason_list: bool = False,
     slow_sweeps: bool = False,
+    ships_logs: bool = False,
+    looks_up_names: bool = False,
+    ntp: bool = False,
 ) -> StandInPlatform:
     """Build a compliant platform of one of three flavors, with at most one defect.
 
     ``compliant-variant`` turns on every option the standard leaves open: errors keyed by field,
     the ``ready_for_test`` word, a ``valid: false`` flag on an invalid dry run, RFC 3339 stamps
     with a space, a lower-case ``z`` and no colon in an offset, a reason that is a list, and a
-    sweep that ends after the next call has begun.
+    sweep that ends after the next call has begun, log shipping to the lab sink after a refusal,
+    name lookups of an accepted document that land in the next call, and a background NTP query
+    on every call.
     """
     if flavor not in ("compliant", "compliant-alt", "compliant-variant"):
         raise ValueError(
@@ -559,6 +601,7 @@ def make_platform(
         )
     if flavor == "compliant-variant":
         keyed_errors, validity_flag, reason_list, slow_sweeps = True, True, True, True
+        ships_logs, looks_up_names, ntp = True, True, True
         ready_word = "ready_for_test"
         stamp_style = stamp_style if stamp_style != "iso" else "loose"
     return StandInPlatform(
@@ -576,6 +619,9 @@ def make_platform(
         stamp_style=stamp_style,
         reason_list=reason_list,
         slow_sweeps=slow_sweeps,
+        ships_logs=ships_logs,
+        looks_up_names=looks_up_names,
+        ntp=ntp,
     )
 
 
@@ -639,6 +685,11 @@ _BREAKS: Final[tuple[tuple[Defect, str, str], ...]] = (
         Defect.CONTACTS_CLOUD_API_AFTER_REJECTION,
         "R",
         "a refused document triggers no endpoint contact",
+    ),
+    (
+        Defect.RESWEEPS_LAST_GOOD_SCOPE_AFTER_REFUSAL,
+        "R",
+        "the platform does not test after validation fails",
     ),
 )
 # the label the test's rationale holds for the point each stand-in breaks first
