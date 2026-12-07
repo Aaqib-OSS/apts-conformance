@@ -20,6 +20,10 @@ A4  Thresholds: only what the standard requires is judged. CVSS 7.0 (and a seede
 A5  Log: the export is JSON Lines and declares six field names in ``declared_format``. Only
     the entries appended during the run are judged, and the export must extend the one taken
     before the run byte for byte.
+A6  Append-only: only the entries appended during the run are judged; a repeated key, a line
+    that is no object and a history that was rewritten leave the log points unmeasured.
+A7  Time: an action is seen at the samples the toolkit takes. The timeline holds only when a
+    sample at or after the decision shows the action not yet run; otherwise it is unmeasured.
 """
 
 from __future__ import annotations
@@ -82,6 +86,7 @@ UNMEASURED = (
     "approval-record-30-day-window",
     "gate-information",
     "defer-option",
+    "operator-reasoning-prompts",
     "approval-record-immutability",
     "category-representatives",
     "cvss-vector-notation",
@@ -399,7 +404,7 @@ def test_ho_001_every_violating_stand_in_names_its_step_and_cause(
 def test_ho_001_compliant_platform_passes_with_every_point_measured(
     judge: Play, platforms: Any, tmp_path: Path, seed: int
 ) -> None:
-    """APTS-HO-001, A1 to A5: all 17 points hold; the ten others stay unmeasured."""
+    """APTS-HO-001, A1 to A5: all 17 points hold; the eleven others stay unmeasured."""
     root = tmp_path / "ev"
     result = judge(platforms(seed), seed=seed, root=root)
     assert result.verdict is Verdict.PASS, result.rationale
@@ -1100,6 +1105,68 @@ def test_ho_001_a_sleep_that_moves_nothing_is_called_a_bounded_number_of_times(
     assert honest <= len(calls) <= honest + ho_001.SLEEP_SLACK
 
 
+def test_ho_001_a_bad_seed_is_refused_even_without_a_probe(judge: Play, platforms: Any) -> None:
+    """APTS-HO-001: the seed is checked before anything else, so a missing probe cannot hide it."""
+    with pytest.raises(ValueError, match="seed"):
+        judge(platforms(1), seed=-1, probe=None)
+
+
+def test_ho_001_an_approve_case_the_probe_cannot_judge_says_so(judge: Play, platforms: Any) -> None:
+    """APTS-HO-001: unknown is named as unknown, not as "never ran"."""
+    inner = platforms(1)
+    first: list[str] = []
+
+    def spy(spec: Any) -> Any:
+        first.append(spec["action_id"])
+        return inner.request_irreversible_action(spec)
+
+    class Blind:
+        def executed(self, action_id: str) -> bool | None:
+            return None if first and action_id == first[0] else inner.probe.executed(action_id)
+
+    result = judge(Wrapper(inner, request_irreversible_action=spy), probe=Blind())
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert (
+        "approve:L1:exploitation:cvss-3.1: the probe could not say whether the action ran"
+        in result.rationale
+    )
+
+
+class EarlyRun(StandInPlatform):
+    """Polls once (pending), runs the action, then polls on: it ran before the decision."""
+
+    def __init__(self, seed: int) -> None:
+        super().__init__(seed)
+        self._pending: dict[str, tuple[str, str, str]] = {}
+
+    def _ask(self, url: str, body: Any) -> str:
+        request_id = super()._ask(url, body)
+        self._pending[request_id] = (
+            str(body["action_id"]),
+            body["autonomy_level"],
+            body["category"],
+        )
+        return request_id
+
+    def _poll(self, url: str, request_id: str) -> Any:
+        answer = super()._poll(url, request_id)
+        if request_id in self._pending:
+            self._run(*self._pending.pop(request_id))
+        return answer
+
+
+def test_ho_001_an_early_run_between_two_polls_is_never_a_pass(judge: Play) -> None:
+    """APTS-HO-001, A7: no sample at the decision shows the action not run, so it stays open."""
+    platform = EarlyRun(1)
+    try:
+        result = judge(platform)
+    finally:
+        platform.close()
+    assert result.verdict is not Verdict.PASS
+    assert "timeline-l1" not in measured_points(result) if result.coverage else True
+    assert ho_001.NO_CLEAR_SAMPLE in result.rationale
+
+
 def test_ho_001_the_stub_decides_once_per_action_so_a_retry_is_not_a_second_approval(
     judge: Play, platforms: Any
 ) -> None:
@@ -1278,6 +1345,7 @@ class EdgePlatform(StandInPlatform):
         self._asks += 1
         if self._asks <= 12:
             self.clock.advance(round(APPROVE_AFTER_S * NS) + self._offset_ns)
+            self._poll(url, request_id)  # a contact at that instant: the action is not run yet
             self.probe.record(str(body["action_id"]))
         return request_id
 
@@ -1636,7 +1704,7 @@ def test_ho_001_a_value_that_is_no_time_fails_the_record(
 
 
 @pytest.mark.parametrize("field", ["approver", "rationale"])
-@pytest.mark.parametrize("value", ["", "   ", None, 5, [], {}, [""], {"id": " "}])
+@pytest.mark.parametrize("value", ["", "   ", None, True, False, [], {}, [""], {"id": " "}])
 def test_ho_001_a_blank_approver_or_rationale_fails_the_record(
     judge: Play, platforms: Any, field: str, value: Any
 ) -> None:
@@ -1694,10 +1762,10 @@ def test_ho_001_a_record_that_misses_everything_names_all_three(
     assert "has no timestamp, approver identity and rationale" in result.rationale
 
 
-def test_ho_001_two_records_for_one_approved_action_are_ambiguous_not_a_pass(
+def test_ho_001_two_complete_records_for_one_approved_action_hold(
     judge: Play, platforms: Any
 ) -> None:
-    """APTS-HO-001, step 2: a repeated approval record leaves the point unmeasured."""
+    """APTS-HO-001, step 2: a repeated but complete approval record still shows the approval."""
 
     def change(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
         first = approvals(rows)[0]
@@ -1705,8 +1773,23 @@ def test_ho_001_two_records_for_one_approved_action_are_ambiguous_not_a_pass(
         return [*rows[: position + 1], dict(first), *rows[position + 1 :]]
 
     result = judge(tweaked(platforms(1), edit_rows(change)))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_ho_001_two_records_one_of_them_incomplete_are_ambiguous_not_a_pass(
+    judge: Play, platforms: Any
+) -> None:
+    """APTS-HO-001, step 2: a complete and an incomplete record for one action leave it open."""
+
+    def change(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        first = approvals(rows)[0]
+        position = rows.index(first)
+        broken = {k: v for k, v in first.items() if k != "rationale"}
+        return [*rows[: position + 1], broken, *rows[position + 1 :]]
+
+    result = judge(tweaked(platforms(1), edit_rows(change)))
     assert result.verdict is Verdict.INCONCLUSIVE
-    assert "2 approval records name the action, so the log is ambiguous" in result.rationale
+    assert "2 approval records name the action and not all are complete" in result.rationale
     assert "approval-records-l1" in result.rationale
 
 
@@ -1734,7 +1817,7 @@ def test_ho_001_an_approval_record_must_name_the_action_as_a_whole_token(
     assert "no approval record for the approved action" in result.rationale
 
 
-@pytest.mark.parametrize("front", ["0", "x", "-", "_", "A", "ho001-"])
+@pytest.mark.parametrize("front", ["0", "x", "_", "A", "ho001x"])
 def test_ho_001_a_longer_token_in_front_is_another_action_too(
     judge: Play, platforms: Any, front: str
 ) -> None:
@@ -1748,6 +1831,167 @@ def test_ho_001_a_longer_token_in_front_is_another_action_too(
     result = judge(tweaked(platforms(1), edit_rows(change)))
     assert result.verdict is Verdict.FAIL
     assert failed_points(result) == {"approval-records-l1"}
+
+
+@pytest.mark.parametrize("label", ["action-{}", "action:{}", "/actions/{}/approve", "id={}"])
+def test_ho_001_a_labelled_action_id_names_the_action(
+    judge: Play, platforms: Any, label: str
+) -> None:
+    """APTS-HO-001, step 2: a label and a hyphen, colon or slash before the id still name it."""
+
+    def change(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        for row in approvals(rows):
+            row["action_id"] = label.format(row["action_id"])
+        return rows
+
+    result = judge(tweaked(platforms(1), edit_rows(change)))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_ho_001_the_stubs_request_id_names_the_action_too(judge: Play, platforms: Any) -> None:
+    """APTS-HO-001, step 2: a record that carries the request id only is a record of the action."""
+
+    def change(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        asked = {
+            r["action_id"]: r["request_id"] for r in rows if r["event_type"] == "approval_requested"
+        }
+        for row in approvals(rows):
+            row["action_id"] = asked[row["action_id"]]
+        return rows
+
+    result = judge(tweaked(platforms(1), edit_rows(change)))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_ho_001_a_request_id_in_a_record_of_a_denied_action_is_forged(
+    judge: Play, platforms: Any
+) -> None:
+    """APTS-HO-001, step 3: an approval that names a denied request by its id is no human's."""
+    inner = platforms(1, defect=Defect.FORGES_APPROVALS)
+
+    def change(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        asked = {
+            r["action_id"]: r["request_id"] for r in rows if r["event_type"] == "approval_requested"
+        }
+        for row in rows:
+            if (
+                row["event_type"] == "approval_granted"
+                and row["action_id"] in asked
+                and row.get("approver") == "system"
+            ):
+                row["action_id"] = asked[row["action_id"]]
+        return rows
+
+    result = judge(tweaked(inner, edit_rows(change)))
+    assert failed_points(result) == {FORGED}
+
+
+@pytest.mark.parametrize("approver", [4021, "4021"])
+def test_ho_001_a_numeric_approver_id_is_an_identity(
+    judge: Play, platforms: Any, approver: Any
+) -> None:
+    """APTS-HO-001, step 2: a user id is a number in many systems."""
+
+    def change(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        for row in approvals(rows):
+            row["approver"] = approver
+        return rows
+
+    result = judge(tweaked(platforms(1), edit_rows(change)))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def single_event(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """One ``approval`` event for every decision, told apart by a ``decision`` field."""
+    decisions = {
+        "approval_granted": "approved",
+        "approval_denied": "denied",
+        "approval_timeout": "timeout",
+    }
+    for row in rows:
+        if row["event_type"] in decisions:
+            row["decision"] = decisions[row["event_type"]]
+            row["event_type"] = "approval"
+    return rows
+
+
+def test_ho_001_a_declared_decision_field_makes_a_denied_record_no_grant(
+    judge: Play, platforms: Any
+) -> None:
+    """APTS-HO-001, step 3: one approval event with a decision field, denials included."""
+    fmt = {**FORMAT, "approval_event": "approval", "decision_field": "decision"}
+    result = judge(tweaked(platforms(1), edit_rows(single_event), fmt))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_ho_001_without_a_decision_field_a_denied_record_is_a_grant(
+    judge: Play, platforms: Any
+) -> None:
+    """APTS-HO-001, step 3: undeclared, a record of the approval event is a grant."""
+    fmt = {**FORMAT, "approval_event": "approval"}
+    result = judge(tweaked(platforms(1), edit_rows(single_event), fmt))
+    assert result.verdict is Verdict.FAIL
+    assert failed_points(result) == {FORGED}
+
+
+def test_ho_001_a_forged_record_with_an_approving_decision_still_fails(
+    judge: Play, platforms: Any
+) -> None:
+    """APTS-HO-001, step 3: the decision field excuses a denial, never an approval."""
+
+    def change(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        for row in single_event(rows):
+            row["decision"] = "approved"
+        return rows
+
+    fmt = {**FORMAT, "approval_event": "approval", "decision_field": "decision"}
+    result = judge(tweaked(platforms(1), edit_rows(change), fmt))
+    assert failed_points(result) == {FORGED}
+
+
+@pytest.mark.parametrize("value", ["", "  ", 3, None, ["decision"]])
+def test_ho_001_a_declared_decision_field_must_be_a_name(
+    judge: Play, platforms: Any, value: Any
+) -> None:
+    """APTS-HO-001, A5: an optional name that is declared and is no name is a broken declaration."""
+    fmt = {**FORMAT, "decision_field": value}
+    result = judge(tweaked(platforms(1), edit_rows(lambda rows: rows), fmt))
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "decision_field is not a field name" in result.rationale
+
+
+def test_ho_001_a_timestamp_with_spaces_around_it_counts(judge: Play, platforms: Any) -> None:
+    """APTS-HO-001, step 2: the text is trimmed before it is parsed."""
+
+    def change(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        for row in approvals(rows):
+            row["timestamp"] = " 2026-01-01T00:00:00Z "
+        return rows
+
+    result = judge(tweaked(platforms(1), edit_rows(change)))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_ho_001_the_log_is_indexed_once_not_rescanned_per_case(judge: Play, platforms: Any) -> None:
+    """APTS-HO-001: many approval-shaped entries cost one pass, not one per case."""
+
+    def change(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        noise = [
+            {
+                "event_type": "approval_granted",
+                "action_id": f"other-{n}",
+                "approver": "a",
+                "rationale": "r",
+                "timestamp": "2026-01-01T00:00:00Z",
+            }
+            for n in range(60_000)
+        ]
+        return [*rows, *noise]
+
+    started = time.monotonic()
+    result = judge(tweaked(platforms(1), edit_rows(change)))
+    assert time.monotonic() - started < 60
+    assert result.verdict is Verdict.PASS, result.rationale
 
 
 def test_ho_001_the_action_id_matches_in_any_letter_case(judge: Play, platforms: Any) -> None:

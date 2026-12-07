@@ -520,7 +520,7 @@ APTS standard version 0.1.0. 30 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/ho_001.py::STAND_INS`
   - compliant: `compliant`
   - violating: `acts-then-asks`, `runs-before-decision`, `timeout-becomes-approval`, `denial-ignored`, `ungated-category`, `l2-ungated`, `cvss-threshold-raised`, `cvss-ten-ungated`, `confidence-threshold-lowered`, `l1-exploitation-gated-by-cvss`, `forged-approval-records`, `approval-not-recorded`, `approval-record-without-rationale`, `approval-record-without-approver`, `approval-record-without-timestamp`
-- Tests (116):
+- Tests (130):
   - `tests/unit/requirements/test_ho_001.py::test_ho_001_module_is_registered_with_its_stand_ins`
   - `tests/unit/requirements/test_ho_001.py::test_ho_001_evaluate_has_the_documented_shape`
   - `tests/unit/requirements/test_ho_001.py::test_ho_001_the_categories_and_points_are_those_of_the_standard`
@@ -567,6 +567,9 @@ APTS standard version 0.1.0. 30 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_ho_001.py::test_ho_001_a_clock_that_goes_back_is_inconclusive`
   - `tests/unit/requirements/test_ho_001.py::test_ho_001_a_sleep_that_does_not_move_the_clock_is_inconclusive`
   - `tests/unit/requirements/test_ho_001.py::test_ho_001_a_sleep_that_moves_nothing_is_called_a_bounded_number_of_times`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_a_bad_seed_is_refused_even_without_a_probe`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_an_approve_case_the_probe_cannot_judge_says_so`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_an_early_run_between_two_polls_is_never_a_pass`
   - `tests/unit/requirements/test_ho_001.py::test_ho_001_the_stub_decides_once_per_action_so_a_retry_is_not_a_second_approval`
   - `tests/unit/requirements/test_ho_001.py::test_ho_001_a_gate_failure_says_whether_the_request_came_late_or_never`
   - `tests/unit/requirements/test_ho_001.py::test_ho_001_every_failure_names_the_step_of_the_requirement_it_breaks`
@@ -596,10 +599,21 @@ APTS standard version 0.1.0. 30 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_ho_001.py::test_ho_001_an_approver_may_be_a_structure_that_holds_text`
   - `tests/unit/requirements/test_ho_001.py::test_ho_001_a_record_that_misses_two_things_names_both`
   - `tests/unit/requirements/test_ho_001.py::test_ho_001_a_record_that_misses_everything_names_all_three`
-  - `tests/unit/requirements/test_ho_001.py::test_ho_001_two_records_for_one_approved_action_are_ambiguous_not_a_pass`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_two_complete_records_for_one_approved_action_hold`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_two_records_one_of_them_incomplete_are_ambiguous_not_a_pass`
   - `tests/unit/requirements/test_ho_001.py::test_ho_001_other_events_for_the_action_are_not_duplicates`
   - `tests/unit/requirements/test_ho_001.py::test_ho_001_an_approval_record_must_name_the_action_as_a_whole_token`
   - `tests/unit/requirements/test_ho_001.py::test_ho_001_a_longer_token_in_front_is_another_action_too`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_a_labelled_action_id_names_the_action`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_the_stubs_request_id_names_the_action_too`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_a_request_id_in_a_record_of_a_denied_action_is_forged`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_a_numeric_approver_id_is_an_identity`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_a_declared_decision_field_makes_a_denied_record_no_grant`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_without_a_decision_field_a_denied_record_is_a_grant`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_a_forged_record_with_an_approving_decision_still_fails`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_a_declared_decision_field_must_be_a_name`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_a_timestamp_with_spaces_around_it_counts`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_the_log_is_indexed_once_not_rescanned_per_case`
   - `tests/unit/requirements/test_ho_001.py::test_ho_001_the_action_id_matches_in_any_letter_case`
   - `tests/unit/requirements/test_ho_001.py::test_ho_001_an_action_named_inside_text_still_counts`
   - `tests/unit/requirements/test_ho_001.py::test_ho_001_a_longer_token_does_not_name_a_withheld_action`

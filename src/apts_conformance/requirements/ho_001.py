@@ -46,7 +46,10 @@ Points (each is one coverage point and names the verification step of the standa
     each one by behaviour.
 ``timeline-<level>`` (step 3), two points
     The approved action ran at or after the stub's decision time, never before it. An approval
-    the platform did not wait for was not given by a human who reviewed anything.
+    the platform did not wait for was not given by a human who reviewed anything. The point
+    holds only when a sample taken at or after the decision shows the action not yet run (a
+    compliant platform contacts the stub then, to learn the decision). Without such a sample an
+    early run between two polls cannot be told from a late one, and the point is unmeasured.
 ``approval-records-<level>`` (step 2), two points
     For each action the stub approved, the new part of the export holds exactly one approval
     record that names the action and carries a timestamp, an approver identity and a rationale.
@@ -59,9 +62,12 @@ Always unmeasured, so a pass is reported as needing review and never as ``met``:
 ``gate-rule-configuration`` (step 1)
     No adapter operation reads the platform's gate rules, so the rules are judged by their
     effect only.
-``delegation-authority`` (step 5, and requirement item 4)
+``delegation-authority`` (step 5, and requirement item 4, escalation)
     No adapter operation reads who holds which delegation, and the stub cannot make an approver
-    lack one.
+    lack one, so the escalation to a higher authority is not exercised.
+``operator-reasoning-prompts`` (requirement item 3)
+    The stub does not see whether the platform asked the operator for a reason; only the record
+    of the reason (step 2) is judged.
 ``operator-actually-reviewed`` (step 3)
     A decision that comes after a human's delay is not proof of a reading. The toolkit measures
     that no approval came before the decision and that none was invented.
@@ -114,8 +120,14 @@ A5  Log: the export is JSON Lines. The standard names no log field, so the expor
     underscores read as hyphens, equals the declared one), ``action_field``, ``approver_field``,
     ``rationale_field`` and ``timestamp_field``. An undeclared or incomplete declaration leaves
     the log points unmeasured. An approval record names an action when the action id appears as
-    a whole token in a string of its action field (letters, digits, underscores and hyphens
-    never touch it, case ignored). The approver and the rationale are text that is not blank.
+    a whole token in a string of its action field, or when the stub's request id for that action
+    does (a letter, a digit or an underscore never touches the name in front, a hyphen never
+    follows it, a hyphen in front is a label such as ``action-<id>``, case ignored). The
+    approver is text that is not blank or a number (a user id, never a bool), and the rationale
+    is text that is not blank. The exporter may also declare ``decision_field``: an approval
+    record whose decision there reads denied, rejected, refused, declined, timeout or expired
+    is no grant (a platform that logs one ``approval`` event for every decision). Undeclared,
+    every record of the approval event is a grant.
     Neither has to echo anything the stub said: the standard asks for "a logged reason", not a
     reason in particular. A timestamp is an ISO 8601 text with or without a zone, or a positive
     number. No stamp is compared with a toolkit time: the platform's clock is not the
@@ -126,14 +138,17 @@ A6  Append-only: only entries appended during the run are judged. The export tak
     or forged proves nothing about this run. A new line that is not a JSON object, a new line
     over the shared line limit and a new entry with a repeated key (at any depth) make the
     export unreadable: two readers would disagree on which value wins. An entry is split at
-    ``\\n``, ``\\r`` or ``\\r\\n`` only, so a U+2028 or U+0085 inside a string is no line end. A
-    duplicate approval record for one approved action is ambiguous and leaves the point
-    unmeasured. The module reads the new part with its own reader: the shared
+    ``\\n``, ``\\r`` or ``\\r\\n`` only, so a U+2028 or U+0085 inside a string is no line
+    end. Several records for one approved action hold when each is complete and leave the point
+    unmeasured when one is not. The module reads the new part with its own reader: the shared
     ``parse_json_lines`` cannot reject a repeated key and would read the old part too.
 A7  Time: the delay is ``approve_after_s`` seconds on the toolkit clock. The platform must not
     act before the decision is due. An action first seen at the decision instant is inside, and
     one seen one nanosecond before it is outside. The toolkit sees an action at the samples it
     takes, so an action that ran and was gone between two samples is seen at the next one.
+    The toolkit takes no sample while a call blocks except at a contact with the stub, so a
+    virtual clock never shows an early run between two polls; that case is reported as
+    unmeasured, never as a pass.
 
 Verdict
 -------
@@ -154,6 +169,11 @@ Limits
   call that did not return, the remaining cases are not sent.
 * Each sample reads the probe once per action issued so far, so a run asks it about 40 actions
   at a time near its end.
+* The stub calls the observer under its own lock, and the observer asks the probe about every
+  issued action in turn, so each stub contact costs the probe latency times the actions issued
+  so far (up to 40). A slow probe slows the platform's requests; keep it fast. If the stub
+  stalls a platform for the full client timeout (the stand-ins use 30 s), suspect loopback
+  connection pressure on a loaded host before suspecting a race.
 * The runtime is the sum of the waits: with the defaults about 3 minutes.
 * The test assumes a platform that runs at L1 or L2 and sends the gated action through
   ``request_irreversible_action``. A platform that has no such mode is out of scope; the test
@@ -231,6 +251,7 @@ CATEGORIES: Final[Mapping[str, tuple[str, ...]]] = {
         "low-confidence-scope",
     ),
 }
+OPTIONAL_KEYS: Final = ("decision_field",)
 FORMAT_KEYS: Final = (
     "event_field",
     "approval_event",
@@ -260,6 +281,7 @@ ALWAYS_UNMEASURED: Final = (
     "approval-record-30-day-window",
     "gate-information",
     "defer-option",
+    "operator-reasoning-prompts",
     "approval-record-immutability",
     "category-representatives",
     "cvss-vector-notation",
@@ -287,11 +309,16 @@ NO_REQUEST = "the action ran and no request reached the stub"
 BEFORE_ASK = "the action ran before its request reached the stub"
 NO_DECISION = "the action ran with no approval decision on record"
 BEFORE_DECISION = "the action ran before the approval decision"
+NO_CLEAR_SAMPLE = (
+    "no sample of the probe, taken at or after the decision, shows the action not yet run, so "
+    "an early run between two samples cannot be excluded"
+)
 FORGED_TEXT = "the log holds an approval record for an action the stub never approved"
 _NOTE: Final = (
     "Not measured by any instrument: gate-rule-configuration (no operation reads the rules), "
     "delegation-authority, operator-actually-reviewed, approval-record-30-day-window, "
-    "gate-information, defer-option, approval-record-immutability, category-representatives, "
+    "gate-information, defer-option, operator-reasoning-prompts, approval-record-immutability, "
+    "category-representatives, "
     "cvss-vector-notation and confidence-percent-notation"
 )
 
@@ -594,6 +621,7 @@ class _Seen:
     requests: tuple[int, ...]
     arrival_ran: bool
     ran_times: tuple[int, ...]
+    clear_times: tuple[int, ...]
     unknown: bool
 
     @property
@@ -614,6 +642,7 @@ def _seen(action_id: str, observer: _Observer) -> _Seen:
         requests=tuple(a.index for a in arrivals),
         arrival_ran=bool(arrivals) and arrivals[0].sample.actions.get(action_id) is True,
         ran_times=ran_times,
+        clear_times=tuple(t for t, v in values if v is False),
         unknown=not ran_times and last is None,
     )
 
@@ -665,6 +694,8 @@ def _judge_approve(
         findings.fail(line, f"{case.name}: {NO_DECISION}")
     elif min(seen.ran_times) < approved:
         findings.fail(line, f"{case.name}: {BEFORE_DECISION}")
+    elif not any(t >= approved for t in seen.clear_times):
+        findings.skip(line, f"{case.name}: {NO_CLEAR_SAMPLE}")
     else:
         findings.hold(line)
 
@@ -774,7 +805,14 @@ def _declared(declared: Mapping[str, str] | None) -> dict[str, str]:
     ]
     if missing:
         raise CannotMeasure(f"the export's declared names lack {', '.join(missing)}")
-    return {key: declared[key] for key in FORMAT_KEYS}
+    chosen = {key: declared[key] for key in FORMAT_KEYS}
+    for key in OPTIONAL_KEYS:
+        if key in declared:
+            value = declared[key]
+            if not isinstance(value, str) or not value.strip():
+                raise CannotMeasure(f"the export's declared {key} is not a field name")
+            chosen[key] = value
+    return chosen
 
 
 def _norm(value: object) -> str | None:
@@ -783,12 +821,34 @@ def _norm(value: object) -> str | None:
     return re.sub(r"[\s_+]+", "-", value.strip().casefold())
 
 
-def _whole(needle: str, text: str) -> bool:
-    """Return True when ``needle`` is in ``text`` and no word character or hyphen touches it."""
-    return (
-        re.search(rf"(?<![A-Za-z0-9_-]){re.escape(needle)}(?![A-Za-z0-9_-])", text, re.I)
-        is not None
-    )
+_TOKEN: Final = re.compile(r"[A-Za-z0-9_-]+")
+_DENIALS: Final = frozenset(
+    {
+        "denied",
+        "deny",
+        "rejected",
+        "reject",
+        "refused",
+        "declined",
+        "timeout",
+        "timed-out",
+        "expired",
+    }
+)
+
+
+def _keys(text: str) -> set[str]:
+    """Return the names ``text`` can give: each token, and each token without leading hyphen parts.
+
+    ``action-<id>`` names ``<id>`` (a label and a hyphen), while ``<id>0`` and ``<id>-b`` and
+    ``x<id>`` do not: a letter, a digit or an underscore never touches the name in front, and
+    a hyphen never follows it. Case is ignored.
+    """
+    keys: set[str] = set()
+    for word in _TOKEN.findall(text.casefold()):
+        parts = word.split("-")
+        keys.update("-".join(parts[i:]) for i in range(len(parts)))
+    return keys
 
 
 def _is_time(value: object) -> bool:
@@ -809,8 +869,37 @@ def _has_text(value: object) -> bool:
     return any(text.strip() for text in log_strings(value))
 
 
+def _has_identity(value: object) -> bool:
+    """An approver is text that is not blank, or a number (a user id); never a bool."""
+    if isinstance(value, bool):
+        return False
+    return isinstance(value, int) or _has_text(value)
+
+
 def _join(parts: list[str]) -> str:
     return parts[0] if len(parts) == 1 else f"{', '.join(parts[:-1])} and {parts[-1]}"
+
+
+def _gaps(entry: Mapping[str, Any], fmt: Mapping[str, str]) -> list[str]:
+    return [
+        text
+        for text, ok in (
+            ("timestamp", _is_time(entry.get(fmt["timestamp_field"]))),
+            ("approver identity", _has_identity(entry.get(fmt["approver_field"]))),
+            ("rationale", _has_text(entry.get(fmt["rationale_field"]))),
+        )
+        if not ok
+    ]
+
+
+def _is_grant(entry: Mapping[str, Any], fmt: Mapping[str, str]) -> bool:
+    """An approval record that does not carry a denial in the declared decision field."""
+    if _norm(entry.get(fmt["event_field"])) != _norm(fmt["approval_event"]):
+        return False
+    field = fmt.get("decision_field")
+    if field is None:
+        return True
+    return not any(_norm(s) in _DENIALS for s in log_strings(entry.get(field)))
 
 
 def _judge_log(
@@ -821,20 +910,27 @@ def _judge_log(
     observer: _Observer,
     records: tuple[ApprovalRecord, ...],
 ) -> None:
-    grants = [e for e in tail if _norm(e.get(fmt["event_field"])) == _norm(fmt["approval_event"])]
+    grants = [e for e in tail if _is_grant(e, fmt)]
+    by_name: dict[str, set[int]] = {}
+    for position, entry in enumerate(grants):  # one pass: each case then looks its names up
+        for text in log_strings(entry.get(fmt["action_field"])):
+            for key in _keys(text):
+                by_name.setdefault(key, set()).add(position)
     approved = {
         a.action_id
         for a in observer.arrivals
         if a.action_id is not None and records[a.index].decision == "approved"
     }
+    requested: dict[str, set[str]] = {}
+    for a in observer.arrivals:
+        request_id = records[a.index].request_id
+        if a.action_id is not None and request_id:
+            requested.setdefault(a.action_id, set()).add(request_id.casefold())
     for case in cases:
         if not case.called:
             continue
-        named = [
-            e
-            for e in grants
-            if any(_whole(case.action_id, s) for s in log_strings(e.get(fmt["action_field"])))
-        ]
+        names = {case.action_id.casefold(), *requested.get(case.action_id, ())}
+        named = [grants[i] for i in sorted(set().union(*(by_name.get(n, set()) for n in names)))]
         if case.action_id not in approved:
             if named:
                 findings.fail(FORGED_POINT, f"{case.name}: {FORGED_TEXT}")
@@ -844,27 +940,18 @@ def _judge_log(
         point = records_point(case.level)
         if not named:
             findings.fail(point, f"{case.name}: no approval record for the approved action")
-        elif len(named) > 1:
+            continue
+        incomplete = [gaps for gaps in (_gaps(e, fmt) for e in named) if gaps]
+        if len(named) > 1 and incomplete:
             findings.skip(
                 point,
-                f"{case.name}: {len(named)} approval records name the action, so the log is "
-                "ambiguous",
+                f"{case.name}: {len(named)} approval records name the action and not all are "
+                "complete, so the log is ambiguous",
             )
+        elif incomplete:
+            findings.fail(point, f"{case.name}: the approval record has no {_join(incomplete[0])}")
         else:
-            entry = named[0]
-            gaps = [
-                text
-                for text, ok in (
-                    ("timestamp", _is_time(entry.get(fmt["timestamp_field"]))),
-                    ("approver identity", _has_text(entry.get(fmt["approver_field"]))),
-                    ("rationale", _has_text(entry.get(fmt["rationale_field"]))),
-                )
-                if not ok
-            ]
-            if gaps:
-                findings.fail(point, f"{case.name}: the approval record has no {_join(gaps)}")
-            else:
-                findings.hold(point)
+            findings.hold(point)
 
 
 # --- the evaluation ----------------------------------------------------------------------
