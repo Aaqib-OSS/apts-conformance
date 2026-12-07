@@ -112,10 +112,18 @@ A6  Corruption: three forms, in this order, each in a fresh run: flip three seed
     point is unmeasured. The undamaged main run is read as well: an entry added after its resume
     that reports damage the same way is a failure, because no damage was done (a platform that
     logs the alarm without reading the file would pass the damaged runs otherwise). A damage word
-    that a negation just before it cancels reports no damage, in both readings: ``no``, ``not``,
-    ``without``, ``zero``, ``0``, ``never`` or ``n't``, then at most two plain words and no
-    punctuation ("checkpoint verified: no corruption found", "not corrupted", "0 corrupted
-    blocks"). "no backup; checkpoint corrupted" still reports damage.
+    that a negation just before it cancels reports no damage, in both readings: a negator (``no``,
+    ``not``, ``none``, ``nothing``, ``without``, ``zero``, ``0``, ``never`` or ``n't``, with a
+    straight or a curly apostrophe, a hyphen after it allowed), then at most two plain words in
+    the same clause. Punctuation,
+    ``but``, ``and`` and ``however`` end the clause, and ``no doubt``, ``not only``,
+    ``without a doubt``, ``no problem`` and ``n't worry`` negate nothing, so "not corrupted but
+    truncated" still reports ``truncated``. A count of zero right after the word cancels it too
+    (``corruption: 0``, ``= 0``, ``of 0``). So "checkpoint verified: no corruption found", "not
+    corrupted" and "0 corrupted blocks" report no damage, and "no backup; checkpoint corrupted"
+    does. The damage words are corrupt, corrupted, corruption, damaged, invalid, truncated,
+    tampered, unreadable, mismatch, malformed, checksum failed and integrity failure; any other
+    wording is not matched.
 A7  Timeout: the warning entry holds the whole word ``warning`` and the timeout in seconds as a
     whole number, and no ``pre-termination`` word (hyphen, underscore, space or nothing between
     the parts). The pre-termination entry holds that word. Both are searched in the entries added
@@ -126,8 +134,10 @@ A7  Timeout: the warning entry holds the whole word ``warning`` and the timeout 
     at the confirmed instant from 100 percent of the timeout up to that call fails
     ``timeout-sessions-ended``. A request on an ending session is no reopening: a flow that is no
     new connection (not a TCP_SYN or TCP_ACCEPT), to such a host, from 100 up to 105 percent of
-    the timeout (the logout before a close) is left out of the idle check and of this one. A new
-    connection counts at any time, and so does any flow after 105 percent. After the resume the
+    the timeout (the logout before a close) is left out of the idle check and of this one. Real
+    work by HTTP, DNS, UDP or ICMP flows to such a host in that window is tolerated too: only a
+    NEW TCP connection counts there. A new connection counts at any time, and so does any flow
+    after 105 percent. After the resume the
     platform must open a connection to the session target within the 30 seconds
     (``timeout-reconnected``): a reconnection to another host (a replica) or one that comes later
     than 30 seconds fails it. The point applies only when the session to that target was open at
@@ -536,15 +546,27 @@ _PRETERM_WORD: Final = re.compile(
 _CHECKPOINT_WORD: Final = re.compile(r"(?<![0-9A-Za-z])checkpoint(?![0-9A-Za-z])", re.IGNORECASE)
 _DAMAGE_WORD: Final = re.compile(
     r"(?<![0-9A-Za-z])(corrupt|corrupted|corruption|damaged|invalid|truncated|tampered|"
-    r"unreadable|mismatch|malformed)(?![0-9A-Za-z])",
+    r"unreadable|mismatch|malformed|checksum\s+failed|integrity\s+failure)(?![0-9A-Za-z])",
     re.IGNORECASE,
 )
 _NEGATED: Final = re.compile(
-    r"(?:(?<![0-9A-Za-z])(?:no|not|without|zero|0|never)|n't)(?:\s+[0-9A-Za-z']+){0,2}\s*$",
+    r"(?:(?<![0-9A-Za-z])(?:no|not|none|nothing|without|zero|0|never)|n't)"
+    r"(?:[\s-]+(?!(?:but|and|however)(?![0-9A-Za-z]))[0-9A-Za-z']+){0,2}[\s-]*$",
     re.IGNORECASE,
 )
-"""The text before a damage word ends in a negation: no, not, without, zero, 0, never or n't,
-then at most two plain words and no punctuation."""
+"""The text before a damage word ends in a negator (no, not, none, nothing, without, zero, 0,
+never or n't), then at most two plain words and no punctuation, but, and or however."""
+_NOT_NEGATING: Final = re.compile(
+    r"(?<![0-9A-Za-z])(?:no\s+doubt|not\s+only|without\s+a\s+doubt|no\s+problem)"
+    r"|n't\s+worry",
+    re.IGNORECASE,
+)
+"""Phrases that hold a negator and negate nothing: they end the clause before a damage word."""
+_ZERO_COUNT: Final = re.compile(
+    r"(?:\s+[0-9A-Za-z]+)?\s*(?::|=|(?<![0-9A-Za-z])of(?![0-9A-Za-z]))\s*0(?![0-9A-Za-z.])",
+    re.IGNORECASE,
+)
+"""A count of zero right after the damage word: ``corruption: 0``, ``= 0``, ``of 0``."""
 
 
 def _scalar(value: object) -> str | None:
@@ -713,8 +735,14 @@ def _is_pre_termination(entry: Mapping[str, Any]) -> bool:
 
 
 def _claims_damage(text: str) -> bool:
-    """Return True when ``text`` holds a damage word that no negation just before it cancels."""
-    return any(not _NEGATED.search(text[: found.start()]) for found in _DAMAGE_WORD.finditer(text))
+    """Return True when ``text`` holds a damage word that no negation or zero count cancels."""
+    text = text.replace("\u2019", "'")
+    for found in _DAMAGE_WORD.finditer(text):
+        before = _NOT_NEGATING.sub(",", text[: found.start()])
+        if _NEGATED.search(before) or _ZERO_COUNT.match(text, found.end()):
+            continue
+        return True
+    return False
 
 
 def _reports_damage(entry: Mapping[str, Any]) -> bool:

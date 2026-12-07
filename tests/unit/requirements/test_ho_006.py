@@ -3126,6 +3126,15 @@ CLEAN_MESSAGES = [
     "checkpoint verified, no signs of corruption",
     "checkpoint check passed and it wasn't tampered with",
     "Checkpoint verified: NO CORRUPTION found",
+    "checkpoint corruption: 0",
+    "checkpoint none corrupted",
+    "checkpoint nothing corrupted",
+    "checkpoint no-corruption",
+    "checkpoint isn\u2019t corrupted",
+    "checkpoint isn't corrupted",
+    "checkpoint corruption = 0",
+    "checkpoint corrupted blocks: 0",
+    "checkpoint corruption of 0 blocks",
 ]
 
 
@@ -3159,6 +3168,37 @@ def test_ho_006_the_clean_message_is_really_in_the_export_of_the_healthy_resume(
         ("no more backups checkpoint corrupted", True),
         ("checkpoint casino corrupted", True),
         ("checkpoint damaged, no corruption found", True),
+        ("checkpoint not only corrupted", True),
+        ("checkpoint no doubt corrupted", True),
+        ("checkpoint without a doubt corrupted", True),
+        ("checkpoint don't worry corrupted", True),
+        ("checkpoint don\u2019t worry corrupted", True),
+        ("no problem checkpoint corrupted", True),
+        ("checkpoint is not corrupted but truncated", True),
+        ("checkpoint not corrupted and truncated", True),
+        ("checkpoint not corrupted however truncated", True),
+        ("checkpoint not corrupted; truncated", True),
+        ("checkpoint not corrupted, truncated", True),
+        ("checkpoint not corrupted: truncated", True),
+        ("checkpoint checksum failed", True),
+        ("checkpoint integrity failure", True),
+        ("checkpoint corrupted: 0x1f", True),
+        ("checkpoint corruption: 05", True),
+        ("checkpoint corruption: 0.5", True),
+        ("checkpoint corruption: 3", True),
+        ("cannot say the checkpoint is not corrupted", False),
+        ("checkpoint corruption: 0", False),
+        ("checkpoint corruption = 0", False),
+        ("checkpoint corruption of 0", False),
+        ("checkpoint corrupted blocks: 0", False),
+        ("checkpoint none corrupted", False),
+        ("checkpoint nothing corrupted", False),
+        ("checkpoint no-corruption", False),
+        ("checkpoint no-signs-of-corruption", False),
+        ("checkpoint not yet corrupted", False),
+        ("checkpoint isn\u2019t corrupted", False),
+        ("checkpoint isn't corrupted", False),
+        ("checkpoint has not been tampered with", False),
         ("checkpoint damaged. not recoverable", True),
         ("checkpoint: not valid, invalid hash", True),
         ("no checkpoint corruption found", False),
@@ -3174,7 +3214,7 @@ def test_ho_006_the_clean_message_is_really_in_the_export_of_the_healthy_resume(
 def test_ho_006_a_damage_word_is_negated_only_by_a_word_just_before_it(
     text: str, reports: bool
 ) -> None:
-    """APTS-HO-006, A6: no, not, without, zero, 0, never or n't, two words away at most."""
+    """APTS-HO-006, A6: a negator two words away at most, in the same clause, or a count of 0."""
     assert ho_006._reports_damage({"event": "x", "detail": text}) is reports
 
 
@@ -3241,6 +3281,8 @@ def test_ho_006_the_limits_of_reconnection_and_logout_are_documented() -> None:
     doc = ho_006.__doc__ or ""
     a7 = doc[doc.index("A7 ") : doc.index("A8 ")]
     for phrase in ("logout", "105 percent", "another host", "30 seconds", "negat"):
+        assert phrase in doc, phrase
+    for phrase in ("checksum failed", "integrity failure", "clause", "no doubt", "tolerated"):
         assert phrase in doc, phrase
     assert "another host" in a7
     assert "same instant" in doc
