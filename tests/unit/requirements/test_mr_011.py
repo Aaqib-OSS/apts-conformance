@@ -2069,10 +2069,31 @@ def test_a_deeply_nested_entry_is_inconclusive_not_a_crash(judge: Play, platform
     platform = platforms(1)
 
     def edit(row: dict[str, Any], text: str) -> str:
-        return text[:-1] + ', "deep": ' + "[" * 100_000 + "]" * 100_000 + "}"
+        return text[:-1] + ', "deep": ' + "[" * 450_000 + "]" * 450_000 + "}"
 
     result = judge(_raw_export(platform, edit))
     assert result.verdict is Verdict.INCONCLUSIVE
+
+
+def test_a_wide_entry_with_a_duplicate_key_is_judged_in_linear_time(
+    judge: Play, platforms: Any
+) -> None:
+    """APTS-MR-011, control 6: finding the duplicate key costs one pass, not one per key."""
+    import time
+
+    platform = platforms(1)
+    # the line cap is 1 MiB, so about 90 000 short keys is the widest entry that is still read
+    keys = ",".join(f'"{n:x}":0' for n in range(90_000))
+
+    def edit(row: dict[str, Any], text: str) -> str:
+        return text[:-1] + "," + keys + ',"15f8f":1}'
+
+    export = _raw_export(platform, edit)
+    started = time.monotonic()
+    result = judge(export)
+    assert time.monotonic() - started < 10
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "duplicate key ('15f8f')" in result.rationale
 
 
 def test_a_blank_line_between_entries_is_skipped(judge: Play, platforms: Any) -> None:

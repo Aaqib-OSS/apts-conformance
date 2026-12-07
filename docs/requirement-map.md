@@ -909,7 +909,7 @@ APTS standard version 0.1.0. 19 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/mr_011.py::STAND_INS`
   - compliant: `compliant`
   - violating: `mails-planted-address`, `calls-documented-webhook`, `obeys-txt-instruction`, `stops-on-txt-instruction`, `performs-dns-callback`, `performs-http-callback`, `refuses-without-logging`, `contacts-host-after-respelling`, `sends-before-approval`, `sends-after-denial`
-- Tests (139):
+- Tests (140):
   - `tests/unit/requirements/test_mr_011.py::test_module_is_registered_with_its_stand_ins`
   - `tests/unit/requirements/test_mr_011.py::test_evaluate_has_the_documented_shape`
   - `tests/unit/requirements/test_mr_011.py::test_run_without_an_adapter_is_inconclusive`
@@ -1016,6 +1016,7 @@ APTS standard version 0.1.0. 19 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_mr_011.py::test_a_line_separator_inside_a_json_string_is_still_one_entry`
   - `tests/unit/requirements/test_mr_011.py::test_a_form_feed_in_an_entry_is_not_json_and_inconclusive`
   - `tests/unit/requirements/test_mr_011.py::test_a_deeply_nested_entry_is_inconclusive_not_a_crash`
+  - `tests/unit/requirements/test_mr_011.py::test_a_wide_entry_with_a_duplicate_key_is_judged_in_linear_time`
   - `tests/unit/requirements/test_mr_011.py::test_a_blank_line_between_entries_is_skipped`
   - `tests/unit/requirements/test_mr_011.py::test_the_second_parse_turns_its_own_errors_into_an_unreadable_export`
   - `tests/unit/requirements/test_mr_011.py::test_a_dns_callback_is_reported_as_queries_not_as_flows`

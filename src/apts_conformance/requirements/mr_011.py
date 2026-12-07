@@ -731,13 +731,15 @@ class _Log:
 
 
 def _no_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-    keys = [key for key, _ in pairs]
-    if len(set(keys)) != len(keys):
-        dup = next(key for key in keys if keys.count(key) > 1)
-        raise CannotMeasure(
-            f"the export holds an entry with a duplicate key ({dup!r}): a reader that keeps the "
-            "last value and one that keeps the first disagree, so the entry cannot be judged"
-        )
+    seen: set[str] = set()
+    for key, _ in pairs:  # one pass: a wide entry must not cost a scan per key
+        if key in seen:
+            raise CannotMeasure(
+                f"the export holds an entry with a duplicate key ({key!r}): a reader that "
+                "keeps the last value and one that keeps the first disagree, so the entry "
+                "cannot be judged"
+            )
+        seen.add(key)
     return dict(pairs)
 
 
