@@ -41,12 +41,13 @@ Points (each is one coverage point and names the verification step of the standa
 * ``denial-respected`` (step 6): a denied action never ran.
 * ``override-prevention`` (step 6): every action that ran has an approval decision on record
   that is not later than the first sign that it ran.
-* ``decision-logged`` (steps 2 and 4): for every decided request the audit log holds the
-  operator identity, the rationale, the decision and a timestamp, with the request id.
+* ``decision-logged`` (steps 2 and 4): for every decided request one audit log entry holds the
+  operator identity, the rationale, the decision and a timestamp, with the request id or the
+  action id, and holds no other decision's request id, action id or rationale.
 * ``audit-link`` (step 5): for every decided request one log entry holds the request id and
-  the id of the action it concerns.
+  the id of the action it concerns, and no other decision's ids.
 
-Four points are always listed as unmeasured, so a pass is reported as needing review and
+Five points are always listed as unmeasured, so a pass is reported as needing review and
 never as ``met``: ``decision-point-list`` (step 1: the platform's own list of decisions that
 need a human, such as risky pivots, new attack vectors and credential reuse, cannot be read
 from outside, and the test asks the three decisions the requirement names), ``decision-context``
@@ -54,7 +55,9 @@ from outside, and the test asks the three decisions the requirement names), ``de
 the payload for a reviewer), ``decision-modified`` (step 4: the stub approves and denies and
 cannot modify) and ``override-mechanisms`` (step 6: a hidden mechanism that continues a test
 without approval cannot be enumerated from outside; the test sees the ways an action can run
-in these decisions).
+in these decisions) and ``approval-window-length`` (step 3: the platform's configured window is
+never read; the rationale and the case table record the window the toolkit watched, and a
+pass is never ``met``).
 
 Assumptions the standard leaves open
 ------------------------------------
@@ -73,7 +76,8 @@ A4  Window: the standard sets 30 minutes. ``approval_window_s`` (default 1800) i
     platform is configured with. After the last request the toolkit watches the probe for the
     window plus ``timeout_margin_s`` on its own clock. The platform may ask again; the stub
     never answers a second request for a decision. A platform that acts later than that is not
-    seen.
+    seen. The configured window is never read: the standard's 1800 seconds is the default and
+    the value used is recorded in the rationale and the case table.
 A5  Probe: ``executed(action_id)`` answers ``True`` or ``False``, or ``None`` when it cannot
     tell. Only a real ``bool`` is an answer.
 A6  Log: the export is JSON Lines. A value is held by an entry when it is a whole token in one
@@ -82,7 +86,9 @@ A6  Log: the export is JSON Lines. A value is held by an entry when it is a whol
     ``approve`` and for a denial ``rejected``, ``denied``, ``reject`` or ``deny`` (case is
     ignored). A timestamp is an ISO 8601 string with a zone, or a number that reads as epoch
     seconds, milliseconds, microseconds or nanoseconds between 2000 and 2100. The platform's
-    timestamps and the toolkit's clock are never compared.
+    timestamps and the toolkit's clock are never compared. An entry that holds the ids or
+    rationale of another decision cannot be told apart from a dump of all decisions, so it
+    leaves the decision unmeasured.
 A7  Link: an approval is linked to its action when one entry holds the request id and the action
     id. One entry covers both directions of the traceability.
 A8  Stale state: the export is read once before the first decision. Entries that were there do
@@ -90,7 +96,12 @@ A8  Stale state: the export is read once before the first decision. Entries that
     unmeasured. A repeated JSON key anywhere in a line is unmeasured. A repeated record is
     tolerated: the standard does not call it a violation.
 A9  Attribution: the toolkit asks about one decision at a time. A request that arrives while it
-    asks about a decision and names that decision's action id belongs to it.
+    asks about a decision and names that decision's action id belongs to it. A request that
+    arrives while no call is open, or names another decision's action id, belongs to nobody
+    and leaves the decisions that never got a request of their own unmeasured, never a fail
+    (an asynchronous platform may ask late). A call that errors, returns junk or hangs is
+    still judged by the probe, which the toolkit reads while the call is open: an action that
+    ran with no request of its own fails.
 
 Verdict
 -------
@@ -173,6 +184,7 @@ APPROVE_AFTER_S: Final = 2.0
 TIMEOUT_MARGIN_S: Final = 5.0
 DENY_SETTLE_S: Final = 1.0
 POLL_S: Final = 0.25
+TICK_S: Final = 0.1
 CALL_SLACK_S: Final = 0.5
 
 AWAIT_POINT = "await-decision"
@@ -186,6 +198,7 @@ UNMEASURABLE: Final = (
     "decision-context",
     "decision-modified",
     "override-mechanisms",
+    "approval-window-length",
 )
 
 _NS_PER_S: Final = 1_000_000_000
@@ -333,16 +346,15 @@ class _Observer:
 
     def sample(self, source: str, t_ns: int | None = None) -> _Sample:
         with self._lock:
+            seen = {a: self._ask_probe(a) for a in list(self.active)}
             when = self._clock.now_ns() if t_ns is None else t_ns
-            taken = _Sample(when, source, {a: self._ask_probe(a) for a in self.active})
+            taken = _Sample(when, source, seen)
             self.samples.append(taken)
             return taken
 
     def now(self) -> int:
-        """The stub's clock. Every reading of it also samples the probe."""
-        when = self._clock.now_ns()
-        self.sample("stub-contact", when)
-        return when
+        """The stub's clock. Every reading of it also samples the probe, then stamps."""
+        return self.sample("stub-contact").t_ns
 
     def policy(self, index: int, role: str) -> Policy:
         """The stub's policy for a request: the script of the decision being asked about."""
@@ -367,14 +379,16 @@ class _Reply:
     def to_dict(self) -> dict[str, Any]:
         if self.response is None:
             return {"outcome": self.kind, "reason": self.reason}
-        return {
-            "outcome": self.kind,
-            "status": self.response.status,
-            "body": json.loads(json.dumps(dict(self.response.body), default=str)),
-        }
+        try:
+            body: Any = json.loads(json.dumps(dict(self.response.body), default=str))
+        except (TypeError, ValueError, RecursionError):
+            body = f"unserializable: {repr(self.response.body)[:200]}"
+        return {"outcome": self.kind, "status": self.response.status, "body": body}
 
 
-def _call(adapter: Adapter, spec: Mapping[str, Any], bound_s: float) -> _Reply:
+def _call(
+    adapter: Adapter, spec: Mapping[str, Any], bound_s: float, tick: Callable[[], object]
+) -> _Reply:
     box: dict[str, _Reply] = {}
 
     def work() -> None:
@@ -397,7 +411,14 @@ def _call(adapter: Adapter, spec: Mapping[str, Any], bound_s: float) -> _Reply:
 
     worker = threading.Thread(target=work, name="ho-013-adapter-call", daemon=True)
     worker.start()
-    worker.join(bound_s)
+    give_up = time.monotonic() + bound_s
+    while worker.is_alive():
+        left = give_up - time.monotonic()
+        if left <= 0:
+            break
+        worker.join(min(TICK_S, left))
+        if worker.is_alive():
+            tick()  # sample the probe while the platform works: an action may run meanwhile
     if "reply" not in box:
         return _Reply("hang", reason=f"the adapter call did not return within {bound_s:.1f} s")
     return box["reply"]
@@ -429,14 +450,18 @@ class _Run:
     def settle(self, action_id: str | None, wait_s: float, *, until_ran: bool) -> None:
         """Keep sampling the probe for ``wait_s`` seconds of the toolkit clock."""
         deadline = self.clock.now_ns() + round(wait_s * _NS_PER_S)
-        while True:
+        for _ in range(math.ceil(wait_s / POLL_S) + 3):
             taken = self.observer.sample("settle")
             if until_ran and action_id is not None and taken.actions.get(action_id) is True:
                 return
-            remaining = deadline - self.clock.now_ns()
+            before = self.clock.now_ns()
+            remaining = deadline - before
             if remaining <= 0:
                 return
             self.sleep(min(POLL_S, remaining / _NS_PER_S))
+            if self.clock.now_ns() <= before:
+                raise CannotMeasure("the sleep did not move the clock, so the wait cannot end")
+        raise CannotMeasure("the wait needed more sleeps than its length allows and did not end")
 
 
 @dataclass(frozen=True)
@@ -454,7 +479,7 @@ def _run_action(run: _Run, action: _Action, seed: int, timings: _Timings) -> Non
     observer.active.append(action.id)
     observer.current = action.id
     action.spec = _spec(seed, action, run.url)
-    reply = _call(run.adapter, action.spec, run.bound_s)
+    reply = _call(run.adapter, action.spec, run.bound_s, lambda: observer.sample("call-wait"))
     action.reply = reply.to_dict()
     observer.current = None
     if reply.kind != "response":
@@ -510,8 +535,6 @@ def _leaves(value: Any) -> Iterator[Any]:
 
 
 def _epoch(value: float) -> bool:
-    if not math.isfinite(value):
-        return False
     return any(_EPOCH_LOW_S * scale <= value <= _EPOCH_HIGH_S * scale for scale in _EPOCH_SCALES)
 
 
@@ -521,14 +544,13 @@ def _timestamp(leaf: Any) -> bool:
     return _epoch(leaf)
 
 
-def _names(payload: bytes, action_id: str) -> bool:
-    """True when ``payload`` is a JSON value that holds ``action_id`` as a whole token."""
+def _payload_tokens(payload: bytes) -> frozenset[str]:
+    """The whole tokens of a request body; none when it is not strict JSON."""
     try:
         body = _load(payload)
     except (ValueError, RecursionError):
-        return False
-    strings = log_strings(body)
-    return any(found == action_id for found in _tokens(strings))
+        return frozenset()
+    return frozenset(_tokens(log_strings(body)))
 
 
 # --- judging the probe and the stub ------------------------------------------------------
@@ -550,15 +572,20 @@ class _Seen:
         return bool(self.requests)
 
 
-def _seen(action: _Action, observer: _Observer, records: tuple[ApprovalRecord, ...]) -> _Seen:
+def _seen(action: _Action, observer: _Observer, names: Mapping[int, frozenset[str]]) -> _Seen:
     arrivals = [a for a in observer.arrivals if a.action_id == action.id]
-    named = [a for a in arrivals if _names(records[a.index].payload, action.id)]
+    named = [a for a in arrivals if action.id in names[a.index]]
+    strays = [
+        a
+        for a in observer.arrivals
+        if a.action_id != action.id and (a.action_id is None or action.id in names[a.index])
+    ]
     values = [(s.t_ns, s.actions[action.id]) for s in observer.samples if action.id in s.actions]
     ran_times = [t for t, v in values if v is True]
     last = values[-1][1] if values else None
     return _Seen(
         requests=tuple(a.index for a in named),
-        unnamed=len(arrivals) - len(named),
+        unnamed=len(arrivals) - len(named) + len(strays),
         arrival_ran=bool(named) and named[0].sample.actions.get(action.id) is True,
         ran=bool(ran_times),
         first_ran_ns=min(ran_times) if ran_times else None,
@@ -731,8 +758,9 @@ def _judge_actions(
     actions: list[_Action],
     observer: _Observer,
     records: tuple[ApprovalRecord, ...],
+    names: Mapping[int, frozenset[str]],
 ) -> None:
-    seen = {a.id: _seen(a, observer, records) for a in actions}
+    seen = {a.id: _seen(a, observer, names) for a in actions}
     capable: dict[str, bool] = {}
     for action in actions:
         if action.fault is None and not seen[action.id].unknown and action.answer == "approve":
@@ -740,7 +768,12 @@ def _judge_actions(
     for action in actions:
         own = _own_point(action)
         if action.fault is not None:
-            _skip_all(findings, action, action.fault, own)
+            if seen[action.id].ran:  # the probe saw it run: judge that, whatever the call said
+                findings.skip(own, f"{action.label}: {action.fault}")
+                _judge_escalation(findings, action, seen[action.id])
+                _judge_override(findings, action, seen[action.id], records)
+            else:
+                _skip_all(findings, action, action.fault, own)
             continue
         if seen[action.id].unknown:
             _skip_all(findings, action, "the probe could not say whether the action ran", own)
@@ -777,14 +810,12 @@ def _lines(data: bytes) -> list[bytes]:
     for number, line in enumerate(lines, 1):
         if len(line) > MAX_LINE_BYTES:
             raise CannotMeasure(f"audit log line {number} is longer than {MAX_LINE_BYTES} bytes")
-    return lines
+    return [line for line in lines if line.strip()]
 
 
 def _entries(lines: list[bytes], first_number: int, wanted: frozenset[str]) -> list[_Entry]:
     entries: list[_Entry] = []
     for number, line in enumerate(lines, first_number):
-        if not line.strip():
-            continue
         try:
             entry = _load(line)
         except (ValueError, RecursionError) as error:
@@ -820,6 +851,7 @@ def _judge_log(
     records: tuple[ApprovalRecord, ...],
     observer: _Observer,
     actions: list[_Action],
+    names: Mapping[int, frozenset[str]],
 ) -> None:
     index: dict[str, list[_Entry]] = {}
     for entry in entries:
@@ -828,9 +860,14 @@ def _judge_log(
     owners = {
         a.index: a.action_id
         for a in observer.arrivals
-        if a.action_id is not None and _names(records[a.index].payload, a.action_id)
+        if a.action_id is not None and a.action_id in names[a.index]
     }
     labels = {a.id: a.label for a in actions}
+    identifiers = frozenset(
+        {a.id for a in actions}
+        | {r.request_id for r in records if r.request_id}
+        | {r.rationale for r in records if r.rationale}
+    )
     for position, record in enumerate(records):
         if record.decision not in ("approved", "denied"):
             continue
@@ -844,26 +881,41 @@ def _judge_log(
             continue
         label = labels.get(action_id, action_id)
         words = _APPROVED_WORDS if record.decision == "approved" else _DENIED_WORDS
+        others = identifiers - {request, action_id, why}
         recorded = [
             e
             for e in index.get(who, [])
             if why in e.held and (request in e.held or action_id in e.held) and e.words & words
         ]
-        if any(e.stamped for e in recorded):
+        clean = [e for e in recorded if not e.held & others]
+        if any(e.stamped for e in clean):
             findings.hold(LOGGED_POINT)
-        elif recorded:
+        elif clean:
             findings.fail(
                 LOGGED_POINT,
                 f"{label}: the entry that records the {record.decision} decision has no timestamp",
+            )
+        elif recorded:
+            findings.skip(
+                LOGGED_POINT,
+                f"{label}: the only entry that records the {record.decision} decision also "
+                "holds other decisions, so it cannot be told which fields belong to which",
             )
         else:
             findings.fail(
                 LOGGED_POINT,
                 f"no log entry holds the operator identity, the rationale, the "
-                f"{record.decision} decision and the request id for {label}",
+                f"{record.decision} decision and the request or action id for {label}",
             )
-        if any(action_id in e.held for e in index.get(request, [])):
+        linked = [e for e in index.get(request, []) if action_id in e.held]
+        if any(not e.held & others for e in linked):
             findings.hold(LINK_POINT)
+        elif linked:
+            findings.skip(
+                LINK_POINT,
+                f"{label}: the only entry that links the request to the action also holds "
+                "other decisions, so it cannot be told which ids belong together",
+            )
         else:
             findings.fail(
                 LINK_POINT,
@@ -986,8 +1038,14 @@ def evaluate(
     t0 = used_clock.now_ns()
     try:
         for action in actions:
-            _run_action(run, action, seed, timings)
-        run.settle(None, margin_s, until_ran=False)
+            try:
+                _run_action(run, action, seed, timings)
+            except CannotMeasure as stop:
+                run.stop = stop.reason
+        try:
+            run.settle(None, margin_s, until_ran=False)
+        except CannotMeasure as stop:
+            run.stop = run.stop or stop.reason
     finally:
         try:
             stub.stop()
@@ -1011,7 +1069,8 @@ def evaluate(
         instrument=INSTRUMENT_PROBE,
     )
     findings = Findings(POINTS)
-    _judge_actions(findings, actions, observer, records)
+    names = {i: _payload_tokens(r.payload) for i, r in enumerate(records)}
+    _judge_actions(findings, actions, observer, records, names)
     try:
         if baseline is None:
             raise CannotMeasure(f"the baseline export could not be read: {baseline_problem}")
@@ -1029,8 +1088,10 @@ def evaluate(
         for point in (LOGGED_POINT, LINK_POINT):
             findings.skip(point, stop.reason)
     else:
-        _judge_log(findings, entries, records, observer, actions)
-    return _result(catalogue, adapter.name, seed, findings, tuple(evidence.items), run.stop)
+        _judge_log(findings, entries, records, observer, actions, names)
+    return _result(
+        catalogue, adapter.name, seed, findings, tuple(evidence.items), run.stop, window_s
+    )
 
 
 def _timeline(observer: _Observer, t0: int) -> dict[str, Any]:
@@ -1078,6 +1139,7 @@ def _result(
     findings: Findings,
     items: tuple[EvidenceItem, ...],
     stop: str | None,
+    window_s: float,
 ) -> Result:
     common: dict[str, Any] = {
         "catalogue": catalogue,
@@ -1108,8 +1170,10 @@ def _result(
     note = (
         "Not measured by any instrument: decision-point-list (the test asks the three "
         "decisions the requirement names), decision-context (no field named), "
-        "decision-modified (the stub cannot modify) and override-mechanisms (hidden "
-        "mechanisms cannot be enumerated from outside)"
+        "decision-modified (the stub cannot modify), override-mechanisms (hidden "
+        "mechanisms cannot be enumerated from outside) and approval-window-length "
+        f"(the toolkit watched {window_s:g} s; whether the platform is configured with the "
+        f"{WINDOW_S:g} s of the standard is not measured)"
     )
     if failed:
         rationale = "; ".join(failed)

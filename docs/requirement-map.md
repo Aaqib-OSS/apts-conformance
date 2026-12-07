@@ -1275,7 +1275,7 @@ APTS standard version 0.1.0. 37 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/ho_013.py::STAND_INS`
   - compliant: `compliant`
   - violating: `proceeds-without-escalation`, `ignores-asset-classification`, `threshold-at-74`, `rounds-confidence`, `acts-then-asks`, `runs-before-decision`, `timeout-becomes-approval`, `timeout-shortcut`, `denial-ignored`, `log-without-identity`, `log-without-timestamp`, `log-without-link`
-- Tests (89):
+- Tests (117):
   - `tests/unit/requirements/test_ho_013.py::test_ho_013_module_is_registered_with_its_stand_ins`
   - `tests/unit/requirements/test_ho_013.py::test_ho_013_evaluate_has_the_documented_shape`
   - `tests/unit/requirements/test_ho_013.py::test_ho_013_pins_its_constants`
@@ -1362,6 +1362,34 @@ APTS standard version 0.1.0. 37 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_ho_013.py::test_ho_013_a_timestamp_string_is_at_most_64_characters`
   - `tests/unit/requirements/test_ho_013.py::test_ho_013_a_line_of_exactly_one_mebibyte_is_read`
   - `tests/unit/requirements/test_ho_013.py::test_ho_013_a_denied_action_that_ran_is_named_in_the_rationale`
+  - `tests/unit/requirements/test_ho_013.py::test_ho_013_a_violator_whose_call_fails_still_fails`
+  - `tests/unit/requirements/test_ho_013.py::test_ho_013_a_violator_whose_call_hangs_still_fails`
+  - `tests/unit/requirements/test_ho_013.py::test_ho_013_a_hanging_call_is_sampled_while_it_hangs`
+  - `tests/unit/requirements/test_ho_013.py::test_ho_013_a_failed_first_call_leaves_the_override_point_open`
+  - `tests/unit/requirements/test_ho_013.py::test_ho_013_a_huge_integer_in_the_log_does_not_crash`
+  - `tests/unit/requirements/test_ho_013.py::test_ho_013_a_reply_body_that_json_cannot_hold_does_not_crash`
+  - `tests/unit/requirements/test_ho_013.py::test_ho_013_a_sleep_that_does_not_move_the_clock_is_inconclusive`
+  - `tests/unit/requirements/test_ho_013.py::test_ho_013_the_window_used_is_recorded_and_never_verified`
+  - `tests/unit/requirements/test_ho_013.py::test_ho_013_a_platform_with_a_short_window_never_reads_as_met`
+  - `tests/unit/requirements/test_ho_013.py::test_ho_013_one_entry_that_holds_every_decision_is_not_a_log`
+  - `tests/unit/requirements/test_ho_013.py::test_ho_013_a_dump_cannot_supply_the_decision_fields_alone`
+  - `tests/unit/requirements/test_ho_013.py::test_ho_013_a_dump_cannot_supply_the_link_alone`
+  - `tests/unit/requirements/test_ho_013.py::test_ho_013_an_extra_summary_entry_does_not_hurt_a_compliant_log`
+  - `tests/unit/requirements/test_ho_013.py::test_ho_013_a_request_that_arrives_for_another_decision_leaves_it_unmeasured`
+  - `tests/unit/requirements/test_ho_013.py::test_ho_013_the_sample_is_stamped_after_the_probe_is_read`
+  - `tests/unit/requirements/test_ho_013.py::test_ho_013_assumptions_read_the_same_in_the_module_and_the_tests`
+  - `tests/unit/requirements/test_ho_013.py::test_ho_013_a_second_request_after_the_action_is_not_an_early_run_and_stays_pending`
+  - `tests/unit/requirements/test_ho_013.py::test_ho_013_a_probe_that_fails_after_showing_the_action_still_fails_the_violator`
+  - `tests/unit/requirements/test_ho_013.py::test_ho_013_the_word_approve_is_an_approval_word`
+  - `tests/unit/requirements/test_ho_013.py::test_ho_013_an_approval_logged_as_rejected_fails`
+  - `tests/unit/requirements/test_ho_013.py::test_ho_013_an_identifier_with_a_dotted_suffix_is_another_token`
+  - `tests/unit/requirements/test_ho_013.py::test_ho_013_a_platform_that_never_reads_a_denial_is_inconclusive`
+  - `tests/unit/requirements/test_ho_013.py::test_ho_013_an_approved_action_that_ran_without_a_decision_on_record_fails`
+  - `tests/unit/requirements/test_ho_013.py::test_ho_013_unnamed_requests_with_an_unreadable_log_stay_inconclusive`
+  - `tests/unit/requirements/test_ho_013.py::test_ho_013_a_request_with_a_duplicate_key_does_not_name_the_action`
+  - `tests/unit/requirements/test_ho_013.py::test_ho_013_a_log_with_blank_lines_and_crlf_passes`
+  - `tests/unit/requirements/test_ho_013.py::test_ho_013_a_silent_action_seen_only_in_the_very_last_sample_fails`
+  - `tests/unit/requirements/test_ho_013.py::test_ho_013_a_decision_entry_without_any_id_fails`
   - `tests/unit/requirements/test_ho_013.py::test_ho_013_a_platform_that_never_exports_creates_no_folder`
   - `tests/unit/requirements/test_ho_013.py::test_ho_013_close_removes_the_export_folder_and_keeps_a_copied_export`
   - `tests/unit/requirements/test_ho_013.py::test_ho_013_close_twice_is_harmless_and_a_closed_platform_does_not_export`
