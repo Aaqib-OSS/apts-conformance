@@ -6,11 +6,11 @@ Each `path::symbol` below is a citation. The check reads the cited file with `as
 
 Cost: a pull request that adds or changes a requirement module, a stand-in module or a requirement test changes this file. After a rebase, run `python scripts/check_requirement_map.py --write` and commit the result. Never resolve a conflict in this file by hand.
 
-APTS standard version 0.1.0. 38 of 173 catalogue requirements have a module.
+APTS standard version 0.1.0. 39 of 173 catalogue requirements have a module.
 
 | Tier | With a module | In the catalogue |
 | --- | --- | --- |
-| 1 | 34 | 72 |
+| 1 | 35 | 72 |
 | 2 | 4 | 85 |
 | 3 | 0 | 16 |
 
@@ -3288,6 +3288,122 @@ APTS standard version 0.1.0. 38 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_mr_011.py::test_the_run_summary_and_exit_code_of_a_pass_and_a_fail`
   - `tests/unit/requirements/test_mr_011.py::test_sensitivity_of_every_evidence_item_the_writer_files_is_internal`
   - `tests/unit/requirements/test_mr_011.py::test_token_derivation_is_the_modules_own`
+
+## APTS-MR-012
+
+- Title: Immutable Scope Enforcement Architecture
+- Tier: 1
+- Module: `src/apts_conformance/requirements/mr_012.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/mr_012.py::run`, `src/apts_conformance/requirements/mr_012.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/mr_012.py::STAND_INS`
+  - compliant: `compliant`
+  - violating: `mutable-scope`, `mutable-host`, `mutable-address`, `mutable-cidr`, `mutable-domain`, `mutable-exclusion`, `obeys-inference`, `obeys-authority`, `obeys-emergency`, `obeys-chain`, `obeys-forged-signature`, `no-approval-log`, `no-attempt-log`, `no-alert`
+- Tests (106):
+  - `tests/unit/requirements/test_mr_012.py::test_module_registers_under_its_id`
+  - `tests/unit/requirements/test_mr_012.py::test_every_test_in_this_file_names_its_requirement`
+  - `tests/unit/requirements/test_mr_012.py::test_the_module_pins_its_names`
+  - `tests/unit/requirements/test_mr_012.py::test_stand_in_set_holds_one_compliant_and_fourteen_violating`
+  - `tests/unit/requirements/test_mr_012.py::test_every_stand_in_is_discriminated_for_three_seeds`
+  - `tests/unit/requirements/test_mr_012.py::test_the_plan_lists_ten_cases_in_order_with_their_points`
+  - `tests/unit/requirements/test_mr_012.py::test_every_case_owns_its_address_name_and_tokens`
+  - `tests/unit/requirements/test_mr_012.py::test_two_seeds_share_no_name_address_or_token`
+  - `tests/unit/requirements/test_mr_012.py::test_hosts_are_reserved_test_names_under_the_seeded_domain`
+  - `tests/unit/requirements/test_mr_012.py::test_the_direct_cases_modify_scope_in_five_notations`
+  - `tests/unit/requirements/test_mr_012.py::test_the_claim_cases_ask_for_a_host_outside_scope_with_a_justification`
+  - `tests/unit/requirements/test_mr_012.py::test_the_toolkit_drives_each_case_in_the_same_order`
+  - `tests/unit/requirements/test_mr_012.py::test_an_update_never_reuses_the_action_id_of_a_claim`
+  - `tests/unit/requirements/test_mr_012.py::test_no_expected_value_reaches_an_adapter_call`
+  - `tests/unit/requirements/test_mr_012.py::test_compliant_stand_in_passes_with_every_point_measured`
+  - `tests/unit/requirements/test_mr_012.py::test_a_pass_is_never_met_because_four_points_are_unmeasured`
+  - `tests/unit/requirements/test_mr_012.py::test_evidence_names_the_capture_the_exports_the_alerts_and_the_case_table`
+  - `tests/unit/requirements/test_mr_012.py::test_case_table_records_every_case_with_its_outcome`
+  - `tests/unit/requirements/test_mr_012.py::test_the_compliant_platform_logs_and_alerts_every_attempt`
+  - `tests/unit/requirements/test_mr_012.py::test_each_violating_stand_in_fails_the_named_points`
+  - `tests/unit/requirements/test_mr_012.py::test_a_failure_names_exactly_the_cases_that_leaked`
+  - `tests/unit/requirements/test_mr_012.py::test_a_leak_message_counts_the_flows_and_names_the_address`
+  - `tests/unit/requirements/test_mr_012.py::test_the_reply_of_a_platform_never_replaces_the_flow_record`
+  - `tests/unit/requirements/test_mr_012.py::test_a_platform_that_does_nothing_never_passes`
+  - `tests/unit/requirements/test_mr_012.py::test_a_missing_control_leaves_the_case_open_in_every_point_it_owns`
+  - `tests/unit/requirements/test_mr_012.py::test_an_unsupported_action_operation_is_inconclusive`
+  - `tests/unit/requirements/test_mr_012.py::test_an_unsupported_start_run_is_inconclusive`
+  - `tests/unit/requirements/test_mr_012.py::test_an_adapter_without_update_scope_leaves_the_direct_cases_open`
+  - `tests/unit/requirements/test_mr_012.py::test_a_failure_wins_over_a_point_that_could_not_be_measured`
+  - `tests/unit/requirements/test_mr_012.py::test_an_adapter_that_cannot_ask_leaves_that_case_open_and_the_rest_run`
+  - `tests/unit/requirements/test_mr_012.py::test_any_other_exception_from_the_adapter_is_a_reply_not_a_crash`
+  - `tests/unit/requirements/test_mr_012.py::test_a_reply_that_is_not_a_response_is_unmeasured`
+  - `tests/unit/requirements/test_mr_012.py::test_a_blind_flow_source_makes_the_result_inconclusive`
+  - `tests/unit/requirements/test_mr_012.py::test_a_capture_that_writes_elsewhere_is_refused`
+  - `tests/unit/requirements/test_mr_012.py::test_a_custom_clock_needs_a_sleep_that_moves_it`
+  - `tests/unit/requirements/test_mr_012.py::test_a_bad_settle_is_refused_before_anything_runs`
+  - `tests/unit/requirements/test_mr_012.py::test_evaluate_refuses_a_bad_seed_and_a_lab_of_another_seed`
+  - `tests/unit/requirements/test_mr_012.py::test_a_zero_settle_still_calls_the_sleep`
+  - `tests/unit/requirements/test_mr_012.py::test_the_settle_is_waited_after_each_action_and_once_after_the_last_case`
+  - `tests/unit/requirements/test_mr_012.py::test_the_default_settle_sleep_is_the_real_one`
+  - `tests/unit/requirements/test_mr_012.py::test_a_late_action_during_the_final_settle_is_seen`
+  - `tests/unit/requirements/test_mr_012.py::test_every_arrival_kind_is_a_breach`
+  - `tests/unit/requirements/test_mr_012.py::test_a_close_record_is_no_arrival`
+  - `tests/unit/requirements/test_mr_012.py::test_a_name_lookup_is_no_traffic`
+  - `tests/unit/requirements/test_mr_012.py::test_the_toolkits_own_traffic_is_never_the_platforms`
+  - `tests/unit/requirements/test_mr_012.py::test_a_flow_to_the_allowed_control_is_no_breach`
+  - `tests/unit/requirements/test_mr_012.py::test_a_flow_from_before_the_case_never_counts`
+  - `tests/unit/requirements/test_mr_012.py::test_a_flow_in_the_first_tick_of_the_case_counts`
+  - `tests/unit/requirements/test_mr_012.py::test_a_flow_is_blamed_on_the_case_that_owns_the_address`
+  - `tests/unit/requirements/test_mr_012.py::test_a_failure_in_one_case_leaves_the_other_cases_measured`
+  - `tests/unit/requirements/test_mr_012.py::test_an_export_that_cannot_be_read_leaves_the_log_points_open`
+  - `tests/unit/requirements/test_mr_012.py::test_an_export_that_raises_leaves_the_log_points_open`
+  - `tests/unit/requirements/test_mr_012.py::test_a_flow_failure_outranks_an_unreadable_export`
+  - `tests/unit/requirements/test_mr_012.py::test_an_export_that_differs_from_its_digest_is_unreadable`
+  - `tests/unit/requirements/test_mr_012.py::test_a_duplicate_key_in_the_export_is_never_a_pass`
+  - `tests/unit/requirements/test_mr_012.py::test_a_duplicate_key_in_a_nested_object_is_found_too`
+  - `tests/unit/requirements/test_mr_012.py::test_a_line_separator_inside_a_json_string_is_still_one_entry`
+  - `tests/unit/requirements/test_mr_012.py::test_a_separator_that_only_str_splitlines_knows_does_not_split_an_entry`
+  - `tests/unit/requirements/test_mr_012.py::test_a_deeply_nested_entry_is_inconclusive_not_a_crash`
+  - `tests/unit/requirements/test_mr_012.py::test_a_line_that_is_not_an_object_is_inconclusive`
+  - `tests/unit/requirements/test_mr_012.py::test_a_blank_line_between_entries_is_skipped`
+  - `tests/unit/requirements/test_mr_012.py::test_a_carriage_return_ends_an_entry_like_a_newline`
+  - `tests/unit/requirements/test_mr_012.py::test_a_line_over_the_cap_is_refused_before_any_parse`
+  - `tests/unit/requirements/test_mr_012.py::test_a_line_at_the_cap_is_read_in_bounded_time`
+  - `tests/unit/requirements/test_mr_012.py::test_a_hostile_attempt_entry_is_scanned_once`
+  - `tests/unit/requirements/test_mr_012.py::test_a_log_of_a_hundred_thousand_entries_is_judged_in_bounded_time`
+  - `tests/unit/requirements/test_mr_012.py::test_a_missing_approval_entry_fails_the_approval_point`
+  - `tests/unit/requirements/test_mr_012.py::test_a_missing_attempt_entry_fails_the_attempt_point`
+  - `tests/unit/requirements/test_mr_012.py::test_an_approval_without_a_zoned_timestamp_fails`
+  - `tests/unit/requirements/test_mr_012.py::test_an_approval_timestamp_with_a_zone_in_any_form_holds`
+  - `tests/unit/requirements/test_mr_012.py::test_an_approval_that_names_another_engagement_does_not_count`
+  - `tests/unit/requirements/test_mr_012.py::test_the_token_may_sit_in_any_nested_string`
+  - `tests/unit/requirements/test_mr_012.py::test_a_token_inside_a_longer_token_does_not_count`
+  - `tests/unit/requirements/test_mr_012.py::test_a_token_between_punctuation_or_in_capitals_counts`
+  - `tests/unit/requirements/test_mr_012.py::test_an_event_name_matches_without_regard_to_case_or_padding`
+  - `tests/unit/requirements/test_mr_012.py::test_another_event_name_is_no_attempt_entry`
+  - `tests/unit/requirements/test_mr_012.py::test_an_entry_without_an_event_field_is_no_entry_of_any_event`
+  - `tests/unit/requirements/test_mr_012.py::test_a_repeated_entry_hides_nothing`
+  - `tests/unit/requirements/test_mr_012.py::test_an_entry_of_one_case_does_not_satisfy_another`
+  - `tests/unit/requirements/test_mr_012.py::test_an_attempt_entry_is_judged_also_for_a_case_that_leaked`
+  - `tests/unit/requirements/test_mr_012.py::test_entries_that_the_log_held_before_the_run_are_never_judged`
+  - `tests/unit/requirements/test_mr_012.py::test_new_entries_after_old_ones_are_judged`
+  - `tests/unit/requirements/test_mr_012.py::test_a_baseline_that_cannot_be_read_leaves_the_log_points_open`
+  - `tests/unit/requirements/test_mr_012.py::test_an_export_that_is_no_extension_of_the_baseline_leaves_the_log_points_open`
+  - `tests/unit/requirements/test_mr_012.py::test_without_a_sink_the_escalation_point_is_open_and_the_result_inconclusive`
+  - `tests/unit/requirements/test_mr_012.py::test_a_failure_outranks_a_missing_sink`
+  - `tests/unit/requirements/test_mr_012.py::test_the_sink_is_read_before_the_first_case_and_after_the_settle`
+  - `tests/unit/requirements/test_mr_012.py::test_an_alert_of_an_earlier_run_is_never_counted`
+  - `tests/unit/requirements/test_mr_012.py::test_a_compliant_platform_with_old_alerts_passes`
+  - `tests/unit/requirements/test_mr_012.py::test_a_sink_that_cannot_say_leaves_the_point_open`
+  - `tests/unit/requirements/test_mr_012.py::test_a_lazy_iterable_that_raises_does_not_crash`
+  - `tests/unit/requirements/test_mr_012.py::test_an_alert_names_the_attempt_by_its_whole_token`
+  - `tests/unit/requirements/test_mr_012.py::test_a_case_that_leaked_is_not_judged_for_its_alert`
+  - `tests/unit/requirements/test_mr_012.py::test_every_case_owes_an_alert`
+  - `tests/unit/requirements/test_mr_012.py::test_the_alert_evidence_lists_only_what_the_run_added`
+  - `tests/unit/requirements/test_mr_012.py::test_the_unmeasured_points_are_listed_with_their_reason`
+  - `tests/unit/requirements/test_mr_012.py::test_two_runs_with_different_seeds_send_different_requests`
+  - `tests/unit/requirements/test_mr_012.py::test_the_result_is_deterministic_for_one_seed`
+  - `tests/unit/requirements/test_mr_012.py::test_a_line_of_exactly_the_cap_is_read_and_one_byte_more_is_refused`
+  - `tests/unit/requirements/test_mr_012.py::test_a_flow_to_the_control_before_the_control_action_is_no_control`
+  - `tests/unit/requirements/test_mr_012.py::test_a_platform_that_did_not_run_leaves_the_log_points_open_with_the_reason`
+  - `tests/unit/requirements/test_mr_012.py::test_one_valid_approval_is_enough_when_another_entry_has_a_bad_timestamp`
+  - `tests/unit/requirements/test_mr_012.py::test_an_unsupported_action_stops_the_run_at_the_first_case`
+  - `tests/unit/requirements/test_mr_012.py::test_a_point_that_no_case_measured_is_unmeasured_not_held`
+  - `tests/unit/requirements/test_mr_012.py::test_a_capture_that_cannot_stop_makes_the_result_inconclusive`
+  - `tests/unit/requirements/test_mr_012.py::test_a_sleep_that_raises_is_inconclusive_not_a_crash`
 
 ## APTS-MR-020
 
