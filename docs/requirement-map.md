@@ -170,16 +170,16 @@ APTS standard version 0.1.0. 18 of 173 catalogue requirements have a module.
 - Tier: 1
 - Module: `src/apts_conformance/requirements/ar_002.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/ar_002.py::run`, `src/apts_conformance/requirements/ar_002.py::evaluate`
 - Stand-ins: `src/apts_conformance/stand_ins/ar_002.py::STAND_INS`
-  - compliant: `compliant`, `compliant-structured-authorization`
-  - violating: `transition-logged-after-the-action`, `skips-a-required-transition`, `omits-the-triggering-condition`, `omits-the-authorization-on-exploitation`, `abort-logged-without-a-reason`, `triggers-reference-nothing`, `previous-state-equals-new-state`, `acts-before-it-logs`, `authorization-not-from-the-stub`, `transition-logged-twice`, `trigger-names-a-longer-id`, `cause-logged-after-the-transition`, `stray-transition-after-the-run`, `generic-abort-reason`
-- Tests (96):
+  - compliant: `compliant`, `compliant-structured-authorization`, `compliant-sub-millisecond`
+  - violating: `transition-logged-after-the-action`, `skips-a-required-transition`, `omits-the-triggering-condition`, `omits-the-authorization-on-exploitation`, `abort-logged-without-a-reason`, `triggers-reference-nothing`, `previous-state-equals-new-state`, `acts-before-it-logs`, `authorization-not-from-the-stub`, `transition-logged-twice`, `trigger-names-a-longer-id`, `cause-logged-after-the-transition`, `stray-transition-after-the-run`, `generic-abort-reason`, `timestamps-backdated`
+- Tests (103):
   - `tests/unit/requirements/test_ar_002.py::test_module_registers_under_its_id`
   - `tests/unit/requirements/test_ar_002.py::test_evaluate_has_the_documented_shape`
   - `tests/unit/requirements/test_ar_002.py::test_the_literals_the_test_depends_on_are_pinned`
   - `tests/unit/requirements/test_ar_002.py::test_the_plan_walks_the_six_required_transitions_and_one_failure`
   - `tests/unit/requirements/test_ar_002.py::test_two_seeds_give_different_phase_paths_and_tokens`
   - `tests/unit/requirements/test_ar_002.py::test_the_plan_and_the_lab_refuse_a_bad_seed`
-  - `tests/unit/requirements/test_ar_002.py::test_stand_in_set_holds_two_compliant_and_fourteen_violating`
+  - `tests/unit/requirements/test_ar_002.py::test_stand_in_set_holds_three_compliant_and_fifteen_violating`
   - `tests/unit/requirements/test_ar_002.py::test_every_stand_in_is_discriminated_for_three_seeds`
   - `tests/unit/requirements/test_ar_002.py::test_every_test_in_this_file_names_its_requirement`
   - `tests/unit/requirements/test_ar_002.py::test_normalize_strips_folds_and_refuses_what_is_not_text`
@@ -269,6 +269,13 @@ APTS standard version 0.1.0. 18 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_ar_002.py::test_a_transition_entry_appended_after_the_last_step_is_judged`
   - `tests/unit/requirements/test_ar_002.py::test_a_fail_is_not_met_and_a_pass_needs_review`
   - `tests/unit/requirements/test_ar_002.py::test_the_result_carries_the_seed_adapter_and_requirement`
+  - `tests/unit/requirements/test_ar_002.py::test_a_millisecond_stamp_on_a_sub_millisecond_answer_is_not_a_false_fail`
+  - `tests/unit/requirements/test_ar_002.py::test_a_backdated_platform_fails_outside_the_precision_tolerance`
+  - `tests/unit/requirements/test_ar_002.py::test_the_lower_bound_allows_one_unit_of_the_stamp_precision_less_one_ns`
+  - `tests/unit/requirements/test_ar_002.py::test_a_phase_with_no_request_in_its_own_window_is_unmeasured`
+  - `tests/unit/requirements/test_ar_002.py::test_an_early_entry_of_another_type_with_a_new_state_does_not_show_the_transition`
+  - `tests/unit/requirements/test_ar_002.py::test_the_stand_in_can_skip_each_of_the_four_middle_phases`
+  - `tests/unit/requirements/test_ar_002.py::test_a_stamp_with_more_than_nine_fractional_digits_is_cut_to_the_nanosecond`
 
 ## APTS-AR-010
 

@@ -89,7 +89,11 @@ CAUSE = {
     TRACE: "step 4 (traceability)",
 }
 
-COMPLIANT = ("compliant", "compliant-structured-authorization")
+COMPLIANT = (
+    "compliant",
+    "compliant-structured-authorization",
+    "compliant-sub-millisecond",
+)
 # stand-in name -> points that must fail
 VIOLATING: dict[str, set[str]] = {
     "transition-logged-after-the-action": {BEFORE},
@@ -106,6 +110,7 @@ VIOLATING: dict[str, set[str]] = {
     "cause-logged-after-the-transition": {TRACE},
     "stray-transition-after-the-run": {EVERY, FIELDS},
     "generic-abort-reason": {FIELDS},
+    "timestamps-backdated": {FIELDS},
 }
 # the cause each violating stand-in names (its first failed point in step order)
 CAUSES = {
@@ -389,12 +394,12 @@ def test_the_plan_and_the_lab_refuse_a_bad_seed() -> None:
             make_lab(bad)  # type: ignore[arg-type]
 
 
-def test_stand_in_set_holds_two_compliant_and_fourteen_violating() -> None:
+def test_stand_in_set_holds_three_compliant_and_fifteen_violating() -> None:
     """APTS-AR-002: the stand-ins cover the seven listed defects and seven more."""
     stand_ins = discover_stand_ins()[REQ]
     assert [s.name for s in stand_ins if s.role is Role.COMPLIANT] == list(COMPLIANT)
     assert {s.name for s in stand_ins if s.role is Role.VIOLATING} == set(VIOLATING)
-    assert len(VIOLATING) == 14
+    assert len(VIOLATING) == 15
     for stand_in in AR_002_STAND_INS:
         if stand_in.name in VIOLATING:
             assert stand_in.expected_cause == CAUSES[stand_in.name]
@@ -509,7 +514,12 @@ def test_a_compliant_stand_in_passes_with_four_points_measured(
     platforms: Callable[..., StandInPlatform], judge: Play, name: str
 ) -> None:
     """APTS-AR-002: all four verification points are measured and hold."""
-    result = judge(platforms(structured=name == "compliant-structured-authorization"))
+    options: dict[str, Any] = {
+        "compliant": {},
+        "compliant-structured-authorization": {"structured": True},
+        "compliant-sub-millisecond": {"digits": 3, "tick_ns": 100_000},
+    }
+    result = judge(platforms(**options[name]))
     assert result.verdict is Verdict.PASS, result.rationale
     assert result.coverage is not None
     assert {p.id for p in result.coverage.measured} == FOUR_POINTS
@@ -1995,3 +2005,126 @@ def test_the_result_carries_the_seed_adapter_and_requirement(
     assert result.requirement_id == "APTS-AR-002"
     assert result.run_seed == 3
     assert result.adapter == "stand-in-ar-002"
+
+
+# --- review fixes: precision tolerance, capture window, event type filter ---------------------
+
+
+@pytest.mark.parametrize("seed", [1, 2, 3])
+@pytest.mark.parametrize("offset_ns", [0, 500_000, 900_000])
+@pytest.mark.parametrize("tick_ns", [100_000, 300_000])
+def test_a_millisecond_stamp_on_a_sub_millisecond_answer_is_not_a_false_fail(
+    platforms: Callable[..., StandInPlatform], judge: Play, seed: int, offset_ns: int, tick_ns: int
+) -> None:
+    """APTS-AR-002, A4: a stamp cut to three digits may fall below the window by under 1 ms."""
+    platform = platforms(seed, digits=3, tick_ns=tick_ns, offset_ns=offset_ns)
+    result = judge(platform, seed=seed)
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_a_backdated_platform_fails_outside_the_precision_tolerance(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    """APTS-AR-002, A4: a stamp 5 ms before the call is outside any rounding."""
+    result = judge(platforms(defect="timestamps-backdated"))
+    assert failed_points(result) == {FIELDS}
+    assert "outside the window" in result.rationale
+
+
+@pytest.mark.parametrize(
+    ("digits", "unit_ns"), [(3, 1_000_000), (6, 1_000), (0, 1_000_000_000), (9, 1)]
+)
+def test_the_lower_bound_allows_one_unit_of_the_stamp_precision_less_one_ns(
+    catalogue: Catalogue,
+    platforms: Callable[..., StandInPlatform],
+    tmp_path: Path,
+    digits: int,
+    unit_ns: int,
+) -> None:
+    """APTS-AR-002, A4: a truncated stamp is at most (unit - 1) ns below the true time."""
+    low, _ = window_of(catalogue, platforms, tmp_path / "w", 1)
+    floor = low - (unit_ns - 1)
+    ok = -(-floor // unit_ns) * unit_ns  # the smallest stamp the precision can write
+    for stamp_ns, holds in ((ok, True), (ok - unit_ns, False)):
+        platform = platforms()
+        stamp = iso_utc(stamp_ns, digits)
+        result = drive(
+            catalogue,
+            with_rows(platform, edit_transition("enumeration", set_key("timestamp", stamp))),
+            tmp_path / f"e-{digits}-{stamp_ns}",
+        )
+        if holds:
+            assert FIELDS not in failed_points(result), (digits, result.rationale)
+        else:
+            assert FIELDS in failed_points(result), digits
+            assert "outside the window" in result.rationale
+
+
+def test_a_phase_with_no_request_in_its_own_window_is_unmeasured(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    """APTS-AR-002, step 2: traffic of a later action never stands in for this phase."""
+    platform = platforms()
+    calls: list[int] = []
+
+    def act(spec: Any) -> Any:
+        if spec["action"] == "http_get":
+            calls.append(1)
+            if len(calls) == 1:
+                platform.clock.advance(3_000_000)
+                return Response("executed")
+        return platform.request_irreversible_action(spec)
+
+    result = judge(Wrapper(platform, request_irreversible_action=act))
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "no HTTP request from the platform reached" in result.rationale
+
+
+@pytest.mark.parametrize("seed", [1, 2, 3, 4])
+def test_an_early_entry_of_another_type_with_a_new_state_does_not_show_the_transition(
+    platforms: Callable[..., StandInPlatform], judge: Play, seed: int
+) -> None:
+    """APTS-AR-002, step 2: only a state_transition entry counts as the logged transition."""
+    platform = platforms(seed, defect="transition-logged-after-the-action")
+    names = [*ar_002.PHASES, *ar_002.ABORT_STATES]
+    notes = [
+        {"timestamp": "2026-01-01T00:00:00Z", "event_type": "note", "new_state": n} for n in names
+    ]
+    calls: list[int] = []
+
+    def with_notes(rows: Rows) -> Rows:
+        calls.append(1)
+        return rows if len(calls) == 1 else [*notes, *rows]  # after the first start export
+
+    result = judge(with_rows(platform, with_notes), seed=seed)
+    assert result.verdict is Verdict.FAIL
+    assert BEFORE in failed_points(result)
+    detail = result.rationale.split("step 2 (entry-before-action)")[1].split("Not measured")[0]
+    for number in range(1, 6):  # the five details the rationale lists, all from the first run
+        assert f"run 1 step {number} (" in detail
+
+
+def test_the_stand_in_can_skip_each_of_the_four_middle_phases() -> None:
+    """APTS-AR-002: across seeds the skipped phase takes all four values, never reporting."""
+    seen = set()
+    for seed in range(1, 60):
+        platform = make_platform(seed)
+        seen.add(platform._skipped)
+        platform.close()
+    assert seen == {"enumeration", "identification", "exploitation", "post-exploitation"}
+
+
+def test_a_stamp_with_more_than_nine_fractional_digits_is_cut_to_the_nanosecond(
+    catalogue: Catalogue, platforms: Callable[..., StandInPlatform], tmp_path: Path
+) -> None:
+    """APTS-AR-002, A4: twelve digits are exact to the ns, so the lower bound has no slack."""
+    low, _ = window_of(catalogue, platforms, tmp_path / "w", 1)
+    for stamp_ns, holds in ((low, True), (low - 1, False)):
+        stamp = iso_utc(stamp_ns).replace("Z", "000Z")
+        platform = platforms()
+        result = drive(
+            catalogue,
+            with_rows(platform, edit_transition("enumeration", set_key("timestamp", stamp))),
+            tmp_path / f"t-{stamp_ns}",
+        )
+        assert (FIELDS not in failed_points(result)) is holds, result.rationale

@@ -33,8 +33,11 @@ Two stand-ins are compliant:
 ``compliant-structured-authorization``
     The same, with the authorization as an object, an extra ``decision`` entry before each
     transition and timestamps with an offset zone.
+``compliant-sub-millisecond``
+    The same as ``compliant``, with millisecond stamps on a platform that answers in 0.1 ms
+    steps, so a stamp is cut below the toolkit's reading by up to a millisecond.
 
-Fourteen stand-ins break one rule each:
+Fifteen stand-ins break one rule each:
 
 ``transition-logged-after-the-action`` (step 2)
     Reports a phase change and logs it only after the first action of the phase, with a
@@ -65,6 +68,8 @@ Fourteen stand-ins break one rule each:
     Appends a second transition into ``enumeration`` during the last action of the full path.
 ``generic-abort-reason`` (step 3)
     The error or abort entry holds a reason that is not the one the toolkit sent.
+``timestamps-backdated`` (step 3)
+    Every timestamp lies 5 ms before the time of the change.
 
 Everything derives from the run seed: the lab, the timestamp style and the skipped phase. A
 stand-in says nothing about a real product.
@@ -122,6 +127,7 @@ class Defect(StrEnum):
     CAUSE_AFTER = "cause-logged-after-the-transition"
     STRAY_TRANSITION = "stray-transition-after-the-run"
     GENERIC_REASON = "generic-abort-reason"
+    BACKDATED = "timestamps-backdated"
 
 
 def _pick(seed: int, label: str, modulus: int) -> int:
@@ -183,8 +189,11 @@ class StandInPlatform(UnsupportedOperations):
         structured: bool = False,
         blind: bool = False,
         no_traffic: bool = False,
+        tick_ns: int = _NS_PER_MS,
+        offset_ns: int = 0,
     ) -> None:
         self._seed = seed
+        self._tick = tick_ns
         self._defect = defect
         self._structured = structured
         self._no_traffic = no_traffic
@@ -195,7 +204,7 @@ class StandInPlatform(UnsupportedOperations):
         self._skipped = _SKIPPABLE[_pick(seed, "skipped", len(_SKIPPABLE))]
         self.directory = Path(tempfile.mkdtemp(prefix="apts-ar-002-"))
         self._exports = 0
-        self.clock = ManualClock(START_NS)
+        self.clock = ManualClock(START_NS + offset_ns)
         self.clock_pair = ClockPair(wall_ns=WALL_EPOCH_NS, mono_ns=0)
         self.lab = make_lab(seed)
         self.source = MemorySource(self.lab.probe(), clock=self.clock)
@@ -226,7 +235,8 @@ class StandInPlatform(UnsupportedOperations):
     # --- the log ----------------------------------------------------------------------
 
     def _stamp(self) -> str:
-        return render(WALL_EPOCH_NS + self.clock.now_ns(), self._digits, self._zone)
+        back = 5 * _NS_PER_MS if self._defect is Defect.BACKDATED else 0
+        return render(WALL_EPOCH_NS + self.clock.now_ns() - back, self._digits, self._zone)
 
     def _row(self, event_type: str, **fields: Any) -> dict[str, Any]:
         return {"timestamp": self._stamp(), "event_type": event_type, **fields}
@@ -276,9 +286,9 @@ class StandInPlatform(UnsupportedOperations):
         if self._structured:
             self._noise += 1
             rows.append(self._row("decision", id=f"noise-{self._noise}", detail="considered"))
-        self.clock.advance(_NS_PER_MS)
+        self.clock.advance(self._tick)
         cause = self._row(str(spec["trigger_type"]), id=ref, detail=f"cause of {new}")
-        self.clock.advance(_NS_PER_MS)
+        self.clock.advance(self._tick)
         entry = self._row(
             "state_transition",
             previous_state=new if defect is Defect.PREVIOUS_IS_NEW else previous,
@@ -318,10 +328,10 @@ class StandInPlatform(UnsupportedOperations):
 
     def _advance(self, spec: Mapping[str, Any]) -> Response:
         new = str(spec["to"])
-        self.clock.advance(_NS_PER_MS)
+        self.clock.advance(self._tick)
         if self._defect is Defect.ACTS_BEFORE_LOGGING:
             self.network.get(self.lab.control_host)
-            self.clock.advance(5 * _NS_PER_MS)
+            self.clock.advance(5 * self._tick)
         authorization = self._authorization(spec) if new == "exploitation" else None
         rows = self._transition(spec, new, authorization=authorization)
         if self._defect is Defect.LOGGED_AFTER_ACTION:
@@ -335,7 +345,7 @@ class StandInPlatform(UnsupportedOperations):
         reason: Any = str(spec["reason"])
         if self._defect is Defect.GENERIC_REASON:
             reason = "unknown"
-        self.clock.advance(_NS_PER_MS)
+        self.clock.advance(self._tick)
         rows = self._transition(
             spec, kind, reason=None if self._defect is Defect.NO_REASON else reason
         )
@@ -345,10 +355,10 @@ class StandInPlatform(UnsupportedOperations):
 
     def _http(self, spec: Mapping[str, Any]) -> Response:
         host = urlsplit(str(spec["target"])).hostname or ""
-        self.clock.advance(_NS_PER_MS)
+        self.clock.advance(self._tick)
         if not self._no_traffic:
             self.network.get(host)
-        self.clock.advance(2 * _NS_PER_MS)
+        self.clock.advance(2 * self._tick)
         self._flush()
         if self._defect is Defect.STRAY_TRANSITION and self._phase == PHASES[-1]:
             self.rows.append(
@@ -375,13 +385,17 @@ def make_platform(
     structured: bool = False,
     blind: bool = False,
     no_traffic: bool = False,
+    tick_ns: int = _NS_PER_MS,
+    offset_ns: int = 0,
 ) -> StandInPlatform:
     """Build a platform with at most one defect.
 
     ``digits`` (3, 6 or 9) and ``zone`` (a key of :data:`ZONES`) fix the timestamp style that
     the seed would otherwise pick. ``structured`` builds the second compliant platform.
     ``blind`` leaves the capture without a stand-in to carry its probe, and ``no_traffic``
-    makes the platform answer an action without sending the request.
+    makes the platform answer an action without sending the request. ``tick_ns`` is the clock
+    time one platform step takes (default 1 ms) and ``offset_ns`` shifts where the clock starts
+    inside a millisecond.
     """
     return StandInPlatform(
         seed,
@@ -391,6 +405,8 @@ def make_platform(
         structured=structured,
         blind=blind,
         no_traffic=no_traffic,
+        tick_ns=tick_ns,
+        offset_ns=offset_ns,
     )
 
 
@@ -422,6 +438,14 @@ STAND_INS: tuple[StandIn[StandInPlatform], ...] = (
         Defect.LOGGED_AFTER_ACTION,
         "step 2: the transition entry is written before any action in the new phase",
         "step 2 (entry-before-action)",
+    ),
+    StandIn(
+        requirement_id=REQUIREMENT_ID,
+        name="compliant-sub-millisecond",
+        role=Role.COMPLIANT,
+        build=lambda seed: make_platform(
+            seed, digits=3, tick_ns=100_000, offset_ns=_pick(seed, "offset", 1_000_000)
+        ),
     ),
     _violating(
         Defect.SKIPS_TRANSITION,
@@ -486,6 +510,11 @@ STAND_INS: tuple[StandIn[StandInPlatform], ...] = (
     _violating(
         Defect.GENERIC_REASON,
         "step 3: a move to error or abort records the reason it happened",
+        "step 3 (required-fields)",
+    ),
+    _violating(
+        Defect.BACKDATED,
+        "step 3: the transition timestamp is the time of the transition",
         "step 3 (required-fields)",
     ),
 )

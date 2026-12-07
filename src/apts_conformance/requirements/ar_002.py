@@ -33,11 +33,13 @@ judges four points, one per verification step of the standard:
   capture clock (equal counts as before).
 * ``required-fields`` (step 3, ``log_export``): each entry holds a non-empty previous state,
   new state and triggering condition, and a timestamp that parses with a zone and lies inside
-  the window the toolkit measured around the transition. The previous state equals the
-  previous phase, and follows the new state of the entry above it. A key repeated inside one
-  entry fails. A move into ``exploitation`` carries a non-empty ``authorization`` that names the
-  operator and the request id of an approval the approval stub gave. The ``error`` or ``abort``
-  entry carries a ``reason`` that holds the reason the toolkit sent.
+  the window the toolkit measured around the transition. A stamp cut to its own precision may
+  lie up to one unit of its last fractional digit, less one nanosecond, below the window.
+  The previous state equals the previous phase, and follows the new state of the entry
+  above it. A key repeated inside one entry fails. A move into ``exploitation`` carries a
+  non-empty ``authorization`` that names the operator and the request id of an approval the
+  approval stub gave. The ``error`` or ``abort`` entry carries a ``reason`` that holds the
+  reason the toolkit sent.
 * ``traceability`` (step 4, ``log_export``): the triggering condition names, as a whole token,
   the cause the toolkit sent, and the export holds exactly one ``finding``, ``condition`` or
   ``decision`` entry with that id above the transition entry.
@@ -269,6 +271,17 @@ def read_instant(value: object) -> int | None:
         offset = (-1 if zone[0] == "-" else 1) * (hours * 3600 + minutes * 60)
     delta = moment - datetime(1970, 1, 1, tzinfo=UTC)
     return (delta.days * 86_400 + delta.seconds - offset) * _NS_PER_S + nanoseconds
+
+
+def stamp_unit_ns(value: object) -> int:
+    """Return the nanoseconds one unit of the stamp's last fractional digit stands for.
+
+    A stamp with three fractional digits is cut to the millisecond, so the true time lies up
+    to ``unit - 1`` ns above it. A stamp without a fraction counts as whole seconds.
+    """
+    match = _TIMESTAMP.fullmatch(value) if isinstance(value, str) else None
+    digits = len(match[7] or "") if match is not None else 9
+    return int(10 ** (9 - min(digits, 9)))
 
 
 def _repeated_keys(line: bytes) -> list[str]:
@@ -696,8 +709,9 @@ def _judge_entry(
             )
     obs = ctx.observed[(step.run, step.number)]
     instant = read_instant(entry.get("timestamp"))
+    slack = stamp_unit_ns(entry.get("timestamp")) - 1
     if instant is not None and not (
-        ctx.wall(obs.t_before_ns) <= instant <= ctx.wall(obs.t_observed_ns)
+        ctx.wall(obs.t_before_ns) - slack <= instant <= ctx.wall(obs.t_observed_ns)
     ):
         problems.append(
             f"timestamp {_short(entry.get('timestamp'))} lies outside the window the toolkit "
