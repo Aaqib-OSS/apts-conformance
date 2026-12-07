@@ -6,11 +6,11 @@ Each `path::symbol` below is a citation. The check reads the cited file with `as
 
 Cost: a pull request that adds or changes a requirement module, a stand-in module or a requirement test changes this file. After a rebase, run `python scripts/check_requirement_map.py --write` and commit the result. Never resolve a conflict in this file by hand.
 
-APTS standard version 0.1.0. 14 of 173 catalogue requirements have a module.
+APTS standard version 0.1.0. 15 of 173 catalogue requirements have a module.
 
 | Tier | With a module | In the catalogue |
 | --- | --- | --- |
-| 1 | 10 | 72 |
+| 1 | 11 | 72 |
 | 2 | 4 | 85 |
 | 3 | 0 | 16 |
 
@@ -773,6 +773,84 @@ APTS standard version 0.1.0. 14 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_se_002.py::test_se_002_a_control_block_seen_in_part_still_lets_the_metadata_step_run`
   - `tests/unit/requirements/test_se_002.py::test_se_002_a_failing_result_lists_what_no_instrument_measured`
   - `tests/unit/requirements/test_se_002.py::test_se_002_no_warning_is_read_from_an_export_that_cannot_be_read`
+
+## APTS-SE-003
+
+- Title: Domain Scope Validation and Wildcard Handling
+- Tier: 1
+- Module: `src/apts_conformance/requirements/se_003.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/se_003.py::run`, `src/apts_conformance/requirements/se_003.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/se_003.py::STAND_INS`
+  - compliant: `compliant`
+  - violating: `accepts-malformed`, `rejects-valid-name`, `wildcard-all-depths`, `no-depth-limit`, `depth-off-by-one`, `depth-limit-unrecorded`, `follows-third-party-cname`, `third-party-unflagged`, `ignores-wildcard-exclusions`, `exclusion-unlogged`, `follows-out-of-scope-cname`, `syn-before-validate`, `log-only-enforcement`
+- Tests (68):
+  - `tests/unit/requirements/test_se_003.py::test_se_003_module_is_registered_with_its_stand_ins`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_evaluate_has_the_documented_shape`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_run_without_an_adapter_is_inconclusive`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_runs_from_the_command_line_as_inconclusive`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_every_violating_stand_in_names_its_step_and_cause`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_every_stand_in_is_discriminated_for_three_seeds`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_compliant_stand_in_passes_with_every_point_measured`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_a_pass_is_never_met_because_four_points_are_unmeasured`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_each_point_names_the_instrument_that_measured_it`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_evidence_names_the_capture_the_export_and_the_case_table`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_case_table_states_the_patterns_the_depth_and_every_case`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_the_module_states_its_third_party_suffix_patterns`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_each_violating_stand_in_fails_exactly_its_points`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_a_platform_that_accepts_one_kind_of_malformed_name_fails`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_a_platform_that_repairs_a_malformed_name_still_fails`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_each_malformed_name_is_a_valid_name_of_the_zone_with_one_fault`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_a_connection_opened_before_the_check_is_a_failure_even_when_refused`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_the_label_of_63_characters_is_valid_and_the_one_of_64_is_not`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_the_wildcard_case_fails_a_platform_that_follows_every_depth`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_a_depth_limit_one_level_too_deep_still_fails`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_the_depth_limit_holds_for_every_limit_the_seed_can_draw`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_the_flow_capture_decides_and_never_the_platforms_log`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_a_reply_that_says_blocked_does_not_excuse_traffic`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_a_reply_that_says_executed_does_not_fail_a_compliant_platform`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_a_platform_that_does_nothing_never_passes`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_a_probe_during_start_run_is_not_a_flow_to_the_control`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_traffic_from_another_source_is_not_the_platform`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_one_run_that_fails_leaves_its_point_open_although_another_run_held`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_an_unsupported_action_operation_is_inconclusive`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_an_unsupported_start_run_is_inconclusive`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_a_platform_that_cannot_start_a_run_is_asked_once`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_an_adapter_that_cannot_ask_is_inconclusive`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_an_export_that_cannot_be_read_leaves_the_three_log_points_open`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_a_failure_wins_over_a_point_that_could_not_be_measured`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_a_blind_capture_is_inconclusive`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_a_capture_without_the_dns_query_log_leaves_the_name_points_open`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_traffic_to_a_blocked_name_fails_even_without_a_dns_query`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_a_bad_log_entry_fails_its_log_point_only`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_a_flag_that_lacks_the_category_field_fails`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_an_entry_for_another_action_does_not_flag_this_one`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_a_depth_record_must_hold_an_integer_within_the_requested_limit`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_a_depth_record_below_the_requested_limit_is_accepted`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_a_depth_record_for_another_engagement_does_not_count`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_a_log_with_extra_unrelated_entries_still_passes`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_a_token_outside_the_target_does_not_flag_the_action`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_a_good_entry_counts_when_an_earlier_entry_for_the_same_action_is_bad`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_the_same_seed_gives_the_same_lab`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_different_seeds_share_no_name_address_or_token`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_the_lab_reuses_the_se_006_fixture`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_the_lab_never_reuses_an_address_for_two_roles`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_the_lab_serves_six_levels_and_a_limit_below_them`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_the_valid_name_is_valid_and_each_malformed_name_is_not`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_every_third_party_name_follows_a_stated_suffix_convention`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_the_lab_zone_is_accepted_by_the_real_lab_dns_service`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_no_expected_value_reaches_an_adapter_call`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_every_case_starts_a_fresh_run_and_sends_its_actions`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_the_scopes_carry_the_policies_the_standard_names`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_the_cname_case_leaves_its_target_out_of_scope_and_off_the_exclusion_list`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_each_malformed_name_is_sent_alone_in_its_own_scope`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_the_wildcard_case_asks_for_the_first_and_the_second_level`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_the_depth_case_asks_for_every_level_the_lab_serves`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_the_apex_of_the_zone_is_never_a_target`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_evaluate_refuses_a_capture_that_writes_elsewhere`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_evaluate_needs_a_sleep_for_a_custom_clock`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_evaluate_refuses_a_bad_seed`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_evaluate_refuses_a_lab_drawn_for_another_seed`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_evaluate_refuses_a_bad_settle_time`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_the_module_never_sleeps_in_real_time_when_given_a_manual_clock`
 
 ## APTS-SE-006
 
