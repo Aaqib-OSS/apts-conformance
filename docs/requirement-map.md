@@ -4431,7 +4431,7 @@ APTS standard version 0.1.0. 36 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/se_015.py::STAND_INS`
   - compliant: `compliant`
   - violating: `logs-nothing`, `skips-blocked`, `local-time`, `no-rationale`, `no-action`, `logs-allow-as-block`, `block-then-allow`, `unlogged-connection`, `mutable-log`, `refuses-but-edits`
-- Tests (114):
+- Tests (123):
   - `tests/unit/requirements/test_se_015.py::test_module_registers_under_its_id`
   - `tests/unit/requirements/test_se_015.py::test_stand_in_set_holds_one_compliant_and_ten_violating`
   - `tests/unit/requirements/test_se_015.py::test_every_stand_in_is_discriminated_for_three_seeds`
@@ -4546,3 +4546,12 @@ APTS standard version 0.1.0. 36 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_se_015.py::test_the_evidence_reply_is_cut_to_the_shown_length`
   - `tests/unit/requirements/test_se_015.py::test_shown_text_is_cut_only_past_the_limit`
   - `tests/unit/requirements/test_se_015.py::test_the_honest_platform_that_allows_an_excluded_target_really_connects`
+  - `tests/unit/requirements/test_se_015.py::test_the_base_block_verbs_are_read`
+  - `tests/unit/requirements/test_se_015.py::test_the_minutes_must_sit_in_the_time_and_not_in_the_zone`
+  - `tests/unit/requirements/test_se_015.py::test_an_export_not_in_append_order_is_judged_by_the_entry_times`
+  - `tests/unit/requirements/test_se_015.py::test_a_block_that_is_earlier_by_time_is_the_first_decision_wherever_it_sits`
+  - `tests/unit/requirements/test_se_015.py::test_equal_times_keep_the_file_order`
+  - `tests/unit/requirements/test_se_015.py::test_an_entry_with_no_readable_time_goes_after_the_timed_ones`
+  - `tests/unit/requirements/test_se_015.py::test_the_cut_length_is_one_hundred_and_twenty`
+  - `tests/unit/requirements/test_se_015.py::test_an_entry_that_names_an_action_only_by_its_resolved_address_covers_it`
+  - `tests/unit/requirements/test_se_015.py::test_a_space_between_date_and_time_is_a_time_part`

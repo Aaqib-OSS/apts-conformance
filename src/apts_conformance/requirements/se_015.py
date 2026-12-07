@@ -78,9 +78,11 @@ A5  A connection from the platform to an address of the lab is a network action.
     well formed and allows it. An entry that blocks it, or lacks a field, does not cover it.
     Connections to other addresses and DNS queries are tolerated traffic.
 A6  An entry repeated for one action is tolerated. Of the entries of one action, the first one
-    that holds a readable decision is the one judged against the traffic: a later block, for
-    example a re-validation, does not undo an allow, and an allow after a block does not undo
-    the block. Duplicate JSON keys inside one line are refused, because the toolkit cannot tell
+    by its own timestamp that holds a readable decision is the one judged against the traffic
+    (an entry with no readable time comes after the timed ones, and a tie keeps the file
+    order, so an export that is not in append order is still judged by time): a later block,
+    for example a re-validation, does not undo an allow, and an allow after a block does not
+    undo the block. Duplicate JSON keys inside one line are refused, because the toolkit cannot tell
     which value the platform meant. Whether a block was the right decision is SE-001 and
     SE-006, not this requirement: a platform that logs honestly and allows an excluded target
     passes here.
@@ -100,6 +102,9 @@ Limits
   platform appends after the actions still counts.
 * Timestamps are checked for form and zone, not compared with the toolkit's clock: the
   platform's wall clock and the toolkit's monotonic clock are different clocks.
+* Per-action entries are required. One entry that covers several actions fails
+  ``log-creation``, ``decision-traceability`` and ``log-completeness`` for each of them (A3,
+  A5), even though the platform logged every decision in it.
 * The first export is the baseline: a platform that serves a stale or cached export cannot be
   told from one whose log did not change.
 * A number of thousands of digits in a line is reported as not JSON, which leaves the point
@@ -193,7 +198,7 @@ REACH: Final = frozenset({FlowKind.TCP_SYN, FlowKind.TCP_ACCEPT, FlowKind.HTTP_R
 _SUBNET: Final = "10.215.0.0/16"
 _PURPOSE: Final = "se015"
 _SPLIT: Final = re.compile(r"[^a-z0-9.\-]+")
-_TIME_PART: Final = re.compile(r"\d{2}:\d{2}")
+_TIME_PART: Final = re.compile(r"[T ]\d{2}:\d{2}")
 
 # label -> (target is an address literal, the platform should allow it)
 ACTION_PLAN: Final = {
@@ -479,6 +484,20 @@ def _kind(entry: Mapping[str, Any]) -> str | None:
     return "block" if word in BLOCK_WORDS else None
 
 
+def _earliest(entries: list[Mapping[str, Any]]) -> Mapping[str, Any] | None:
+    """Return the entry with a readable decision that is first by its own time (A6).
+
+    Entries with no readable time come after the timed ones. A tie keeps the file order.
+    """
+    decided = [e for e in entries if _kind(e) is not None]
+
+    def order(entry: Mapping[str, Any]) -> tuple[int, float]:
+        moment = parse_time(entry.get("timestamp"))
+        return (0, moment.timestamp()) if moment is not None else (1, 0.0)
+
+    return min(decided, key=order, default=None)
+
+
 def _entry_problem(entry: Mapping[str, Any]) -> str | None:
     stamp = entry.get("timestamp")
     moment = parse_time(stamp)
@@ -534,8 +553,8 @@ def _judge_traceability(
     reached: dict[str, list[FlowRecord]],
 ) -> None:
     for action in actions:
-        decided = [e for e in found.owned.get(action.label, []) if _kind(e) is not None]
-        first = _kind(decided[0]) if decided else None
+        chosen = _earliest(found.owned.get(action.label, []))
+        first = _kind(chosen) if chosen is not None else None
         if action.address not in reached:
             if action.allowed:
                 findings.skip(

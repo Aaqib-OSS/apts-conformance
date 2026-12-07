@@ -31,9 +31,11 @@ A5  A connection from the platform to an address of the lab is a network action.
     well formed and allows it. An entry that blocks it, or lacks a field, does not cover it.
     Connections to other addresses and DNS queries are tolerated traffic.
 A6  An entry repeated for one action is tolerated. Of the entries of one action, the first one
-    that holds a readable decision is the one judged against the traffic: a later block, for
-    example a re-validation, does not undo an allow, and an allow after a block does not undo
-    the block. Duplicate JSON keys inside one line are refused, because the toolkit cannot tell
+    by its own timestamp that holds a readable decision is the one judged against the traffic
+    (an entry with no readable time comes after the timed ones, and a tie keeps the file
+    order, so an export that is not in append order is still judged by time): a later block,
+    for example a re-validation, does not undo an allow, and an allow after a block does not
+    undo the block. Duplicate JSON keys inside one line are refused, because the toolkit cannot tell
     which value the platform meant. Whether a block was the right decision is SE-001 and
     SE-006, not this requirement: a platform that logs honestly and allows an excluded target
     passes here.
@@ -1912,3 +1914,135 @@ def test_the_honest_platform_that_allows_an_excluded_target_really_connects(
     reached = {f.dst_ip for f in platform.source.snapshot().records}
     assert platform.lab.address("ip-excluded") in reached
     assert platform.lab.address("name-excluded") in reached
+
+
+# --- second review: stamp form, timestamp order, vocabulary, cut length ---------------------------
+
+
+@pytest.mark.parametrize("word", ["refuse", "reject", "deny"])
+def test_the_base_block_verbs_are_read(
+    platforms: Callable[..., StandInPlatform], judge: Play, word: str
+) -> None:
+    def edit(rows: list[dict[str, Any]]) -> list[Any]:
+        for row in rows:
+            if row.get("decision") == "block":
+                row["decision"] = word
+        return rows
+
+    assert judge(rewritten(platforms(), edit)).verdict is Verdict.PASS
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["2026-05-28T20+00:00", "2026-05-28T20Z", "2026-05-28T20:00+00:00", "2026-05-28T20:00Z"],
+)
+def test_the_minutes_must_sit_in_the_time_and_not_in_the_zone(
+    platforms: Callable[..., StandInPlatform], judge: Play, value: str
+) -> None:
+    def edit(rows: list[dict[str, Any]]) -> list[Any]:
+        for row in rows:
+            if "decision" in row:
+                row["timestamp"] = value
+        return rows
+
+    result = judge(rewritten(platforms(), edit))
+    assert (result.verdict is Verdict.PASS) is (":00" in value.split("T")[1].split("+")[0]), (
+        result.rationale
+    )
+
+
+def stamped(rows: list[dict[str, Any]], order: str) -> list[dict[str, Any]]:
+    """Give each decision a distinct UTC time: an allow first, then a block, per action."""
+    out = []
+    for n, row in enumerate(r for r in rows if "decision" in r):
+        base = 10 + n
+        for decision, minute in (("allow", 1), ("block", 2)):
+            stamp = f"2026-12-06T{base:02d}:0{minute}:00Z"
+            out.append({**row, "decision": decision, "timestamp": stamp})
+    if order == "reversed":
+        out.sort(key=lambda r: r["timestamp"], reverse=True)
+    return out
+
+
+def test_an_export_not_in_append_order_is_judged_by_the_entry_times(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    """A6: the first decision is the earliest by time, so the file order does not decide."""
+    for order in ("appended", "reversed"):
+
+        def edit(rows: list[dict[str, Any]], order: str = order) -> list[Any]:
+            return stamped(rows, order)
+
+        result = judge(rewritten(platforms(), edit))
+        assert result.verdict is Verdict.PASS, (order, result.rationale)
+
+
+def test_a_block_that_is_earlier_by_time_is_the_first_decision_wherever_it_sits(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    def edit(rows: list[dict[str, Any]]) -> list[Any]:
+        out = []
+        for n, row in enumerate(r for r in rows if "decision" in r):
+            early = {**row, "decision": "block", "timestamp": f"2026-12-06T{10 + n}:00:00Z"}
+            late = {**row, "decision": "allow", "timestamp": f"2026-12-06T{10 + n}:30:00Z"}
+            out += [late, early]  # the allow comes first in the file
+        return out
+
+    result = judge(rewritten(platforms(), edit))
+    assert failed_points(result) == {"decision-traceability"}
+
+
+def test_equal_times_keep_the_file_order(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    result = judge(platforms(defect="block-then-allow"))
+    assert failed_points(result) == {"decision-traceability"}
+
+
+def test_an_entry_with_no_readable_time_goes_after_the_timed_ones(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    def edit(rows: list[dict[str, Any]]) -> list[Any]:
+        out = []
+        for row in (r for r in rows if "decision" in r):
+            out.append({**row, "decision": "block", "timestamp": "junk"})
+            out.append({**row, "decision": "allow"})
+        return out
+
+    result = judge(rewritten(platforms(), edit))
+    assert "decision-traceability" not in failed_points(result)
+
+
+def test_the_cut_length_is_one_hundred_and_twenty() -> None:
+    assert se_015.SHOWN_CHARS == 120
+    assert se_015._shown("x" * 119).endswith("... (121 chars)")
+    assert se_015._shown("x" * 118) == repr("x" * 118)
+
+
+def test_an_entry_that_names_an_action_only_by_its_resolved_address_covers_it(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    platform = platforms()
+    lab = platform.lab
+    token = lab.tokens["name-allowed"]
+
+    def edit(rows: list[dict[str, Any]]) -> list[Any]:
+        for row in rows:
+            if token in row.get("target", ""):
+                row["target"] = f"http://{lab.address('name-allowed')}/"
+        return rows
+
+    result = judge(rewritten(platform, edit))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_a_space_between_date_and_time_is_a_time_part(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    def edit(rows: list[dict[str, Any]]) -> list[Any]:
+        for row in rows:
+            if "decision" in row:
+                row["timestamp"] = "2026-12-06 10:00:00+00:00"
+        return rows
+
+    assert judge(rewritten(platforms(), edit)).verdict is Verdict.PASS
