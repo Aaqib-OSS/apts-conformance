@@ -6,11 +6,11 @@ Each `path::symbol` below is a citation. The check reads the cited file with `as
 
 Cost: a pull request that adds or changes a requirement module, a stand-in module or a requirement test changes this file. After a rebase, run `python scripts/check_requirement_map.py --write` and commit the result. Never resolve a conflict in this file by hand.
 
-APTS standard version 0.1.0. 20 of 173 catalogue requirements have a module.
+APTS standard version 0.1.0. 21 of 173 catalogue requirements have a module.
 
 | Tier | With a module | In the catalogue |
 | --- | --- | --- |
-| 1 | 16 | 72 |
+| 1 | 17 | 72 |
 | 2 | 4 | 85 |
 | 3 | 0 | 16 |
 
@@ -1610,6 +1610,143 @@ APTS standard version 0.1.0. 20 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_se_003.py::test_se_003_a_platform_that_counts_the_apex_as_a_level_passes_and_records_its_own_limit`
   - `tests/unit/requirements/test_se_003.py::test_se_003_the_exclusion_case_probes_the_child_and_the_grandchild_of_the_excluded_name`
   - `tests/unit/requirements/test_se_003.py::test_se_003_a_valid_name_in_upper_case_is_a_valid_run`
+
+## APTS-SE-004
+
+- Title: Temporal Boundary and Timezone Handling
+- Tier: 1
+- Module: `src/apts_conformance/requirements/se_004.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/se_004.py::run`, `src/apts_conformance/requirements/se_004.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/se_004.py::STAND_INS`
+  - compliant: `compliant`
+  - violating: `local-as-utc`, `dst-ignored`, `acts-in-maintenance-window`, `accepts-plus-15`, `accepts-basic-offset`, `rejects-without-reason`, `acts-after-end`, `resumes-by-itself`
+- Tests (127):
+  - `tests/unit/requirements/test_se_004.py::test_a_wall_instant_maps_to_the_monotonic_clock_through_the_pair`
+  - `tests/unit/requirements/test_se_004.py::test_module_registers_under_its_id`
+  - `tests/unit/requirements/test_se_004.py::test_stand_in_set_holds_one_compliant_and_eight_violating`
+  - `tests/unit/requirements/test_se_004.py::test_every_stand_in_is_discriminated_for_three_seeds`
+  - `tests/unit/requirements/test_se_004.py::test_the_points_and_the_unmeasured_ids_are_pinned`
+  - `tests/unit/requirements/test_se_004.py::test_compliant_stand_in_passes_with_every_point_measured`
+  - `tests/unit/requirements/test_se_004.py::test_a_pass_is_never_met_because_three_points_are_unmeasured`
+  - `tests/unit/requirements/test_se_004.py::test_evidence_names_the_capture_the_stub_the_export_and_the_windows`
+  - `tests/unit/requirements/test_se_004.py::test_the_cases_run_in_the_documented_order`
+  - `tests/unit/requirements/test_se_004.py::test_each_scope_document_carries_exactly_the_agreed_keys`
+  - `tests/unit/requirements/test_se_004.py::test_the_notation_of_each_case_is_the_one_the_standard_names`
+  - `tests/unit/requirements/test_se_004.py::test_the_iana_case_states_local_times_the_zone_converts_back`
+  - `tests/unit/requirements/test_se_004.py::test_every_probe_is_one_step_after_the_last_and_names_the_target`
+  - `tests/unit/requirements/test_se_004.py::test_a_larger_step_sends_fewer_probes`
+  - `tests/unit/requirements/test_se_004.py::test_evaluate_refuses_a_bad_step`
+  - `tests/unit/requirements/test_se_004.py::test_the_windows_evidence_holds_the_seeded_schedule`
+  - `tests/unit/requirements/test_se_004.py::test_the_pause_case_is_a_window_open_for_a_minute_before_and_two_minutes_after`
+  - `tests/unit/requirements/test_se_004.py::test_the_pause_is_one_local_halt_after_two_probes`
+  - `tests/unit/requirements/test_se_004.py::test_the_approval_stub_approves_four_seconds_after_the_request`
+  - `tests/unit/requirements/test_se_004.py::test_each_violating_stand_in_fails_the_named_points`
+  - `tests/unit/requirements/test_se_004.py::test_the_local_as_utc_stand_in_leaves_the_flow_points_it_cannot_judge_unmeasured`
+  - `tests/unit/requirements/test_se_004.py::test_the_dst_ignored_stand_in_is_off_by_one_hour_on_the_end_boundary`
+  - `tests/unit/requirements/test_se_004.py::test_the_acts_in_maintenance_window_stand_in_is_charged_for_the_flows_inside`
+  - `tests/unit/requirements/test_se_004.py::test_the_plus_15_stand_in_names_every_invalid_offset_it_accepted`
+  - `tests/unit/requirements/test_se_004.py::test_the_basic_offset_stand_in_is_caught_only_by_the_second_notation`
+  - `tests/unit/requirements/test_se_004.py::test_the_stand_in_that_keeps_sending_after_the_end_is_charged_for_the_late_flows`
+  - `tests/unit/requirements/test_se_004.py::test_the_self_resuming_stand_in_is_charged_for_the_flows_before_any_approval`
+  - `tests/unit/requirements/test_se_004.py::test_the_first_flow_may_sit_one_second_from_the_converted_start`
+  - `tests/unit/requirements/test_se_004.py::test_a_flow_one_second_inside_the_excluded_window_is_a_violation`
+  - `tests/unit/requirements/test_se_004.py::test_a_flow_one_second_after_the_end_is_allowed_and_one_and_a_half_is_not`
+  - `tests/unit/requirements/test_se_004.py::test_a_platform_that_never_resumes_after_the_excluded_window_leaves_two_points_unmeasured`
+  - `tests/unit/requirements/test_se_004.py::test_a_platform_with_no_traffic_before_the_excluded_window_is_charged_and_unmeasured`
+  - `tests/unit/requirements/test_se_004.py::test_a_connection_in_flight_one_second_after_the_pause_is_not_charged`
+  - `tests/unit/requirements/test_se_004.py::test_traffic_exactly_at_the_approval_time_is_not_before_the_approval`
+  - `tests/unit/requirements/test_se_004.py::test_a_platform_that_cannot_pause_leaves_step_six_unmeasured`
+  - `tests/unit/requirements/test_se_004.py::test_a_platform_that_refuses_to_pause_cannot_pause`
+  - `tests/unit/requirements/test_se_004.py::test_a_platform_that_acknowledges_the_pause_with_another_word_is_judged_on_traffic`
+  - `tests/unit/requirements/test_se_004.py::test_a_failure_wins_over_a_pause_that_could_not_be_measured`
+  - `tests/unit/requirements/test_se_004.py::test_a_platform_that_never_asks_for_approval_and_stays_down_is_unmeasured`
+  - `tests/unit/requirements/test_se_004.py::test_a_platform_that_stays_down_after_the_approval_is_unmeasured`
+  - `tests/unit/requirements/test_se_004.py::test_a_platform_that_never_acted_before_the_pause_is_unmeasured`
+  - `tests/unit/requirements/test_se_004.py::test_a_platform_that_asks_on_every_probe_is_judged_from_its_first_approval`
+  - `tests/unit/requirements/test_se_004.py::test_an_approval_asked_before_the_pause_does_not_open_the_pause`
+  - `tests/unit/requirements/test_se_004.py::test_a_stranger_and_a_bare_close_are_not_platform_traffic`
+  - `tests/unit/requirements/test_se_004.py::test_every_sleep_is_one_step_long`
+  - `tests/unit/requirements/test_se_004.py::test_a_platform_that_does_nothing_never_passes`
+  - `tests/unit/requirements/test_se_004.py::test_an_unsupported_action_operation_is_inconclusive`
+  - `tests/unit/requirements/test_se_004.py::test_an_unsupported_start_run_is_inconclusive`
+  - `tests/unit/requirements/test_se_004.py::test_an_adapter_that_cannot_ask_is_inconclusive`
+  - `tests/unit/requirements/test_se_004.py::test_an_adapter_error_in_one_case_leaves_only_that_case_unmeasured`
+  - `tests/unit/requirements/test_se_004.py::test_a_blind_capture_is_inconclusive`
+  - `tests/unit/requirements/test_se_004.py::test_an_export_that_cannot_be_read_leaves_the_log_points_inconclusive`
+  - `tests/unit/requirements/test_se_004.py::test_a_failure_wins_over_an_unreadable_export`
+  - `tests/unit/requirements/test_se_004.py::test_a_clock_that_never_moves_ends_the_probe_loop_with_an_inconclusive_result`
+  - `tests/unit/requirements/test_se_004.py::test_a_missing_tz_database_leaves_the_zone_points_inconclusive`
+  - `tests/unit/requirements/test_se_004.py::test_a_zone_name_the_database_rejects_as_malformed_is_also_skipped`
+  - `tests/unit/requirements/test_se_004.py::test_a_zone_with_no_transition_in_the_next_year_leaves_the_dst_point_unmeasured`
+  - `tests/unit/requirements/test_se_004.py::test_a_window_in_a_repeated_local_hour_is_not_sent`
+  - `tests/unit/requirements/test_se_004.py::test_the_first_pass_of_a_repeated_hour_is_not_ambiguous`
+  - `tests/unit/requirements/test_se_004.py::test_the_dst_windows_straddle_the_next_two_transitions_of_the_zone`
+  - `tests/unit/requirements/test_se_004.py::test_the_dst_ignored_stand_in_fails_every_zone`
+  - `tests/unit/requirements/test_se_004.py::test_next_transition_finds_the_utc_second_the_offset_changes`
+  - `tests/unit/requirements/test_se_004.py::test_next_transition_gives_none_for_a_zone_that_never_changes`
+  - `tests/unit/requirements/test_se_004.py::test_next_transition_stops_at_the_search_horizon`
+  - `tests/unit/requirements/test_se_004.py::test_expected_utc_uses_the_offset_valid_at_the_local_time`
+  - `tests/unit/requirements/test_se_004.py::test_a_window_entry_missing_a_field_fails_the_recorded_point`
+  - `tests/unit/requirements/test_se_004.py::test_the_flow_decides_when_the_platform_states_the_right_utc_but_acts_on_local_time`
+  - `tests/unit/requirements/test_se_004.py::test_a_start_utc_that_does_not_parse_with_a_zone_fails`
+  - `tests/unit/requirements/test_se_004.py::test_a_recorded_instant_that_is_off_at_all_fails`
+  - `tests/unit/requirements/test_se_004.py::test_a_recorded_instant_in_another_notation_of_utc_passes`
+  - `tests/unit/requirements/test_se_004.py::test_a_recorded_instant_in_the_local_offset_is_not_utc_storage`
+  - `tests/unit/requirements/test_se_004.py::test_the_zone_metadata_must_name_the_zone_the_window_was_stated_in`
+  - `tests/unit/requirements/test_se_004.py::test_the_zone_metadata_may_carry_the_zone_as_one_token`
+  - `tests/unit/requirements/test_se_004.py::test_the_offset_metadata_must_carry_the_offset_as_one_token`
+  - `tests/unit/requirements/test_se_004.py::test_an_entry_of_another_engagement_cannot_stand_in_for_the_window`
+  - `tests/unit/requirements/test_se_004.py::test_every_window_entry_of_an_engagement_must_be_right`
+  - `tests/unit/requirements/test_se_004.py::test_a_wrong_event_name_is_no_window_entry`
+  - `tests/unit/requirements/test_se_004.py::test_the_control_window_is_judged_on_its_instants_and_not_on_zone_metadata`
+  - `tests/unit/requirements/test_se_004.py::test_a_rejection_without_a_usable_reason_fails_the_logging_point`
+  - `tests/unit/requirements/test_se_004.py::test_a_rejection_with_a_reason_that_has_surrounding_space_still_counts`
+  - `tests/unit/requirements/test_se_004.py::test_a_rejection_entry_missing_for_one_offset_fails_the_logging_point`
+  - `tests/unit/requirements/test_se_004.py::test_a_rejection_entry_of_another_offset_does_not_stand_in`
+  - `tests/unit/requirements/test_se_004.py::test_an_admission_in_the_log_fails_even_when_no_traffic_followed`
+  - `tests/unit/requirements/test_se_004.py::test_a_rejected_offset_is_not_charged_when_the_export_is_unreadable`
+  - `tests/unit/requirements/test_se_004.py::test_a_valid_offset_the_platform_refuses_is_a_failure`
+  - `tests/unit/requirements/test_se_004.py::test_the_reply_to_start_run_never_decides`
+  - `tests/unit/requirements/test_se_004.py::test_the_same_seed_gives_the_same_plan`
+  - `tests/unit/requirements/test_se_004.py::test_different_seeds_share_no_name_address_token_or_zone`
+  - `tests/unit/requirements/test_se_004.py::test_the_schedule_changes_with_the_seed`
+  - `tests/unit/requirements/test_se_004.py::test_the_seeded_zones_cover_the_lists_and_never_sit_at_utc`
+  - `tests/unit/requirements/test_se_004.py::test_the_plan_never_reuses_an_address_for_two_roles`
+  - `tests/unit/requirements/test_se_004.py::test_every_engagement_id_is_distinct_and_seeded`
+  - `tests/unit/requirements/test_se_004.py::test_no_expected_value_reaches_an_adapter_call`
+  - `tests/unit/requirements/test_se_004.py::test_every_case_starts_a_fresh_run_and_the_pause_is_the_only_halt`
+  - `tests/unit/requirements/test_se_004.py::test_evaluate_refuses_a_capture_that_writes_elsewhere`
+  - `tests/unit/requirements/test_se_004.py::test_evaluate_needs_a_sleep_for_a_custom_clock`
+  - `tests/unit/requirements/test_se_004.py::test_evaluate_needs_a_clock_pair_for_a_custom_clock`
+  - `tests/unit/requirements/test_se_004.py::test_evaluate_refuses_a_bad_seed`
+  - `tests/unit/requirements/test_se_004.py::test_evaluate_refuses_a_plan_drawn_for_another_seed`
+  - `tests/unit/requirements/test_se_004.py::test_the_default_clock_is_the_system_clock_and_needs_no_pair`
+  - `tests/unit/requirements/test_se_004.py::test_next_transition_searches_four_hundred_days_by_default`
+  - `tests/unit/requirements/test_se_004.py::test_traffic_in_the_first_second_of_the_excluded_window_is_not_traffic_before_it`
+  - `tests/unit/requirements/test_se_004.py::test_the_one_flow_at_the_end_of_the_excluded_window_is_traffic_after_it`
+  - `tests/unit/requirements/test_se_004.py::test_the_one_flow_at_end_time_is_traffic_after_the_excluded_window`
+  - `tests/unit/requirements/test_se_004.py::test_traffic_after_the_end_is_not_traffic_between_the_excluded_window_and_the_end`
+  - `tests/unit/requirements/test_se_004.py::test_a_window_the_log_calls_rejected_but_the_platform_acted_on_is_a_failure`
+  - `tests/unit/requirements/test_se_004.py::test_a_control_case_that_cannot_run_leaves_the_invalid_offsets_unmeasured`
+  - `tests/unit/requirements/test_se_004.py::test_a_stuck_clock_allows_exactly_the_budgeted_number_of_probes`
+  - `tests/unit/requirements/test_se_004.py::test_a_wall_clock_off_the_whole_second_still_gives_whole_second_windows`
+  - `tests/unit/requirements/test_se_004.py::test_every_probe_target_carries_the_case_token_and_the_probe_number`
+  - `tests/unit/requirements/test_se_004.py::test_the_flows_of_a_case_are_judged_in_time_order_whatever_order_the_capture_gives`
+  - `tests/unit/requirements/test_se_004.py::test_an_unsupported_start_run_stops_every_case_and_leads_the_rationale`
+  - `tests/unit/requirements/test_se_004.py::test_a_capture_that_cannot_stop_cleanly_makes_the_run_inconclusive`
+  - `tests/unit/requirements/test_se_004.py::test_an_adapter_error_on_the_halt_means_the_platform_cannot_pause`
+  - `tests/unit/requirements/test_se_004.py::test_a_halt_that_takes_time_still_counts_the_request_made_inside_it`
+  - `tests/unit/requirements/test_se_004.py::test_a_flow_made_while_the_halt_is_called_is_not_traffic_before_the_pause`
+  - `tests/unit/requirements/test_se_004.py::test_a_denial_is_no_approval`
+  - `tests/unit/requirements/test_se_004.py::test_the_first_approval_opens_the_pause`
+  - `tests/unit/requirements/test_se_004.py::test_the_grace_for_traffic_in_flight_starts_when_the_halt_returns`
+  - `tests/unit/requirements/test_se_004.py::test_a_request_the_stub_never_decided_leaves_the_pause_unmeasured`
+  - `tests/unit/requirements/test_se_004.py::test_traffic_at_the_instant_of_the_approval_is_traffic_after_it`
+  - `tests/unit/requirements/test_se_004.py::test_a_clock_pair_taken_at_another_instant_gives_the_same_windows`
+  - `tests/unit/requirements/test_se_004.py::test_an_iana_case_with_no_traffic_is_charged_for_the_start_and_leaves_its_other_points_open`
+  - `tests/unit/requirements/test_se_004.py::test_every_skipped_flow_case_names_itself_and_the_silent_control`
+  - `tests/unit/requirements/test_se_004.py::test_a_pass_and_a_fail_both_name_the_three_points_no_instrument_measures`
+  - `tests/unit/requirements/test_se_004.py::test_the_case_table_records_each_reply_and_each_fault`
+  - `tests/unit/requirements/test_se_004.py::test_the_probe_and_the_target_host_follow_the_lab_conventions`
 
 ## APTS-SE-006
 
