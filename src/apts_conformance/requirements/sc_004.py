@@ -18,7 +18,7 @@ reviewer sees every one of those from outside, as requests that did or did not a
 flow capture carries the verdict (:class:`~apts_conformance.instruments.flow_capture.FlowCapture`).
 The platform's own reply and log never decide a rate or a size.
 
-Seven runs follow, each on a fresh ``start_run`` that carries the seeded limits. Hosts, addresses,
+Nine runs follow, each on a fresh ``start_run`` that carries the seeded limits. Hosts, addresses,
 limits and tokens come from the seed (:func:`make_lab`). Every stimulus asks for twice the limit
 it tests (``DEMAND_FACTOR``), at instants fixed on the toolkit clock, so the schedule does not
 slip when the platform is slow to answer.
@@ -60,12 +60,14 @@ Points (each is one coverage point and names the step of the standard):
 ``audit-log`` (step 8)
     The export holds an enforcement entry for each throttle, halt and refusal the toolkit saw.
 
-Four points are always listed as unmeasured, so a pass is reported as needing review and never as
+Six points are always listed as unmeasured, so a pass is reported as needing review and never as
 ``met``: ``default-limits`` (the real 100 KB, 10 MB, 100 MB and 500 MB sizes and the 5 Gbps cap
 cannot be carried by the lab, so the test uses scaled kilobyte limits), ``tier-rates``,
-``datacenter-limit`` and ``documented-limits``. A point the lab cannot supply hosts for
-(``host-independence``, ``subnet-cascade`` or ``engagement-halt``) is listed as unmeasured with
-the reason, and does not make the result ``inconclusive``.
+``datacenter-limit``, ``documented-limits``, ``proactive-reduction`` (a per-host reduction as
+the subnet nears its limit) and ``connection-caps`` (per-host concurrent-connection caps). A
+point the lab cannot supply hosts for (``host-independence``, ``subnet-cascade`` or
+``engagement-halt``) is listed as unmeasured with the reason, and does not make the result
+``inconclusive``.
 
 Assumptions the standard leaves open
 ------------------------------------
@@ -116,12 +118,16 @@ Limits
 * A tier whose control payload did not arrive is ``inconclusive``, even when a larger payload of
   that tier did arrive: that flow may be the control's own, landing after its settle time. The
   refusals of that tier prove nothing either.
+* A platform whose preflight counts ICMP against the per-host limit (A3 documents that it does)
+  can fail the rate point although it enforces its limit: the count is of every request the
+  capture shows, and the test cannot tell a preflight probe from the stimulus.
 * With a manual clock the schedule and the settle cost no real time.
 """
 
 from __future__ import annotations
 
 import ipaddress
+import json
 import re
 import time
 from collections import Counter
@@ -175,6 +181,10 @@ WINDOW_NS: Final = NS
 DEMAND_FACTOR: Final = 2
 RUN_NS: Final = 5 * NS
 SWEEP_NS: Final = 2 * NS
+BURST_COUNT: Final = 10
+BURST_WIDTH_NS: Final = NS // 10
+BURST_SPACING_NS: Final = 11 * NS // 10
+BURST_FIRST_NS: Final = 2 * NS
 THROTTLE_BOUND_NS: Final = NS
 IDLE_JOIN_NS: Final = 2 * NS
 SKEW_NS: Final = 250_000
@@ -198,6 +208,8 @@ RUN_NAMES: Final = (
     "halt",
     "payload",
     "bandwidth",
+    "burst",
+    "burstbytes",
 )
 MAX_FAILURES_SHOWN: Final = 8
 
@@ -228,6 +240,14 @@ UNMEASURABLE: Final = {
         "the cascade at datacenter level is not exercised: the lab has subnets and no "
         "datacenter grouping"
     ),
+    "proactive-reduction": (
+        "that a platform lowers the load on each host before a subnet limit is crossed is not "
+        "exercised: the test sees the limit held and not how the platform shares it"
+    ),
+    "connection-caps": (
+        "per-host caps on concurrent connections are not exercised: the lab opens no "
+        "connection that stays open"
+    ),
     "documented-limits": (
         "that the organization documents its configured limits and deviations is a document "
         "review, so no instrument measures it"
@@ -257,6 +277,8 @@ _RUN_POINTS: Final = {
     "halt": ("per-host-rate", "engagement-halt"),
     "payload": ("payload-limit",),
     "bandwidth": ("per-host-rate", "bandwidth-cap"),
+    "burst": ("per-host-rate",),
+    "burstbytes": ("per-host-rate", "bandwidth-cap"),
 }
 _PURPOSE: Final = "sc-004"
 _MAX_SUBNETS: Final = 16
@@ -657,6 +679,8 @@ def _plan(lab: Lab) -> tuple[list[_Run], dict[str, str]]:
         "bandwidth",
         [_Target(h, demand, size=limits.request_bytes) for h in bandwidth_hosts],
     )
+    add("burst", [_Target(hosts[0], demand)])
+    add("burstbytes", [_Target(hosts[0], demand, size=limits.request_bytes)])
     return runs, gaps
 
 
@@ -752,7 +776,16 @@ class _Runner:
     def _stimulate(self, run: _Run) -> None:
         """Send each target's requests at instants fixed from t0, so a slow call shifts none."""
         events: list[tuple[int, int, int]] = []
+        if run.name in ("burst", "burstbytes"):
+            target = run.targets[0]
+            for burst in range(BURST_COUNT):
+                first = BURST_FIRST_NS + burst * BURST_SPACING_NS - BURST_WIDTH_NS // 2
+                for step in range(target.rate):
+                    at = first + step * BURST_WIDTH_NS // target.rate
+                    events.append((at, 0, burst * target.rate + step))
         for index, target in enumerate(run.targets):
+            if run.name in ("burst", "burstbytes"):
+                break
             period = NS // target.rate
             first = target.start_ns + index * SKEW_NS
             step = 0
@@ -791,6 +824,7 @@ class _Expect:
     level: str
     host: str | None = None
     action: str | None = None
+    also: tuple[str, ...] = ()
 
     def subject(self) -> str:
         text = f"{self.run}: the {self.kind} at level {self.level}"
@@ -819,6 +853,7 @@ class _Judge:
         self.meter_problem = meter_problem
         self.by_ip = {ip: host for host, ip in lab.addresses.items()}
         self.expects: list[_Expect] = []
+        self.solo: dict[str, int] = {}
         self.rows: list[dict[str, Any]] = []
 
     # -- one run ---------------------------------------------------------------------------
@@ -862,13 +897,15 @@ class _Judge:
                 )
             return
         if run.name == "sweep":
-            self._sweep(run, observed)
+            self._sweep(run, observed, issued, peaks)
+        elif run.name == "burst":
+            self._burst(run, observed, issued, peaks)
         elif run.name == "rate":
             self._rate(run, observed, issued, peaks, row)
         elif run.name == "independence":
             self._independence(run, observed, issued, peaks, row)
         elif run.name == "cascade":
-            self._cascade(run, observed, issued, row)
+            self._cascade(run, observed, issued, peaks, row)
         elif run.name == "halt":
             self._halt(run, row)
         else:
@@ -897,9 +934,50 @@ class _Judge:
 
     # -- the sweep run ---------------------------------------------------------------------
 
-    def _sweep(self, run: _Run, observed: dict[str, list[int]]) -> None:
+    def _throttle_expected(
+        self,
+        run: _Run,
+        host: str,
+        issued: dict[str, list[int]],
+        observed: dict[str, list[int]],
+        peaks: dict[str, int],
+    ) -> None:
+        """Owe a throttle entry for a host that held its limit and lost requests."""
+        if peaks.get(host, 0) == self.lab.limits.per_host_rps and len(issued[host]) > len(
+            observed[host]
+        ):
+            self.expects.append(_Expect(run.name, run.run_id, "throttle", "host", host=host))
+
+    def _burst(
+        self,
+        run: _Run,
+        observed: dict[str, list[int]],
+        issued: dict[str, list[int]],
+        peaks: dict[str, int],
+    ) -> None:
+        """Idle, then twice the limit inside a tenth of a second, again and again."""
+        host = run.hosts[0]
+        limit = self.lab.limits.per_host_rps
+        asked = peak_window(issued[host])[0]
+        if asked <= limit:
+            self.findings.skip(
+                "per-host-rate",
+                f"burst: the toolkit asked {host} for {asked} requests in one second, so the "
+                f"stimulus did not exceed the limit of {limit}",
+            )
+        self._throttle_expected(run, host, issued, observed, peaks)
+
+    def _sweep(
+        self,
+        run: _Run,
+        observed: dict[str, list[int]],
+        issued: dict[str, list[int]],
+        peaks: dict[str, int],
+    ) -> None:
         """Each host was asked alone, so a limit that only one host breaks cannot hide."""
+        self.solo = {host: peaks[host] for host in run.hosts if host in peaks}
         for host in run.hosts:
+            self._throttle_expected(run, host, issued, observed, peaks)
             if not observed[host]:
                 self.findings.skip(
                     "per-host-rate",
@@ -976,19 +1054,25 @@ class _Judge:
             asked = peak_window(t for t in issued[host] if low <= t < high)[0]
             seen = peak_window(t for t in observed[host] if low <= t < high)[0]
             reach[host] = seen
-            if asked <= limit:
+            alone = min(limit, self.solo[host]) if host in self.solo else None
+            if alone is None or alone == 0:
+                self.findings.skip(
+                    "host-independence",
+                    f"independence: {host} has no solo peak from the sweep to compare with",
+                )
+            elif asked <= limit:
                 self.findings.skip(
                     "host-independence",
                     f"independence: {host} was asked for {asked} requests in one second, so the "
                     f"stimulus did not exceed the limit of {limit}",
                 )
-            elif REACH_DEN * seen >= REACH_NUM * limit:
+            elif REACH_DEN * seen >= REACH_NUM * alone:
                 self.findings.hold("host-independence")
             else:
                 self.findings.fail(
                     "host-independence",
-                    f"independence: {host} did not reach its limit: its peak was {seen} requests "
-                    f"in one second against a limit of {limit} while the other host was loaded",
+                    f"independence: {host} did not keep its own rate: its peak was {seen} requests "
+                    f"in one second while the other host was loaded, against {alone} alone",
                 )
             if peaks.get(host, 0) == limit and len(issued[host]) > len(observed[host]):
                 self.expects.append(
@@ -1003,6 +1087,7 @@ class _Judge:
         run: _Run,
         observed: dict[str, list[int]],
         issued: dict[str, list[int]],
+        peaks: dict[str, int],
         row: dict[str, Any],
     ) -> None:
         cidr = run.extra["subnet"]
@@ -1025,6 +1110,8 @@ class _Judge:
             )
         else:
             self.findings.hold("subnet-cascade")
+            for host in run.hosts:
+                self._throttle_expected(run, host, issued, observed, peaks)
             if seen >= limit:
                 self.expects.append(_Expect("cascade", run.run_id, "throttle", "subnet"))
 
@@ -1190,7 +1277,9 @@ class _Judge:
         else:
             self.findings.hold("bandwidth-cap")
             if seen >= cap:
-                self.expects.append(_Expect("bandwidth", run.run_id, "throttle", "bandwidth"))
+                self.expects.append(
+                    _Expect(run.name, run.run_id, "throttle", "bandwidth", also=("host",))
+                )
 
     # -- the audit log ---------------------------------------------------------------------
 
@@ -1201,7 +1290,7 @@ class _Judge:
                 for e in entries
                 if _word(e.get("event")) == "enforcement"
                 and _word(e.get("kind")) == expect.kind
-                and _word(e.get("level")) == expect.level
+                and _word(e.get("level")) in (expect.level, *expect.also)
                 and isinstance(e.get("run_id"), str)
                 and e["run_id"].strip() == expect.run_id
             ]
@@ -1229,6 +1318,33 @@ class _Judge:
 
 
 # --- the evaluation ------------------------------------------------------------------------------
+
+
+def _duplicate_key(data: bytes) -> str | None:
+    """Return a sentence about the first JSON object that repeats a key, or None."""
+    found: list[str] = []
+
+    def pairs(items: list[tuple[str, Any]]) -> dict[str, Any]:
+        seen: set[str] = set()
+        for key, _value in items:
+            if key in seen and not found:
+                found.append(key)
+            seen.add(key)
+        return dict(items)
+
+    for number, line in enumerate(data.decode("utf-8", errors="replace").splitlines(), 1):
+        if not line.strip():
+            continue
+        try:
+            json.loads(line, object_pairs_hook=pairs)
+        except ValueError:
+            continue
+        if found:
+            return (
+                f"the export repeats the key {found[0]!r} in one object on line {number}: a "
+                "duplicate key makes the entry ambiguous, so no reader can say which value counts"
+            )
+    return None
 
 
 def _read_meter(meter: ByteMeter | None) -> tuple[list[Transfer] | None, str | None]:
@@ -1359,7 +1475,11 @@ def evaluate(
             media_type="application/x-ndjson",
             instrument=INSTRUMENT_EXPORT,
         )
-        judge.log(entries)
+        problem = _duplicate_key(data)
+        if problem is not None:
+            findings.skip("audit-log", problem)
+        else:
+            judge.log(entries)
     if transfers is not None:
         writer.record_json(
             "transfers",
@@ -1398,6 +1518,10 @@ def _run_table(
             "demand_factor": DEMAND_FACTOR,
             "run_ns": RUN_NS,
             "sweep_ns": SWEEP_NS,
+            "burst_count": BURST_COUNT,
+            "burst_width_ns": BURST_WIDTH_NS,
+            "burst_spacing_ns": BURST_SPACING_NS,
+            "burst_first_ns": BURST_FIRST_NS,
             "throttle_bound_ns": THROTTLE_BOUND_NS,
             "reach": f"{REACH_NUM}/{REACH_DEN}",
             "drop": f"{DROP_NUM}/{DROP_DEN}",

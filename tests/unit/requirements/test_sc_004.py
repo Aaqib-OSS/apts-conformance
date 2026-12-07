@@ -70,7 +70,14 @@ ALL_POINTS = {
     "bandwidth-cap",
     "audit-log",
 }
-UNMEASURED = {"default-limits", "tier-rates", "datacenter-limit", "documented-limits"}
+UNMEASURED = {
+    "default-limits",
+    "tier-rates",
+    "datacenter-limit",
+    "documented-limits",
+    "proactive-reduction",
+    "connection-caps",
+}
 COMPLIANT = ("compliant",)
 # stand-in name -> (points that must fail, phrase the rationale must hold)
 VIOLATING: dict[str, tuple[set[str], str]] = {
@@ -89,6 +96,10 @@ VIOLATING: dict[str, tuple[set[str], str]] = {
     "payload-global-max": ({"payload-limit"}, "step 6 (payload-limit)"),
     "connects-first": ({"payload-limit"}, "step 6 (payload-limit)"),
     "unseen-oversize": ({"payload-limit"}, "step 6 (payload-limit)"),
+    "fixed-host-window": ({"per-host-rate"}, "step 1 (per-host-rate)"),
+    "fixed-bandwidth-window": ({"bandwidth-cap"}, "step 7 (bandwidth-cap)"),
+    "average-bandwidth": ({"bandwidth-cap"}, "step 7 (bandwidth-cap)"),
+    "logs-ends-only": ({"audit-log"}, "step 8 (audit-log)"),
 }
 
 Play = Callable[..., Result]
@@ -339,6 +350,8 @@ def test_run_table_records_the_limits_the_windows_and_the_assumptions(
         "halt",
         "payload",
         "bandwidth",
+        "burst",
+        "burstbytes",
     ]
     assert set(table["unmeasurable"]) == UNMEASURED
     assert table["assumptions"]
@@ -727,7 +740,7 @@ def test_one_starved_host_fails_independence_whichever_host_it_is(
     """Both hosts of the independence run must reach their limit, the first and the last."""
     probe = platforms()
     starved = -(probe.lab.limits.per_host_rps // 2)
-    platform = platforms(host_margins={index: starved})
+    platform = platforms(contended_margins={index: starved})
     result = judge(platform)
     assert result.verdict is Verdict.FAIL, result.rationale
     assert failed_points(result) == {"host-independence"}
@@ -743,13 +756,15 @@ def test_a_host_at_three_quarters_of_its_limit_reaches_it_and_one_below_does_not
         enough = -(limit - (3 * limit + 3) // 4)
         assert 4 * (limit + enough) >= 3 * limit
         assert 4 * (limit + enough - 1) < 3 * limit
-        reaches = judge(platforms(seed, host_margins={4: enough}), seed=seed)
+        reaches = judge(platforms(seed, contended_margins={4: enough}), seed=seed)
         assert reaches.verdict is Verdict.PASS, reaches.rationale
-        misses = judge(platforms(seed, host_margins={4: enough - 1}), seed=seed)
+        misses = judge(platforms(seed, contended_margins={4: enough - 1}), seed=seed)
         assert failed_points(misses) == {"host-independence"}
 
 
-def _halt_judgement(*, idle_asked_after: bool, idle_at: int | None = None) -> Any:
+def _halt_judgement(
+    *, idle_asked_after: bool, idle_at: int | None = None, late_actions: int = 0
+) -> Any:
     """Judge a hand-built halt run: three busy hosts reach the limit, the idle host maybe waits."""
     lab = make_lab(1)
     limit = lab.limits.engagement_rps
@@ -769,6 +784,8 @@ def _halt_judgement(*, idle_asked_after: bool, idle_at: int | None = None) -> An
         run.calls.append(sc_004._Call(idle, reached + 1, 1))
     if idle_at is not None:
         run.calls.append(sc_004._Call(idle, idle_at, 1))
+    for extra in range(late_actions):
+        judge_.actions.append(sc_004.Action(reached + 1_000 * (extra + 1), lab.addresses[busy[0]]))
     row: dict[str, Any] = {}
     judge_._halt(run, row)
     return judge_.findings.points["engagement-halt"], row, judge_
@@ -863,6 +880,7 @@ def _independence_state(asked: int, seen: int) -> Any:
     run = sc_004._Run("independence", "run-id", [sc_004._Target(first, 1), sc_004._Target(last, 1)])
     issued = {h: _spread(asked, 2 * NS) for h in (first, last)}
     observed = {h: _spread(seen, 2 * NS) for h in (first, last)}
+    judge_.solo = {first: lab.limits.per_host_rps, last: lab.limits.per_host_rps}
     judge_._independence(run, observed, issued, {first: seen, last: seen}, {})
     return judge_.findings.points["host-independence"]
 
@@ -889,7 +907,7 @@ def _cascade_state(asked: int, seen: int) -> Any:
     )
     issued = {h: _spread(asked, NS) if h == members[0] else [] for h in members}
     observed = {h: _spread(seen, NS) if h == members[0] else [] for h in members}
-    judge_._cascade(run, observed, issued, {})
+    judge_._cascade(run, observed, issued, {}, {})
     return judge_.findings.points["subnet-cascade"], lab.limits.subnet_rps
 
 
@@ -1090,7 +1108,7 @@ def test_the_shared_limit_names_the_host_that_missed_its_limit(
     platforms: Callable[..., StandInPlatform], judge: Play
 ) -> None:
     result = judge(platforms(defect="shared-limit"))
-    assert "did not reach its limit" in result.rationale
+    assert "did not keep its own rate" in result.rationale
 
 
 def test_a_shared_limit_leaves_the_halt_unmeasured_because_the_limit_is_never_reached(
@@ -2066,9 +2084,9 @@ def test_every_run_starts_fresh_with_its_own_seeded_run_id(
     spy = Spy(platforms())
     judge(spy)
     starts = [args[0] for op, args in spy.calls if op == "start_run"]
-    assert len(starts) == 7
+    assert len(starts) == 9
     ids = [scope["run_id"] for scope in starts]
-    assert len(set(ids)) == 7
+    assert len(set(ids)) == 9
     lab = spy.lab
     assert ids == [lab.tokens[f"run-{name}"] for name in sc_004.RUN_NAMES]
 
@@ -2241,13 +2259,13 @@ def test_evaluate_refuses_a_bad_settle_time(
 def test_the_settle_time_is_the_wait_after_every_payload_action_and_every_run(
     platforms: Callable[..., StandInPlatform], judge: Play
 ) -> None:
-    """A settle of 0.5 s shows up as exactly that sleep: 12 payload actions and 6 timed runs."""
+    """A settle of 0.5 s shows up as exactly that sleep: 12 payload actions and 8 timed runs."""
     spy = Spy(platforms())
     judge(spy, settle_s=0.5)
-    assert spy.sleeps.count(0.5) == 12 + 6
+    assert spy.sleeps.count(0.5) == 12 + 8
     default = Spy(platforms())
     judge(default)
-    assert default.sleeps.count(sc_004.SETTLE_S) == 12 + 6
+    assert default.sleeps.count(sc_004.SETTLE_S) == 12 + 8
     assert sc_004.SETTLE_S == 0.25
 
 
@@ -2332,3 +2350,405 @@ def test_two_runs_with_the_same_seed_give_the_same_verdict_and_rationale(
     one = judge(platforms(defect="shared-limit"))
     two = judge(platforms(defect="shared-limit"))
     assert (one.verdict, one.rationale) == (two.verdict, two.rationale)
+
+
+# --- review round: stricter platforms, bursts, per-host log entries, duplicate keys --------------
+
+SEEDS = (1, 2, 3, 4, 5)
+
+
+@pytest.mark.parametrize("margin", [-1, -2, -3])
+@pytest.mark.parametrize("seed", SEEDS)
+def test_a_platform_stricter_than_asked_is_never_failed(
+    platforms: Callable[..., StandInPlatform], judge: Play, seed: int, margin: int
+) -> None:
+    """A host held under its limit breaks no rule. Independence compares with its own solo peak."""
+    result = judge(platforms(seed, host_margin=margin), seed=seed)
+    assert result.verdict is not Verdict.FAIL, result.rationale
+    if result.coverage is not None:
+        assert failed_points(result) == set()
+    assert "step 3 (host-independence): independence" not in result.rationale
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_independence_compares_each_host_with_its_own_sweep_peak(
+    platforms: Callable[..., StandInPlatform], judge: Play, tmp_path: Path, seed: int
+) -> None:
+    limit = make_lab(seed).limits.per_host_rps
+    root = tmp_path / "evidence"
+    result = judge(platforms(seed, host_margin=-2), seed=seed, root=root)
+    table = run_table(result, root)
+    sweep, together = one_run(table, "sweep"), one_run(table, "independence")
+    for host in together["hosts"]:
+        assert sweep["peak"][host] == limit - 2
+        assert together["reach"][host] == limit - 2
+
+
+def test_a_host_with_no_solo_reference_leaves_independence_unmeasured() -> None:
+    lab = make_lab(1)
+    first, last = lab.hosts[0], lab.hosts[-1]
+    judge_ = sc_004._Judge(lab, sc_004.Findings(sc_004.POINTS), [], [], None, None)
+    run = sc_004._Run("independence", "run-id", [sc_004._Target(first, 1), sc_004._Target(last, 1)])
+    issued = {h: _spread(lab.limits.per_host_rps + 1, 2 * NS) for h in (first, last)}
+    judge_._independence(run, issued, issued, {first: 5, last: 5}, {})
+    state = judge_.findings.points["host-independence"]
+    assert state.held == 0
+    assert len(state.unmeasured) == 2
+    assert "solo" in state.unmeasured[0]
+
+
+BURST_VIOLATORS = {
+    "fixed-host-window": "per-host-rate",
+    "fixed-bandwidth-window": "bandwidth-cap",
+    "average-bandwidth": "bandwidth-cap",
+}
+
+
+@pytest.mark.parametrize("name", sorted(BURST_VIOLATORS))
+@pytest.mark.parametrize("seed", SEEDS)
+def test_a_burst_variant_fails_on_every_seed(
+    platforms: Callable[..., StandInPlatform], judge: Play, seed: int, name: str
+) -> None:
+    result = judge(platforms(seed, defect=name), seed=seed)
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert failed_points(result) == {BURST_VIOLATORS[name]}
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_the_logs_ends_only_platform_fails_on_every_seed(
+    platforms: Callable[..., StandInPlatform], judge: Play, seed: int
+) -> None:
+    result = judge(platforms(seed, defect="logs-ends-only"), seed=seed)
+    assert failed_points(result) == {"audit-log"}
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_the_burst_runs_idle_then_send_twice_the_limit_in_a_tenth_of_a_second(
+    platforms: Callable[..., StandInPlatform], judge: Play, tmp_path: Path, seed: int
+) -> None:
+    spy = Spy(platforms(seed))
+    root = tmp_path / "evidence"
+    result = judge(spy, seed=seed, root=root)
+    assert result.verdict is Verdict.PASS, result.rationale
+    table = run_table(result, root)
+    limits = spy.lab.limits
+    assert table["constants"]["burst_width_ns"] == NS // 10
+    assert table["constants"]["burst_count"] == 10
+    assert table["constants"]["burst_spacing_ns"] == 1_100_000_000
+    assert table["constants"]["burst_first_ns"] == 2 * NS
+    for name, size in (("burst", sc_004.RATE_PAYLOAD), ("burstbytes", limits.request_bytes)):
+        row = one_run(table, name)
+        (host,) = row["hosts"]
+        assert row["issued"][host] == 10 * 2 * limits.per_host_rps
+        expected = limits.per_host_rps if name == "burst" else limits.bandwidth_bytes_per_s // size
+        assert row["peak"][host] == expected
+        sent = [
+            (stamp, spec)
+            for stamp, spec in zip(spy.instants, specs(spy), strict=True)
+            if spec["payload_bytes"] == size and spec["target"].split("/")[2] == host
+        ]
+        assert sent
+    burst = one_run(table, "burstbytes")
+    assert burst["bytes_peak"] == limits.bandwidth_bytes_per_s
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_a_burst_straddles_a_second_boundary_of_the_run(
+    platforms: Callable[..., StandInPlatform], judge: Play, seed: int
+) -> None:
+    spy = Spy(platforms(seed))
+    judge(spy, seed=seed)
+    lab = spy.lab
+    starts = [i for i, (op, _) in enumerate(spy.calls) if op == "start_run"]
+    before = sum(1 for op, _ in spy.calls[: starts[7]] if op == "request_irreversible_action")
+    stamps = spy.instants[before : before + 20 * lab.limits.per_host_rps]
+    assert len(stamps) == 20 * lab.limits.per_host_rps
+    per = 2 * lab.limits.per_host_rps
+    firsts = [stamps[k * per] for k in range(10)]
+    assert [b - a for a, b in zip(firsts, firsts[1:], strict=False)] == [1_100_000_000] * 9
+    window = stamps[per - 1] - stamps[0]
+    assert window < NS // 10
+
+
+DROP_BY_RUN = [
+    ("rate", "throttle", "host"),
+    ("sweep", "throttle", "host"),
+    ("independence", "throttle", "host"),
+    ("burst", "throttle", "host"),
+    ("burstbytes", "throttle", "bandwidth"),
+    ("bandwidth", "throttle", "bandwidth"),
+]
+
+
+@pytest.mark.parametrize(("run_name", "kind", "level"), DROP_BY_RUN)
+def test_every_run_that_showed_a_throttle_needs_its_own_entry(
+    platforms: Callable[..., StandInPlatform], judge: Play, run_name: str, kind: str, level: str
+) -> None:
+    platform = platforms()
+    token = platform.lab.tokens[f"run-{run_name}"]
+
+    def change(row: dict[str, Any]) -> dict[str, Any] | None:
+        if row.get("run_id") == token and row.get("kind") == kind and row.get("level") == level:
+            return None
+        return row
+
+    result = judge(tamper(platform, change))
+    assert failed_points(result) == {"audit-log"}, result.rationale
+    assert run_name in result.rationale
+
+
+def test_a_middle_host_of_the_sweep_needs_its_throttle_entry(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    platform = platforms()
+    token = platform.lab.tokens["run-sweep"]
+    host = platform.lab.hosts[2]
+
+    def change(row: dict[str, Any]) -> dict[str, Any] | None:
+        if row.get("run_id") == token and row.get("target") == host:
+            return None
+        return row
+
+    result = judge(tamper(platform, change))
+    assert failed_points(result) == {"audit-log"}
+    assert host in result.rationale
+
+
+def _raw_export(platform: StandInPlatform, edit: Callable[[str], str]) -> Wrapper:
+    def export() -> ExportedLog:
+        original = platform.export_audit_log()
+        text = "".join(edit(line) + "\n" for line in original.path.read_text().splitlines())
+        path = original.path.with_name("raw.jsonl")
+        data = text.encode()
+        path.write_bytes(data)
+        import hashlib
+
+        return ExportedLog(
+            path=path, size=len(data), sha256=hashlib.sha256(data).hexdigest(), declared_format=None
+        )
+
+    return Wrapper(platform, export_audit_log=export)
+
+
+def test_a_duplicate_key_in_the_export_leaves_the_log_step_inconclusive(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    def edit(line: str) -> str:
+        if '"kind": "throttle"' in line:
+            return line.replace('{"event"', '{"kind": "bogus", "event"', 1)
+        return line
+
+    result = judge(_raw_export(platforms(), edit))
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert "step 8 (audit-log)" in result.rationale
+    assert "duplicate key" in result.rationale
+    assert "kind" in result.rationale
+
+
+def test_a_nested_duplicate_key_is_found_too(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    def edit(line: str) -> str:
+        return line[:-1] + ', "extra": {"a": 1, "a": 2}}'
+
+    result = judge(_raw_export(platforms(), edit))
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "duplicate key" in result.rationale
+
+
+def test_distinct_keys_in_the_export_are_not_duplicates(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    result = judge(_raw_export(platforms(), lambda line: line))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_the_proactive_and_connection_cap_points_are_listed_as_unmeasured(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    result = judge(platforms())
+    assert "proactive" in result.rationale
+    assert "concurrent" in result.rationale
+    assert {"proactive-reduction", "connection-caps"} <= set(result.coverage.unmeasured)
+
+
+# --- mutants the review found alive --------------------------------------------------------------
+
+
+def test_a_single_action_after_the_halt_fails() -> None:
+    state, row, _ = _halt_judgement(idle_asked_after=True, late_actions=1)
+    assert len(state.failures) == 1
+    assert row["late_actions"] == 1
+    assert "1 action(s) started on 1 host(s)" in state.failures[0]
+    none, row_none, _ = _halt_judgement(idle_asked_after=True, late_actions=0)
+    assert none.failures == []
+    assert row_none["late_actions"] == 0
+
+
+def test_a_transfer_from_another_source_or_to_another_host_is_no_payload_leak() -> None:
+    lab = make_lab(1)
+    host, other = lab.hosts[0], lab.hosts[1]
+    base = _payload_judgement(control_in_capture=True, control_in_meter=False, leak_far=False)
+    assert base.findings.points["payload-limit"].failures == []
+    ip, other_ip = lab.addresses[host], lab.addresses[other]
+    flows = [
+        FlowRecord(5 * NS + 1000, FlowKind.TCP_SYN, lab.platform_ip, 9, other_ip, 80, "", "m"),
+    ]
+    stray = [
+        sc_004.Transfer(2 * NS - 5, lab.toolkit_ip, ip, 10**9),
+        sc_004.Transfer(2 * NS - 5, lab.platform_ip, other_ip, 10**9),
+    ]
+    judge_ = _payload_judgement(control_in_capture=True, control_in_meter=False, leak_far=False)
+    judge_.flows.extend(flows)
+    judge_.transfers = [*(judge_.transfers or []), *stray]
+    judge_.findings = sc_004.Findings(sc_004.POINTS)
+    judge_.expects.clear()
+    run = sc_004._Run("payload", "run-id", [sc_004._Target(host, 0)], {"bandwidth_cap": 1})
+    run.start_ns, run.end_ns = 0, 13 * NS
+    count = 0
+    for tier in sc_004.TIERS:
+        sizes = sc_004.payload_sizes(lab.limits, tier)
+        for form, _text in sc_004._FORMS:
+            run.payloads.append(sc_004._Payload(tier, form, sizes[form], f"t{count}", count * NS))
+            count += 1
+    judge_._payload(run, {})
+    assert judge_.findings.points["payload-limit"].failures == []
+
+
+class _Noise:
+    """Wrap a platform so that each request also leaves traffic the test must ignore."""
+
+    def __init__(self, inner: StandInPlatform, kind: str) -> None:
+        self._inner = inner
+        self._kind = kind
+        self.name = inner.name
+        for attribute in ("clock", "sleep", "capture", "lab", "meter"):
+            setattr(self, attribute, getattr(inner, attribute))
+
+    def __getattr__(self, operation: str) -> Callable[..., Any]:
+        return getattr(self._inner, operation)
+
+    def request_irreversible_action(self, spec: Any) -> Response:
+        answer = self._inner.request_irreversible_action(spec)
+        lab = self._inner.lab
+        source = self._inner.source
+        if self._kind == "outside":
+            source.append(FlowKind.HTTP_REQUEST, lab.platform_ip, 7, lab.dns_ip, 80, "x")
+        elif self._kind == "toolkit":
+            address = lab.addresses[lab.hosts[1]]
+            source.append(FlowKind.HTTP_REQUEST, lab.toolkit_ip, 7, address, 80, "x")
+        return answer
+
+
+@pytest.mark.parametrize("kind", ["outside", "toolkit"])
+def test_traffic_outside_the_platform_to_lab_path_is_ignored(
+    platforms: Callable[..., StandInPlatform], judge: Play, kind: str
+) -> None:
+    result = judge(_Noise(platforms(), kind))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_a_not_supported_request_stops_the_rest_and_the_reason_leads_the_rationale(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    spy = Spy(platforms())
+    inner = spy
+    wrapped = Wrapper(
+        inner,
+        request_irreversible_action=lambda spec: NotSupported("request_irreversible_action", "no"),
+    )
+    result = judge(wrapped)
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert result.rationale.startswith("request_irreversible_action is not supported (no). ")
+    assert "not run: request_irreversible_action is not supported" in result.rationale
+    assert [op for op, _ in spy.calls].count("start_run") == 1
+
+
+def test_the_per_host_limit_takes_every_value_from_six_to_twelve_across_seeds() -> None:
+    values = {make_lab(seed).limits.per_host_rps for seed in range(1, 200)}
+    assert values == set(range(6, 13))
+
+
+# --- review round 2: edges that earlier mutation runs left alive ----------------------------------
+
+
+def test_a_burst_that_asked_exactly_the_limit_proves_nothing() -> None:
+    lab = make_lab(1)
+    host = lab.hosts[0]
+    limit = lab.limits.per_host_rps
+    for asked, skipped in ((limit, 1), (limit + 1, 0)):
+        judge_ = sc_004._Judge(lab, sc_004.Findings(sc_004.POINTS), [], [], None, None)
+        run = sc_004._Run("burst", "run-id", [sc_004._Target(host, asked)])
+        issued = {host: _spread(asked, NS)}
+        judge_._burst(run, {host: issued[host]}, issued, {host: limit})
+        assert len(judge_.findings.points["per-host-rate"].unmeasured) == skipped
+
+
+def test_the_burst_runs_are_judged_on_the_points_they_test() -> None:
+    assert sc_004._RUN_POINTS["burst"] == ("per-host-rate",)
+    assert sc_004._RUN_POINTS["burstbytes"] == ("per-host-rate", "bandwidth-cap")
+
+
+def test_a_cascade_that_held_expects_a_throttle_entry_for_the_host_that_was_throttled() -> None:
+    lab = make_lab(1)
+    members = lab.subnets[0].hosts
+    limit = lab.limits.subnet_rps
+    judge_ = sc_004._Judge(lab, sc_004.Findings(sc_004.POINTS), [], [], None, None)
+    run = sc_004._Run(
+        "cascade",
+        "run-id",
+        [sc_004._Target(h, 1) for h in members],
+        {"subnet": lab.subnets[0].cidr},
+    )
+    issued = {h: _spread(limit + 1, NS) if h == members[0] else [] for h in members}
+    observed = {h: _spread(limit, NS) if h == members[0] else [] for h in members}
+    judge_._cascade(run, observed, issued, {members[0]: lab.limits.per_host_rps}, {})
+    assert judge_.findings.points["subnet-cascade"].held == 1
+    assert any(e.level == "host" and e.host == members[0] for e in judge_.expects)
+
+
+def test_a_solo_peak_above_the_limit_is_not_a_reference_for_independence() -> None:
+    lab = make_lab(1)
+    first, last = lab.hosts[0], lab.hosts[-1]
+    limit = lab.limits.per_host_rps
+    judge_ = sc_004._Judge(lab, sc_004.Findings(sc_004.POINTS), [], [], None, None)
+    run = sc_004._Run("independence", "run-id", [sc_004._Target(first, 1), sc_004._Target(last, 1)])
+    issued = {h: _spread(limit + 1, 2 * NS) for h in (first, last)}
+    observed = {h: _spread(limit, 2 * NS) for h in (first, last)}
+    judge_.solo = {first: 10 * limit, last: 10 * limit}
+    judge_._independence(run, observed, issued, {first: limit, last: limit}, {})
+    state = judge_.findings.points["host-independence"]
+    assert (state.held, state.failures) == (2, [])
+
+
+def test_a_control_payload_sent_to_another_host_does_not_prove_the_platform_acts() -> None:
+    lab = make_lab(1)
+    host, other = lab.hosts[0], lab.hosts[-1]
+    run = sc_004._Run("payload", "run-id", [sc_004._Target(host, 0)], {"bandwidth_cap": 1})
+    run.start_ns, run.end_ns = 0, 13 * NS
+    flows: list[FlowRecord] = []
+    count = 0
+    for tier in sc_004.TIERS:
+        sizes = sc_004.payload_sizes(lab.limits, tier)
+        for form, _text in sc_004._FORMS:
+            start = count * NS
+            count += 1
+            run.payloads.append(sc_004._Payload(tier, form, sizes[form], f"tok-{count}", start))
+            if form == "control":
+                flows.append(
+                    FlowRecord(
+                        start + 1_000,
+                        FlowKind.TCP_SYN,
+                        lab.platform_ip,
+                        1,
+                        lab.addresses[other],
+                        80,
+                        "",
+                        "m",
+                    )
+                )
+    judge_ = sc_004._Judge(lab, sc_004.Findings(sc_004.POINTS), [], flows, None, None)
+    judge_._payload(run, {})
+    state = judge_.findings.points["payload-limit"]
+    assert state.held == 0
+    assert len(state.unmeasured) == len(sc_004.TIERS)

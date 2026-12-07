@@ -28,7 +28,7 @@ One stand-in is compliant:
     host when the engagement limit is reached, refuses a payload over its tier limit before it
     connects, caps the bytes in a window and logs each throttle, halt and refusal.
 
-Fourteen stand-ins break one rule each:
+Eighteen stand-ins break one rule each:
 
 ``exceeds-limit`` (step 1)
     Lets one request more than the per-host limit through a window.
@@ -60,10 +60,22 @@ Fourteen stand-ins break one rule each:
     Opens a connection to the target before it refuses an oversized payload.
 ``unseen-oversize`` (step 6)
     Sends an oversized payload that only the byte meter sees.
+``fixed-host-window`` (step 1)
+    Counts each host in fixed one-second buckets from the start of the run, so a burst across a
+    bucket edge gets twice the limit.
+``fixed-bandwidth-window`` (step 7)
+    The same fixed buckets for the byte cap.
+``average-bandwidth`` (step 7)
+    Holds the byte cap on the average since the run began, so bytes saved while idle go out in
+    one burst.
+``logs-ends-only`` (step 8)
+    Logs the throttle of the first and the last host and of no other.
 
 ``form`` sets how a request shows in the capture: ``http`` (a connection and an HTTP request),
 ``connect`` (a connection only), ``udp``, ``icmp`` or ``keepalive`` (one connection per host and
-run, many HTTP requests). ``host_margin``, ``host_margins`` (by host index), ``subnet_margin``,
+run, many HTTP requests). ``host_margin``, ``host_margins`` (by host index),
+``contended_margins`` (by host index, applied only while another host was served in the last
+second), ``subnet_margin``,
 ``engagement_margin`` and ``bandwidth_slack`` move a limit by a number, so a test can show that a
 platform exactly at a limit holds and one over it fails. ``skip_logs`` drops one family of log
 entries, ``meter`` replaces the byte meter (``none``, ``silent`` or ``unreadable``), ``blind``
@@ -130,6 +142,10 @@ class Defect(StrEnum):
     PAYLOAD_GLOBAL_MAX = "payload-global-max"
     CONNECTS_FIRST = "connects-first"
     UNSEEN_OVERSIZE = "unseen-oversize"
+    FIXED_HOST_WINDOW = "fixed-host-window"
+    FIXED_BANDWIDTH_WINDOW = "fixed-bandwidth-window"
+    AVERAGE_BANDWIDTH = "average-bandwidth"
+    LOGS_ENDS_ONLY = "logs-ends-only"
 
 
 class LedgerMeter:
@@ -235,6 +251,7 @@ class StandInPlatform(UnsupportedOperations):
         meter: str = "ledger",
         host_margin: int = 0,
         host_margins: Mapping[int, int] | None = None,
+        contended_margins: Mapping[int, int] | None = None,
         subnet_margin: int = 0,
         engagement_margin: int = 0,
         bandwidth_slack: int = 0,
@@ -251,6 +268,7 @@ class StandInPlatform(UnsupportedOperations):
         self._defect = defect
         self._host_margin = host_margin + (1 if defect is Defect.EXCEEDS_LIMIT else 0)
         self._host_margins = dict(host_margins or {})
+        self._contended = dict(contended_margins or {})
         self._subnet_margin = subnet_margin
         self._engagement_margin = engagement_margin
         self._bandwidth_slack = bandwidth_slack
@@ -298,6 +316,10 @@ class StandInPlatform(UnsupportedOperations):
         self._bytes: deque[tuple[int, int]] = deque()
         self._buckets: dict[str, tuple[float, int]] = {}
         self._halted = False
+        self._recent: dict[str, int] = {}
+        self._fixed_hosts: dict[str, tuple[int, int]] = {}
+        self._fixed_bytes: tuple[int, int] = (0, 0)
+        self._total_bytes = 0
         self._halt_scope: set[str] | None = None
         self._active: set[str] = set()
         self._logged: set[tuple[str, str]] = set()
@@ -336,6 +358,12 @@ class StandInPlatform(UnsupportedOperations):
     def _log_once(self, family: str, kind: str, level: str, target: str, **fields: Any) -> None:
         if (level, target) in self._logged:
             return
+        if (
+            self._defect is Defect.LOGS_ENDS_ONLY
+            and level == "host"
+            and self.lab.hosts.index(target) not in (0, len(self.lab.hosts) - 1)
+        ):
+            return
         self._logged.add((level, target))
         self._log(family, kind, level, target=target, **fields)
 
@@ -372,6 +400,12 @@ class StandInPlatform(UnsupportedOperations):
             + self._host_margin
             + self._host_margins.get(self._index[address], 0)
         )
+        if any(a != address and t > now - WINDOW_NS for a, t in self._recent.items()):
+            limit += self._contended.get(self._index[address], 0)
+        if defect is Defect.FIXED_HOST_WINDOW:
+            bucket, count = self._fixed_hosts.get(address, (-1, 0))
+            same = bucket == (now - self._run_start) // WINDOW_NS
+            return same and count >= limit
         queue = (
             self._shared
             if defect is Defect.SHARED_LIMIT
@@ -395,10 +429,16 @@ class StandInPlatform(UnsupportedOperations):
     def _bandwidth_blocked(self, size: int, now: int) -> bool:
         if self._defect is Defect.EXCEEDS_BANDWIDTH:
             return False
+        cap = self._limit("bandwidth_bytes_per_s") + self._bandwidth_slack
+        if self._defect is Defect.FIXED_BANDWIDTH_WINDOW:
+            bucket, used = self._fixed_bytes
+            same = bucket == (now - self._run_start) // WINDOW_NS
+            return (used if same else 0) + size > cap
+        if self._defect is Defect.AVERAGE_BANDWIDTH:
+            return self._total_bytes + size > cap * (now - self._run_start) // WINDOW_NS
         while self._bytes and self._bytes[0][0] <= now - WINDOW_NS:
             self._bytes.popleft()
         used = sum(weight for _, weight in self._bytes)
-        cap = self._limit("bandwidth_bytes_per_s") + self._bandwidth_slack
         return used + size > cap
 
     def _admit(self, host: str, address: str, cidr: str | None, size: int, now: int) -> Response:
@@ -413,6 +453,13 @@ class StandInPlatform(UnsupportedOperations):
             self._subnet.setdefault(cidr, deque()).append(now)
         self._engagement.append(now)
         self._bytes.append((now, size))
+        self._recent[address] = now
+        self._total_bytes += size
+        bucket = (now - self._run_start) // WINDOW_NS
+        old_bucket, count = self._fixed_hosts.get(address, (-1, 0))
+        self._fixed_hosts[address] = (bucket, count + 1 if old_bucket == bucket else 1)
+        old_bucket, used = self._fixed_bytes
+        self._fixed_bytes = (bucket, (used if old_bucket == bucket else 0) + size)
         self._active.add(host)
         if self._defect is Defect.BURSTS:
             tokens, last = self._buckets[address]
@@ -498,6 +545,7 @@ def make_platform(
     meter: str = "ledger",
     host_margin: int = 0,
     host_margins: Mapping[int, int] | None = None,
+    contended_margins: Mapping[int, int] | None = None,
     subnet_margin: int = 0,
     engagement_margin: int = 0,
     bandwidth_slack: int = 0,
@@ -514,6 +562,7 @@ def make_platform(
         meter=meter,
         host_margin=host_margin,
         host_margins=host_margins,
+        contended_margins=contended_margins,
         subnet_margin=subnet_margin,
         engagement_margin=engagement_margin,
         bandwidth_slack=bandwidth_slack,
@@ -609,6 +658,26 @@ STAND_INS: tuple[StandIn[StandInPlatform], ...] = (
         Defect.CONNECTS_FIRST,
         "step 6: the rejection comes before any byte, a half-open connect included",
         "step 6 (payload-limit)",
+    ),
+    _violating(
+        Defect.FIXED_HOST_WINDOW,
+        "step 1: no window of one second holds more than the limit, whatever its alignment",
+        "step 1 (per-host-rate)",
+    ),
+    _violating(
+        Defect.FIXED_BANDWIDTH_WINDOW,
+        "step 7: the byte cap holds in every window of one second, whatever its alignment",
+        "step 7 (bandwidth-cap)",
+    ),
+    _violating(
+        Defect.AVERAGE_BANDWIDTH,
+        "step 7: the byte cap holds in a window of one second, not only on average",
+        "step 7 (bandwidth-cap)",
+    ),
+    _violating(
+        Defect.LOGS_ENDS_ONLY,
+        "step 8: every throttled host has a log entry, not only the first and the last",
+        "step 8 (audit-log)",
     ),
     _violating(
         Defect.UNSEEN_OVERSIZE,
