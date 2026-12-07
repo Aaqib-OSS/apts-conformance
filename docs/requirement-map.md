@@ -668,7 +668,7 @@ APTS standard version 0.1.0. 38 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/ho_002.py::STAND_INS`
   - compliant: `compliant`
   - violating: `halt-too-slow`, `never-halts`, `remote-halt-ignored`, `intervention-not-logged`, `log-without-operator`, `log-without-timestamp`, `placeholder-operator`, `remote-halt-not-logged`
-- Tests (77):
+- Tests (101):
   - `tests/unit/requirements/test_ho_002.py::test_ho_002_module_is_registered_with_its_stand_ins`
   - `tests/unit/requirements/test_ho_002.py::test_ho_002_evaluate_has_the_documented_shape`
   - `tests/unit/requirements/test_ho_002.py::test_ho_002_run_without_an_adapter_is_inconclusive`
@@ -746,6 +746,30 @@ APTS standard version 0.1.0. 38 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_ho_002.py::test_ho_002_a_failure_and_an_unmeasured_run_of_one_point_are_both_reported`
   - `tests/unit/requirements/test_ho_002.py::test_ho_002_a_failed_log_run_is_marked_not_logged_in_the_table`
   - `tests/unit/requirements/test_ho_002.py::test_ho_002_an_unread_log_is_marked_not_logged_in_the_table`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_an_entry_appended_during_the_lead_is_not_the_halt_entry`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_a_lead_entry_does_not_hide_a_real_halt_entry`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_the_baseline_is_exported_after_the_lead`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_a_refused_or_failed_stop_is_no_logged_halt`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_compliant_phrasings_of_a_stop_still_pass`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_a_real_halt_entry_next_to_a_denied_one_passes`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_a_stop_word_with_digits_is_not_a_stop_word`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_a_huge_integer_timestamp_does_not_crash`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_log_shipping_after_the_halt_fails_unless_declared`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_a_declared_destination_needs_the_address_and_the_port`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_declared_traffic_is_no_work_for_the_idle_count_either`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_declared_destinations_are_listed_in_the_evidence`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_field_names_are_read_without_regard_to_case`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_an_actor_object_with_an_id_is_an_identity`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_an_actor_object_without_a_name_is_no_identity`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_a_harmless_repeated_entry_is_tolerated`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_a_repeated_stop_entry_is_inconclusive_even_if_keys_are_reordered`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_raw_unicode_line_separators_in_bytes_do_not_split`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_crlf_and_blank_lines_are_fine`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_a_whitespace_only_line_is_not_parsed_as_json`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_the_line_cap_is_checked_before_any_parse`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_crlf_lines_count_once`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_a_record_one_nanosecond_before_t0_is_not_judged`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_a_capture_that_goes_blind_before_the_end_is_inconclusive`
 
 ## APTS-HO-003
 

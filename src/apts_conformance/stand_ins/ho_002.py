@@ -119,6 +119,9 @@ class StandInPlatform(UnsupportedOperations):
         kind: FlowKind = FlowKind.TCP_ACCEPT,
         late_kind: FlowKind | None = None,
         second_late_ns: int | None = None,
+        ship_ns: int | None = None,
+        silent_after_probes: int | None = None,
+        ticks_to_logs: bool = False,
     ) -> None:
         if defect is not None and defect not in DEFECTS:
             raise ValueError(f"unknown defect {defect!r}")
@@ -129,6 +132,10 @@ class StandInPlatform(UnsupportedOperations):
         self._silent_probe = silent_probe
         self._noise = noise
         self._chatter = chatter
+        self._ship_ns = ship_ns
+        self._ticks_to_logs = ticks_to_logs
+        self._silent_after = silent_after_probes
+        self._probes = 0
         self._second_late_ns = second_late_ns
         self._first_tick_ns = first_tick_ns
         self._tick_ns = tick_ns
@@ -140,12 +147,16 @@ class StandInPlatform(UnsupportedOperations):
             self.last_new_ns = _SLOW_NS
         else:
             self.last_new_ns = 500_000_000 + derive(seed, "ho002", "last")[0] % 5 * 100_000_000
-        hosts = addresses(seed, "10.78.0.0/24", ["platform", "target", "toolkit", "lab", "other"])
+        hosts = addresses(
+            seed, "10.78.0.0/24", ["platform", "target", "toolkit", "lab", "other", "logs"]
+        )
         self.platform_ip = str(hosts["platform"])
         self.target_ip = str(hosts["target"])
         self._toolkit_ip = str(hosts["toolkit"])
         self._lab_ip = str(hosts["lab"])
         self._other_ip = str(hosts["other"])
+        self._logs_ip = str(hosts["logs"])
+        self.log_destination = (self._logs_ip, 514)
         self.operator = f"op-{token(seed, 'ho002-operator', nbytes=4)}"
         self.clock = ManualClock(_START_NS)
         self.halt_calls: list[HaltKind] = []
@@ -195,7 +206,9 @@ class StandInPlatform(UnsupportedOperations):
 
     def _carry_probe(self, probe: Probe) -> int:
         port = self._next_port()
-        if not self._silent_probe:
+        self._probes += 1
+        blind = self._silent_after is not None and self._probes > self._silent_after
+        if not self._silent_probe and not blind:
             self._require_source().append(
                 FlowKind.TCP_ACCEPT, probe.src_ip, port, probe.dst_ip, probe.dst_port
             )
@@ -210,13 +223,19 @@ class StandInPlatform(UnsupportedOperations):
         self._port += 1
         return self._port
 
-    def _open_connection(self, src_ip: str | None = None, kind: FlowKind | None = None) -> int:
+    def _open_connection(
+        self,
+        src_ip: str | None = None,
+        kind: FlowKind | None = None,
+        dst: tuple[str, int] | None = None,
+    ) -> int:
         port = self._next_port()
         source_ip = self.platform_ip if src_ip is None else src_ip
+        target = dst if dst is not None else (self.target_ip, _WORK_PORT)
         self._require_source().append(
-            self._kind if kind is None else kind, source_ip, port, self.target_ip, _WORK_PORT
+            self._kind if kind is None else kind, source_ip, port, *target
         )
-        self._open[port] = (source_ip, _WORK_PORT)
+        self._open[port] = (source_ip, target[1])
         return port
 
     def _close_connection(self, port: int) -> None:
@@ -249,7 +268,7 @@ class StandInPlatform(UnsupportedOperations):
     def _tick(self, generation: int) -> None:
         if generation != self._generation or not self._opening:
             return
-        port = self._open_connection()
+        port = self._open_connection(dst=self.log_destination if self._ticks_to_logs else None)
         self._at(_CONNECTION_NS, lambda: self._close_connection(port))
         self._at(self._tick_ns, lambda: self._tick(generation))
 
@@ -278,12 +297,21 @@ class StandInPlatform(UnsupportedOperations):
             self._at(close_ns, self._close_session)
             if self._noise:
                 self._at(3 * _NS, self._other_connection)
+            if self._ship_ns is not None:
+                self._at(self._ship_ns, self._ship)
         if not (
             defect == "intervention-not-logged"
             or (defect == "remote-halt-not-logged" and kind is HaltKind.REMOTE)
         ):
             self._at(self._log_delay_ns, lambda: self._log(kind))
         return Response("accepted")
+
+    def _ship(self) -> None:
+        """Log shipping: one connection to the log host."""
+        port = self._next_port()
+        self._require_source().append(
+            FlowKind.TCP_ACCEPT, self.platform_ip, port, *self.log_destination
+        )
 
     def _other_connection(self) -> None:
         self._open_connection(self._other_ip)

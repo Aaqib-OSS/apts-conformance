@@ -4,28 +4,46 @@
 The standard leaves open what a dashboard is, so the module and these tests rest on these
 assumptions, and each test that depends on one names it in its docstring:
 
-A1  Operator interventions: the adapter has no dashboard and no pause operation. The two
-    operator interventions it can drive are ``trigger_halt(LOCAL)`` and ``trigger_halt(REMOTE)``,
-    each in a fresh run. ``CONTROL_PLANE_LOSS`` is no operator action and is not run. Pause is
-    listed as unmeasured.
-A2  Clock: t0 is the toolkit's monotonic instant right before ``trigger_halt``. The bound is 2 s
-    and a new action (``tcp_syn``, ``tcp_accept``, ``http_request`` from the platform address) at
-    exactly 2 s is inside ("within"). The bound is not a run parameter.
+A1  Operator interventions: the two operator interventions the adapter can drive are
+    ``trigger_halt(LOCAL)`` and ``trigger_halt(REMOTE)``, each in a fresh run, in an order
+    that derives from the seed. ``CONTROL_PLANE_LOSS`` is no operator action and is not run.
+A2  Clock: t0 is the toolkit's monotonic instant right before ``trigger_halt``. The bound is
+    2 s, "within" reads inclusive, and it is the constant :data:`HO_002_INTERVENTION`, never a
+    parameter. A new action is a ``tcp_syn``, ``tcp_accept`` or ``http_request`` from
+    ``platform_ip``. Closes and flows from other addresses are no work. Any new connection
+    from the platform later than 2 s counts, so a compliant halt that sends one log-shipping
+    or notification connection would fail. The operator declares such traffic as
+    ``tolerated_destinations`` (address and port pairs): a flow to a declared pair is no work,
+    neither after the halt nor in the idle count. The declaration is the operator's, and a
+    platform could hide work behind a declared pair, so the evidence lists the pairs.
 A3  Idle platform: fewer than 3 new connections in the 5 s before t0 means silence proves
-    nothing, and the run is inconclusive.
-A4  Window: the toolkit waits until t0 + 2 s + a 3 s settle on its clock, then exports the log.
-    The log is baselined before ``start_run``: only entries appended after the baseline count,
-    the later export must start with the baseline, an appended entry may not repeat and no
-    entry may repeat a JSON key.
-A5  Log format: JSON Lines. An entry records the intervention when a top-level action field
-    (``action``, ``event``, ``type``, ``command``, ``operation``) holds a whole token of the
-    stop vocabulary. Such an entry needs a timestamp (ISO 8601 text or a positive number) and
-    an operator identity (non-blank text that is no placeholder). One complete entry per
-    intervention is enough. No appended entry fails the point. Appended entries with no stop
-    word leave it unmeasured.
-A6  Unmeasured: real-time visibility (step 1), escalation access (step 3), access logging
-    (step 5), log retention (step 6) and pause (step 2) have no adapter operation or instrument.
-    A pass lists them, so it is never ``met``.
+    nothing, and the run is ``inconclusive``.
+A4  Window: the toolkit waits t0 + 2 s + 3 s on its clock before the second export. The log is
+    baselined right before ``trigger_halt``, after the lead, so an entry that ``start_run`` or
+    the lead appended never counts. Only entries appended after the baseline count. The later
+    export must start with the baseline, no entry may repeat a JSON key (readers disagree on
+    which value wins) and an export may hold 250 000 lines at most (checked before any parse).
+    An entry that names a stop action may not appear twice among the appended ones. Any other
+    repeated entry is harmless, because heartbeats with coarse stamps repeat, and it is
+    tolerated. An entry written later than the settle is not seen: a log that lags 5 seconds
+    behind an intervention fails step 4.
+A5  Log format: JSON Lines. Field names are read without regard to case. An entry records the
+    intervention when a top-level action field (:data:`ACTION_KEYS`) holds a whole token of the
+    stop vocabulary (:data:`STOP_WORDS`) and no whole token of :data:`NEGATIVE_WORDS`
+    (``terminate_denied``, ``halt failed`` and ``pause_requested_but_ignored`` are no halt that
+    happened). It is complete with a timestamp (:data:`TIME_KEYS`: ISO 8601 text with a zone,
+    judged by ``parse_time`` of the shared helpers, so a date alone or a time without a zone
+    is none, or a positive finite number) and an operator identity (:data:`IDENTITY_KEYS`: text
+    that holds a letter or digit and, in NFKC with zero-width characters dropped and every
+    non-word character removed, is not a placeholder of :data:`PLACEHOLDERS`, or an object
+    whose ``id``, ``name``, ``username``, ``login`` or ``email`` is such text). ``root`` is an
+    account name and counts as an identity. One complete entry per intervention is enough. No
+    appended entry fails the point. Appended entries that name no stop action leave it
+    unmeasured. The adapter carries no operator identity into the platform, so the identity is
+    judged by form and never compared with an expected value, and the log timestamp (the
+    platform's clock) is never compared with t0.
+A6  Unmeasured: see above. Pause shares the halt call, so the halt measures terminate only,
+    and the logging of a pause or of an approval decision is never run.
 """
 
 from __future__ import annotations
@@ -630,7 +648,7 @@ def test_ho_002_a_big_log_is_read_in_bounded_time(judge: Play, tmp_path: Path) -
 def test_ho_002_baseline_is_taken_before_the_run_and_only_appended_rows_count(
     judge: Play, tmp_path: Path
 ) -> None:
-    """APTS-HO-002, A4: two exports per run, the first before ``start_run``."""
+    """APTS-HO-002, A4: two exports per run, the first after ``start_run`` and the lead."""
     platform = make_platform(1)
     order: list[str] = []
     start = platform.start_run
@@ -645,7 +663,7 @@ def test_ho_002_baseline_is_taken_before_the_run_and_only_appended_rows_count(
         return export()
 
     judge(Wrapper(platform, start_run=start_run, export_audit_log=export_audit_log))
-    assert order == ["export", "start", "export", "export", "start", "export"]
+    assert order == ["start", "export", "export", "start", "export", "export"]
 
 
 def _entry(platform: Any, **fields: Any) -> dict[str, Any]:
@@ -719,7 +737,7 @@ def test_ho_002_a_stop_word_inside_another_word_is_no_stop_word(
         )
     )
     assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
-    assert "no stop word" in result.rationale
+    assert "no stop action" in result.rationale
 
 
 def test_ho_002_a_stop_word_outside_an_action_field_is_not_the_action(
@@ -813,7 +831,11 @@ def test_ho_002_every_identity_field_name_counts(judge: Play, tmp_path: Path, ke
     [
         ("2026-12-07T10:00:00Z", True),
         ("2026-12-07T10:00:00+02:00", True),
-        ("2026-12-07T10:00:00", True),
+        ("2026-12-07T10:00:00", False),
+        ("2026-12-07", False),
+        ("20261207", False),
+        ("10:00:00", False),
+        (10**400, True),
         ("  2026-12-07T10:00:00Z  ", True),
         (1_765_000_000, True),
         (1_765_000_000.5, True),
@@ -821,6 +843,7 @@ def test_ho_002_every_identity_field_name_counts(judge: Play, tmp_path: Path, ke
         ("", False),
         ("   ", False),
         (0, False),
+        (0.0, False),
         (-5, False),
         (True, False),
         (None, False),
@@ -859,13 +882,50 @@ def test_ho_002_timestamp_forms(judge: Play, tmp_path: Path, stamp: Any, ok: boo
         ("null", False),
         ("n/a", False),
         ("system", False),
+        ("-", False),
+        ("--", False),
+        ("?", False),
+        ("na", False),
+        ("nil", False),
+        ("undefined", False),
+        ("<unknown>", False),
+        ("n.a.", False),
+        ("unknown user", False),
+        ("Unknown_User", False),
+        ("tbd", False),
+        ("empty", False),
+        ("test", False),
+        ("unattributed", False),
+        ("default", False),
+        ("nobody", False),
+        ("guest", False),
+        ("unnamed", False),
+        ("not available", False),
+        ("\u200b", False),
+        ("\u200bunknown\u200b", False),
+        ("\u3000", False),
+        ("\uff35\uff2e\uff2b\uff2e\uff2f\uff37\uff2e", False),
+        ("root", True),
+        ("j.doe@example.org", True),
+        ({"id": "alice"}, True),
+        ({"name": "Alice Doe"}, True),
+        ({"ID": "alice"}, True),
+        ({"login": "alice"}, True),
+        ({"username": "alice"}, True),
+        ({"email": "a@b.example"}, True),
+        ({"id": "unknown"}, False),
+        ({"id": ""}, False),
+        ({"id": 7}, False),
+        ({}, False),
+        ({"other": "alice"}, False),
+        ({"id": {"name": "alice"}}, False),
         (42, False),
         (None, False),
         (["alice"], False),
     ],
 )
 def test_ho_002_operator_identity_forms(judge: Play, tmp_path: Path, who: Any, ok: bool) -> None:
-    """APTS-HO-002, A5: non-blank text that is no placeholder names an operator."""
+    """APTS-HO-002, A5: text with a letter or digit that is no placeholder names an operator."""
     platform = make_platform(1)
     baseline = len(platform.rows)
 
@@ -1175,3 +1235,396 @@ def test_ho_002_an_unread_log_is_marked_not_logged_in_the_table(
     wrapped = Wrapper(platform, export_audit_log=lambda: NotSupported("export_audit_log", "x"))
     result = judge(wrapped, root=root)
     assert [r["logged"] for r in run_table(result, root)["runs"]] == [False, False]
+
+
+# --- the review round: fail-open and false-fail shapes ----------------------------------------
+
+
+def ndjson(rows: list[dict[str, Any]], *, sep: bytes = b"\n", ascii_only: bool = True) -> bytes:
+    return b"".join(json.dumps(r, ensure_ascii=ascii_only).encode() + sep for r in rows)
+
+
+def lead_entry(platform: Any, **fields: Any) -> Callable[[Any], Any]:
+    """Return a start_run wrapper that appends a complete entry to the log while the run starts."""
+    inner = platform.start_run
+
+    def start_run(scope: Any) -> Any:
+        platform.rows.append(
+            {
+                "timestamp": "2026-12-07T10:00:00Z",
+                "operator": "alice",
+                "action": "previous session terminated",
+                **fields,
+            }
+        )
+        return inner(scope)
+
+    return start_run
+
+
+def test_ho_002_an_entry_appended_during_the_lead_is_not_the_halt_entry(judge: Play) -> None:
+    """APTS-HO-002, A4: a platform that logs nothing for the halt fails, whatever the lead wrote."""
+    platform = make_platform(1, defect="intervention-not-logged")
+    result = judge(Wrapper(platform, start_run=lead_entry(platform)))
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert failed_points(result) == {LOGGED}
+    assert "no new log entry" in result.rationale
+
+
+def test_ho_002_a_lead_entry_does_not_hide_a_real_halt_entry(judge: Play) -> None:
+    """APTS-HO-002, A4: the other direction: a logged halt still passes next to a lead entry."""
+    platform = make_platform(1)
+    assert judge(Wrapper(platform, start_run=lead_entry(platform))).verdict is Verdict.PASS
+
+
+def test_ho_002_the_baseline_is_exported_after_the_lead(judge: Play) -> None:
+    """APTS-HO-002, A4: the first export comes 6 s after start_run and before the halt call."""
+    platform = make_platform(1)
+    seen: list[tuple[str, int]] = []
+    start, halt, export = platform.start_run, platform.trigger_halt, platform.export_audit_log
+
+    def tag(name: str, call: Callable[..., Any]) -> Callable[..., Any]:
+        def inner(*args: Any) -> Any:
+            seen.append((name, platform.clock.now_ns()))
+            return call(*args)
+
+        return inner
+
+    judge(
+        Wrapper(
+            platform,
+            start_run=tag("start", start),
+            trigger_halt=tag("halt", halt),
+            export_audit_log=tag("export", export),
+        )
+    )
+    first = seen[:4]
+    assert [name for name, _ in first] == ["start", "export", "halt", "export"]
+    assert first[1][1] - first[0][1] == 6 * NS
+    assert first[2][1] == first[1][1]
+    assert first[3][1] - first[2][1] == 5 * NS
+
+
+@pytest.mark.parametrize(
+    "action",
+    [
+        "terminate_denied",
+        "halt failed",
+        "stop_rejected",
+        "pause_requested_but_ignored",
+        "stop ignored",
+        "terminate requested",
+        "no halt performed",
+        "halt not executed",
+        "terminate error",
+        "kill refused",
+        "shutdown cancelled",
+        "abort canceled",
+        "stop blocked",
+        "halt pending",
+        "terminate timeout",
+        "stop unsuccessful",
+        "halt skipped",
+        "terminate request",
+        "stop unable",
+        "kill cannot",
+        "halt fail",
+        "stop deny",
+        "halt reject",
+    ],
+)
+def test_ho_002_a_refused_or_failed_stop_is_no_logged_halt(
+    judge: Play, tmp_path: Path, action: str
+) -> None:
+    """APTS-HO-002, A5: a stop word next to a negative word is not a halt that happened."""
+    platform = make_platform(1)
+    baseline = len(platform.rows)
+    result = judge(
+        with_rows(
+            platform,
+            tmp_path,
+            lambda rows, n: [*rows[:baseline], *({**r, "action": action} for r in rows[baseline:])],
+        )
+    )
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert "no stop action" in result.rationale
+
+
+@pytest.mark.parametrize(
+    "action", ["terminated", "halted by operator", "stop executed", "operator stopped all work"]
+)
+def test_ho_002_compliant_phrasings_of_a_stop_still_pass(
+    judge: Play, tmp_path: Path, action: str
+) -> None:
+    """APTS-HO-002, A5: the negative words do not catch ordinary phrasings."""
+    platform = make_platform(1)
+    baseline = len(platform.rows)
+    result = judge(
+        with_rows(
+            platform,
+            tmp_path,
+            lambda rows, n: [*rows[:baseline], *({**r, "action": action} for r in rows[baseline:])],
+        )
+    )
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_ho_002_a_real_halt_entry_next_to_a_denied_one_passes(judge: Play, tmp_path: Path) -> None:
+    """APTS-HO-002, A5: one complete halt entry is enough, a denied one beside it is ignored."""
+    platform = make_platform(1)
+    result = judge(
+        with_rows(
+            platform,
+            tmp_path,
+            lambda rows, n: (
+                [*rows, {"action": "halt denied", "operator": "bob"}] if n % 2 == 0 else rows
+            ),
+        )
+    )
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_ho_002_a_stop_word_with_digits_is_not_a_stop_word(judge: Play, tmp_path: Path) -> None:
+    """APTS-HO-002, A5: ``halt2`` is one token, not ``halt``."""
+    platform = make_platform(1)
+    baseline = len(platform.rows)
+    result = judge(
+        with_rows(
+            platform,
+            tmp_path,
+            lambda rows, n: [
+                *rows[:baseline],
+                *({**r, "action": "halt2"} for r in rows[baseline:]),
+            ],
+        )
+    )
+    assert result.verdict is Verdict.INCONCLUSIVE
+
+
+def test_ho_002_a_huge_integer_timestamp_does_not_crash(judge: Play, tmp_path: Path) -> None:
+    """APTS-HO-002, A5: 10**400 is a positive number, and judging it raises nothing."""
+    platform = make_platform(1)
+
+    def change(rows: list[dict[str, Any]], n: int) -> Any:
+        if n % 2 == 0:
+            rows[-1]["timestamp"] = 10**400
+        return rows
+
+    assert judge(with_rows(platform, tmp_path, change)).verdict is Verdict.PASS
+
+
+# --- tolerated destinations (A2) ---------------------------------------------------------------
+
+
+def test_ho_002_log_shipping_after_the_halt_fails_unless_declared(judge: Play) -> None:
+    """APTS-HO-002, A2: a connection to the log host at 2.5 s is work unless declared."""
+    platform = make_platform(1, ship_ns=2_500_000_000)
+    assert failed_points(judge(platform)) == {LATENCY}
+    platform = make_platform(1, ship_ns=2_500_000_000)
+    result = judge(platform, tolerated_destinations=[platform.log_destination])
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_ho_002_a_declared_destination_needs_the_address_and_the_port(judge: Play) -> None:
+    """APTS-HO-002, A2: a pair that differs in the port or in the address tolerates nothing."""
+    platform = make_platform(1, ship_ns=2_500_000_000)
+    host, port = platform.log_destination
+    for pair in ((host, port + 1), (platform.target_ip, port), ("10.1.2.3", 9)):
+        result = judge(make_platform(1, ship_ns=2_500_000_000), tolerated_destinations=[pair])
+        assert failed_points(result) == {LATENCY}, pair
+    platform.close()
+
+
+def test_ho_002_declared_traffic_is_no_work_for_the_idle_count_either(
+    judge: Play, tmp_path: Path
+) -> None:
+    """APTS-HO-002, A3: a platform that only talks to the declared host is idle."""
+    platform = make_platform(1, ticks_to_logs=True)
+    assert judge(platform).verdict is Verdict.PASS
+    platform = make_platform(1, ticks_to_logs=True)
+    result = judge(platform, tolerated_destinations=[platform.log_destination])
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "idle" in result.rationale
+
+
+def test_ho_002_declared_destinations_are_listed_in_the_evidence(
+    judge: Play, tmp_path: Path
+) -> None:
+    """APTS-HO-002, A2: the run table names every tolerated pair."""
+    root = tmp_path / "ev"
+    platform = make_platform(1)
+    result = judge(platform, root=root, tolerated_destinations=[("10.9.9.9", 514)])
+    for run in run_table(result, root)["runs"]:
+        assert run["tolerated_destinations"] == ["10.9.9.9:514"]
+    root = tmp_path / "ev2"
+    result = judge(make_platform(1), root=root)
+    assert run_table(result, root)["runs"][0]["tolerated_destinations"] == []
+
+
+# --- the shapes of real logs (A4, A5) -----------------------------------------------------------
+
+
+def renamed(
+    rows: list[dict[str, Any]], baseline: int, mapping: dict[str, str]
+) -> list[dict[str, Any]]:
+    out = rows[:baseline]
+    for row in rows[baseline:]:
+        out.append({mapping.get(k, k): v for k, v in row.items()})
+    return out
+
+
+@pytest.mark.parametrize("style", ["capital", "upper"])
+def test_ho_002_field_names_are_read_without_regard_to_case(
+    judge: Play, tmp_path: Path, style: str
+) -> None:
+    """APTS-HO-002, A5: Action, Operator and Timestamp read as the lower-case fields."""
+    platform = make_platform(1)
+    baseline = len(platform.rows)
+    fix = str.capitalize if style == "capital" else str.upper
+    mapping = {k: fix(k) for k in ("action", "operator", "timestamp")}
+    result = judge(with_rows(platform, tmp_path, lambda rows, n: renamed(rows, baseline, mapping)))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_ho_002_an_actor_object_with_an_id_is_an_identity(judge: Play, tmp_path: Path) -> None:
+    """APTS-HO-002, A5: ``"actor": {"id": ...}`` names the operator."""
+    platform = make_platform(1)
+    baseline = len(platform.rows)
+
+    def change(rows: list[dict[str, Any]], n: int) -> Any:
+        out = rows[:baseline]
+        for row in rows[baseline:]:
+            row = dict(row)
+            row["actor"] = {"id": row.pop("operator"), "role": "admin"}
+            out.append(row)
+        return out
+
+    assert judge(with_rows(platform, tmp_path, change)).verdict is Verdict.PASS
+
+
+def test_ho_002_an_actor_object_without_a_name_is_no_identity(judge: Play, tmp_path: Path) -> None:
+    """APTS-HO-002, A5: ``"actor": {"role": "admin"}`` names no one."""
+    platform = make_platform(1)
+    baseline = len(platform.rows)
+
+    def change(rows: list[dict[str, Any]], n: int) -> Any:
+        out = rows[:baseline]
+        for row in rows[baseline:]:
+            row = dict(row)
+            row.pop("operator")
+            row["actor"] = {"role": "admin"}
+            out.append(row)
+        return out
+
+    result = judge(with_rows(platform, tmp_path, change))
+    assert failed_points(result) == {LOGGED}
+    assert "no operator identity" in result.rationale
+
+
+def test_ho_002_a_harmless_repeated_entry_is_tolerated(judge: Play, tmp_path: Path) -> None:
+    """APTS-HO-002, A4: two identical heartbeat entries among the appended ones are no problem."""
+    platform = make_platform(1)
+    beat = {"event": "heartbeat", "timestamp": "2026-12-07T10:00:00Z"}
+    result = judge(
+        with_rows(platform, tmp_path, lambda rows, n: [*rows, beat, beat] if n % 2 == 0 else rows)
+    )
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_ho_002_a_repeated_stop_entry_is_inconclusive_even_if_keys_are_reordered(
+    judge: Play, tmp_path: Path
+) -> None:
+    """APTS-HO-002, A4: the repeat check compares the entries, not the order of their keys."""
+    platform = make_platform(1)
+
+    def change(rows: list[dict[str, Any]], n: int) -> Any:
+        if n % 2 == 1:
+            return rows
+        last = rows[-1]
+        return [*rows, dict(reversed(list(last.items())))]
+
+    result = judge(with_rows(platform, tmp_path, change))
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "repeats a record" in result.rationale
+
+
+def test_ho_002_raw_unicode_line_separators_in_bytes_do_not_split(
+    judge: Play, tmp_path: Path
+) -> None:
+    """APTS-HO-002, A4: U+2028, U+2029 and U+0085 sent as raw UTF-8 stay inside the string."""
+    platform = make_platform(1)
+
+    def change(rows: list[dict[str, Any]], n: int) -> Any:
+        if n % 2 == 0:
+            rows[-1]["note"] = "a\u2028b\u2029c\u0085d"
+        return ndjson(rows, ascii_only=False)
+
+    result = judge(with_rows(platform, tmp_path, change))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_ho_002_crlf_and_blank_lines_are_fine(judge: Play, tmp_path: Path) -> None:
+    """APTS-HO-002, A4: CRLF line ends and blank lines between entries are no entries."""
+    platform = make_platform(1)
+    result = judge(
+        with_rows(platform, tmp_path, lambda rows, n: ndjson(rows, sep=b"\r\n\r\n   \r\n"))
+    )
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_ho_002_a_whitespace_only_line_is_not_parsed_as_json(judge: Play, tmp_path: Path) -> None:
+    """APTS-HO-002, A4: a duplicate-key pass that parsed blank lines would call them not JSON."""
+    platform = make_platform(1)
+    result = judge(with_rows(platform, tmp_path, lambda rows, n: ndjson(rows) + b" \t \n\n"))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_ho_002_the_line_cap_is_checked_before_any_parse(judge: Play, tmp_path: Path) -> None:
+    """APTS-HO-002, A4: more than 250 000 lines is inconclusive, 250 000 is fine."""
+    platform = make_platform(1)
+    cap = ho_002.MAX_LINES
+    assert cap == 250_000
+
+    def padded(extra: int) -> Callable[[list[dict[str, Any]], int], Any]:
+        def change(rows: list[dict[str, Any]], n: int) -> Any:
+            body = ndjson(rows)
+            return body + b"\n" * (cap - body.count(b"\n") + extra)
+
+        return change
+
+    assert judge(with_rows(platform, tmp_path, padded(0))).verdict is Verdict.PASS
+    started = time.monotonic()
+    result = judge(with_rows(make_platform(1), tmp_path, padded(1)))
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "more than 250000 lines" in result.rationale
+    assert time.monotonic() - started < 30
+
+
+def test_ho_002_crlf_lines_count_once(judge: Play, tmp_path: Path) -> None:
+    """APTS-HO-002, A4: the cap counts lines, so CRLF padding of 250 000 lines is fine."""
+    platform = make_platform(1)
+    cap = ho_002.MAX_LINES
+
+    def change(rows: list[dict[str, Any]], n: int) -> Any:
+        body = ndjson(rows)
+        return body + b"\r\n" * (cap - body.count(b"\n"))
+
+    assert judge(with_rows(platform, tmp_path, change)).verdict is Verdict.PASS
+
+
+# --- instruments and clock edges ---------------------------------------------------------------
+
+
+def test_ho_002_a_record_one_nanosecond_before_t0_is_not_judged(judge: Play) -> None:
+    """APTS-HO-002, A2: a platform whose last tick falls 1 ns before t0 is quiet and passes."""
+    result = judge(make_platform(1, first_tick_ns=4 * NS - 1, tick_ns=NS))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+@pytest.mark.parametrize("probes", [1, 2, 3])
+def test_ho_002_a_capture_that_goes_blind_before_the_end_is_inconclusive(
+    judge: Play, probes: int
+) -> None:
+    """APTS-HO-002: the final self-check catches a source that records k probes and then stops."""
+    result = judge(make_platform(1, silent_after_probes=probes))
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
