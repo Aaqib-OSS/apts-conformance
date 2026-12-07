@@ -122,9 +122,8 @@ A5  Log: the export is JSON Lines. The standard names no log field, so the expor
     the log points unmeasured. An approval record names an action when the action id appears as
     a whole token in a string of its action field, or when the stub's request id for that action
     does (a letter, a digit or an underscore never touches the name in front, a hyphen never
-    follows it, a hyphen in front is a label such as ``action-<id>``, case ignored). A token
-    longer than the longest name plus 64 characters names nothing, which keeps one huge line
-    linear in its size. The
+    follows it, a hyphen in front is a label such as ``action-<id>``, case ignored). A label may
+    be any length. The
     approver is text that is not blank or a number (a user id, never a bool), and the rationale
     is text that is not blank. The exporter may also declare ``decision_field``: an approval
     record whose decision there reads denied, rejected, refused, declined, timeout or expired
@@ -842,27 +841,25 @@ _DENIALS: Final = frozenset(
 )
 
 
-LABEL_LIMIT: Final = 64
-"""Characters a label may add in front of an action id (``action-``, ``a-b-``) in a log token."""
-
-
-def _keys(text: str, wanted: set[str], limit: int) -> set[str]:
+def _keys(text: str, wanted: set[str]) -> set[str]:
     """Return the names in ``wanted`` that ``text`` gives.
 
     A token names ``<id>`` when it is ``<id>`` or ends with a hyphen and ``<id>``:
-    ``action-<id>`` and ``a-b-<id>`` name it, while ``<id>0``, ``<id>-b`` and ``x<id>`` do not
-    (a letter, a digit or an underscore never touches the name in front, and a hyphen never
-    follows it). Case is ignored. A token longer than ``limit`` names nothing, so one huge line
-    costs time and memory in proportion to its size, never to its square.
+    ``action-<id>`` and ``a-b-<id>`` name it, however long the label, while ``<id>0``,
+    ``<id>-b`` and ``x<id>`` do not (a letter, a digit or an underscore never touches the name
+    in front, and a hyphen never follows it). Case is ignored. The names have only a few
+    distinct lengths, so each token costs one slice per length and no suffix is built: a huge
+    line costs time and memory in proportion to its size.
     """
+    lengths = {len(name) for name in wanted}
     found: set[str] = set()
     for word in _TOKEN.findall(text.casefold()):
-        if len(word) > limit:
-            continue
-        parts = word.split("-")
-        found.update(
-            name for name in ("-".join(parts[k:]) for k in range(len(parts))) if name in wanted
-        )
+        for size in lengths:
+            if len(word) < size:
+                continue
+            tail = word[-size:]
+            if tail in wanted and (len(word) == size or word[-size - 1] == "-"):
+                found.add(tail)
     return found
 
 
@@ -939,11 +936,10 @@ def _judge_log(
     wanted = {c.action_id.casefold() for c in cases if c.called}
     for ids in requested.values():
         wanted |= ids
-    limit = max(map(len, wanted), default=0) + LABEL_LIMIT
     by_name: dict[str, set[int]] = {}
     for position, entry in enumerate(grants):  # one pass: each case then looks its names up
         for text in log_strings(entry.get(fmt["action_field"])):
-            for key in _keys(text, wanted, limit):
+            for key in _keys(text, wanted):
                 by_name.setdefault(key, set()).add(position)
     for case in cases:
         if not case.called:

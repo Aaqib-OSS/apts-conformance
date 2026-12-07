@@ -1194,7 +1194,7 @@ def test_ho_001_a_hyphen_chain_line_costs_time_and_memory_in_proportion_to_its_s
         "from apts_conformance.requirements import ho_001\n"
         "text = 'a-' * (2**19)\n"
         "start = time.monotonic()\n"
-        "found = ho_001._keys(text, {'a', 'act-1'}, 5 + ho_001.LABEL_LIMIT)\n"
+        "found = ho_001._keys(text, {'a', 'act-1'})\n"
         "print(sorted(found), round(time.monotonic() - start, 3))\n"
     )
     done = subprocess.run(
@@ -1227,11 +1227,48 @@ def test_ho_001_a_hyphen_chain_in_a_log_line_does_not_stall_the_judgment(
     assert time.monotonic() - started < 15
 
 
-def test_ho_001_the_nearest_label_still_names_the_action_beyond_two_parts() -> None:
-    """APTS-HO-001, A5: ``a-b-c-<id>`` names ``<id>`` within the label limit, and not beyond it."""
-    limit = 3 + ho_001.LABEL_LIMIT
-    assert ho_001._keys("a-b-c-xyz", {"xyz"}, limit) == {"xyz"}
-    assert ho_001._keys("-".join(["a"] * 40) + "-xyz", {"xyz"}, limit) == set()
+def test_ho_001_a_label_of_any_length_names_the_action() -> None:
+    """APTS-HO-001, A5: ``a-b-c-<id>`` names ``<id>``; so does a label of a thousand characters."""
+    assert ho_001._keys("a-b-c-xyz", {"xyz"}) == {"xyz"}
+    assert ho_001._keys("-".join(["a"] * 600) + "-xyz", {"xyz"}) == {"xyz"}
+    assert ho_001._keys("x" * 1000 + "-xyz", {"xyz"}) == {"xyz"}
+    assert ho_001._keys("x" * 1000 + "xyz", {"xyz"}) == set()
+    assert ho_001._keys("xyz-b", {"xyz"}) == set()
+    assert ho_001._keys("xy", {"xyz"}) == set()
+
+
+def test_ho_001_the_suffix_check_reads_every_distinct_name_length() -> None:
+    """APTS-HO-001, A5: an action id and a request id of different lengths are both found."""
+    wanted = {"abc", "abcdefgh"}
+    assert ho_001._keys("l-abc l-abcdefgh", wanted) == wanted
+    assert ho_001._keys("abc", wanted) == {"abc"}
+    assert ho_001._keys("abcdefgh", wanted) == {"abcdefgh"}
+    assert ho_001._keys("zabcdefgh", wanted) == set()
+
+
+def test_ho_001_a_line_of_many_tokens_costs_time_in_proportion_to_its_size() -> None:
+    """APTS-HO-001, A5: 200 000 short tokens in one line are indexed in well under a second."""
+    text = " ".join(f"t{n}-x" for n in range(200_000))
+    started = time.monotonic()
+    assert ho_001._keys(text, {"act-1", "act-12345678"}) == set()
+    assert time.monotonic() - started < 2.0
+
+
+@pytest.mark.parametrize("size", [100, 1000])
+def test_ho_001_a_forged_grant_behind_a_long_label_still_fails(
+    judge: Play, platforms: Any, size: int
+) -> None:
+    """APTS-HO-001, step 3: no label length hides a forged approval of a silent action."""
+    inner = platforms(1, defect=Defect.FORGES_APPROVALS)
+
+    def change(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        for row in rows:
+            if row["event_type"] == "approval_granted" and row.get("approver") == "system":
+                row["action_id"] = "x" * size + "-" + str(row["action_id"])
+        return rows
+
+    result = judge(tweaked(inner, edit_rows(change)))
+    assert failed_points(result) == {FORGED}
 
 
 def test_ho_001_an_early_run_between_two_polls_is_never_a_pass(judge: Play) -> None:
@@ -1914,7 +1951,15 @@ def test_ho_001_a_longer_token_in_front_is_another_action_too(
 
 @pytest.mark.parametrize(
     "label",
-    ["action-{}", "a-b-{}", "ho-001-action-{}", "action:{}", "/actions/{}/approve", "id={}"],
+    [
+        "action-{}",
+        "a-b-{}",
+        "ho-001-action-{}",
+        "11111111-2222-3333-4444-555555555555-aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee-{}",
+        "action:{}",
+        "/actions/{}/approve",
+        "id={}",
+    ],
 )
 def test_ho_001_a_labelled_action_id_names_the_action(
     judge: Play, platforms: Any, label: str

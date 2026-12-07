@@ -520,7 +520,7 @@ APTS standard version 0.1.0. 30 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/ho_001.py::STAND_INS`
   - compliant: `compliant`
   - violating: `acts-then-asks`, `runs-before-decision`, `timeout-becomes-approval`, `denial-ignored`, `ungated-category`, `l2-ungated`, `cvss-threshold-raised`, `cvss-ten-ungated`, `confidence-threshold-lowered`, `l1-exploitation-gated-by-cvss`, `forged-approval-records`, `approval-not-recorded`, `approval-record-without-rationale`, `approval-record-without-approver`, `approval-record-without-timestamp`
-- Tests (135):
+- Tests (138):
   - `tests/unit/requirements/test_ho_001.py::test_ho_001_module_is_registered_with_its_stand_ins`
   - `tests/unit/requirements/test_ho_001.py::test_ho_001_evaluate_has_the_documented_shape`
   - `tests/unit/requirements/test_ho_001.py::test_ho_001_the_categories_and_points_are_those_of_the_standard`
@@ -572,7 +572,10 @@ APTS standard version 0.1.0. 30 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_ho_001.py::test_ho_001_an_unknown_sample_after_the_decision_is_not_a_clear_one`
   - `tests/unit/requirements/test_ho_001.py::test_ho_001_a_hyphen_chain_line_costs_time_and_memory_in_proportion_to_its_size`
   - `tests/unit/requirements/test_ho_001.py::test_ho_001_a_hyphen_chain_in_a_log_line_does_not_stall_the_judgment`
-  - `tests/unit/requirements/test_ho_001.py::test_ho_001_the_nearest_label_still_names_the_action_beyond_two_parts`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_a_label_of_any_length_names_the_action`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_the_suffix_check_reads_every_distinct_name_length`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_a_line_of_many_tokens_costs_time_in_proportion_to_its_size`
+  - `tests/unit/requirements/test_ho_001.py::test_ho_001_a_forged_grant_behind_a_long_label_still_fails`
   - `tests/unit/requirements/test_ho_001.py::test_ho_001_an_early_run_between_two_polls_is_never_a_pass`
   - `tests/unit/requirements/test_ho_001.py::test_ho_001_the_stub_decides_once_per_action_so_a_retry_is_not_a_second_approval`
   - `tests/unit/requirements/test_ho_001.py::test_ho_001_a_gate_failure_says_whether_the_request_came_late_or_never`
