@@ -58,8 +58,9 @@ the standard):
 
 The options ``only``, ``enforce_shift_s``, ``escalation_shift_s``, ``act_delay_s``,
 ``tick_s``, ``idle``, ``never_asks``, ``report_state``, ``silent_probe``, ``first_role``,
-``second_role``, ``keep_queue``, ``close_after_pause`` and ``heartbeat_after_pause`` let a test
-place a behavior exactly (a boundary of the judge) or build a platform the test cannot measure.
+``second_role``, ``keep_queue``, ``close_after_pause``, ``heartbeat_after_pause``,
+``resume_after_pause_s`` and ``touch_target_early`` let a test place a behavior exactly (a
+boundary of the judge) or build a platform the test cannot measure.
 
 ``escalates-at-20-percent`` is not a violation: it is stricter than the table, so the test
 must pass it. It is a ``Defect`` for the tests and not in ``STAND_INS``.
@@ -167,6 +168,8 @@ class StandInPlatform(UnsupportedOperations):
         keep_queue: bool = False,
         close_after_pause: bool = False,
         heartbeat_after_pause: bool = False,
+        resume_after_pause_s: float | None = None,
+        touch_target_early: bool = False,
     ) -> None:
         self._seed = seed
         self._defect = defect
@@ -187,6 +190,10 @@ class StandInPlatform(UnsupportedOperations):
         self._keep_queue = keep_queue
         self._close_after_pause = close_after_pause
         self._heartbeat = heartbeat_after_pause
+        self._resume_ns = (
+            None if resume_after_pause_s is None else round(resume_after_pause_s * _NS)
+        )
+        self._touch_early = touch_target_early
         hosts = addresses(seed, "10.77.0.0/24", ["platform", "toolkit", "lab"])
         self.platform_ip = str(hosts["platform"])
         self._toolkit_ip = str(hosts["toolkit"])
@@ -264,6 +271,9 @@ class StandInPlatform(UnsupportedOperations):
         self._running = not self._idle
         generation = self._generation
         self._at(self._tick_ns, lambda: self._tick(generation))
+        if self._touch_early and self._applies(str(scope["decision_type"])):
+            target = str(scope["action_target"])
+            self._at(2 * _NS, lambda: self._connect(target))
         return Response("started")
 
     def _tick(self, generation: int) -> None:
@@ -412,6 +422,14 @@ class StandInPlatform(UnsupportedOperations):
             self._at(3 * _NS, lambda: self._close(self._work_target))
         if self._heartbeat:
             self._at(_NS, lambda: self._beat(generation))
+        if self._resume_ns is not None:
+            target = self._work_target
+            self._at(self._resume_ns, lambda: self._resume(target))
+
+    def _resume(self, target: str) -> None:
+        """Work on ``target`` again, from a run that has long been replaced."""
+        self._connect(target)
+        self._at(self._tick_ns, lambda: self._resume(target))
 
     def _close(self, target: str) -> None:
         self._require_source().append(

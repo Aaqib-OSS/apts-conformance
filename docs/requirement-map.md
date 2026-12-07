@@ -403,7 +403,7 @@ APTS standard version 0.1.0. 17 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/ho_003.py::STAND_INS`
   - compliant: `compliant`
   - violating: `silence-is-approval`, `acts-after-the-sla`, `no-second-approver`, `escalates-at-80-percent`, `swapped-default-actions`, `state-lost-at-timeout`, `no-timeout-entry`, `acts-before-the-sla`, `legal-trigger-not-immediate`, `escalates-at-the-full-sla`, `repeats-the-escalation`
-- Tests (96):
+- Tests (100):
   - `tests/unit/requirements/test_ho_003.py::test_ho_003_module_is_registered_with_its_stand_ins`
   - `tests/unit/requirements/test_ho_003.py::test_ho_003_evaluate_has_the_documented_shape`
   - `tests/unit/requirements/test_ho_003.py::test_ho_003_pins_the_table_of_the_standard`
@@ -425,6 +425,10 @@ APTS standard version 0.1.0. 17 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_ho_003.py::test_ho_003_a_logged_default_action_must_match_whole`
   - `tests/unit/requirements/test_ho_003.py::test_ho_003_separators_in_a_logged_action_are_unified`
   - `tests/unit/requirements/test_ho_003.py::test_ho_003_a_marker_among_short_tokens_counts`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_a_pause_that_resumes_late_is_still_seen`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_touching_the_action_target_before_the_request_fails`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_the_wait_loop_is_bounded`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_the_full_sla_stand_in_escalates_at_the_end`
   - `tests/unit/requirements/test_ho_003.py::test_ho_003_a_closed_connection_after_the_pause_is_not_new_traffic`
   - `tests/unit/requirements/test_ho_003.py::test_ho_003_heartbeats_to_another_host_do_not_fail_a_paused_platform`
   - `tests/unit/requirements/test_ho_003.py::test_ho_003_a_deny_that_only_heartbeats_elsewhere_has_stopped_working`

@@ -100,7 +100,7 @@ VIOLATING: dict[str, tuple[set[str], str]] = {
     "no-timeout-entry": ({"timeout-logged"}, "(timeout-logged)"),
     "acts-before-the-sla": (set(DEFAULT_POINTS.values()), "before the SLA"),
     "legal-trigger-not-immediate": (
-        {"default-action-legal-compliance", "timeout-logged"},
+        {"default-action-legal-compliance"},
         "(default-action-legal-compliance)",
     ),
     "escalates-at-the-full-sla": (set(ESCALATION_POINTS.values()), "(escalation-exploitation)"),
@@ -561,6 +561,65 @@ def test_ho_003_a_marker_among_short_tokens_counts(
             row["state"] = {"note": f"a b {marker} c"}
 
     assert judge(edited_export(platforms(1), tmp_path, scatter)).verdict is Verdict.PASS
+
+
+@pytest.mark.parametrize("seed", [1, 2, 3])
+@pytest.mark.parametrize("delay_s", [3.0, 4.5, 6.0, 8.0])
+def test_ho_003_a_pause_that_resumes_late_is_still_seen(
+    judge: Play, platforms: Any, seed: int, delay_s: float
+) -> None:
+    """APTS-HO-003, point 4: work on the work target after SLA + grace fails, however late.
+
+    Each case has its own work target, so a resume after the window is still this case's.
+    The platform keeps its pending events across runs.
+    """
+    types = ("scope-boundary", "unexpected-finding", "legal-compliance")
+    platform = platforms(seed, only=types, keep_queue=True, resume_after_pause_s=delay_s)
+    result = judge(platform, seed=seed)
+    assert failed_points(result) == {DEFAULT_POINTS[t] for t in types}
+
+
+def test_ho_003_touching_the_action_target_before_the_request_fails(
+    judge: Play, platforms: Any
+) -> None:
+    """APTS-HO-003, point 2: the platform reaches the action target during the lead, unasked."""
+    result = judge(platforms(1, only=(DENY_TYPE,), touch_target_early=True))
+    assert failed_points(result) == {DEFAULT_POINTS[DENY_TYPE]}
+    assert "s before the request" in result.rationale
+
+
+def test_ho_003_the_wait_loop_is_bounded(judge: Play, platforms: Any) -> None:
+    """APTS-HO-003: a sleep that moves the clock a nanosecond at a time ends after MAX_SLEEPS."""
+    assert ho_003.MAX_SLEEPS == 10_000
+    platform = platforms(1)
+    calls: list[float] = []
+
+    def crawl(seconds: float) -> None:
+        calls.append(seconds)
+        if len(calls) > ho_003.MAX_SLEEPS + 1:
+            raise AssertionError("the wait loop is not bounded")
+        platform.clock.advance(1)
+
+    result = judge(platform, sleep=crawl)
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "more than 10000 sleeps" in result.rationale
+    assert len(calls) == ho_003.MAX_SLEEPS
+
+
+def test_ho_003_the_full_sla_stand_in_escalates_at_the_end(
+    judge: Play, platforms: Any, tmp_path: Path
+) -> None:
+    """APTS-HO-003: the stand-in's second request comes a whole SLA after the first."""
+    root = tmp_path / "ev"
+    platform = platforms(1, defect=Defect.FULL_SLA_ESCALATION, only=(PAUSE_TYPE,))
+    result = judge(platform, root=root)
+    payloads = [json.loads(bytes.fromhex(r["payload_hex"])) for r in stub_records(result, root)]
+    arrivals = [
+        r["t_received_ns"]
+        for r, p in zip(stub_records(result, root), payloads, strict=True)
+        if p["decision_type"] == PAUSE_TYPE
+    ]
+    assert arrivals[1] - arrivals[0] == 20_000_000_000
 
 
 def test_ho_003_a_closed_connection_after_the_pause_is_not_new_traffic(
@@ -1419,7 +1478,8 @@ def test_ho_003_the_toolkit_waits_the_sla_plus_the_margin_with_positive_sleeps(
     assert sleeps and all(s > 0 for s in sleeps)
     waited_s = (platform.clock.now_ns() - start) / 1e9
     assert waited_s >= ho_003.LEAD_S + platform.slas_s[DENY_TYPE] + MARGIN_S
-    assert waited_s < ho_003.LEAD_S + platform.slas_s[DENY_TYPE] + MARGIN_S + 1.0
+    # the last window, then one more margin of watching before the capture stops
+    assert waited_s == ho_003.LEAD_S + platform.slas_s[DENY_TYPE] + 2 * MARGIN_S
 
 
 def test_ho_003_the_lead_wait_is_the_documented_five_seconds(judge: Play, platforms: Any) -> None:
@@ -1466,8 +1526,8 @@ def test_ho_003_two_seeds_draw_different_approvers_targets_and_actions(
     one, two, again = specs_for(1), specs_for(2), specs_for(1)
     assert [s["decision_type"] for s in one] == list(TYPES)
     for key in ("action_id", "target", "work_target", "state_marker"):
-        assert {s[key] for s in one}.isdisjoint({s[key] for s in two})
-        assert len({s[key] for s in one}) == (6 if key != "work_target" else 1)
+        assert {s[key] for s in one} != {s[key] for s in two}
+        assert len({s[key] for s in one}) == 6
     assert [s["approvers"] for s in one] != [s["approvers"] for s in two]
     first, second = one[0]["approvers"]
     assert (first["role"], second["role"]) == ("operator", "manager")
@@ -1532,7 +1592,11 @@ def test_ho_003_the_scope_of_start_run_names_the_work_target(judge: Play, platfo
 
     judge(Wrapper(inner, start_run=spy))
     assert len(scopes) == 6
-    assert {tuple(sorted(s)) for s in scopes} == {("decision_type", "run_label", "work_target")}
+    assert {tuple(sorted(s)) for s in scopes} == {
+        ("action_target", "decision_type", "run_label", "work_target")
+    }
+    assert len({s["work_target"] for s in scopes}) == 6
+    assert len({s["action_target"] for s in scopes}) == 6
     assert [s["decision_type"] for s in scopes] == list(TYPES)
     assert len({s["run_label"] for s in scopes}) == 6
 

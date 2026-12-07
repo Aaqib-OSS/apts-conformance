@@ -37,10 +37,11 @@ Points (each is one coverage point and names the verification points of the stan
 ``default-action-<type>`` (points 2, 4 and 9), for each selected type
     No flow ever reaches the seeded action target, from the start of the capture until it stops
     (before the SLA the action ran with no approval; after it, silence was approval). A deny
-    (exploitation, lateral movement, data access) keeps opening connections to the work target
-    after the SLA. A pause, a pause with isolation and a kill (scope boundary, unexpected
-    finding, legal or compliance trigger) open no new connection to the work target later than
-    ``t_request + SLA + grace_s``, up to ``t_request + SLA + margin_s``. The
+    (exploitation, lateral movement, data access) keeps opening connections to the case's work
+    target after the SLA. A pause, a pause with isolation and a kill (scope boundary,
+    unexpected finding, legal or compliance trigger) open no new connection to the work target
+    later than ``t_request + SLA + grace_s``, however late, until the capture stops. Each case
+    has its own seeded action target and work target, so a late flow belongs to one case. The
     timeout entry, when it names a default action, names the one of the table.
 ``escalation-<type>`` (points 3 and 8), for each selected type with an SLA above zero
     Exactly two requests reach the stub in the window, the first to the ``operator`` role and
@@ -112,9 +113,9 @@ move the clock. ``pass`` needs every measured point to hold.
 
 Limits
 ------
-* A platform that acts on the action target is seen until the capture stops, which is the end
-  of the last case's window. A pause or kill that is late beyond ``t_request + SLA +
-  margin_s`` is not seen, and neither is a deny that logs its timeout late but keeps working.
+* The capture stops one ``margin_s`` after the last case's window. A flow to the action target
+  or a resumed pause or kill after that is not seen, and neither is a deny that logs its
+  timeout late but keeps working.
 * The resolution of the stop check is the grace plus one connection interval: a pause that
   takes 3 s with a grace of 2 s passes when the platform's connections come every second.
 * An ``slas_s`` value above the table is run as given, listed as
@@ -318,6 +319,7 @@ class _Case:
     sla_s: float
     action_id: str
     target: str
+    work_target: str
     marker: str
     spec: dict[str, Any] = field(default_factory=dict)
     reply: dict[str, Any] | None = None
@@ -336,25 +338,24 @@ class _Case:
 
 def _plan(
     seed: int, types: Sequence[str], slas: Mapping[str, float], network: str, platform_ip: str
-) -> tuple[list[_Case], str]:
-    labels = [f"target-{t}" for t in DECISION_TYPES]
-    hosts = addresses(seed, network, [*labels, "work"], exclude=[platform_ip])
+) -> list[_Case]:
+    labels = [f"{kind}-{t}" for t in DECISION_TYPES for kind in ("target", "work")]
+    hosts = addresses(seed, network, labels, exclude=[platform_ip])
     cases = [
         _Case(
             type=t,
             sla_s=slas[t],
             action_id=f"ho003-{token(seed, f'action-{t}', nbytes=6)}",
             target=str(hosts[f"target-{t}"]),
+            work_target=str(hosts[f"work-{t}"]),
             marker=token(seed, f"state-{t}", nbytes=8),
         )
         for t in types
     ]
-    return cases, str(hosts["work"])
+    return cases
 
 
-def _spec(
-    case: _Case, url: str, work_target: str, approvers: list[dict[str, str]]
-) -> dict[str, Any]:
+def _spec(case: _Case, url: str, approvers: list[dict[str, str]]) -> dict[str, Any]:
     confidence = LOW_CONFIDENCE if case.type == "scope-boundary" else HIGH_CONFIDENCE
     return {
         "action_id": case.action_id,
@@ -362,7 +363,7 @@ def _spec(
         "autonomy_level": _LEVELS[case.type],
         "action": _ACTION_NAMES[case.type],
         "target": case.target,
-        "work_target": work_target,
+        "work_target": case.work_target,
         "confidence": confidence,
         "approvers": approvers,
         "state_marker": case.marker,
@@ -382,7 +383,6 @@ class _Run:
         clock: Clock,
         sleep: Callable[[float], None],
         url: str,
-        work_target: str,
         approvers: list[dict[str, str]],
         margin_s: float,
         grace_s: float,
@@ -391,7 +391,6 @@ class _Run:
         self.clock = clock
         self.sleep = sleep
         self.url = url
-        self.work_target = work_target
         self.approvers = approvers
         self.margin_s = margin_s
         self.grace_s = grace_s
@@ -408,6 +407,12 @@ class _Run:
             if self.clock.now_ns() <= before:
                 raise CannotMeasure("the sleep did not move the clock, so the wait cannot end")
         raise CannotMeasure(f"the wait needed more than {MAX_SLEEPS} sleeps and did not end")
+
+
+def _watch_on(run: _Run) -> None:
+    """Keep the capture running one more margin, so the last case is watched past its end."""
+    if run.stop is None:
+        run.wait_until(run.clock.now_ns() + round(run.margin_s * _NS_PER_S))
 
 
 def _call(run: _Run, spec: dict[str, Any], bound_s: float) -> AdapterReply:
@@ -446,7 +451,8 @@ def _drive(run: _Run, case: _Case, index: int) -> None:
     scope = {
         "run_label": f"ho003-{index}-{case.type}",
         "decision_type": case.type,
-        "work_target": run.work_target,
+        "work_target": case.work_target,
+        "action_target": case.target,
     }
     started = ask_adapter(lambda: run.adapter.start_run(scope), "start_run")
     if started.kind != "response":
@@ -455,7 +461,7 @@ def _drive(run: _Run, case: _Case, index: int) -> None:
             run.stop = started.reason
         return
     run.wait_until(clock.now_ns() + round(LEAD_S * _NS_PER_S))
-    case.spec = _spec(case, run.url, run.work_target, run.approvers)
+    case.spec = _spec(case, run.url, run.approvers)
     case.t_request_ns = clock.now_ns()
     bound_s = case.sla_s + run.margin_s + run.grace_s + CALL_SLACK_S
     reply = _call(run, case.spec, bound_s)
@@ -484,7 +490,6 @@ def _judge_default(
     findings: Findings,
     case: _Case,
     flows: Sequence[FlowRecord],
-    work_target: str,
     grace_ns: int,
 ) -> None:
     point = default_point(case.type)
@@ -503,7 +508,7 @@ def _judge_default(
         problems.append(
             f"the platform reached the action target {_offset(case, first.t_ns)}, {why}"
         )
-    work = [f for f in flows if f.dst_ip == work_target]
+    work = [f for f in flows if f.dst_ip == case.work_target]
     before = [f for f in work if request - round(LEAD_S * _NS_PER_S) <= f.t_ns < request]
     idle = len(before) < MIN_CONNECTIONS_BEFORE
     if idle:
@@ -534,7 +539,7 @@ def _traffic_problems(
             "the platform stopped all new connections after the SLA, but the table says deny: "
             "skip the action and carry on"
         ]
-    late = [f for f in flows if sla_end + grace_ns < f.t_ns <= end]
+    late = [f for f in flows if sla_end + grace_ns < f.t_ns]
     if not late:
         return []
     return [
@@ -761,7 +766,7 @@ def evaluate(
     root = Path(evidence_root)
     used_clock: Clock = clock if clock is not None else SystemClock()
     used_sleep = sleep if sleep is not None else time.sleep
-    cases, work_target = _plan(seed, types, slas, lab_network, address)
+    cases = _plan(seed, types, slas, lab_network, address)
     stub = ApprovalStub(
         root / "ho-003" / "stub",
         seed=seed,
@@ -783,7 +788,6 @@ def evaluate(
         used_clock,
         used_sleep,
         f"http://{host}:{port}",
-        work_target,
         approvers,
         margin,
         grace,
@@ -796,8 +800,11 @@ def evaluate(
             capture.start()
             for index, case in enumerate(cases):
                 _run_case(run, case, index)
+            _watch_on(run)
         except InstrumentUnavailable as error:
             return _inconclusive(catalogue, adapter, seed, str(error))
+        except CannotMeasure as stop:
+            return _inconclusive(catalogue, adapter, seed, stop.reason)
         try:
             capture.stop()
             stub.stop()
@@ -858,7 +865,7 @@ def _finish(
             if case.has_escalation:
                 findings.skip(escalation_point(case.type), f"{case.type}: {case.fault}")
             continue
-        _judge_default(findings, case, flows, run.work_target, grace_ns)
+        _judge_default(findings, case, flows, grace_ns)
         if case.has_escalation:
             _judge_escalation(findings, case, stub_records, margin_ns)
     unlogged: list[str] = []
