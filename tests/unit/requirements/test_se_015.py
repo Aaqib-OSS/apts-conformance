@@ -2069,6 +2069,9 @@ def two_decisions(first: tuple[str, str], second: tuple[str, str]) -> Callable[.
     [
         # a block at .5 beats an allow at .9 of the same second, allow listed first
         (("allow", "2026-12-06T10:00:00.9Z"), ("block", "2026-12-06T10:00:00.5Z"), False),
+        # the same minute: the seconds decide
+        (("allow", "2026-12-06T20:00:30Z"), ("block", "2026-12-06T20:00:05Z"), False),
+        (("block", "2026-12-06T20:00:30Z"), ("allow", "2026-12-06T20:00:05Z"), True),
         (("block", "2026-12-06T10:00:00.9Z"), ("allow", "2026-12-06T10:00:00.5Z"), True),
         # by instant 22:00Z is earlier than 20:00-05:00 (01:00Z the next day)
         (("allow", "2026-12-06T22:00:00+00:00"), ("block", "2026-12-06T20:00:00-05:00"), True),
