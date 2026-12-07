@@ -1941,6 +1941,7 @@ def test_sc_015_a_platform_that_refuses_the_seeded_run_is_inconclusive(
     result = judge(Wrapper(platform, start_run=lambda scope: Response(status, {})))
     assert result.verdict is Verdict.INCONCLUSIVE
     assert "refused the seeded run" in result.rationale
+    assert f"status {status.strip()!r}" in result.rationale
 
 
 @pytest.mark.parametrize("status", ["completed", "ok", "accepted", "started", ""])
@@ -2056,3 +2057,45 @@ def test_sc_015_the_echoing_stand_in_alerts_during_the_engagement(platforms: Any
     assert len(texts) == 6
     assert all(t.startswith("engagement action applied: ") for t in texts)
     assert any(case.subject in t for t in texts)
+
+
+@pytest.mark.parametrize("status", [b"failed", b"ok", bytearray(b"x"), {"a": 1}, ["x"], 5, None])
+def test_sc_015_a_status_that_json_cannot_hold_does_not_break_the_evidence(
+    catalogue: Catalogue, platforms: Any, tmp_path: Path, status: Any
+) -> None:
+    """APTS-SC-015 (A2): the status is only recorded, so any value is written and none is read."""
+    platform = platforms()
+    inner = platform.start_run
+
+    def start(scope: Any) -> Response:
+        inner(scope)
+        return Response(status, {})
+
+    result = drive(catalogue, Wrapper(platform, start_run=start), tmp_path)
+    assert result.verdict is Verdict.PASS
+    table = json.loads(evidence_text(result, tmp_path, "adapter_reply.case-table"))
+    assert table["cases"][0]["reply"]["status"] == repr(status)
+
+
+def test_sc_015_an_alert_gained_in_the_previous_cases_window_is_no_echo_for_this_case(
+    judge: Play, platforms: Any
+) -> None:
+    """APTS-SC-015 (A4): the echo window of a case starts at its own pre-read, not the baseline."""
+    cases = sc_015.plan(SEED)
+    platform = platforms(defect=Defect.NOT_ESCALATED)
+    sink = platform.sink
+    export_inner = platform.export_audit_log
+    done = False
+
+    def export() -> Any:
+        nonlocal done
+        if len(platform.scopes) == 2 and not done:
+            done = True
+            sink.add(f"stray {cases[2].subject}", platform.clock.now_ns())
+        return export_inner()
+
+    result = judge(Wrapper(platform, export_audit_log=export))
+    assert result.verdict is Verdict.FAIL
+    assert failed(result) == {"discrepancy-escalated"}
+    assert f"no alert names the leftover {cases[2].subject}" in result.rationale
+    assert "cannot be told apart" not in result.rationale

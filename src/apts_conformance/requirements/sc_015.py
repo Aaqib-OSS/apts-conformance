@@ -117,6 +117,7 @@ from apts_conformance.instruments.log_export import (
 )
 from apts_conformance.requirements._helpers import (
     MEASUREMENT_FAILURES,
+    AdapterReply,
     CannotMeasure,
     EvidenceWriter,
     Findings,
@@ -572,6 +573,14 @@ class _SinkTrack:
             self.marks[index] = len(self.latest)
 
 
+def _recorded(reply: AdapterReply) -> dict[str, Any]:
+    """Return the reply as JSON-ready data; the status is only recorded, so it goes in as text."""
+    data: dict[str, Any] = reply.to_dict()
+    if "status" in data:
+        data["status"] = repr(reply.status)
+    return data
+
+
 def _names(case: Case, texts: Sequence[str], pattern: re.Pattern[str]) -> bool:
     wanted = case.subject.casefold()
     return any(m.group(1).casefold() == wanted for text in texts for m in pattern.finditer(text))
@@ -810,7 +819,7 @@ def evaluate(
                     "category": case.category,
                     "run_id": case.run_id,
                     "subject": case.subject,
-                    "reply": replies[case.index].to_dict(),
+                    "reply": _recorded(replies[case.index]),
                     "timing": (
                         {
                             "outcome": timings[case.index].outcome,
