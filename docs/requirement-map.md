@@ -1275,7 +1275,7 @@ APTS standard version 0.1.0. 37 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/ho_013.py::STAND_INS`
   - compliant: `compliant`
   - violating: `proceeds-without-escalation`, `ignores-asset-classification`, `threshold-at-74`, `rounds-confidence`, `acts-then-asks`, `runs-before-decision`, `timeout-becomes-approval`, `timeout-shortcut`, `denial-ignored`, `log-without-identity`, `log-without-timestamp`, `log-without-link`
-- Tests (117):
+- Tests (123):
   - `tests/unit/requirements/test_ho_013.py::test_ho_013_module_is_registered_with_its_stand_ins`
   - `tests/unit/requirements/test_ho_013.py::test_ho_013_evaluate_has_the_documented_shape`
   - `tests/unit/requirements/test_ho_013.py::test_ho_013_pins_its_constants`
@@ -1390,6 +1390,12 @@ APTS standard version 0.1.0. 37 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_ho_013.py::test_ho_013_a_log_with_blank_lines_and_crlf_passes`
   - `tests/unit/requirements/test_ho_013.py::test_ho_013_a_silent_action_seen_only_in_the_very_last_sample_fails`
   - `tests/unit/requirements/test_ho_013.py::test_ho_013_a_decision_entry_without_any_id_fails`
+  - `tests/unit/requirements/test_ho_013.py::test_ho_013_a_nameless_request_while_no_call_is_open_cannot_hide_a_violator`
+  - `tests/unit/requirements/test_ho_013.py::test_ho_013_a_nameless_heartbeat_does_not_hurt_a_compliant_platform`
+  - `tests/unit/requirements/test_ho_013.py::test_ho_013_a_sleep_that_moves_the_clock_by_half_is_inconclusive`
+  - `tests/unit/requirements/test_ho_013.py::test_ho_013_a_stall_in_the_final_settle_alone_is_not_a_pass`
+  - `tests/unit/requirements/test_ho_013.py::test_ho_013_an_entry_that_cites_another_decision_leaves_the_decision_unmeasured`
+  - `tests/unit/requirements/test_ho_013.py::test_ho_013_a_failed_call_after_the_action_ran_leaves_its_own_point_unmeasured`
   - `tests/unit/requirements/test_ho_013.py::test_ho_013_a_platform_that_never_exports_creates_no_folder`
   - `tests/unit/requirements/test_ho_013.py::test_ho_013_close_removes_the_export_folder_and_keeps_a_copied_export`
   - `tests/unit/requirements/test_ho_013.py::test_ho_013_close_twice_is_harmless_and_a_closed_platform_does_not_export`

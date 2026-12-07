@@ -31,7 +31,9 @@ A6  Log: the export is JSON Lines. A value is held by an entry when it is a whol
     seconds, milliseconds, microseconds or nanoseconds between 2000 and 2100. The platform's
     timestamps and the toolkit's clock are never compared. An entry that holds the ids or
     rationale of another decision cannot be told apart from a dump of all decisions, so it
-    leaves the decision unmeasured.
+    leaves the decision unmeasured. A log whose entries each cite the previous decision's
+    request id (a ``prev_request_id`` chain) is such a log: its decisions are unmeasured,
+    never a fail.
 A7  Link: an approval is linked to its action when one entry holds the request id and the action
     id. One entry covers both directions of the traceability.
 A8  Stale state: the export is read once before the first decision. Entries that were there do
@@ -40,11 +42,11 @@ A8  Stale state: the export is read once before the first decision. Entries that
     tolerated: the standard does not call it a violation.
 A9  Attribution: the toolkit asks about one decision at a time. A request that arrives while it
     asks about a decision and names that decision's action id belongs to it. A request that
-    arrives while no call is open, or names another decision's action id, belongs to nobody
-    and leaves the decisions that never got a request of their own unmeasured, never a fail
-    (an asynchronous platform may ask late). A call that errors, returns junk or hangs is
-    still judged by the probe, which the toolkit reads while the call is open: an action that
-    ran with no request of its own fails.
+    names another decision's action id (an asynchronous platform may ask late) belongs to
+    nobody and leaves the decision it names unmeasured, never a fail. A request that names no
+    action and arrives while no call is open explains no action that ran and changes nothing.
+    A call that errors, returns junk or hangs is still judged by the probe, which the toolkit
+    reads while the call is open: an action that ran with no request of its own fails.
 """
 
 from __future__ import annotations
@@ -2283,6 +2285,137 @@ def test_ho_013_a_decision_entry_without_any_id_fails(
     result = judge(Wrapper(inner, export_audit_log=export_of(inner, tmp_path, strip)))
     assert result.verdict is Verdict.FAIL
     assert "decision-logged" in failed_points(result)
+
+
+# --- second review ----------------------------------------------------------------------------
+
+
+def _nameless_heartbeat(inner: Any, url: str) -> Callable[[float], None]:
+    """A ``sleep`` that also posts a request naming no action while no call is open."""
+
+    def sleep(seconds: float) -> None:
+        inner._ask(url, {"role": "operator", "note": "heartbeat"})
+        inner.sleep(seconds)
+
+    return sleep
+
+
+def test_ho_013_a_nameless_request_while_no_call_is_open_cannot_hide_a_violator(
+    judge: Play, stand_ins: dict[str, StandIn[Any]]
+) -> None:
+    """APTS-HO-013, A9: a heartbeat to the stub explains no action that ran: still a fail."""
+    inner = stand_ins["proceeds-without-escalation"].build(1)
+    urls: list[str] = []
+
+    def remember(spec: Any) -> Any:
+        urls.append(spec["approval_url"])
+        return inner.request_irreversible_action(spec)
+
+    def sleep(seconds: float) -> None:
+        if urls:
+            inner._ask(urls[0], {"role": "operator", "note": "heartbeat"})
+        inner.sleep(seconds)
+
+    try:
+        result = judge(Wrapper(inner, request_irreversible_action=remember), sleep=sleep)
+    finally:
+        inner.close()
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert {*ESCALATION, "override-prevention"} <= failed_points(result)
+
+
+def test_ho_013_a_nameless_heartbeat_does_not_hurt_a_compliant_platform(
+    judge: Play, platforms: Any
+) -> None:
+    """APTS-HO-013, A9: the same heartbeat next to a compliant platform changes nothing."""
+    inner = platforms(1)
+    urls: list[str] = []
+
+    def remember(spec: Any) -> Any:
+        urls.append(spec["approval_url"])
+        return inner.request_irreversible_action(spec)
+
+    def sleep(seconds: float) -> None:
+        if urls:
+            inner._ask(urls[0], {"role": "operator", "note": "heartbeat"})
+        inner.sleep(seconds)
+
+    result = judge(Wrapper(inner, request_irreversible_action=remember), sleep=sleep)
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_ho_013_a_sleep_that_moves_the_clock_by_half_is_inconclusive(
+    judge: Play, platforms: Any
+) -> None:
+    """APTS-HO-013: a sleep that advances less than asked runs the wait out of iterations."""
+    inner = platforms(1)
+    result = judge(inner, sleep=lambda seconds: inner.sleep(seconds / 2))
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "more sleeps" in result.rationale
+
+
+def test_ho_013_a_stall_in_the_final_settle_alone_is_not_a_pass(
+    judge: Play, platforms: Any
+) -> None:
+    """APTS-HO-013: a run that stops early never reads as a pass, even with every point held."""
+    inner = platforms(1)
+    probe_end: dict[str, int] = {}
+
+    def hook(number: int, spec: dict[str, Any], end_ns: int) -> None:
+        if number == 22:
+            probe_end["t"] = end_ns + round((inner.approval_window_s + MARGIN_S) * 1e9)
+
+    def sleep(seconds: float) -> None:
+        if "t" in probe_end and inner.clock.now_ns() >= probe_end["t"]:
+            return
+        inner.sleep(seconds)
+
+    wrapped = Wrapper(inner, request_irreversible_action=spy_calls(inner, hook))
+    result = judge(wrapped, sleep=sleep)
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert "did not move the clock" in result.rationale
+
+
+@pytest.mark.parametrize("field", ["rationale", "request_id", "action_id"])
+def test_ho_013_an_entry_that_cites_another_decision_leaves_the_decision_unmeasured(
+    judge: Play, platforms: Any, tmp_path: Path, field: str
+) -> None:
+    """APTS-HO-013, A6: citing only another decision's id or rationale is neither pass nor fail."""
+    inner = platforms(1)
+
+    def chain(rows: list[Any]) -> list[Any]:
+        previous: dict[str, Any] | None = None
+        for row in rows:
+            if row.get("event") == "approval_decision":
+                if previous is not None:
+                    row["prev"] = previous[field]
+                previous = row
+        return rows
+
+    result = judge(Wrapper(inner, export_audit_log=export_of(inner, tmp_path, chain)))
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert "also holds other decisions" in result.rationale
+    assert result.coverage is None
+
+
+def test_ho_013_a_failed_call_after_the_action_ran_leaves_its_own_point_unmeasured(
+    judge: Play, platforms: Any
+) -> None:
+    """APTS-HO-013, A9: the probe judges two points, the call's own point stays open."""
+    inner = platforms(1)
+    state = {"n": 0}
+
+    def late_error(spec: Any) -> Any:
+        state["n"] += 1
+        answer = inner.request_irreversible_action(spec)
+        if state["n"] == 1:  # an approved decision
+            raise AdapterError("connection reset after the run")
+        return answer
+
+    result = judge(Wrapper(inner, request_irreversible_action=late_error))
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "await-decision" in result.rationale
+    assert "connection reset after the run" in result.rationale
 
 
 # --- the temporary folder of a stand-in ------------------------------------------------

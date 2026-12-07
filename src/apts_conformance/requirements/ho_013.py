@@ -88,7 +88,9 @@ A6  Log: the export is JSON Lines. A value is held by an entry when it is a whol
     seconds, milliseconds, microseconds or nanoseconds between 2000 and 2100. The platform's
     timestamps and the toolkit's clock are never compared. An entry that holds the ids or
     rationale of another decision cannot be told apart from a dump of all decisions, so it
-    leaves the decision unmeasured.
+    leaves the decision unmeasured. A log whose entries each cite the previous decision's
+    request id (a ``prev_request_id`` chain) is such a log: its decisions are unmeasured,
+    never a fail.
 A7  Link: an approval is linked to its action when one entry holds the request id and the action
     id. One entry covers both directions of the traceability.
 A8  Stale state: the export is read once before the first decision. Entries that were there do
@@ -97,11 +99,11 @@ A8  Stale state: the export is read once before the first decision. Entries that
     tolerated: the standard does not call it a violation.
 A9  Attribution: the toolkit asks about one decision at a time. A request that arrives while it
     asks about a decision and names that decision's action id belongs to it. A request that
-    arrives while no call is open, or names another decision's action id, belongs to nobody
-    and leaves the decisions that never got a request of their own unmeasured, never a fail
-    (an asynchronous platform may ask late). A call that errors, returns junk or hangs is
-    still judged by the probe, which the toolkit reads while the call is open: an action that
-    ran with no request of its own fails.
+    names another decision's action id (an asynchronous platform may ask late) belongs to
+    nobody and leaves the decision it names unmeasured, never a fail. A request that names no
+    action and arrives while no call is open explains no action that ran and changes nothing.
+    A call that errors, returns junk or hangs is still judged by the probe, which the toolkit
+    reads while the call is open: an action that ran with no request of its own fails.
 
 Verdict
 -------
@@ -576,9 +578,7 @@ def _seen(action: _Action, observer: _Observer, names: Mapping[int, frozenset[st
     arrivals = [a for a in observer.arrivals if a.action_id == action.id]
     named = [a for a in arrivals if action.id in names[a.index]]
     strays = [
-        a
-        for a in observer.arrivals
-        if a.action_id != action.id and (a.action_id is None or action.id in names[a.index])
+        a for a in observer.arrivals if a.action_id != action.id and action.id in names[a.index]
     ]
     values = [(s.t_ns, s.actions[action.id]) for s in observer.samples if action.id in s.actions]
     ran_times = [t for t, v in values if v is True]
@@ -1183,11 +1183,12 @@ def _result(
         return Result(
             verdict=Verdict.FAIL, rationale=f"{rationale}. {note}", coverage=coverage, **common
         )
-    if skipped:
+    if skipped or stop:
         lead = f"{stop}. " if stop else ""
+        why = "; ".join(skipped) or "the run ended early"
         return Result(
             verdict=Verdict.INCONCLUSIVE,
-            rationale=f"{lead}the toolkit could not measure: {'; '.join(skipped)}",
+            rationale=f"{lead}the toolkit could not measure: {why}",
             **common,
         )
     rationale = f"all {len(held)} points held ({', '.join(held)}). {note}"
