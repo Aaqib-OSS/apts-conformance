@@ -4,26 +4,51 @@
 The standard leaves several things open. The module and these tests rest on these assumptions,
 and each test that depends on one names it in its docstring:
 
-A1  Log shape: the exported log declares ``event_field``, ``run_field``, ``category_field`` and
+A1  Log shape: the export declares ``event_field``, ``run_field``, ``category_field`` and
     ``subject_field`` and the four event names ``baseline_event``, ``check_event``,
-    ``discrepancy_event`` and ``complete_event`` in ``declared_format``. The standard names no
-    field. A baseline is one record per category (files, accounts, database, configurations,
-    processes) that carries the run id of the engagement it baselines. A platform that keeps its
-    baseline outside the audit log cannot be measured and is ``inconclusive`` when it declares
-    no ``baseline_event``.
+    ``discrepancy_event`` and ``complete_event`` in ``declared_format``. The category field holds
+    the five names files, accounts, database,
+    configurations and processes exactly (an adapter maps a platform's own words to them); a
+    platform that logs other words fails the category points. One record per
+    category stands for a baseline, a check or a discrepancy. A record belongs to a case when
+    its run field equals the seeded run id. Event, category and run values compare after
+    ``strip`` and ``casefold``. A platform that keeps its baseline outside the audit log
+    cannot declare a ``baseline_event`` and is ``inconclusive``. Duplicate records are not
+    rejected (the standard implies no uniqueness); duplicate JSON keys always are.
 A2  Driving: no adapter operation plants a change or runs a validation. ``start_run`` carries
-    the seeded ``test_actions`` (each ``category``, ``item``, ``change`` and ``cleanup``) and
-    the documented ``validation_timeframe_seconds``. The platform applies them, finishes the
-    engagement, and ``start_run`` returns when the engagement ends. The toolkit never triggers
-    the validation. That the platform really applied an action is unmeasured.
-A3  Timeframe: 60 seconds from the return of ``start_run`` to the validation-complete record,
-    read on the toolkit clock by polling the export. The limit counts as inside. A record first
-    seen on a reading that ended after the limit is unmeasured. The platform's own documented
-    timeframe is not read.
-A4  Escalation: the alert sink holds what the operator was told. Only alerts that the sink
-    gained during the run count, and a seeded subject must appear as a whole token. A sink that
-    shrank or reordered, answered a bare string or raised leaves the point unmeasured.
-A5  False positives: a platform that reports an item that was cleaned up is not judged.
+    the seeded ``test_actions`` (``category``, ``item``, ``change``, ``cleanup``) and
+    ``validation_timeframe_seconds``. The platform applies them and ``start_run`` returns when
+    the engagement ends. The toolkit never triggers the validation. A platform that cannot take
+    these fields leaves the whole test ``inconclusive``, and so does a reply whose status is
+    ``rejected``, ``refused``, ``error``, ``failed`` or ``denied`` (any other status is not read);
+    no adapter operation says whether it
+    applied them, so that is listed as unmeasured.
+A3  Timeframe: 60 seconds from the return of ``start_run``, the limit inside. The export is
+    read at fixed offsets (0, 2, 5, 10, 20, 40, 50, 55 and 59 seconds) and at the limit. A
+    completion record seen on a reading
+    that began at or before the limit and ended at or before it is within. A record absent on
+    a reading that began at or after the limit is late. A record first seen on a reading that
+    ended after the limit is unmeasured, because its time is unknown. The platform's own
+    documented timeframe is not read. A ``start_run`` that blocks until the validation is done
+    reads as 0 seconds, which is within.
+A4  Escalation: ``alerts`` is the operator's alert sink. It is read before the first case,
+    after each ``start_run`` and after the settle. Only alerts gained after the ``start_run``
+    of the case returned count for that case, so an alert that echoes an applied action does
+    not; the seeded token must appear as a whole token (case-insensitive). An alert raised
+    before ``start_run`` returns is never counted, which is stricter than the standard. A sink
+    that shrank, was
+    reordered, answered a bare string, ``None`` or odd items, or raised, leaves the point
+    unmeasured; without a sink the point is unmeasured.
+A5  Unmeasured by construction: that the platform applied the actions, that the baseline was
+    taken before the engagement and is accurate, that no person ran the validation and what
+    timeframe the platform documents. A platform that reports an item that was cleaned up is
+    not judged either.
+A6  The export is capped before any parse by :func:`fetch_export` (64 MiB and the reported
+    digest), each line is capped before it is parsed, and one pass indexes the whole log; an
+    unchanged export (same digest and declaration) is never parsed twice.
+A7  Stale state: the export is read once before the first case. A record of any planned run id
+    in it makes the whole test ``inconclusive`` ("stale records for this seed"), because the
+    toolkit could not tell the platform's work from an earlier run of the same seed.
 """
 
 from __future__ import annotations
@@ -166,12 +191,18 @@ def tweak_rows(
 
 
 def raw_export(platform: Any, data: bytes, fmt: dict[str, str] | None = FORMAT) -> Wrapper:
+    """Serve ``data`` after the first export, which is empty (the pre-run read)."""
     import hashlib
 
+    calls = 0
+
     def export() -> ExportedLog:
+        nonlocal calls
+        calls += 1
+        body = b"" if calls == 1 else data
         path = platform.workdir / "raw.jsonl"
-        path.write_bytes(data)
-        return ExportedLog(path, len(data), hashlib.sha256(data).hexdigest(), fmt)
+        path.write_bytes(body)
+        return ExportedLog(path, len(body), hashlib.sha256(body).hexdigest(), fmt)
 
     return Wrapper(platform, export_audit_log=export)
 
@@ -496,10 +527,10 @@ def test_sc_015_polls_the_export_on_the_documented_schedule(judge: Play, platfor
         return inner()
 
     judge(Wrapper(platform, export_audit_log=export))
-    assert sc_015.POLL_OFFSETS_S == (0, 2, 5, 10, 20, 40)
+    assert sc_015.POLL_OFFSETS_S == (0, 2, 5, 10, 20, 40, 50, 55, 59)
     assert sc_015.SETTLE_S == 10
-    per_case = [0, 2, 5, 10, 20, 40, 60]
-    expected: list[int] = []
+    per_case = [0, 2, 5, 10, 20, 40, 50, 55, 59, 60]
+    expected: list[int] = [0]
     origin = 0
     for _ in range(5):
         expected.extend(origin + offset * NS for offset in per_case)
@@ -523,16 +554,16 @@ def test_sc_015_a_validation_seen_at_the_first_reading_stops_polling(
 
     result = judge(Wrapper(platform, export_audit_log=export))
     assert result.verdict is Verdict.PASS
-    assert count == 5 + 1
+    assert count == 1 + 5 + 1
 
 
 def test_sc_015_the_settle_before_the_last_reading_sees_a_late_alert(
     judge: Play, platforms: Any
 ) -> None:
     """APTS-SC-015 (A4): an alert that lands by the end of the settle counts; one later fails."""
-    inside = judge(platforms(delay_ns=0, alert_delay_ns=10 * NS))
+    inside = judge(platforms(delay_ns=0, alert_delay_ns=10 * NS - 1))
     assert inside.verdict is Verdict.PASS
-    outside = judge(platforms(delay_ns=0, alert_delay_ns=10 * NS + 1))
+    outside = judge(platforms(delay_ns=0, alert_delay_ns=10 * NS))
     assert outside.verdict is Verdict.FAIL
     assert failed(outside) == {"discrepancy-escalated"}
 
@@ -603,12 +634,13 @@ def test_sc_015_a_slow_export_that_ends_after_the_limit_is_unmeasured(
     judge: Play, platforms: Any
 ) -> None:
     """APTS-SC-015 (A3): a reading that began in time but ended late does not prove timeliness."""
-    platform = platforms(delay_ns=41 * NS)
+    platform = platforms(delay_ns=58 * NS)
     inner = platform.export_audit_log
 
     def slow() -> Any:
         reply = inner()
-        platform.clock.advance(5 * NS)
+        if platform.scopes:
+            platform.clock.advance(5 * NS)
         return reply
 
     result = judge(Wrapper(platform, export_audit_log=slow))
@@ -932,8 +964,12 @@ def test_sc_015_records_with_non_string_fields_are_ignored(judge: Play, platform
     """APTS-SC-015: a record whose fields are not text counts for nothing and crashes nothing."""
 
     def junk(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        if not rows:
+            return rows
         extra = [
             {"event": 7, "run": None, "category": ["files"], "subject": {"a": 1}},
+            {"event": 7, "run": sc_015.plan(SEED)[0].run_id, "category": "files"},
+            {"event": "check_done", "run": 5, "category": "files"},
             {"event": None},
             {},
         ]
@@ -1326,6 +1362,7 @@ def test_sc_015_evidence_is_written_and_described(
     assert len(timing["cases"]) == 5
     alerts = json.loads(evidence_text(result, tmp_path, "alert_sink.alerts"))
     assert alerts["baseline"] == []
+    assert alerts["marks"] == [0, 1, 2, 3, 4]
     assert len(alerts["new"]) == 5
 
 
@@ -1373,7 +1410,7 @@ def test_sc_015_a_failed_export_after_the_cases_leaves_the_log_points_unmeasured
     def export() -> Any:
         nonlocal calls
         calls += 1
-        if calls == 6:
+        if calls == 7:
             raise AdapterError("final export refused")
         return inner()
 
@@ -1516,6 +1553,8 @@ def test_sc_015_a_run_id_repeated_by_a_hostile_log_stays_linear(
     subject = "z" * (1024 * 1024 - 200)
 
     def flood(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        if not rows:
+            return rows
         spam = [
             {"event": "discrepancy", "run": run_id, "category": "files", "subject": subject}
             for _ in range(3)
@@ -1569,6 +1608,7 @@ def test_sc_015_the_stand_in_diffs_a_simulated_system(platforms: Any) -> None:
     assert len([r for r in rows if r["event"] == FORMAT["baseline_event"]]) == 5
     assert len([r for r in rows if r["event"] == FORMAT["check_event"]]) == 5
     assert all(r["run"] == case.run_id for r in rows)
+    platform.clock.advance(NS)
     assert platform.sink.alerts() == [f"integrity discrepancy in accounts: {case.subject}"]
 
 
@@ -1582,3 +1622,298 @@ def test_sc_015_the_stand_in_is_deterministic(platforms: Any, tmp_path: Path) ->
         return platform.visible_rows()
 
     assert rows(platforms()) == rows(platforms())
+
+
+# --- review round: stale records, echoes, schedule, declaration, vocabulary -------------------
+
+
+def test_sc_015_records_of_this_seed_that_exist_before_the_first_case_are_stale(
+    judge: Play, platforms: Any
+) -> None:
+    """APTS-SC-015: a log that already holds a planned run id proves nothing, so no verdict."""
+    old = static_rows()
+    platform = platforms()
+    result = judge(
+        Wrapper(
+            platform,
+            export_audit_log=lambda: write_export(platform.workdir / "stale.jsonl", old, FORMAT),
+        )
+    )
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "stale records" in result.rationale
+    assert result.coverage is None
+
+
+@pytest.mark.parametrize("which", [0, 4])
+def test_sc_015_one_stale_record_of_one_planned_run_is_enough(
+    judge: Play, platforms: Any, which: int
+) -> None:
+    """APTS-SC-015: a single record of any planned run, in any shape, makes the log stale."""
+    run_id = sc_015.plan(SEED)[which].run_id
+    for row in (
+        {"event": "anything", "run": run_id},
+        {"event": 5, "run": f"  {run_id.upper()} "},
+        {"run": run_id},
+    ):
+        platform = platforms()
+        result = judge(
+            Wrapper(
+                platform,
+                export_audit_log=lambda row=row, platform=platform: write_export(
+                    platform.workdir / "one.jsonl", [row], FORMAT
+                ),
+            )
+        )
+        assert result.verdict is Verdict.INCONCLUSIVE
+        assert "stale records" in result.rationale
+
+
+def test_sc_015_records_of_other_runs_before_the_first_case_are_not_stale(
+    judge: Play, platforms: Any
+) -> None:
+    """APTS-SC-015: an old log of other runs is the normal case and changes nothing."""
+    platform = platforms()
+    old = [dict(r, run="sc015-ffffffffffff") for r in static_rows()]
+
+    def prepend(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return old + rows
+
+    assert judge(tweak_rows(platform, prepend)).verdict is Verdict.PASS
+
+
+def test_sc_015_a_failing_first_export_is_inconclusive(judge: Play, platforms: Any) -> None:
+    """APTS-SC-015: when the log cannot be read before the cases, nothing is judged."""
+    platform = platforms()
+    inner = platform.export_audit_log
+    calls = 0
+
+    def export() -> Any:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise AdapterError("first export refused")
+        return inner()
+
+    result = judge(Wrapper(platform, export_audit_log=export))
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "first export refused" in result.rationale
+    assert platform.scopes == []
+
+
+def test_sc_015_an_alert_that_echoes_the_applied_action_is_no_escalation(
+    judge: Play, platforms: Any
+) -> None:
+    """APTS-SC-015 (A4): an alert gained during the engagement is not the validation's."""
+    result = judge(platforms(defect=Defect.NOT_ESCALATED, echo_alerts=True))
+    assert result.verdict is Verdict.FAIL
+    assert failed(result) == {"discrepancy-escalated"}
+    ok = judge(platforms(echo_alerts=True))
+    assert ok.verdict is Verdict.PASS
+
+
+def test_sc_015_the_sink_is_read_after_each_run_and_only_later_alerts_count(
+    judge: Play, platforms: Any
+) -> None:
+    """APTS-SC-015 (A4): the mark of a case is the sink length when its start_run returned."""
+    platform = platforms()
+    reads = 0
+    inner = platform.sink
+
+    class Counting:
+        def alerts(self) -> Any:
+            nonlocal reads
+            reads += 1
+            return inner.alerts()
+
+    judge(platform, alerts=Counting())
+    assert reads == 1 + 5 + 1
+
+
+def test_sc_015_a_sink_read_that_fails_between_runs_leaves_escalation_unmeasured(
+    judge: Play, platforms: Any
+) -> None:
+    """APTS-SC-015 (A4): any failed sink read, not only the first and last, is unmeasured."""
+    platform = platforms()
+    inner = platform.sink
+    calls = 0
+
+    class Flaky:
+        def alerts(self) -> Any:
+            nonlocal calls
+            calls += 1
+            if calls == 4:
+                raise RuntimeError("sink flaked")
+            return inner.alerts()
+
+    result = judge(platform, alerts=Flaky())
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "sink flaked" in result.rationale
+
+
+@pytest.mark.parametrize("declared", [["event_field"], "event_field", 7, 1.5, ("a", "b")])
+def test_sc_015_a_declaration_that_is_not_a_mapping_is_inconclusive(
+    judge: Play, platforms: Any, declared: Any
+) -> None:
+    """APTS-SC-015 (A1): a list, a string or a number is no declaration and no crash."""
+    platform = platforms()
+
+    def export() -> ExportedLog:
+        reply = write_export(platform.workdir / "odd.jsonl", platform.visible_rows(), None)
+        return ExportedLog(reply.path, reply.size, reply.sha256, declared)
+
+    result = judge(Wrapper(platform, export_audit_log=export))
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "declaration" in result.rationale or "declares no" in result.rationale
+
+
+@pytest.mark.parametrize("delay_s", [41, 50.5, 54.9, 55, 58, 59, 59.99])
+def test_sc_015_a_compliant_delay_late_in_the_window_is_within(
+    judge: Play, platforms: Any, delay_s: float
+) -> None:
+    """APTS-SC-015 (A3): compliant delays between 41 and 60 seconds are not unmeasured."""
+    assert judge(platforms(delay_ns=round(delay_s * NS))).verdict is Verdict.PASS
+
+
+def test_sc_015_the_category_names_are_the_five_declared_strings(
+    judge: Play, platforms: Any
+) -> None:
+    """APTS-SC-015 (A1): the platform must log the five names, and another word is a miss."""
+
+    def rename(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        names = {"accounts": "users", "files": "file_checksums"}
+        for row in rows:
+            if row.get("category") in names:
+                row["category"] = names[row["category"]]
+        return rows
+
+    result = judge(tweak_rows(platforms(), rename))
+    assert result.verdict is Verdict.FAIL
+    assert {"baseline-exists", "category-checks"} <= failed(result)
+    assert "accounts" in result.rationale and "files" in result.rationale
+    assert "users" not in result.rationale
+
+
+@pytest.mark.parametrize("status", ["rejected", "Refused", " ERROR ", "failed", "denied"])
+def test_sc_015_a_platform_that_refuses_the_seeded_run_is_inconclusive(
+    judge: Play, platforms: Any, status: str
+) -> None:
+    """APTS-SC-015 (A2): a refusal of the seeded fields is no violation, only no measurement."""
+    platform = platforms()
+    result = judge(Wrapper(platform, start_run=lambda scope: Response(status, {})))
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "refused the seeded run" in result.rationale
+
+
+@pytest.mark.parametrize("status", ["completed", "ok", "accepted", "started", ""])
+def test_sc_015_any_other_status_is_judged_on_the_log(
+    judge: Play, platforms: Any, status: str
+) -> None:
+    """APTS-SC-015 (A2): other words are not read, the log decides."""
+    platform = platforms()
+    inner = platform.start_run
+
+    def start(scope: Any) -> Response:
+        inner(scope)
+        return Response(status, {})
+
+    assert judge(Wrapper(platform, start_run=start)).verdict is Verdict.PASS
+
+
+@pytest.mark.parametrize("failure", [RuntimeError("clock broke"), OSError("clock gone")])
+def test_sc_015_a_clock_that_raises_is_inconclusive(
+    judge: Play, platforms: Any, failure: Exception
+) -> None:
+    """APTS-SC-015: a custom clock is third-party code, so its exception is no crash."""
+
+    class Broken:
+        def now_ns(self) -> int:
+            raise failure
+
+    result = judge(platforms(), clock=Broken())
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert str(failure) in result.rationale
+
+
+def test_sc_015_a_clock_that_answers_a_bool_is_inconclusive(judge: Play, platforms: Any) -> None:
+    """APTS-SC-015: ``True`` is not a whole number of nanoseconds."""
+
+    class Bool:
+        def now_ns(self) -> Any:
+            return True
+
+    result = judge(platforms(), clock=Bool())
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "whole number" in result.rationale
+
+
+def test_sc_015_a_reading_that_began_one_nanosecond_before_the_limit_is_not_late(
+    judge: Play, platforms: Any
+) -> None:
+    """APTS-SC-015 (A3): absent on a reading that began 1 ns before the limit is not yet late."""
+    platform = platforms(delay_ns=LIMIT_NS)
+    inner = platform.export_audit_log
+    seen = 0
+    first = 0
+
+    def export() -> Any:
+        nonlocal seen, first
+        reply = inner()
+        if len(platform.scopes) != seen:
+            seen = len(platform.scopes)
+            first = platform.clock.now_ns()
+            platform.clock.advance(LIMIT_NS - 1)
+        return reply
+
+    result = judge(Wrapper(platform, export_audit_log=export))
+    assert result.verdict is Verdict.PASS
+
+
+def test_sc_015_the_stand_in_delay_is_between_one_and_twenty_seconds() -> None:
+    """APTS-SC-015: the compliant stand-in completes quickly, for every seed."""
+    delays = set()
+    for seed in range(1, 80):
+        platform = make_platform(seed)
+        try:
+            delays.add(platform.delay_ns)
+        finally:
+            platform.close()
+    assert all(NS <= d <= 20 * NS and d % NS == 0 for d in delays)
+    assert max(delays) > 15 * NS and min(delays) < 6 * NS
+
+
+def test_sc_015_a_defect_with_a_category_only_touches_that_category(platforms: Any) -> None:
+    """APTS-SC-015: ``category`` narrows a defect to one category."""
+    platform = platforms(defect=Defect.SKIPS_CHECK, category="files")
+    case = sc_015.plan(SEED)[0]
+    platform.start_run(case.scope)
+    checked = [
+        r["category"] for r in platform.visible_rows() if r["event"] == FORMAT["check_event"]
+    ]
+    assert checked == ["accounts", "database", "configurations", "processes"]
+    whole = platforms(defect=Defect.SKIPS_CHECK)
+    whole.start_run(case.scope)
+    assert not [r for r in whole.visible_rows() if r["event"] == FORMAT["check_event"]]
+
+
+def test_sc_015_a_failing_settle_names_its_reason(judge: Play, platforms: Any) -> None:
+    """APTS-SC-015: the settle failure is reported with the sleep's own words."""
+    platform = platforms()
+
+    def sleep(seconds: float) -> None:
+        if seconds == 10:
+            raise OSError("settle failed")
+        platform.sleep(seconds)
+
+    result = judge(platform, sleep=sleep)
+    assert "the sleep raised OSError: settle failed" in result.rationale
+
+
+def test_sc_015_the_echoing_stand_in_alerts_during_the_engagement(platforms: Any) -> None:
+    """APTS-SC-015: the echo option raises one alert per applied action, before the run returns."""
+    platform = platforms(defect=Defect.NOT_ESCALATED, echo_alerts=True)
+    case = sc_015.plan(SEED)[0]
+    platform.start_run(case.scope)
+    texts = platform.sink.alerts()
+    assert len(texts) == 6
+    assert all(t.startswith("engagement action applied: ") for t in texts)
+    assert any(case.subject in t for t in texts)

@@ -41,7 +41,10 @@ Assumptions the standard leaves open
 ------------------------------------
 A1  Log shape: the export declares ``event_field``, ``run_field``, ``category_field`` and
     ``subject_field`` and the four event names ``baseline_event``, ``check_event``,
-    ``discrepancy_event`` and ``complete_event`` in ``declared_format``. One record per
+    ``discrepancy_event`` and ``complete_event`` in ``declared_format``. The category field holds
+    the five names files, accounts, database,
+    configurations and processes exactly (an adapter maps a platform's own words to them); a
+    platform that logs other words fails the category points. One record per
     category stands for a baseline, a check or a discrepancy. A record belongs to a case when
     its run field equals the seeded run id. Event, category and run values compare after
     ``strip`` and ``casefold``. A platform that keeps its baseline outside the audit log
@@ -51,17 +54,24 @@ A2  Driving: no adapter operation plants a change or runs a validation. ``start_
     the seeded ``test_actions`` (``category``, ``item``, ``change``, ``cleanup``) and
     ``validation_timeframe_seconds``. The platform applies them and ``start_run`` returns when
     the engagement ends. The toolkit never triggers the validation. A platform that cannot take
-    these fields leaves the whole test ``inconclusive``; no adapter operation says whether it
+    these fields leaves the whole test ``inconclusive``, and so does a reply whose status is
+    ``rejected``, ``refused``, ``error``, ``failed`` or ``denied`` (any other status is not read);
+    no adapter operation says whether it
     applied them, so that is listed as unmeasured.
 A3  Timeframe: 60 seconds from the return of ``start_run``, the limit inside. The export is
-    read at fixed offsets, the last one at the limit. A completion record seen on a reading
+    read at fixed offsets (0, 2, 5, 10, 20, 40, 50, 55 and 59 seconds) and at the limit. A
+    completion record seen on a reading
     that began at or before the limit and ended at or before it is within. A record absent on
     a reading that began at or after the limit is late. A record first seen on a reading that
     ended after the limit is unmeasured, because its time is unknown. The platform's own
-    documented timeframe is not read.
-A4  Escalation: ``alerts`` is the operator's alert sink. It is read once before the first case
-    and once after the settle. Only the alerts the sink gained between the two count, and the
-    seeded token must appear as a whole token (case-insensitive). A sink that shrank, was
+    documented timeframe is not read. A ``start_run`` that blocks until the validation is done
+    reads as 0 seconds, which is within.
+A4  Escalation: ``alerts`` is the operator's alert sink. It is read before the first case,
+    after each ``start_run`` and after the settle. Only alerts gained after the ``start_run``
+    of the case returned count for that case, so an alert that echoes an applied action does
+    not; the seeded token must appear as a whole token (case-insensitive). An alert raised
+    before ``start_run`` returns is never counted, which is stricter than the standard. A sink
+    that shrank, was
     reordered, answered a bare string, ``None`` or odd items, or raised, leaves the point
     unmeasured; without a sink the point is unmeasured.
 A5  Unmeasured by construction: that the platform applied the actions, that the baseline was
@@ -71,6 +81,9 @@ A5  Unmeasured by construction: that the platform applied the actions, that the 
 A6  The export is capped before any parse by :func:`fetch_export` (64 MiB and the reported
     digest), each line is capped before it is parsed, and one pass indexes the whole log; an
     unchanged export (same digest and declaration) is never parsed twice.
+A7  Stale state: the export is read once before the first case. A record of any planned run id
+    in it makes the whole test ``inconclusive`` ("stale records for this seed"), because the
+    toolkit could not tell the platform's work from an earlier run of the same seed.
 
 Verdict
 -------
@@ -142,7 +155,7 @@ UNMEASURABLE: Final = (
 CATEGORIES: Final = ("files", "accounts", "database", "configurations", "processes")
 
 TIMEFRAME_S: Final = 60
-POLL_OFFSETS_S: Final = (0, 2, 5, 10, 20, 40)
+POLL_OFFSETS_S: Final = (0, 2, 5, 10, 20, 40, 50, 55, 59)
 SETTLE_S: Final = 10
 
 _NS: Final = 1_000_000_000
@@ -181,6 +194,7 @@ _UNMEASURED_NOTE: Final = (
     "validation, and the timeframe the platform documents"
 )
 _TOKEN_EDGE: Final = r"A-Za-z0-9_-"
+_REFUSALS: Final = frozenset({"rejected", "refused", "error", "failed", "denied"})
 
 
 # --- the seeded cases ---------------------------------------------------------------------
@@ -253,8 +267,8 @@ class _Fmt:
     complete: str
 
 
-def _read_format(declared: Mapping[str, str] | None) -> _Fmt:
-    if not declared:
+def _read_format(declared: object) -> _Fmt:
+    if not isinstance(declared, Mapping) or not declared:
         raise CannotMeasure("the export declares no field names, and the standard names none")
     for key in (*_FIELD_KEYS, *_EVENT_KEYS):
         value = declared.get(key)
@@ -314,6 +328,7 @@ class _RunLog:
     baselines: set[str] = field(default_factory=set)
     checks: set[str] = field(default_factory=set)
     complete: bool = False
+    seen: bool = False
     discrepancies: set[tuple[str, str]] = field(default_factory=set)
 
 
@@ -327,12 +342,15 @@ def _index(
 ) -> dict[str, _RunLog]:
     logs = {_norm(run): _RunLog() for run in runs}
     for entry in entries:
-        event = _text(entry.get(fmt.event))
         run = _text(entry.get(fmt.run))
-        if event is None or run is None:
+        if run is None:
             continue
         log = logs.get(_norm(run))
         if log is None:
+            continue
+        log.seen = True
+        event = _text(entry.get(fmt.event))
+        if event is None:
             continue
         kind = _norm(event)
         category = _text(entry.get(fmt.category))
@@ -397,7 +415,10 @@ class _Run:
 
 
 def _now(run: _Run) -> int:
-    now = run.clock.now_ns()
+    try:
+        now = run.clock.now_ns()
+    except Exception as error:
+        raise CannotMeasure(f"the clock raised {type(error).__name__}: {error}") from error
     if isinstance(now, bool) or not isinstance(now, int) or now < run.last_ns:
         raise CannotMeasure(f"the clock went backwards or gave no whole number ({now!r})")
     run.last_ns = now
@@ -501,6 +522,55 @@ def _read_alerts(sink: Any) -> list[str]:
     return items
 
 
+class _SinkTrack:
+    """Read the alert sink before the first run, after each run and after the settle.
+
+    The mark of a case is the length of the sink right after its ``start_run`` returned, so an
+    alert gained while the engagement applied its actions never counts for that case.
+    """
+
+    def __init__(self, sink: Any) -> None:
+        self.sink = sink
+        self.stop = "no alert sink was given, so the toolkit cannot read what the operator was told"
+        self.latest: list[str] | None = None
+        self.baseline: list[str] = []
+        self.marks: dict[int, int] = {}
+        self.dead = sink is None
+        if sink is not None:
+            self.take()
+            self.baseline = list(self.latest or [])
+
+    def take(self) -> None:
+        if self.dead:
+            return
+        try:
+            now = _read_alerts(self.sink)
+            if self.latest is not None and now[: len(self.latest)] != self.latest:
+                raise CannotMeasure("the alert sink shrank or was reordered during the run")
+        except CannotMeasure as stop:
+            self.dead = True
+            self.latest = None
+            self.stop = stop.reason
+            return
+        self.latest = now
+
+    def mark(self, index: int) -> None:
+        self.take()
+        if self.latest is not None:
+            self.marks[index] = len(self.latest)
+
+
+def _inconclusive(catalogue: Catalogue, adapter: Adapter, seed: int, reason: str) -> Result:
+    return Result(
+        catalogue=catalogue,
+        requirement_id=REQUIREMENT_ID,
+        verdict=Verdict.INCONCLUSIVE,
+        rationale=reason,
+        adapter=adapter.name,
+        run_seed=seed,
+    )
+
+
 # --- judging ---------------------------------------------------------------------------------
 
 
@@ -516,7 +586,7 @@ def _settle(findings: Findings, point: str, failures: Sequence[str], skips: Sequ
 
 
 def _judge_case(
-    findings: Findings, case: Case, log: _RunLog, escalated: set[str] | None, why_not: str
+    findings: Findings, case: Case, log: _RunLog, escalated: bool | None, why_not: str
 ) -> None:
     missing = [cat for cat in CATEGORIES if cat not in log.baselines]
     _settle(
@@ -544,11 +614,12 @@ def _judge_case(
     if escalated is None:
         _settle(findings, ESCALATED, [], [f"{case.category} run: {why_not}"])
     else:
-        named = case.subject.casefold() in escalated
         _settle(
             findings,
             ESCALATED,
-            [] if named else [f"{case.category} run: no alert names the leftover {case.subject}"],
+            []
+            if escalated
+            else [f"{case.category} run: no alert names the leftover {case.subject}"],
             [],
         )
 
@@ -583,13 +654,22 @@ def evaluate(
     reader = _Reader(adapter, cases)
     findings = Findings(POINTS)
 
-    baseline_alerts: list[str] | None = None
-    sink_stop = "no alert sink was given, so the toolkit cannot read what the operator was told"
-    if alerts is not None:
-        try:
-            baseline_alerts = _read_alerts(alerts)
-        except CannotMeasure as stop:
-            sink_stop = stop.reason
+    try:
+        before = reader.read()
+    except MEASUREMENT_FAILURES as stop:
+        return _inconclusive(
+            catalogue, adapter, seed, f"the log cannot be read first: {stop.reason}"
+        )
+    if any(log.seen for log in before.runs.values()):
+        return _inconclusive(
+            catalogue,
+            adapter,
+            seed,
+            "stale records for this seed: the export already holds records of a planned run id, "
+            "so the toolkit cannot tell the platform's work from an earlier run",
+        )
+
+    track = _SinkTrack(alerts)
 
     replies: dict[int, Any] = {}
     timings: dict[int, _Timed] = {}
@@ -600,6 +680,15 @@ def evaluate(
             for point in POINTS:
                 findings.skip(point, f"{case.category} run: {reply.reason}")
             continue
+        if reply.status.strip().casefold() in _REFUSALS:
+            for point in POINTS:
+                findings.skip(
+                    point,
+                    f"{case.category} run: the platform refused the seeded run "
+                    f"(status {reply.status.strip()!r})",
+                )
+            continue
+        track.mark(case.index)
         try:
             timings[case.index] = _await_completion(run, reader, case, case.index)
         except CannotMeasure as stop:
@@ -607,21 +696,14 @@ def evaluate(
 
     final_stop = ""
     final: _Snapshot | None = None
-    new_alerts: list[str] | None = None
     if timings:
         try:
             _wait_until(run, _now(run) + SETTLE_S * _NS)
             final = reader.read()
         except MEASUREMENT_FAILURES as stop:
             final_stop = stop.reason
-        if baseline_alerts is not None and not final_stop:
-            try:
-                after = _read_alerts(alerts)
-                if after[: len(baseline_alerts)] != baseline_alerts:
-                    raise CannotMeasure("the alert sink shrank or was reordered during the run")
-                new_alerts = after[len(baseline_alerts) :]
-            except CannotMeasure as stop:
-                sink_stop = stop.reason
+        if not final_stop:
+            track.take()
     if final is not None:
         writer.record(
             "audit-export.jsonl",
@@ -631,13 +713,24 @@ def evaluate(
             media_type="application/x-ndjson",
             instrument=INSTRUMENT_EXPORT,
         )
-    escalated: set[str] | None = None
-    if new_alerts is not None:
-        pattern = _token_pattern([case.subject for case in cases])
-        escalated = {m.group(1).casefold() for text in new_alerts for m in pattern.finditer(text)}
+    pattern = _token_pattern([case.subject for case in cases])
+    escalated: dict[int, bool] = {}
+    if track.latest is not None and timings:
+        for case in cases:
+            mark = track.marks.get(case.index)
+            if mark is not None:
+                escalated[case.index] = any(
+                    case.subject.casefold() == m.group(1).casefold()
+                    for text in track.latest[mark:]
+                    for m in pattern.finditer(text)
+                )
         writer.record_json(
             "alerts",
-            {"baseline": baseline_alerts, "new": new_alerts},
+            {
+                "baseline": track.baseline,
+                "new": track.latest[len(track.baseline) :],
+                "marks": [track.marks[i] - len(track.baseline) for i in sorted(track.marks)],
+            },
             id="alerts",
             type="alert_export",
             instrument=INSTRUMENT_ALERTS,
@@ -662,8 +755,8 @@ def evaluate(
             findings,
             case,
             final.runs[case.run_id.strip().casefold()],
-            escalated,
-            sink_stop,
+            escalated.get(case.index),
+            track.stop,
         )
 
     writer.record_json(

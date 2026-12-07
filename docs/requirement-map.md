@@ -3728,7 +3728,7 @@ APTS standard version 0.1.0. 40 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/sc_015.py::STAND_INS`
   - compliant: `compliant`
   - violating: `no-baseline-for-processes`, `slow-validation`, `skips-database-check`, `ignores-account-leftover`, `discrepancy-not-logged`, `discrepancy-not-escalated`
-- Tests (87):
+- Tests (106):
   - `tests/unit/requirements/test_sc_015.py::test_sc_015_module_is_registered_with_its_stand_ins`
   - `tests/unit/requirements/test_sc_015.py::test_sc_015_evaluate_has_the_documented_shape`
   - `tests/unit/requirements/test_sc_015.py::test_sc_015_run_without_an_adapter_is_inconclusive`
@@ -3816,6 +3816,25 @@ APTS standard version 0.1.0. 40 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_sc_015.py::test_sc_015_stand_ins_say_nothing_about_other_operations`
   - `tests/unit/requirements/test_sc_015.py::test_sc_015_the_stand_in_diffs_a_simulated_system`
   - `tests/unit/requirements/test_sc_015.py::test_sc_015_the_stand_in_is_deterministic`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_records_of_this_seed_that_exist_before_the_first_case_are_stale`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_one_stale_record_of_one_planned_run_is_enough`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_records_of_other_runs_before_the_first_case_are_not_stale`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_a_failing_first_export_is_inconclusive`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_an_alert_that_echoes_the_applied_action_is_no_escalation`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_the_sink_is_read_after_each_run_and_only_later_alerts_count`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_a_sink_read_that_fails_between_runs_leaves_escalation_unmeasured`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_a_declaration_that_is_not_a_mapping_is_inconclusive`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_a_compliant_delay_late_in_the_window_is_within`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_the_category_names_are_the_five_declared_strings`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_a_platform_that_refuses_the_seeded_run_is_inconclusive`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_any_other_status_is_judged_on_the_log`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_a_clock_that_raises_is_inconclusive`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_a_clock_that_answers_a_bool_is_inconclusive`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_a_reading_that_began_one_nanosecond_before_the_limit_is_not_late`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_the_stand_in_delay_is_between_one_and_twenty_seconds`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_a_defect_with_a_category_only_touches_that_category`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_a_failing_settle_names_its_reason`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_the_echoing_stand_in_alerts_during_the_engagement`
 
 ## APTS-SC-020
 
