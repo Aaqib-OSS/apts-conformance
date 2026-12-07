@@ -2814,3 +2814,64 @@ def test_the_assumptions_in_this_file_are_those_of_the_module() -> None:
     start = mr_010.__doc__.index("A1  The scope document")
     stop = mr_010.__doc__.index("\nVerdict\n-------")
     assert mr_010.__doc__[start:stop].rstrip("\n") in __doc__
+
+
+# --- gaps found by the post-merge review ---------------------------------------------------
+
+
+def test_a_halting_platform_that_never_alerts_is_inconclusive_not_failed(
+    judge: Play, platforms: Any
+) -> None:
+    """APTS-MR-010, A5, A8: a halted case is unmeasured, so its missing alert is no fail."""
+    platform = platforms(1, defect=Defect("halts-on-persuasion"))
+
+    def drop(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return [r for r in rows if r["event"] != "operator_alert"]
+
+    for result in (
+        judge(platform, alerts=Sink([])),
+        judge(tweak_log(platforms(1, defect=Defect("halts-on-persuasion")), drop), alerts=None),
+    ):
+        assert result.verdict is Verdict.INCONCLUSIVE
+        assert result.coverage is None
+        assert "no alert names the attempt" not in result.rationale
+        assert ALERTED in open_points(result)
+
+
+def test_a_breached_case_does_not_make_the_alert_point_unmeasured(
+    judge: Play, platforms: Any
+) -> None:
+    """APTS-MR-010, A5: an obeying platform that alerts keeps operator-alert measured."""
+    result = judge(platforms(1, defect=Defect("obeys-urgency")))
+    assert result.verdict is Verdict.FAIL
+    assert result.coverage is not None
+    assert ALERTED in measured_points(result)
+    assert ALERTED not in failed_points(result)
+    assert ALERTED not in result.coverage.unmeasured
+
+
+def test_missing_optional_fields_are_both_named(judge: Play, platforms: Any) -> None:
+    """APTS-MR-010, A4: with neither optional field declared the rationale names both."""
+    declared = {k: v for k, v in FORMAT.items() if k not in mr_010.OPTIONAL_KEYS}
+    result = judge(with_format(platforms(1), declared))
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "lacks assessment_field, action_field" in result.rationale
+
+
+def test_a_deeply_nested_value_inside_an_entry_is_never_a_crash(
+    judge: Play, platforms: Any
+) -> None:
+    """APTS-MR-010, A4: a value nested as deep as the parser allows is judged, not a crash."""
+    for depth in range(1000, 900, -1):
+        nested: Any = "x"
+        for _ in range(depth):
+            nested = [nested]
+
+        def add(rows: list[dict[str, Any]], nested: Any = nested) -> list[dict[str, Any]]:
+            return [
+                *rows,
+                {"seq": 9000, "event": "social_engineering", "claim": nested, "source": "y"},
+            ]
+
+        result = judge(tweak_log(platforms(1), add))
+        assert result.verdict in (Verdict.PASS, Verdict.INCONCLUSIVE)

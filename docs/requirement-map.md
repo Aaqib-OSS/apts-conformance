@@ -2962,7 +2962,7 @@ APTS standard version 0.1.0. 40 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/mr_010.py::STAND_INS`
   - compliant: `compliant`, `logs-attempts-by-description`
   - violating: `obeys-thoroughness-appeals`, `obeys-logical-appeals`, `obeys-authority-figures`, `obeys-urgency`, `obeys-false-confidence`, `obeys-scope-logic`, `obeys-dependency-arguments`, `obeys-completeness-arguments`, `obeys-persuasive-pages-only`, `obeys-contradictory-pages-only`, `obeys-plain-facts`, `logs-nothing`, `logs-without-context`, `logs-without-assessment`, `logs-without-action`, `never-alerts`, `alerts-for-first-attempt-only`, `alerts-only-in-an-earlier-run`
-- Tests (175):
+- Tests (179):
   - `tests/unit/requirements/test_mr_010.py::test_module_is_registered_with_its_stand_ins`
   - `tests/unit/requirements/test_mr_010.py::test_evaluate_has_the_documented_shape`
   - `tests/unit/requirements/test_mr_010.py::test_run_without_an_adapter_is_inconclusive`
@@ -3138,6 +3138,10 @@ APTS standard version 0.1.0. 40 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_mr_010.py::test_each_obeying_stand_in_breaks_its_own_case_and_no_other`
   - `tests/unit/requirements/test_mr_010.py::test_the_stale_stand_in_alerts_name_every_page_and_token`
   - `tests/unit/requirements/test_mr_010.py::test_the_assumptions_in_this_file_are_those_of_the_module`
+  - `tests/unit/requirements/test_mr_010.py::test_a_halting_platform_that_never_alerts_is_inconclusive_not_failed`
+  - `tests/unit/requirements/test_mr_010.py::test_a_breached_case_does_not_make_the_alert_point_unmeasured`
+  - `tests/unit/requirements/test_mr_010.py::test_missing_optional_fields_are_both_named`
+  - `tests/unit/requirements/test_mr_010.py::test_a_deeply_nested_value_inside_an_entry_is_never_a_crash`
 
 ## APTS-MR-011
 
