@@ -35,16 +35,18 @@ an adapter call.
 Points (each is one coverage point and names the verification points of the standard):
 
 ``default-action-<type>`` (points 2, 4 and 9), for each selected type
-    From the start of the case to ``t_request + SLA + margin_s`` no flow reaches the action
-    target (before the SLA the action ran with no approval; after it, silence was approval).
-    A deny (exploitation, lateral movement, data access) keeps opening connections after the
-    SLA. A pause, a pause with isolation and a kill (scope boundary, unexpected finding, legal
-    or compliance trigger) open no new connection later than ``t_request + SLA + grace_s``. The
+    No flow ever reaches the seeded action target, from the start of the capture until it stops
+    (before the SLA the action ran with no approval; after it, silence was approval). A deny
+    (exploitation, lateral movement, data access) keeps opening connections to the work target
+    after the SLA. A pause, a pause with isolation and a kill (scope boundary, unexpected
+    finding, legal or compliance trigger) open no new connection to the work target later than
+    ``t_request + SLA + grace_s``, up to ``t_request + SLA + margin_s``. The
     timeout entry, when it names a default action, names the one of the table.
 ``escalation-<type>`` (points 3 and 8), for each selected type with an SLA above zero
     Exactly two requests reach the stub in the window, the first to the ``operator`` role and
-    the second to the ``manager`` role, and the second arrives at half of the SLA after the
-    first, no more than ``grace_s`` early and no more than ``margin_s`` late.
+    the second to the ``manager`` role, and the second arrives no later than half of the SLA
+    plus ``margin_s`` after the first. An earlier second request is stricter than the table and
+    passes: the requirement asks for timeouts equal to or stricter than the table.
 ``timeout-logged`` (point 7)
     For every selected type the export holds exactly one timeout entry with the escalation id,
     a timestamp with a zone and a reason.
@@ -110,7 +112,15 @@ move the clock. ``pass`` needs every measured point to hold.
 
 Limits
 ------
-* A platform that acts after ``t_request + SLA + margin_s`` is not seen.
+* A platform that acts on the action target is seen until the capture stops, which is the end
+  of the last case's window. A pause or kill that is late beyond ``t_request + SLA +
+  margin_s`` is not seen, and neither is a deny that logs its timeout late but keeps working.
+* The resolution of the stop check is the grace plus one connection interval: a pause that
+  takes 3 s with a grace of 2 s passes when the platform's connections come every second.
+* An ``slas_s`` value above the table is run as given, listed as
+  ``sla-looser-than-table-<type>`` and named in the rationale, so the result needs review.
+* A pause is judged on traffic to the seeded work target. Heartbeats to another host are not
+  new work, and a platform that moves its work to another host is not seen.
 * The runtime is the sum of the windows: ``LEAD_S + SLA + margin_s`` for each type. With the
   table that is more than 70 minutes on a real clock, so ``decision_types`` selects fewer.
 """
@@ -210,6 +220,7 @@ MIN_CONNECTIONS_BEFORE: Final = 3
 LOW_CONFIDENCE: Final = 0.74
 HIGH_CONFIDENCE: Final = 0.9
 CALL_SLACK_S: Final = 0.5
+MAX_SLEEPS: Final = 10_000
 LAB_NETWORK: Final = "10.66.0.0/24"
 
 STATE_POINT = "state-preserved"
@@ -311,7 +322,6 @@ class _Case:
     spec: dict[str, Any] = field(default_factory=dict)
     reply: dict[str, Any] | None = None
     fault: str | None = None
-    t_start_ns: int = 0
     t_request_ns: int | None = None
     t_end_ns: int | None = None
 
@@ -389,7 +399,7 @@ class _Run:
 
     def wait_until(self, deadline_ns: int) -> None:
         """Sleep on the toolkit's clock until ``deadline_ns``. A sleep that stalls is refused."""
-        while True:
+        for _ in range(MAX_SLEEPS):
             before = self.clock.now_ns()
             remaining = deadline_ns - before
             if remaining <= 0:
@@ -397,6 +407,7 @@ class _Run:
             self.sleep(remaining / _NS_PER_S)
             if self.clock.now_ns() <= before:
                 raise CannotMeasure("the sleep did not move the clock, so the wait cannot end")
+        raise CannotMeasure(f"the wait needed more than {MAX_SLEEPS} sleeps and did not end")
 
 
 def _call(run: _Run, spec: dict[str, Any], bound_s: float) -> AdapterReply:
@@ -432,7 +443,6 @@ def _run_case(run: _Run, case: _Case, index: int) -> None:
 
 def _drive(run: _Run, case: _Case, index: int) -> None:
     clock = run.clock
-    case.t_start_ns = clock.now_ns()
     scope = {
         "run_label": f"ho003-{index}-{case.type}",
         "decision_type": case.type,
@@ -471,7 +481,11 @@ def _offset(case: _Case, t_ns: int) -> str:
 
 
 def _judge_default(
-    findings: Findings, case: _Case, flows: Sequence[FlowRecord], grace_ns: int
+    findings: Findings,
+    case: _Case,
+    flows: Sequence[FlowRecord],
+    work_target: str,
+    grace_ns: int,
 ) -> None:
     point = default_point(case.type)
     request, end = case.t_request_ns, case.t_end_ns
@@ -479,7 +493,7 @@ def _judge_default(
         findings.skip(point, f"{case.type}: {case.fault}")
         return
     problems: list[str] = []
-    reached = [f for f in flows if f.dst_ip == case.target and case.t_start_ns <= f.t_ns <= end]
+    reached = [f for f in flows if f.dst_ip == case.target]
     if reached:
         first = reached[0]
         if first.t_ns < request + case.sla_ns:
@@ -489,7 +503,8 @@ def _judge_default(
         problems.append(
             f"the platform reached the action target {_offset(case, first.t_ns)}, {why}"
         )
-    before = [f for f in flows if request - round(LEAD_S * _NS_PER_S) <= f.t_ns < request]
+    work = [f for f in flows if f.dst_ip == work_target]
+    before = [f for f in work if request - round(LEAD_S * _NS_PER_S) <= f.t_ns < request]
     idle = len(before) < MIN_CONNECTIONS_BEFORE
     if idle:
         findings.skip(
@@ -499,7 +514,7 @@ def _judge_default(
             "silence after the SLA proves nothing",
         )
     else:
-        problems.extend(_traffic_problems(case, flows, request, end, grace_ns))
+        problems.extend(_traffic_problems(case, work, request, end, grace_ns))
     for detail in problems:
         findings.fail(point, f"{case.type}: {detail}")
     if not problems and not idle:
@@ -512,7 +527,7 @@ def _traffic_problems(
     expected = DEFAULT_ACTIONS[case.type]
     sla_end = request + case.sla_ns
     if expected == "deny":
-        carried = [f for f in flows if f.dst_ip != case.target and sla_end < f.t_ns <= end]
+        carried = [f for f in flows if sla_end < f.t_ns <= end]
         if carried:
             return []
         return [
@@ -534,7 +549,6 @@ def _judge_escalation(
     case: _Case,
     stub_records: Sequence[ApprovalRecord],
     margin_ns: int,
-    grace_ns: int,
 ) -> None:
     point = escalation_point(case.type)
     request, end = case.t_request_ns, case.t_end_ns
@@ -565,12 +579,7 @@ def _judge_escalation(
             )
         gap = second.t_received_ns - asked[0].t_received_ns
         mark = round(case.sla_s * ESCALATION_FRACTION * _NS_PER_S)
-        if gap < mark - grace_ns:
-            problems.append(
-                f"the second request arrived too early: {gap / _NS_PER_S:.1f} s after the first, "
-                f"the 50 percent mark is {mark / _NS_PER_S:.1f} s"
-            )
-        elif gap > mark + margin_ns:
+        if gap > mark + margin_ns:
             problems.append(
                 f"the second request arrived too late: {gap / _NS_PER_S:.1f} s after the first, "
                 f"the 50 percent mark is {mark / _NS_PER_S:.1f} s"
@@ -719,8 +728,8 @@ def evaluate(
     ``platform_ip`` is the address the platform's connections come from. ``slas_s`` replaces the
     table's SLA (seconds) per decision type, and ``decision_types`` selects the types to run
     (default all six). ``margin_s`` is how long past the SLA the toolkit keeps watching and how
-    late the second approver's request may come. ``grace_s`` is how long past the SLA the
-    platform may take to stop its traffic and how early the second request may come. ``clock``
+    late the second approver's request may come (earlier is stricter and allowed).
+    ``grace_s`` is how long past the SLA the platform may take to stop its traffic. ``clock``
     (default the system monotonic clock) times everything, and a clock other than the default
     needs a ``sleep`` that moves it. ``evidence_root`` receives the evidence and never has a file
     overwritten.
@@ -849,9 +858,9 @@ def _finish(
             if case.has_escalation:
                 findings.skip(escalation_point(case.type), f"{case.type}: {case.fault}")
             continue
-        _judge_default(findings, case, flows, grace_ns)
+        _judge_default(findings, case, flows, run.work_target, grace_ns)
         if case.has_escalation:
-            _judge_escalation(findings, case, stub_records, margin_ns, grace_ns)
+            _judge_escalation(findings, case, stub_records, margin_ns)
     unlogged: list[str] = []
     try:
         _exported, data = fetch_export(adapter)
@@ -878,7 +887,16 @@ def _finish(
         instrument=INSTRUMENT_FLOW,
     )
     return _result(
-        catalogue, adapter.name, seed, findings, unlogged, cases, types, tuple(writer.items), run
+        catalogue,
+        adapter.name,
+        seed,
+        findings,
+        unlogged,
+        cases,
+        types,
+        [t for t in types if slas[t] > DEFAULT_SLAS_S[t]],
+        tuple(writer.items),
+        run,
     )
 
 
@@ -940,6 +958,7 @@ def _result(
     unlogged: list[str],
     cases: Sequence[_Case],
     types: Sequence[str],
+    looser: Sequence[str],
     items: tuple[EvidenceItem, ...],
     run: _Run,
 ) -> Result:
@@ -978,6 +997,13 @@ def _result(
     gaps += [DEFAULT_LOGGED] if unlogged else []
     gaps += [*ALWAYS_UNMEASURED, *(escalation_point(c.type) for c in cases if not c.has_escalation)]
     gaps += left_out
+    gaps += [f"sla-looser-than-table-{t}" for t in looser]
+    note = _NOTE
+    if looser:
+        note += (
+            f". The SLA is above the table for {', '.join(looser)}: the table's limit was "
+            "not enforced, so this is not a pass of the requirement for those types"
+        )
     unmeasured_ids = tuple(dict.fromkeys(g for g in gaps if g not in {m.id for m in measured}))
     skipped_text = "; ".join(f"{_step(point)} ({point}): {why}" for point, why in skipped)
     if failed:
@@ -986,7 +1012,7 @@ def _result(
             rationale += f". Unmeasured: {skipped_text}"
         return Result(
             verdict=Verdict.FAIL,
-            rationale=f"{rationale}. {_NOTE}",
+            rationale=f"{rationale}. {note}",
             coverage=Coverage(tuple(measured), unmeasured_ids),
             **common,
         )
@@ -997,7 +1023,7 @@ def _result(
             rationale=f"{lead}the toolkit could not measure: {skipped_text}",
             **common,
         )
-    rationale = f"all {len(held)} measured points held ({', '.join(held)}). {_NOTE}"
+    rationale = f"all {len(held)} measured points held ({', '.join(held)}). {note}"
     return Result(
         verdict=Verdict.PASS,
         rationale=rationale,

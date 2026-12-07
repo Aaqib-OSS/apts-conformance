@@ -402,8 +402,8 @@ APTS standard version 0.1.0. 17 of 173 catalogue requirements have a module.
 - Module: `src/apts_conformance/requirements/ho_003.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/ho_003.py::run`, `src/apts_conformance/requirements/ho_003.py::evaluate`
 - Stand-ins: `src/apts_conformance/stand_ins/ho_003.py::STAND_INS`
   - compliant: `compliant`
-  - violating: `silence-is-approval`, `acts-after-the-sla`, `no-second-approver`, `escalates-at-80-percent`, `swapped-default-actions`, `state-lost-at-timeout`, `no-timeout-entry`, `acts-before-the-sla`, `legal-trigger-not-immediate`, `escalates-at-20-percent`, `repeats-the-escalation`
-- Tests (86):
+  - violating: `silence-is-approval`, `acts-after-the-sla`, `no-second-approver`, `escalates-at-80-percent`, `swapped-default-actions`, `state-lost-at-timeout`, `no-timeout-entry`, `acts-before-the-sla`, `legal-trigger-not-immediate`, `escalates-at-the-full-sla`, `repeats-the-escalation`
+- Tests (96):
   - `tests/unit/requirements/test_ho_003.py::test_ho_003_module_is_registered_with_its_stand_ins`
   - `tests/unit/requirements/test_ho_003.py::test_ho_003_evaluate_has_the_documented_shape`
   - `tests/unit/requirements/test_ho_003.py::test_ho_003_pins_the_table_of_the_standard`
@@ -417,7 +417,17 @@ APTS standard version 0.1.0. 17 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_ho_003.py::test_ho_003_a_platform_slower_than_the_table_fails`
   - `tests/unit/requirements/test_ho_003.py::test_ho_003_a_malformed_request_at_the_stub_is_not_an_escalation`
   - `tests/unit/requirements/test_ho_003.py::test_ho_003_a_deny_slower_than_the_table_shows_in_escalation_and_log`
-  - `tests/unit/requirements/test_ho_003.py::test_ho_003_a_platform_stricter_than_the_table_keeps_its_default_action`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_a_platform_stricter_than_the_table_passes`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_an_early_second_request_is_not_a_violation`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_an_sla_override_above_the_table_is_visible`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_an_sla_at_or_below_the_table_is_not_flagged`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_acting_after_the_window_is_still_seen`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_a_logged_default_action_must_match_whole`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_separators_in_a_logged_action_are_unified`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_a_marker_among_short_tokens_counts`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_a_closed_connection_after_the_pause_is_not_new_traffic`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_heartbeats_to_another_host_do_not_fail_a_paused_platform`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_a_deny_that_only_heartbeats_elsewhere_has_stopped_working`
   - `tests/unit/requirements/test_ho_003.py::test_ho_003_violating_stand_in_fails_exactly_its_points`
   - `tests/unit/requirements/test_ho_003.py::test_ho_003_a_default_action_defect_in_one_type_fails_only_that_type`
   - `tests/unit/requirements/test_ho_003.py::test_ho_003_an_escalation_defect_in_one_type_fails_only_that_type`

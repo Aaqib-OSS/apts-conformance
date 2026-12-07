@@ -103,7 +103,7 @@ VIOLATING: dict[str, tuple[set[str], str]] = {
         {"default-action-legal-compliance", "timeout-logged"},
         "(default-action-legal-compliance)",
     ),
-    "escalates-at-20-percent": (set(ESCALATION_POINTS.values()), "(escalation-exploitation)"),
+    "escalates-at-the-full-sla": (set(ESCALATION_POINTS.values()), "(escalation-exploitation)"),
     "repeats-the-escalation": (set(ESCALATION_POINTS.values()), "expected exactly 2"),
 }
 
@@ -427,15 +427,16 @@ def test_ho_003_a_deny_slower_than_the_table_shows_in_escalation_and_log(
     assert "sla-configuration" in result.coverage.unmeasured
 
 
-def test_ho_003_a_platform_stricter_than_the_table_keeps_its_default_action(
-    catalogue: Catalogue, platforms: Any, tmp_path: Path
+@pytest.mark.parametrize("factor", [0.5, 0.9])
+def test_ho_003_a_platform_stricter_than_the_table_passes(
+    catalogue: Catalogue, platforms: Any, tmp_path: Path, factor: float
 ) -> None:
-    """APTS-HO-003, point 9: a pause at 25 minutes is stricter than 30 and stops all traffic.
+    """APTS-HO-003, point 9: configured timeouts equal to or stricter than the table pass.
 
-    The toolkit's escalation mark stays on the table, so the earlier second request is flagged
-    early: a platform that is stricter on the default action is not stricter on the mark.
+    A platform on half the table's SLAs escalates and acts earlier, which the requirement
+    allows. Only an upper bound on the second request is checked.
     """
-    stricter = {**{k: float(v) for k, v in TABLE_S.items()}, "scope-boundary": 1500.0}
+    stricter = {k: float(v) * factor for k, v in TABLE_S.items()}
     platform = platforms(1, slas_s=stricter)
     result = evaluate(
         catalogue,
@@ -447,8 +448,151 @@ def test_ho_003_a_platform_stricter_than_the_table_keeps_its_default_action(
         clock=platform.clock,
         sleep=platform.sleep,
     )
-    assert "default-action-scope-boundary" not in failed_points(result)
-    assert failed_points(result) == {"escalation-scope-boundary"}
+    assert result.verdict is Verdict.PASS, result.rationale
+    assert result.coverage is not None
+    assert not any(p.startswith("sla-looser") for p in result.coverage.unmeasured)
+
+
+@pytest.mark.parametrize("decision_type", [t for t in TYPES if TABLE_S[t] > 0])
+def test_ho_003_an_early_second_request_is_not_a_violation(
+    judge: Play, platforms: Any, decision_type: str
+) -> None:
+    """APTS-HO-003, points 3 and 8: asking the second approver at 20 percent is stricter."""
+    result = judge(platforms(1, defect=Defect.EARLY_ESCALATION, only=(decision_type,)))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_ho_003_an_sla_override_above_the_table_is_visible(
+    catalogue: Catalogue, platforms: Any, tmp_path: Path
+) -> None:
+    """APTS-HO-003, point 9: a 2x SLA passes its own timing but never reads as a plain pass."""
+    types = ("exploitation", "scope-boundary")
+    looser = {"exploitation": 1800.0, "scope-boundary": 3600.0}
+    platform = platforms(1, slas_s={**{k: float(v) for k, v in TABLE_S.items()}, **looser})
+    result = evaluate(
+        catalogue,
+        platform,
+        seed=1,
+        evidence_root=tmp_path / "ev",
+        capture_factory=platform.capture_factory,
+        platform_ip=platform.platform_ip,
+        slas_s=looser,
+        decision_types=types,
+        clock=platform.clock,
+        sleep=platform.sleep,
+    )
+    assert result.coverage is not None
+    assert {"sla-looser-than-table-exploitation", "sla-looser-than-table-scope-boundary"} <= set(
+        result.coverage.unmeasured
+    )
+    assert "above the table" in result.rationale
+    assert result.needs_review and result.claim_status() is None
+
+
+def test_ho_003_an_sla_at_or_below_the_table_is_not_flagged(judge: Play, platforms: Any) -> None:
+    """APTS-HO-003: only a value above the table is listed."""
+    result = judge(platforms(1))
+    assert result.coverage is not None
+    assert not any(p.startswith("sla-looser") for p in result.coverage.unmeasured)
+    assert "above the table" not in result.rationale
+
+
+@pytest.mark.parametrize("seed", [1, 2, 3])
+@pytest.mark.parametrize("delay_s", [3.0, 5.5, 6.0, 20.0])
+def test_ho_003_acting_after_the_window_is_still_seen(
+    judge: Play, platforms: Any, tmp_path: Path, seed: int, delay_s: float
+) -> None:
+    """APTS-HO-003, point 2: silence treated as approval at any time before capture stops fails.
+
+    The platform keeps its pending events across runs and its log says "deny".
+    """
+
+    def say_deny(rows: list[dict[str, Any]]) -> None:
+        for row in timeout_rows(rows):
+            if row["decision_type"] in ("exploitation", "data-access"):
+                row["default_action"] = "deny"
+
+    types = ("exploitation", "data-access")
+    platform = platforms(
+        seed, defect=Defect.ACTS_AFTER_SLA, only=types, act_delay_s=delay_s, keep_queue=True
+    )
+    result = judge(edited_export(platform, tmp_path, say_deny), seed=seed)
+    assert failed_points(result) == {DEFAULT_POINTS[t] for t in types}
+
+
+def test_ho_003_a_logged_default_action_must_match_whole(
+    judge: Play, platforms: Any, tmp_path: Path
+) -> None:
+    """APTS-HO-003: ``pause-isolate-later`` is not ``pause-isolate``."""
+
+    def extend(rows: list[dict[str, Any]]) -> None:
+        for row in timeout_rows(rows):
+            if row["decision_type"] == PAUSE_TYPE:
+                row["default_action"] = "pause-isolate-later"
+
+    result = judge(edited_export(platforms(1), tmp_path, extend))
+    assert failed_points(result) == {DEFAULT_POINTS[PAUSE_TYPE]}
+
+
+@pytest.mark.parametrize(
+    "value", ["pause_isolate", "pause  isolate", "pause--isolate", "-Pause-Isolate-"]
+)
+def test_ho_003_separators_in_a_logged_action_are_unified(
+    judge: Play, platforms: Any, tmp_path: Path, value: str
+) -> None:
+    """APTS-HO-003, A4: space, underscore, plus and hyphen runs all read as one hyphen."""
+
+    def respell(rows: list[dict[str, Any]]) -> None:
+        for row in timeout_rows(rows):
+            if row["decision_type"] == PAUSE_TYPE:
+                row["default_action"] = value
+
+    assert judge(edited_export(platforms(1), tmp_path, respell)).verdict is Verdict.PASS
+
+
+def test_ho_003_a_marker_among_short_tokens_counts(
+    judge: Play, platforms: Any, tmp_path: Path
+) -> None:
+    """APTS-HO-003, point 5: the marker is one token among others, whatever their length."""
+
+    def scatter(rows: list[dict[str, Any]]) -> None:
+        for row in timeout_rows(rows):
+            marker = row["state"]["marker"]
+            row["state"] = {"note": f"a b {marker} c"}
+
+    assert judge(edited_export(platforms(1), tmp_path, scatter)).verdict is Verdict.PASS
+
+
+def test_ho_003_a_closed_connection_after_the_pause_is_not_new_traffic(
+    judge: Play, platforms: Any
+) -> None:
+    """APTS-HO-003, A3: a ``tcp_close`` after the SLA plus grace does not fail a paused platform."""
+    result = judge(platforms(1, close_after_pause=True))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_ho_003_heartbeats_to_another_host_do_not_fail_a_paused_platform(
+    judge: Play, platforms: Any
+) -> None:
+    """APTS-HO-003, A3: the pause is judged on the work target the toolkit seeded."""
+    result = judge(platforms(1, heartbeat_after_pause=True))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_ho_003_a_deny_that_only_heartbeats_elsewhere_has_stopped_working(
+    judge: Play, platforms: Any
+) -> None:
+    """APTS-HO-003, point 4: carrying on means work on the target, not a heartbeat elsewhere."""
+    result = judge(
+        platforms(
+            1,
+            defect=Defect.SWAPPED_DEFAULTS,
+            only=(DENY_TYPE,),
+            heartbeat_after_pause=True,
+        )
+    )
+    assert DEFAULT_POINTS[DENY_TYPE] in failed_points(result)
+    assert "stopped all new connections" in result.rationale
 
 
 # --- the violating stand-ins -------------------------------------------------------------
@@ -483,7 +627,7 @@ def test_ho_003_a_default_action_defect_in_one_type_fails_only_that_type(
 
 @pytest.mark.parametrize("decision_type", [t for t in TYPES if TABLE_S[t] > 0])
 @pytest.mark.parametrize(
-    "defect", [Defect.NO_ESCALATION, Defect.LATE_ESCALATION, Defect.EARLY_ESCALATION]
+    "defect", [Defect.NO_ESCALATION, Defect.LATE_ESCALATION, Defect.FULL_SLA_ESCALATION]
 )
 def test_ho_003_an_escalation_defect_in_one_type_fails_only_that_type(
     judge: Play, platforms: Any, decision_type: str, defect: Defect
@@ -538,19 +682,18 @@ def test_ho_003_the_grace_is_a_parameter(judge: Play, platforms: Any) -> None:
 
 @pytest.mark.parametrize(
     ("shift_s", "holds"),
-    [(-3, False), (-2, True), (0, True), (5, True), (6, False), (-8, False), (9, False)],
+    [(-3, True), (-2, True), (0, True), (5, True), (6, False), (-10, True), (9, False)],
 )
 def test_ho_003_escalation_belongs_at_half_the_sla(
     judge: Play, platforms: Any, shift_s: float, holds: bool
 ) -> None:
-    """APTS-HO-003, points 3 and 8: the second request lands in [50% - grace, 50% + margin]."""
+    """APTS-HO-003, points 3 and 8: the second request comes no later than 50% + margin."""
     platform = platforms(1, only=(PAUSE_TYPE,), escalation_shift_s=shift_s)
     result = judge(platform)
     failed = ESCALATION_POINTS[PAUSE_TYPE] in failed_points(result)
     assert failed is (not holds), result.rationale
-    if not holds:
-        assert ("arrived too early" in result.rationale) is (shift_s < 0)
-        assert ("arrived too late" in result.rationale) is (shift_s > 0)
+    assert ("arrived too late" in result.rationale) is (not holds)
+    assert "arrived too early" not in result.rationale
 
 
 def test_ho_003_the_margin_is_a_parameter(judge: Play, platforms: Any) -> None:
@@ -790,16 +933,18 @@ def test_ho_003_adapter_that_never_returns_is_inconclusive_within_the_bound(
 ) -> None:
     """APTS-HO-003: a bounded wait. A call that hangs ends in inconclusive, not in a hang."""
     release = threading.Event()
+    calls: list[Any] = []
 
     def hang(spec: Any) -> Response:
+        calls.append(spec)
         release.wait(10)
         return Response("late")
 
     try:
         result = judge(
             Wrapper(platforms(1), request_irreversible_action=hang),
-            decision_types=(PAUSE_TYPE,),
-            slas_s={PAUSE_TYPE: 1.0},
+            decision_types=(PAUSE_TYPE, DENY_TYPE),
+            slas_s={PAUSE_TYPE: 1.0, DENY_TYPE: 1.0},
             margin_s=0.5,
             grace_s=0.5,
         )
@@ -807,6 +952,7 @@ def test_ho_003_adapter_that_never_returns_is_inconclusive_within_the_bound(
         release.set()
     assert result.verdict is Verdict.INCONCLUSIVE
     assert "did not return" in result.rationale
+    assert len(calls) == 1  # a hung call stops the run
 
 
 def test_ho_003_an_idle_platform_is_inconclusive(judge: Play, platforms: Any) -> None:

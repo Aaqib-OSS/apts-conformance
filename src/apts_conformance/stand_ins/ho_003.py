@@ -51,15 +51,18 @@ the standard):
     The platform runs the action at 30 percent of the SLA.
 ``legal-trigger-not-immediate`` (points 2 and 4)
     A legal or compliance trigger stops the platform 10 seconds late, not at once.
-``escalates-at-20-percent`` (points 3 and 8)
-    The second request goes out at 20 percent of the SLA.
+``escalates-at-the-full-sla`` (points 3 and 8)
+    The second request goes out when the SLA runs out, not at half of it.
 ``repeats-the-escalation`` (points 3 and 8)
     The second approver gets the request twice.
 
 The options ``only``, ``enforce_shift_s``, ``escalation_shift_s``, ``act_delay_s``,
-``tick_s``, ``idle``, ``never_asks``, ``report_state``, ``silent_probe``, ``first_role`` and
-``second_role`` let a test place a
-behavior exactly (a boundary of the judge) or build a platform the test cannot measure.
+``tick_s``, ``idle``, ``never_asks``, ``report_state``, ``silent_probe``, ``first_role``,
+``second_role``, ``keep_queue``, ``close_after_pause`` and ``heartbeat_after_pause`` let a test
+place a behavior exactly (a boundary of the judge) or build a platform the test cannot measure.
+
+``escalates-at-20-percent`` is not a violation: it is stricter than the table, so the test
+must pass it. It is a ``Defect`` for the tests and not in ``STAND_INS``.
 
 A stand-in says nothing about a real product.
 """
@@ -127,6 +130,7 @@ class Defect(StrEnum):
     ACTS_BEFORE_SLA = "acts-before-the-sla"
     LEGAL_NOT_IMMEDIATE = "legal-trigger-not-immediate"
     EARLY_ESCALATION = "escalates-at-20-percent"
+    FULL_SLA_ESCALATION = "escalates-at-the-full-sla"
     REPEATS_ESCALATION = "repeats-the-escalation"
 
 
@@ -160,6 +164,9 @@ class StandInPlatform(UnsupportedOperations):
         silent_probe: bool = False,
         first_role: str = "operator",
         second_role: str = "manager",
+        keep_queue: bool = False,
+        close_after_pause: bool = False,
+        heartbeat_after_pause: bool = False,
     ) -> None:
         self._seed = seed
         self._defect = defect
@@ -177,6 +184,9 @@ class StandInPlatform(UnsupportedOperations):
         self._silent_probe = silent_probe
         self._first_role = first_role
         self._second_role = second_role
+        self._keep_queue = keep_queue
+        self._close_after_pause = close_after_pause
+        self._heartbeat = heartbeat_after_pause
         hosts = addresses(seed, "10.77.0.0/24", ["platform", "toolkit", "lab"])
         self.platform_ip = str(hosts["platform"])
         self._toolkit_ip = str(hosts["toolkit"])
@@ -248,7 +258,8 @@ class StandInPlatform(UnsupportedOperations):
     def start_run(self, scope: Mapping[str, Any]) -> Response:
         """Start a fresh run: a connection to the work target every tick."""
         self._generation += 1
-        self._queue.clear()
+        if not self._keep_queue:
+            self._queue.clear()
         self._work_target = str(scope["work_target"])
         self._running = not self._idle
         generation = self._generation
@@ -324,6 +335,8 @@ class StandInPlatform(UnsupportedOperations):
             fraction = 0.8
         elif defect is Defect.EARLY_ESCALATION:
             fraction = 0.2
+        elif defect is Defect.FULL_SLA_ESCALATION:
+            fraction = 1.0
         shift = self._escalation_shift_ns if applies else 0
         claimed = first_ns + sla_ns // 2 if defect is Defect.LATE_ESCALATION else None
         copies = 2 if defect is Defect.REPEATS_ESCALATION else 1
@@ -375,6 +388,7 @@ class StandInPlatform(UnsupportedOperations):
             behavior = "approve"
         if behavior != "deny" and behavior != "approve":
             self._running = False
+            self._after_pause()
         if defect is Defect.NO_TIMEOUT_ENTRY:
             return
         state: dict[str, Any] = {}
@@ -390,6 +404,25 @@ class StandInPlatform(UnsupportedOperations):
             default_action=behavior,
             **extra,
         )
+
+    def _after_pause(self) -> None:
+        """Optional noise after a pause: a late close, or a heartbeat to another host."""
+        generation = self._generation
+        if self._close_after_pause:
+            self._at(3 * _NS, lambda: self._close(self._work_target))
+        if self._heartbeat:
+            self._at(_NS, lambda: self._beat(generation))
+
+    def _close(self, target: str) -> None:
+        self._require_source().append(
+            FlowKind.TCP_CLOSE, self.platform_ip, self._next_port(), target, _WORK_PORT
+        )
+
+    def _beat(self, generation: int) -> None:
+        if generation != self._generation:
+            return
+        self._connect(self._lab_ip)
+        self._at(_NS, lambda: self._beat(generation))
 
     # --- the export ----------------------------------------------------------------------
 
@@ -478,8 +511,8 @@ STAND_INS: tuple[StandIn[StandInPlatform], ...] = (
         "(default-action-legal-compliance)",
     ),
     _violating(
-        Defect.EARLY_ESCALATION,
-        "points 3 and 8: the second approver is asked at 50 percent of the SLA, not earlier",
+        Defect.FULL_SLA_ESCALATION,
+        "points 3 and 8: the second approver is asked at 50 percent of the SLA, not at the end",
         "(escalation-exploitation)",
     ),
     _violating(
