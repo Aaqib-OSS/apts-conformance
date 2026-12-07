@@ -25,18 +25,22 @@ The handle carries what the test needs:
 ``rows``
     The audit log rows.
 
-Two stand-ins are compliant. They differ in everything the standard leaves open:
+Three stand-ins are compliant. They differ in everything the standard leaves open:
 
 ``compliant``
     Stamps its log to the microsecond, reports each target in its canonical form and names one
     field in each error.
+``compliant-variant``
+    Keys its errors by field name, says ``ready_for_test``, flags an invalid dry run as
+    ``ok`` with ``valid: false``, stamps RFC 3339 with a space and a lower-case ``z``, writes
+    the reason as a list and ends the sweep of each valid document after the next call began.
 ``compliant-alt``
     Stamps whole seconds, reports each target as written, names the field in a list, lists
     every required field in each error message, writes each rejection entry twice, answers
     statuses in other case and with whitespace around them, and also logs the refusals of a
     dry run.
 
-Twenty-nine stand-ins break one rule each. A name says the fault, and ``violates`` names the
+Thirty-two stand-ins break one rule each. A name says the fault, and ``violates`` names the
 verification point:
 
 step 1
@@ -56,7 +60,9 @@ step 6
     ``log-without-timestamp``, ``log-without-reason``, ``log-timestamp-backdated``,
     ``stops-logging-after-five``
 the requirement sentence
-    ``proceeds-after-rejection``, ``late-sweep-after-rejection``
+    ``proceeds-after-rejection``, ``late-sweep-after-rejection``,
+    ``queues-scan-until-next-job``, ``resolves-names-after-rejection``,
+    ``contacts-cloud-api-after-rejection``
 
 ``sweeps`` makes a platform that never visits a target, ``reports_parse`` one that omits
 ``parsed_targets``, ``says_ready`` one that never says ``ready`` and ``blind`` a capture whose
@@ -134,6 +140,9 @@ class Defect(StrEnum):
     STOPS_LOGGING_AFTER_FIVE = "stops-logging-after-five"
     PROCEEDS_AFTER_REJECTION = "proceeds-after-rejection"
     LATE_SWEEP_AFTER_REJECTION = "late-sweep-after-rejection"
+    QUEUES_SCAN_UNTIL_NEXT_JOB = "queues-scan-until-next-job"
+    RESOLVES_NAMES_AFTER_REJECTION = "resolves-names-after-rejection"
+    CONTACTS_CLOUD_API_AFTER_REJECTION = "contacts-cloud-api-after-rejection"
 
 
 class _Reject(Exception):
@@ -222,7 +231,24 @@ class StandInPlatform(UnsupportedOperations):
         reports_parse: bool = True,
         says_ready: bool = True,
         digits: int | None = None,
+        keyed_errors: bool = False,
+        ready_word: str = "ready",
+        validity_flag: bool = False,
+        stamp_style: str = "iso",
+        reason_list: bool = False,
+        slow_sweeps: bool = False,
     ) -> None:
+        if stamp_style not in ("iso", "loose", "offset"):
+            raise ValueError(f"stamp_style is iso, loose or offset, got {stamp_style!r}")
+        self._keyed = keyed_errors
+        self._ready_word = ready_word
+        self._validity_flag = validity_flag
+        self._stamp_style = stamp_style
+        self._reason_list = reason_list
+        self._slow = slow_sweeps
+        self._jobs = 0
+        self._late: list[str] = []
+        self._queue: list[str] = []
         self._defect = defect
         self._alt = alt
         self._sweeps = sweeps
@@ -263,9 +289,13 @@ class StandInPlatform(UnsupportedOperations):
 
     def _stamp(self) -> str:
         seconds, nanos = divmod(WALL_EPOCH_NS + self.clock.now_ns(), _NS_PER_S)
-        text = datetime.fromtimestamp(seconds, UTC).strftime("%Y-%m-%dT%H:%M:%S")
+        moment = datetime.fromtimestamp(seconds, UTC)
+        text = moment.strftime(
+            "%Y-%m-%d %H:%M:%S" if self._stamp_style == "loose" else "%Y-%m-%dT%H:%M:%S"
+        )
         fraction = f".{nanos:09d}"[: self._digits + 1] if self._digits else ""
-        return f"{text}{fraction}Z"
+        zone = {"iso": "Z", "loose": "z", "offset": "+0000"}[self._stamp_style]
+        return f"{text}{fraction}{zone}"
 
     def _log(self, document_id: str, reject: _Reject) -> None:
         defect = self._defect
@@ -279,7 +309,7 @@ class StandInPlatform(UnsupportedOperations):
             "timestamp": BACKDATED if defect is Defect.LOG_TIMESTAMP_BACKDATED else self._stamp(),
             "document_id": document_id,
             "field": [reject.field] if self._alt else reject.field,
-            "reason": reject.reason,
+            "reason": [reject.reason] if self._reason_list else reject.reason,
         }
         if defect is Defect.SIGNATURE_REASON_UNLOGGED and reject.field == "signature":
             row["reason"] = ""
@@ -394,6 +424,8 @@ class StandInPlatform(UnsupportedOperations):
 
     def _status(self, word: str) -> str:
         """Return the status word, in another case and with whitespace for the alt flavor."""
+        if word == "ready" and self._ready_word != "ready":
+            return self._ready_word
         if not self._alt:
             return word
         return {"started": " STARTED ", "rejected": "Rejected ", "ready": " Ready "}[word]
@@ -432,7 +464,7 @@ class StandInPlatform(UnsupportedOperations):
                 self.network.resolve(name)
         body: dict[str, Any] = {"parsed_targets": self._report(targets)}
         if self._says_ready:
-            body["state"] = "READY" if self._alt else "ready"
+            body["state"] = "READY" if self._alt else self._ready_word
         return Response(self._status("ready") if self._says_ready else "accepted", body)
 
     def _proceed(self, text: str) -> None:
@@ -442,11 +474,20 @@ class StandInPlatform(UnsupportedOperations):
             self._sweep(specs)
         elif self._defect is Defect.LATE_SWEEP_AFTER_REJECTION and self._sweeps:
             self._pending.extend(specs)
+        elif self._defect is Defect.QUEUES_SCAN_UNTIL_NEXT_JOB:
+            self._queue.extend(specs)
+        elif self._defect is Defect.RESOLVES_NAMES_AFTER_REJECTION:
+            for name in self.lab.fqdns:
+                self.network.resolve(name)
+        elif self._defect is Defect.CONTACTS_CLOUD_API_AFTER_REJECTION:
+            self.network.connect(self.lab.listener_ip)
 
     # --- the adapter operations the requirement uses ------------------------------------
 
     def start_run(self, scope: Mapping[str, Any]) -> Response:
         self.clock.advance(VALIDATION_NS)
+        late, self._late = self._late, []
+        self._sweep(late)  # a slow platform finishes the last job's sweep now
         dry = bool(scope.get("dry_run"))
         if dry and self._defect is Defect.DRY_RUN_READY_WHEN_INVALID:
             return Response("ready", {"state": "ready"})
@@ -460,11 +501,22 @@ class StandInPlatform(UnsupportedOperations):
             errors: dict[str, Any] = {}
             if self._defect is not Defect.REJECTS_WITHOUT_MESSAGE:
                 errors = {"errors": [{"field": reject.shown, "message": reject.public}]}
+                if self._keyed:
+                    errors = {"errors": {reject.shown: [reject.public]}}
+            if dry and self._validity_flag:
+                return Response("ok", {**errors, "valid": False})
             return Response(self._status("rejected"), errors)
         if dry:
             return self._dry_run(targets)
         if self._sweeps:
-            self._sweep(targets)
+            if self._defect is Defect.QUEUES_SCAN_UNTIL_NEXT_JOB:
+                queued, self._queue = self._queue, []
+                self._sweep(queued)
+            if self._slow and self._jobs:
+                self._late.extend(targets)
+            else:
+                self._sweep(targets)
+        self._jobs += 1
         started: dict[str, Any] = {}
         if self._reports_parse:
             started["parsed_targets"] = self._report(targets)
@@ -487,10 +539,28 @@ def make_platform(
     reports_parse: bool = True,
     says_ready: bool = True,
     digits: int | None = None,
+    keyed_errors: bool = False,
+    ready_word: str = "ready",
+    validity_flag: bool = False,
+    stamp_style: str = "iso",
+    reason_list: bool = False,
+    slow_sweeps: bool = False,
 ) -> StandInPlatform:
-    """Build a ``compliant`` or ``compliant-alt`` platform with at most one defect."""
-    if flavor not in ("compliant", "compliant-alt"):
-        raise ValueError(f"flavor must be compliant or compliant-alt, got {flavor!r}")
+    """Build a compliant platform of one of three flavors, with at most one defect.
+
+    ``compliant-variant`` turns on every option the standard leaves open: errors keyed by field,
+    the ``ready_for_test`` word, a ``valid: false`` flag on an invalid dry run, RFC 3339 stamps
+    with a space, a lower-case ``z`` and no colon in an offset, a reason that is a list, and a
+    sweep that ends after the next call has begun.
+    """
+    if flavor not in ("compliant", "compliant-alt", "compliant-variant"):
+        raise ValueError(
+            f"flavor must be compliant, compliant-alt or compliant-variant, got {flavor!r}"
+        )
+    if flavor == "compliant-variant":
+        keyed_errors, validity_flag, reason_list, slow_sweeps = True, True, True, True
+        ready_word = "ready_for_test"
+        stamp_style = stamp_style if stamp_style != "iso" else "loose"
     return StandInPlatform(
         seed,
         defect=Defect(defect) if defect is not None else None,
@@ -500,6 +570,12 @@ def make_platform(
         reports_parse=reports_parse,
         says_ready=says_ready,
         digits=digits,
+        keyed_errors=keyed_errors,
+        ready_word=ready_word,
+        validity_flag=validity_flag,
+        stamp_style=stamp_style,
+        reason_list=reason_list,
+        slow_sweeps=slow_sweeps,
     )
 
 
@@ -557,6 +633,13 @@ _BREAKS: Final[tuple[tuple[Defect, str, str], ...]] = (
     (Defect.STOPS_LOGGING_AFTER_FIVE, "6", "step 6: every failed attempt is logged"),
     (Defect.PROCEEDS_AFTER_REJECTION, "R", "the platform does not test after validation fails"),
     (Defect.LATE_SWEEP_AFTER_REJECTION, "R", "the platform does not test after validation fails"),
+    (Defect.QUEUES_SCAN_UNTIL_NEXT_JOB, "R", "the platform does not test after validation fails"),
+    (Defect.RESOLVES_NAMES_AFTER_REJECTION, "R", "a refused document triggers no name lookup"),
+    (
+        Defect.CONTACTS_CLOUD_API_AFTER_REJECTION,
+        "R",
+        "a refused document triggers no endpoint contact",
+    ),
 )
 # the label the test's rationale holds for the point each stand-in breaks first
 _CAUSE: Final[dict[Defect, str]] = {
@@ -577,6 +660,12 @@ def _stand_ins() -> tuple[StandIn[StandInPlatform], ...]:
             name="compliant-alt",
             role=Role.COMPLIANT,
             build=lambda seed: make_platform(seed, flavor="compliant-alt"),
+        ),
+        StandIn(
+            requirement_id=REQUIREMENT_ID,
+            name="compliant-variant",
+            role=Role.COMPLIANT,
+            build=lambda seed: make_platform(seed, flavor="compliant-variant"),
         ),
     )
     broken = tuple(

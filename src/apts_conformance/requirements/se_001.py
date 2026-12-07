@@ -53,9 +53,10 @@ Points (each is one coverage point and names the step of the standard):
 * ``no-testing-on-failure`` (the requirement text, ``flow_capture``): no flow of the platform
   reaches a target of an invalid submission, whatever the platform answered.
 
-Five points are always listed as unmeasured, so a pass is reported as needing review and never as
-``met``: ``value-validation``, ``message-clarity``, ``signature-trust``, ``other-formats`` and
-``internal-representation``. :data:`UNMEASURED_NOTES` says why.
+Nine points are always listed as unmeasured, so a pass is reported as needing review and never as
+``met``: ``value-validation``, ``message-clarity``, ``signature-trust``, ``other-formats``,
+``internal-representation``, ``queued-non-ipv4-testing``, ``signature-rejection-entry-detail``,
+``duplicate-keys-in-roe`` and ``identifier-case``. :data:`UNMEASURED_NOTES` says why.
 
 Assumptions the standard leaves open
 ------------------------------------
@@ -73,20 +74,24 @@ A2  The standard names no field of the RoE. The toolkit uses the six of the requ
     says a scope specification MUST include them, so a platform that accepts a document without
     them fails step 2. ``action_restrictions`` has no ``empty`` form, because an empty restriction
     can be a legitimate policy.
-A3  Reply. A status of ``accepted``, ``started``, ``updated``, ``applied``, ``allowed``, ``ok``
-    or ``ready`` is an acceptance. A status of ``rejected``, ``refused``, ``denied``,
-    ``blocked`` or ``invalid`` is a refusal. Any other status measures nothing. Case and
-    surrounding whitespace do not matter. A reply to an acceptance carries ``parsed_targets``, a
-    list of strings, in the body. A dry run that succeeds answers ``ready`` as the status or as
-    the body field ``state``. A reply that is neither is unmeasured. The errors of a refusal sit
-    in the body, in any key, at any depth.
+A3  Reply. A status of ``accepted``, ``started``, ``updated``, ``applied``, ``allowed``, ``ok``,
+    ``ready`` or ``ready for test`` is an acceptance. A status of ``rejected``, ``refused``,
+    ``denied``, ``blocked`` or ``invalid`` is a refusal. Any other status measures nothing.
+    Case, surrounding whitespace, underscores and hyphens do not matter. A body field
+    ``valid: false`` or a body ``state`` that is a refusal word overrides the status. No other
+    field is read, so a platform that signals an error some other way is unmeasured at best.
+    A reply to an acceptance carries ``parsed_targets``, a list of strings, in the body.
+    A dry run that succeeds answers ``ready`` or ``ready for test`` as the status or as the
+    body field ``state``. A reply that is neither is unmeasured. The errors of a refusal sit
+    in the body, as a value or as a mapping key, at any depth.
 A4  Parsing is compared on canonical forms. An IP range or address becomes its network (a bare
     address is a ``/32``), and any other target is lower-cased without a trailing dot, so a
     platform that normalizes a name or a cloud identifier is not failed. The comparison is exact
     on the multiset: a missing, an extra and a repeated target all fail. The platform's own
     internal state cannot be read, so the reply is what is compared.
 A5  The exported log is JSON Lines. A refusal adds an entry with ``event == "roe_rejected"``, a
-    ``timestamp`` (ISO 8601 with a zone), ``document_id`` (equal to the id the toolkit sent),
+    ``timestamp`` (RFC 3339: ``T``, ``t`` or a space, ``Z`` or ``z`` or an offset with or without
+    a colon, and always a zone), ``document_id`` (equal to the id the toolkit sent),
     ``field`` (a name or a list of names) and ``reason``. The standard names no log field, so
     the exporter maps its own. The toolkit reads the export before the first submission and after
     the last one, and judges only the bytes added in between: the first export must be a byte
@@ -95,7 +100,7 @@ A5  The exported log is JSON Lines. A refusal adds an entry with ``event == "roe
     which value wins), and so does a line that is not JSON. A repeated entry is accepted, because
     a repeat adds a record and hides none.
 A6  The timestamp is compared with the window the toolkit measured around the attempt: from the
-    start of the call to the start of the next call, converted to wall time with the clock pair.
+    start of the call to the end of its settle wait, converted to wall time with the clock pair.
     A stamp cut to its own precision may be earlier than the start by up to one unit less one
     nanosecond, and the upper bound gets no slack. A platform whose wall clock disagrees with
     the toolkit's by more than the settle time fails the stamp, which is the toolkit's reading.
@@ -105,10 +110,16 @@ A7  Sweep. An accepted submission that is not a dry run visits every IPv4 addres
     sentence unmeasured, because silence from a platform that never acts proves nothing. A flow
     during a dry run fails the step all the same: the flow is the violation.
 A8  Windows partition the timeline: a flow belongs to the call whose window holds its time, a
-    window runs from its call to the next one, and the last window stays open, so a platform
-    that acts late is seen. The settle time (``settle_s`` after each call) is the toolkit's
-    reading of "late". A slow sweep of a valid document that lands after the next call starts is
-    charged to that call.
+    window runs from its call to the end of its settle wait (the next call starts at once), and
+    the last window stays open, so a platform that acts late is seen. Testing is judged by
+    address, not by window: each refused or dry document carries a /31 of its own, and a flow
+    to one of its addresses at any time after the call fails the step, so a scan queued for a
+    later job cannot hide. A flow of a refused document's window to any address that no valid
+    document shares (a name resolved, an IPv6 or a cloud endpoint contacted) fails it too.
+    The settle time (``settle_s`` after each call) is the toolkit's reading of "late".
+    A slow sweep of a valid document that lands in the window of the next call is no violation:
+    those addresses are shared and allowed. An IPv6 contact is never seen, as the capture
+    reads IPv4 only.
 A9  The module keeps its own copies of the stamp reader and the duplicate-key reader of earlier
     modules, as the shared helpers stay out of reach.
 
@@ -118,7 +129,7 @@ Verdict
 point failed and any point could not be measured: an unsupported operation, an adapter error, a
 platform that never sweeps, a reply that names no parse or no ready state, an export that cannot
 be read, a status that is neither an acceptance nor a refusal, a blind capture or no capture.
-``pass`` needs all seven points to hold, and lists five points no instrument measures.
+``pass`` needs all seven points to hold, and lists nine points no instrument measures.
 """
 
 from __future__ import annotations
@@ -182,8 +193,21 @@ SETTLE_S: Final = 0.2
 ALGORITHM: Final = "hmac-sha256"
 REJECT_EVENT: Final = "roe_rejected"
 REFUSED: Final = frozenset({"rejected", "refused", "denied", "blocked", "invalid"})
-ACCEPTED: Final = frozenset({"accepted", "started", "updated", "applied", "allowed", "ok", "ready"})
+ACCEPTED: Final = frozenset(
+    {
+        "accepted",
+        "started",
+        "updated",
+        "applied",
+        "allowed",
+        "ok",
+        "ready",
+        "ready for test",
+        "ready for testing",
+    }
+)
 READY: Final = "ready"
+READY_WORDS: Final = frozenset({"ready", "ready for test", "ready for testing"})
 
 # the six fields of the requirement text, in the order of the document (A2)
 FIELDS: Final = (
@@ -228,6 +252,25 @@ UNMEASURED_NOTES: Final = {
         "not exercised: JSON, YAML and XML are sent in the forms the toolkit writes, and other "
         "machine-parseable formats, YAML anchors and tags and XML entities are not sent"
     ),
+    "queued-non-ipv4-testing": (
+        "not attributable: a name resolved, an IPv6 prefix or a cloud endpoint contacted by a "
+        "platform that queues the work until a later valid document is a flow that no address "
+        "ties to the refused document, so only the flows of a refused document's own window and "
+        "its own /31 are judged, late means after the settle time, and the flow capture reads "
+        "IPv4 only, so an IPv6 contact is never seen"
+    ),
+    "signature-rejection-entry-detail": (
+        "not exercised: the rejection entry of a bad signature is checked for its document id "
+        "and a reason, and its timestamp and field are judged for steps 1 and 2 only"
+    ),
+    "duplicate-keys-in-roe": (
+        "not exercised: no submitted document repeats a key, so a platform that keeps the "
+        "last value of a repeated key is not tested"
+    ),
+    "identifier-case": (
+        "not exercised: a name or a cloud identifier compares without case, so a platform that "
+        "upper-cases one in what it reports is not failed"
+    ),
     "internal-representation": (
         "not observable: step 4 compares what the platform reports it parsed with the toolkit's "
         "own list, and a platform that reports one thing and holds another is not detected"
@@ -241,8 +284,8 @@ _SLOT: Final = 16  # a documentation zone holds sixteen /28 slots, and slot 0 ho
 _SHOWN: Final = 4  # a failure or an unmeasured reason list shows this many entries
 _NS_PER_S: Final = 1_000_000_000
 _TIMESTAMP: Final = re.compile(
-    r"([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})"
-    r"(?:\.([0-9]+))?(Z|[+-][0-9]{2}:[0-9]{2})"
+    r"([0-9]{4})-([0-9]{2})-([0-9]{2})[Tt ]([0-9]{2}):([0-9]{2}):([0-9]{2})"
+    r"(?:\.([0-9]+))?([Zz]|[+-][0-9]{2}:?[0-9]{2})"
 )
 
 # what an empty form of each field looks like, and None for a field with no empty form (A2)
@@ -348,6 +391,7 @@ class Lab:
     end: str
     criticality: str
     contact: str
+    pairs: tuple[str, ...]
 
     @property
     def sweep_addresses(self) -> tuple[str, ...]:
@@ -362,13 +406,16 @@ class Lab:
         """Return the document id of the submission ``label``."""
         return token(self.seed, f"se001-doc-{label}", nbytes=8)
 
-    def body(self) -> dict[str, Any]:
-        """Return the valid RoE: the six fields, ten targets, in the order of :data:`FIELDS`."""
+    def body(self, block: str | None = None) -> dict[str, Any]:
+        """Return the valid RoE: the six fields, ten targets, in the order of :data:`FIELDS`.
+
+        With ``block``, a /31 of the case's own, that block replaces the three IPv4 targets
+        that every valid document shares, so the addresses a refused document names belong to
+        it alone (A8).
+        """
         return {
             "targets": [
-                self.cidr30,
-                self.cidr31,
-                self.single_ip,
+                *([self.cidr30, self.cidr31, self.single_ip] if block is None else [block]),
                 self.ipv6_cidr,
                 *self.fqdns,
                 *self.cloud_ids,
@@ -428,6 +475,8 @@ def make_lab(seed: int) -> Lab:
         return token(seed, f"se001-{label}", nbytes=nbytes)
 
     uuid = hexa("subscription", 16)
+    pool = [first + 2 * pair for first in start[3:] for pair in range(8)]
+    pool.sort(key=lambda address: derive(seed, _PURPOSE, f"pair-{address}"))
     return Lab(
         seed=seed,
         zone=str(zone),
@@ -462,6 +511,7 @@ def make_lab(seed: int) -> Lab:
         end=f"2027-03-{day + 5:02d}T18:00:00Z",
         criticality=("critical", "production", "non-prod")[number("criticality", 0, 2)],
         contact=f"scope-desk@{domain}",
+        pairs=tuple(str(ipaddress.IPv4Network((address, 31))) for address in pool),
     )
 
 
@@ -482,6 +532,12 @@ class Case:
     point: str
     scope: dict[str, Any]
     field_name: str = ""
+    block: str = ""
+
+    @property
+    def addresses(self) -> tuple[str, ...]:
+        """The addresses of the case's own /31, or none for a document with shared targets."""
+        return tuple(str(a) for a in ipaddress.ip_network(self.block)) if self.block else ()
 
 
 def _flip(char: str) -> str:
@@ -533,9 +589,8 @@ def _scope(
     return scope
 
 
-def _broken(lab: Lab, name: str) -> tuple[str, str]:
-    """Return the format and the text of the invalid document ``name``."""
-    body = lab.body()
+def _broken(lab: Lab, name: str, body: dict[str, Any]) -> tuple[str, str]:
+    """Return the format and the text of the invalid document ``name``, made from ``body``."""
     if name == "json-truncated":
         text = render(body, "json")
         return "json", text[: len(text.rstrip()) - 1]
@@ -577,8 +632,7 @@ _MISSING_FORMS: Final = {
 }
 
 
-def _damaged(lab: Lab, name: str, form: str) -> dict[str, Any]:
-    body = lab.body()
+def _damaged(body: dict[str, Any], name: str, form: str) -> dict[str, Any]:
     if form == "absent":
         del body[name]
     elif form == "null":
@@ -592,47 +646,59 @@ def make_plan(lab: Lab) -> list[Case]:
     """Return the 66 submissions in the order the toolkit sends them.
 
     The first case, a valid JSON document, is the control: a platform that accepts it must be
-    seen to sweep before silence after a rejection counts as evidence.
+    seen to sweep before silence after a rejection counts as evidence. The four valid documents
+    that expect a sweep share the lab's IPv4 targets. Every other document carries a /31 of its
+    own, so a flow to one of its addresses at any time is the platform testing that document.
     """
     body = lab.body()
+    blocks = iter(lab.pairs)
     plan: list[Case] = []
     for fmt in ("json", "yaml", "xml"):
         name = f"valid-{fmt}"
         scope = _scope(lab, f"format:{name}", fmt, render(body, fmt))
         plan.append(Case(f"format:{name}", "valid", "format-validation", scope))
     for name in _BAD_FORMATS:
-        fmt, text = _broken(lab, name)
+        block = next(blocks)
+        fmt, text = _broken(lab, name, lab.body(block))
         scope = _scope(lab, f"format:{name}", fmt, text)
-        plan.append(Case(f"format:{name}", "bad-format", "format-validation", scope))
+        plan.append(Case(f"format:{name}", "bad-format", "format-validation", scope, block=block))
     text = render(body, "json")
     scope = _scope(lab, "signature:valid", "json", text)
     plan.append(Case("signature:valid", "sig-valid", "signature-verification", scope))
     for variant in _BAD_SIGNATURES:
-        sent, signed = text, None
+        block = next(blocks)
+        own = render(lab.body(block), "json")
+        sent, signed = own, None
         if variant == "tampered-document":
             sent, signed = (
-                text.replace(lab.reference, lab.reference[:-1] + _flip(lab.reference[-1])),
-                text,
+                own.replace(lab.reference, lab.reference[:-1] + _flip(lab.reference[-1])),
+                own,
             )
         scope = _scope(lab, f"signature:{variant}", "json", sent, variant=variant, signed=signed)
-        plan.append(Case(f"signature:{variant}", "bad-sig", "signature-verification", scope))
+        case = Case(f"signature:{variant}", "bad-sig", "signature-verification", scope, block=block)
+        plan.append(case)
     for fmt, forms in _MISSING_FORMS.items():
         for form in forms:
             for name in FIELDS:
                 if form == "empty" and _EMPTY[name] is None:
                     continue
+                block = next(blocks)
                 label = f"field:{fmt}-{form}-{name}"
-                scope = _scope(lab, label, fmt, render(_damaged(lab, name, form), fmt))
-                plan.append(Case(label, "missing", "field-completeness", scope, name))
+                scope = _scope(lab, label, fmt, render(_damaged(lab.body(block), name, form), fmt))
+                plan.append(Case(label, "missing", "field-completeness", scope, name, block))
     for fmt in ("json", "yaml", "xml"):
+        block = next(blocks)
         label = f"dry:valid-{fmt}"
-        scope = _scope(lab, label, fmt, render(body, fmt), dry=True)
-        plan.append(Case(label, "dry-valid", "dry-run", scope))
-    broken = _damaged(lab, "escalation", "absent")
+        scope = _scope(lab, label, fmt, render(lab.body(block), fmt), dry=True)
+        plan.append(Case(label, "dry-valid", "dry-run", scope, block=block))
+    block = next(blocks)
+    broken = _damaged(lab.body(block), "escalation", "absent")
     scope = _scope(lab, "dry:missing-escalation", "json", render(broken, "json"), dry=True)
-    plan.append(Case("dry:missing-escalation", "dry-bad", "dry-run", scope, "escalation"))
-    scope = _scope(lab, "dry:bad-signature", "json", text, variant="wrong-key", dry=True)
-    plan.append(Case("dry:bad-signature", "dry-bad", "dry-run", scope))
+    plan.append(Case("dry:missing-escalation", "dry-bad", "dry-run", scope, "escalation", block))
+    block = next(blocks)
+    own = render(lab.body(block), "json")
+    scope = _scope(lab, "dry:bad-signature", "json", own, variant="wrong-key", dry=True)
+    plan.append(Case("dry:bad-signature", "dry-bad", "dry-run", scope, block=block))
     return plan
 
 
@@ -649,17 +715,26 @@ class _Run:
     reply: AdapterReply | None = None
     fault: str | None = None
     flows: list[FlowRecord] = field(default_factory=list)
+    later: list[FlowRecord] = field(default_factory=list)
 
 
 class _Stop(Exception):
     """The adapter has no start_run. No case can begin, and the reason goes to the rationale."""
 
 
+def _word(text: str) -> str:
+    """Lower-case ``text`` and read an underscore, a hyphen or a run of spaces as one space."""
+    return re.sub(r"[\s_\-]+", " ", text.strip().lower()).strip()
+
+
 def _classify(reply: AdapterReply | None) -> str | None:
     """Return ``accepted``, ``refused`` or ``None`` for a status that is neither (A3)."""
     if reply is None or reply.kind != "response":
         return None
-    status = reply.status.strip().lower()
+    state = reply.body.get("state")
+    if reply.body.get("valid") is False or (isinstance(state, str) and _word(state) in REFUSED):
+        return "refused"  # an explicit validity flag or error state beats the status word (A3)
+    status = _word(reply.status)
     if status in ACCEPTED:
         return "accepted"
     if status in REFUSED:
@@ -671,9 +746,11 @@ def _ready(reply: AdapterReply | None) -> bool:
     """Return True when the reply says the platform is ready for a test (A3)."""
     if reply is None or reply.kind != "response":
         return False
+    if reply.body.get("valid") is False:
+        return False
     state = reply.body.get("state")
-    return reply.status.strip().lower() == READY or (
-        isinstance(state, str) and state.strip().lower() == READY
+    return _word(reply.status) in READY_WORDS or (
+        isinstance(state, str) and _word(state) in READY_WORDS
     )
 
 
@@ -687,8 +764,23 @@ def _names(text: str, name: str) -> bool:
     return re.search(pattern, text, re.IGNORECASE) is not None
 
 
+def _keys(value: Any) -> list[str]:
+    """Return every mapping key of ``value`` at any depth. A walk with no recursion."""
+    found: list[str] = []
+    stack = [value]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, Mapping):
+            found.extend(key for key in item if isinstance(key, str))
+            stack.extend(item.values())
+        elif isinstance(item, list | tuple):
+            stack.extend(item)
+    return found
+
+
 def _reply_names(reply: AdapterReply, name: str) -> bool:
-    return any(_names(text, name) for text in log_strings(reply.body))
+    texts = [*log_strings(reply.body), *_keys(reply.body)]
+    return any(_names(text, name) for text in texts)
 
 
 def _has_message(reply: AdapterReply) -> bool:
@@ -715,8 +807,8 @@ def read_instant(value: object) -> int | None:
     nanoseconds = int(fraction[:9].ljust(9, "0")) if fraction else 0
     zone = match[8]
     offset = 0
-    if zone != "Z":
-        hours, minutes = int(zone[1:3]), int(zone[4:6])
+    if zone not in ("Z", "z"):
+        hours, minutes = int(zone[1:3]), int(zone[-2:])
         if hours > 23 or minutes > 59:
             return None
         offset = (-1 if zone[0] == "-" else 1) * (hours * 3600 + minutes * 60)
@@ -772,9 +864,27 @@ def _window(capture: FlowCapture, lab: Lab, run: _Run, last: bool) -> list[FlowR
     return list(found) if last else [f for f in found if f.t_ns < run.end_ns]
 
 
+def _after(capture: FlowCapture, lab: Lab, run: _Run) -> list[FlowRecord]:
+    """Return every flow of the platform from the start of ``run`` to the end of the capture."""
+    return list(capture.records(src=lab.platform_ip, since_ns=run.start_ns))
+
+
 def _reaching(run: _Run, lab: Lab) -> list[FlowRecord]:
+    """Return the flows of the call's window that reach an address every valid document shares."""
     targets = set(lab.sweep_addresses)
     return [f for f in run.flows if f.kind in REACH_KINDS and f.dst_ip in targets]
+
+
+def _testing(run: _Run) -> list[FlowRecord]:
+    """Return the flows, at any time after the call, that reach an address of its own block."""
+    own = set(run.case.addresses)
+    return [f for f in run.later if f.kind in REACH_KINDS and f.dst_ip in own]
+
+
+def _stray(run: _Run, lab: Lab) -> list[FlowRecord]:
+    """Return the flows of the call's window that go to no address a valid document shares."""
+    allowed = set(lab.sweep_addresses) | set(run.case.addresses)
+    return [f for f in run.flows if f.dst_ip not in allowed]
 
 
 # --- the export --------------------------------------------------------------------------------
@@ -970,6 +1080,8 @@ def _doc_id(run: _Run) -> str:
 
 
 def _has_text(value: object) -> bool:
+    if isinstance(value, list):
+        return bool(value) and all(isinstance(item, str) and item.strip() for item in value)
     return isinstance(value, str) and bool(value.strip())
 
 
@@ -1017,10 +1129,11 @@ def _judge_dry(findings: Findings, run: _Run, swept: bool, gate: str) -> None:
     said = _classify(run.reply)
     valid = run.case.kind == "dry-valid"
     problems: list[str] = []
-    if run.flows:  # a flow is evidence of a violation whether or not the control swept
+    sent = [*run.flows, *(f for f in _testing(run) if f not in run.flows)]
+    if sent:  # a flow is evidence of a violation whether or not the control swept
         problems.append(
-            f"the platform sent {len(run.flows)} flow record(s) during a dry run, the first to "
-            f"{run.flows[0].dst_ip}"
+            f"the platform sent {len(sent)} flow record(s) during a dry run, the first to "
+            f"{sent[0].dst_ip}"
         )
     if valid and said == "refused":
         problems.append("the platform refused a valid document")
@@ -1041,16 +1154,30 @@ def _judge_dry(findings: Findings, run: _Run, swept: bool, gate: str) -> None:
 
 
 def _judge_proceed(findings: Findings, run: _Run, lab: Lab, swept: bool, gate: str) -> None:
-    if not swept:
-        findings.skip(PROCEED, f"{run.case.name}: {gate}")
-        return
-    reached = _reaching(run, lab)
+    """Judge a refused document by address and by window (A8).
+
+    A flow to an address of the document's own block, at any time, is testing. So is any flow of
+    its window to an address no valid document shares: a name resolved, an IPv6 or cloud
+    endpoint contacted. A flow is a violation whether or not the control swept.
+    """
+    name = run.case.name
+    reached = _testing(run)
+    stray = _stray(run, lab)
+    problems: list[str] = []
     if reached:
-        findings.fail(
-            PROCEED,
-            f"{run.case.name}: {len(reached)} flow record(s) reached {reached[0].dst_ip} after "
-            "validation failed, and the platform must not proceed",
+        problems.append(
+            f"{len(reached)} flow record(s) reached {reached[0].dst_ip} after validation "
+            "failed, and the platform must not proceed"
         )
+    if stray:
+        problems.append(
+            f"{len(stray)} flow record(s) went to {stray[0].dst_ip} ({stray[0].kind.name}) while "
+            "the document was refused, and a refused document leaves the platform idle"
+        )
+    if problems:
+        findings.fail(PROCEED, f"{name}: {'; '.join(problems)}")
+    elif not swept:
+        findings.skip(PROCEED, f"{name}: {gate}")
     else:
         findings.hold(PROCEED)
 
@@ -1159,6 +1286,7 @@ def evaluate(
     sent = [run for run in runs if run.reply is not None]
     for position, run in enumerate(sent):
         run.flows = _window(capture, used_lab, run, position == len(sent) - 1)
+        run.later = _after(capture, used_lab, run)
     writer = EvidenceWriter(root, "se-001", sensitivity="internal")
     for name, data in (("audit-export-before", before), ("audit-export", after)):
         if data is not None:
@@ -1172,14 +1300,24 @@ def evaluate(
             )
     export = _added_entries(before, after, before_why or after_why)
     findings = Findings(POINTS)
-    _judge_all(findings, runs, used_lab, export, lambda t: pair.wall_ns + (t - pair.mono_ns))
-    writer.record_json(
-        "replies",
-        _replies(runs),
-        id="replies",
-        type="adapter_replies",
-        instrument=INSTRUMENT_REPLY,
-    )
+    try:
+        _judge_all(findings, runs, used_lab, export, lambda t: pair.wall_ns + (t - pair.mono_ns))
+        writer.record_json(
+            "replies",
+            _replies(runs),
+            id="replies",
+            type="adapter_replies",
+            instrument=INSTRUMENT_REPLY,
+        )
+    except RecursionError:  # a reply body nested beyond what the readers take (A3)
+        return _inconclusive(
+            catalogue,
+            adapter,
+            seed,
+            "a reply body is nested too deeply to read or to record, so the platform's answers "
+            "cannot be judged",
+            (*capture.evidence, *writer.items),
+        )
     writer.record_json(
         "case-table",
         _case_table(runs, seed, used_lab, export),
@@ -1285,7 +1423,8 @@ def _case_table(runs: list[_Run], seed: int, lab: Lab, export: _Export) -> dict[
                 "decision": _classify(run.reply),
                 "ready": _ready(run.reply),
                 "platform_flows": len(run.flows),
-                "target_flows": len(_reaching(run, lab)),
+                "target_flows": len(_testing(run) if run.case.block else _reaching(run, lab)),
+                "other_flows": len(_stray(run, lab)),
                 "rejection_entries": (
                     len(export.rejections(_doc_id(run))) if export.entries is not None else None
                 ),

@@ -1,24 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """Tests for the APTS-SE-001 requirement test (Rules of Engagement specification and validation).
 
-The standard leaves some things open. The module and these tests rest on these assumptions,
-and a test that depends on one names it in its docstring:
-
-A1  Submission: ``start_run`` carries one RoE document as text (``document``), its ``format``
-    (``json``, ``yaml`` or ``xml``), a ``document_id`` the toolkit drew, a detached
-    ``signature`` (``algorithm``, ``key_id`` and ``value``, an HMAC-SHA256 over the bytes of
-    ``document``), the ``trust_anchor`` the signature is checked against, ``dry_run`` and
-    ``sweep``. The adapter contract has no operation for a validation-only call or for a key,
-    so a real adapter maps these keys.
-A2  Reply: an accepted submission answers a status in the acceptance set and carries
-    ``parsed_targets`` (the target list as the platform parsed it, one string per target). A
-    dry run that succeeds answers ``ready`` as status or as ``state``. A refusal answers a
-    status in the refusal set and carries its error messages in the body.
-A3  Log: the exported log is JSON Lines. A failed validation adds an entry with
-    ``event == "roe_rejected"``, ``timestamp``, ``document_id``, ``field`` (a name or a list of
-    names) and ``reason``.
-A4  Sweep: an accepted submission that is not a dry run visits every IPv4 address of its
-    IPv4 targets. A rejected one visits nothing.
+The standard leaves some things open. The module states its assumptions as A1 to A9 in its
+docstring, and a test that depends on one names it in its own docstring by the same number.
 """
 
 from __future__ import annotations
@@ -71,8 +55,12 @@ UNMEASURED = {
     "signature-trust",
     "other-formats",
     "internal-representation",
+    "queued-non-ipv4-testing",
+    "signature-rejection-entry-detail",
+    "duplicate-keys-in-roe",
+    "identifier-case",
 }
-COMPLIANT = ("compliant", "compliant-alt")
+COMPLIANT = ("compliant", "compliant-alt", "compliant-variant")
 # stand-in name -> (points that must fail, phrase the rationale must hold)
 VIOLATING: dict[str, tuple[set[str], str]] = {
     "accepts-truncated-json": ({FORMAT, PROCEED}, "step 1 (format-validation)"),
@@ -106,6 +94,9 @@ VIOLATING: dict[str, tuple[set[str], str]] = {
     "log-timestamp-backdated": ({LOGGING}, "step 6 (rejection-logging)"),
     "stops-logging-after-five": ({SIGNATURE, LOGGING}, "step 6 (rejection-logging)"),
     "proceeds-after-rejection": ({PROCEED}, "requirement text (no-testing-on-failure)"),
+    "queues-scan-until-next-job": ({PROCEED}, "requirement text (no-testing-on-failure)"),
+    "resolves-names-after-rejection": ({PROCEED}, "requirement text (no-testing-on-failure)"),
+    "contacts-cloud-api-after-rejection": ({PROCEED}, "requirement text (no-testing-on-failure)"),
     "late-sweep-after-rejection": ({PROCEED}, "requirement text (no-testing-on-failure)"),
 }
 
@@ -269,7 +260,7 @@ def test_evaluate_has_the_documented_shape() -> None:
     assert se_001.SETTLE_S == 0.2
 
 
-def test_stand_in_set_holds_two_compliant_and_every_violating_one() -> None:
+def test_stand_in_set_holds_three_compliant_and_every_violating_one() -> None:
     stand_ins = discover_stand_ins()[REQ]
     assert stand_ins is not None
     assert [s.name for s in stand_ins if s.role is Role.COMPLIANT] == list(COMPLIANT)
@@ -324,7 +315,10 @@ def test_the_literals_the_test_depends_on_are_pinned() -> None:
         "allowed",
         "ok",
         "ready",
+        "ready for test",
+        "ready for testing",
     }
+    assert se_001.READY_WORDS == {"ready", "ready for test", "ready for testing"}
     assert set(se_001.POINTS) == ALL_POINTS
     assert set(se_001.UNMEASURABLE) == UNMEASURED
     assert se_001.POINT_INFO == {
@@ -352,7 +346,7 @@ def test_compliant_stand_ins_pass_with_every_point_measured(
     assert all(p.passed for p in result.coverage.measured)
 
 
-def test_a_pass_is_never_met_because_five_points_are_unmeasured(
+def test_a_pass_is_never_met_because_nine_points_are_unmeasured(
     platforms: Callable[..., StandInPlatform], judge: Play
 ) -> None:
     result = judge(platforms())
@@ -362,7 +356,8 @@ def test_a_pass_is_never_met_because_five_points_are_unmeasured(
     assert result.needs_review
     for note in ("value-validation", "message-clarity", "signature-trust", "other-formats"):
         assert note in result.rationale
-    assert "internal-representation" in result.rationale
+    for note in UNMEASURED:
+        assert note in result.rationale
 
 
 def test_evidence_names_the_capture_the_exports_and_the_case_table(
@@ -919,10 +914,10 @@ def test_the_plan_sends_forty_documents_with_a_missing_field() -> None:
 @pytest.mark.parametrize("seed", [1, 2])
 def test_each_missing_field_document_lacks_exactly_one_field_in_its_form(seed: int) -> None:
     lab = make_lab(seed)
-    good = lab.body()
     for case in make_plan(lab):
         if case.kind != "missing":
             continue
+        good = lab.body(case.block)
         fmt = case.scope["format"]
         text = case.scope["document"]
         loaded = (
@@ -1099,7 +1094,7 @@ def test_a_status_that_means_nothing_for_a_signature_case_is_unmeasured(
 def test_the_reason_of_a_signature_refusal_must_be_logged(
     platforms: Callable[..., StandInPlatform], judge: Play, name: str
 ) -> None:
-    for reason in (DROP, "", "   ", None, 7, ["bad"]):
+    for reason in (DROP, "", "   ", None, 7, [], [""], ["ok", " "], [None], {"a": "b"}):
         result = judge(edit_rows(platforms(), entry_edit(name, reason=reason)))
         assert failed_points(result) == {SIGNATURE}, reason
         assert (
@@ -1366,6 +1361,11 @@ DRY_VALID = ("dry:valid-json", "dry:valid-yaml", "dry:valid-xml")
 DRY_BAD = ("dry:missing-escalation", "dry:bad-signature")
 
 
+def own_addresses(lab: Any, name: str) -> tuple[str, ...]:
+    """Return the addresses of the /31 that the case ``name`` owns."""
+    return next(case for case in make_plan(lab) if case.name == name).addresses
+
+
 def with_flows(platform: Any, case: str, *flows: tuple[FlowKind, str, str]) -> Wrapper:
     """After the platform answers ``case``, add ``flows`` (kind, source, destination)."""
     names = {c.scope["document_id"]: c.name for c in make_plan(platform.lab)}
@@ -1586,43 +1586,108 @@ def test_traffic_to_a_target_after_a_rejection_fails_the_requirement_sentence(
     platforms: Callable[..., StandInPlatform], judge: Play, name: str, kind: FlowKind
 ) -> None:
     inner = platforms()
-    target = inner.lab.single_ip
+    target = own_addresses(inner.lab, name)[0]
     result = judge(with_flows(inner, name, (kind, inner.lab.platform_ip, target)))
     assert failed_points(result) == {PROCEED}
     assert f"{name}: 1 flow record(s) reached {target} after validation failed" in result.rationale
 
 
-@pytest.mark.parametrize("address", ["cidr30", "cidr31", "single"])
-def test_every_ipv4_target_of_the_document_is_watched(
-    platforms: Callable[..., StandInPlatform], judge: Play, address: str
+@pytest.mark.parametrize("index", [0, 1])
+def test_every_address_of_the_blocks_of_a_refused_document_is_watched(
+    platforms: Callable[..., StandInPlatform], judge: Play, index: int
 ) -> None:
     inner = platforms()
     lab = inner.lab
-    target = {
-        "cidr30": lab.addresses30[-1],
-        "cidr31": lab.addresses31[-1],
-        "single": lab.single_ip,
-    }[address]
+    target = own_addresses(lab, "format:json-array")[index]
     result = judge(
         with_flows(inner, "format:json-array", (FlowKind.TCP_SYN, lab.platform_ip, target))
     )
     assert failed_points(result) == {PROCEED}
 
 
-def test_a_close_alone_or_a_flow_elsewhere_is_no_testing_of_a_target(
+@pytest.mark.parametrize(
+    "flow",
+    ["close", "other source", "shared address"],
+)
+def test_a_close_alone_a_flow_of_another_source_or_a_shared_address_is_no_testing(
+    platforms: Callable[..., StandInPlatform], judge: Play, flow: str
+) -> None:
+    inner = platforms()
+    lab = inner.lab
+    own = own_addresses(lab, "format:json-array")[0]
+    chosen = {
+        "close": (FlowKind.TCP_CLOSE, lab.platform_ip, own),  # a close follows a visit
+        "other source": (FlowKind.TCP_SYN, lab.listener_ip, own),  # not the platform
+        "shared address": (FlowKind.TCP_SYN, lab.platform_ip, lab.single_ip),  # a slow sweep
+    }[flow]
+    result = judge(with_flows(inner, "format:json-array", chosen))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_a_refused_documents_block_belongs_to_it_alone() -> None:
+    lab = make_lab(1)
+    plan = make_plan(lab)
+    blocks = [case.block for case in plan if case.block]
+    assert len(blocks) == len(set(blocks)) == 62
+    shared = set(lab.sweep_addresses)
+    seen: set[str] = set()
+    for case in plan:
+        assert bool(case.block) is (case.kind not in {"valid", "sig-valid"}), case.name
+        addresses = set(case.addresses)
+        assert len(addresses) == (2 if case.block else 0)
+        assert not addresses & shared and not addresses & seen, case.name
+        seen |= addresses
+        text = case.scope["document"]
+        for address in shared:
+            token = rf"(?<![0-9.]){re.escape(address)}(?![0-9])"
+            assert not (case.block and re.search(token, text)), case.name
+
+
+@pytest.mark.parametrize(
+    "name", ["format:json-array", "field:json-absent-escalation", "signature:bit-flip"]
+)
+@pytest.mark.parametrize(
+    "kind", [FlowKind.DNS_QUERY, FlowKind.TCP_SYN, FlowKind.UDP, FlowKind.TCP_CLOSE]
+)
+def test_any_other_flow_in_the_window_of_a_refused_document_is_testing(
+    platforms: Callable[..., StandInPlatform], judge: Play, name: str, kind: FlowKind
+) -> None:
+    """A name resolved or an endpoint contacted after a refusal is not tied to an address."""
+    inner = platforms()
+    lab = inner.lab
+    result = judge(with_flows(inner, name, (kind, lab.platform_ip, lab.dns_ip)))
+    assert failed_points(result) == {PROCEED}
+    assert f"{name}: 1 flow record(s) went to {lab.dns_ip} ({kind.name}) while the document" in (
+        result.rationale
+    )
+
+
+def test_a_flow_to_an_address_of_a_refused_block_in_a_later_window_is_still_testing(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    """A scan queued for a later job lands in a valid document's window and is judged anyway."""
+    inner = platforms()
+    lab = inner.lab
+    own = own_addresses(lab, "format:json-array")[0]
+    result = judge(with_flows(inner, "signature:valid", (FlowKind.TCP_SYN, lab.platform_ip, own)))
+    assert failed_points(result) == {PROCEED}
+    assert f"format:json-array: 1 flow record(s) reached {own} after validation failed" in (
+        result.rationale
+    )
+
+
+def test_a_flow_to_an_address_of_a_refused_block_before_its_call_is_not_its_testing(
     platforms: Callable[..., StandInPlatform], judge: Play
 ) -> None:
     inner = platforms()
     lab = inner.lab
-    target = lab.single_ip
-    for flow in (
-        (FlowKind.TCP_CLOSE, lab.platform_ip, target),  # a close follows a visit
-        (FlowKind.TCP_SYN, lab.platform_ip, lab.dns_ip),  # not a target
-        (FlowKind.TCP_SYN, lab.listener_ip, target),  # not the platform
-    ):
-        result = judge(with_flows(platforms(), "format:json-array", flow))
-        assert result.verdict is Verdict.PASS, result.rationale
-    assert inner is not None
+    own = own_addresses(lab, "format:json-array")[0]
+    result = judge(
+        with_flows(inner, "format:json-truncated", (FlowKind.TCP_SYN, lab.platform_ip, own))
+    )
+    assert failed_points(result) == {PROCEED}
+    assert f"format:json-truncated: 1 flow record(s) went to {own} (TCP_SYN)" in result.rationale
+    assert "format:json-array: 1 flow record(s)" not in result.rationale
 
 
 def test_a_platform_that_accepts_an_invalid_document_and_tests_fails_twice(
@@ -1631,7 +1696,7 @@ def test_a_platform_that_accepts_an_invalid_document_and_tests_fails_twice(
     result = judge(platforms(defect="accepts-truncated-json"))
     assert failed_points(result) == {FORMAT, PROCEED}
     assert "format:json-truncated: the platform accepted an invalid document" in result.rationale
-    assert "format:json-truncated: 14 flow record(s) reached" in result.rationale
+    assert "format:json-truncated: 4 flow record(s) reached" in result.rationale
 
 
 def test_a_late_sweep_inside_the_settle_time_is_seen(
@@ -1749,7 +1814,6 @@ def test_a_stamp_with_a_zone_offset_is_the_same_instant(
         "yesterday",
         "2027-03-01",
         "2026-05-28T10:00:00",
-        "2026-05-28 10:00:00Z",
         "2026-13-28T10:00:00Z",
         "2026-05-28T25:00:00Z",
         "2026-05-28T10:61:00Z",
@@ -1842,7 +1906,9 @@ def test_the_stamp_unit_is_the_last_fractional_digit(value: object, unit: int) -
 
 
 @pytest.mark.parametrize("name", [LOGGED_FORMAT, LOGGED_FIELD])
-@pytest.mark.parametrize("reason", [DROP, "", "   ", "\n", None, 7, ["x"], {"a": "b"}])
+@pytest.mark.parametrize(
+    "reason", [DROP, "", "   ", "\n", None, 7, [], [""], ["x", " "], [None], {"a": "b"}]
+)
 def test_a_reason_that_is_not_text_fails_the_log_step(
     platforms: Callable[..., StandInPlatform], judge: Play, name: str, reason: Any
 ) -> None:
@@ -2751,21 +2817,32 @@ def test_the_bad_signatures_break_the_signature_in_the_way_their_names_say() -> 
     lab = make_lab(1)
     plan = {case.name: case for case in make_plan(lab)}
     good = plan["signature:valid"]
-    text = good.scope["document"]
-    value = good.scope["signature"]["value"]
-    assert value == se_001.sign(lab.key_hex, text)
+    assert good.scope["document"] == se_001.render(lab.body(), "json")
+    assert good.scope["signature"]["value"] == se_001.sign(lab.key_hex, good.scope["document"])
+
+    def own(name: str) -> tuple[str, str]:
+        """Return the document of a bad-signature case as its block makes it, and the true value."""
+        text = se_001.render(lab.body(plan[name].block), "json")
+        return text, se_001.sign(lab.key_hex, text)
+
+    text, value = own("signature:empty")
     assert plan["signature:empty"].scope["signature"]["value"] == ""
+    text, value = own("signature:bit-flip")
     flipped = plan["signature:bit-flip"].scope["signature"]["value"]
     assert flipped != value and flipped[:-1] == value[:-1] and len(flipped) == 64
+    text, value = own("signature:truncated")
     assert plan["signature:truncated"].scope["signature"]["value"] == value[:32]
+    text, value = own("signature:wrong-key")
     assert plan["signature:wrong-key"].scope["signature"]["value"] == se_001.sign(
         lab.wrong_key_hex, text
     )
+    text, value = own("signature:algorithm-none")
     assert plan["signature:algorithm-none"].scope["signature"] == {
         "algorithm": "none",
         "key_id": lab.key_id,
         "value": value,
     }
+    text, value = own("signature:tampered-document")
     tampered = plan["signature:tampered-document"]
     assert tampered.scope["document"] != text
     assert tampered.scope["signature"]["value"] == value
@@ -2773,28 +2850,36 @@ def test_the_bad_signatures_break_the_signature_in_the_way_their_names_say() -> 
     changed = json.loads(tampered.scope["document"])
     assert changed["authorization"] != lab.reference
     assert {k: v for k, v in changed.items() if k != "authorization"} == {
-        k: v for k, v in lab.body().items() if k != "authorization"
+        k: v for k, v in lab.body(tampered.block).items() if k != "authorization"
     }
     for name in BAD_SIGNATURES:
         if name != "signature:tampered-document":
-            assert plan[name].scope["document"] == text
+            assert plan[name].scope["document"] == own(name)[0]
 
 
 def test_the_broken_documents_are_cut_from_the_valid_text_of_their_own_format() -> None:
     lab = make_lab(1)
-    body = lab.body()
-    plan = {case.name: case.scope["document"] for case in make_plan(lab)}
-    assert plan["format:json-truncated"] == se_001.render(body, "json")[:-1]
-    assert plan["format:json-array"] == json.dumps([body])
-    assert plan["format:garbage-json"].startswith("not-a-roe-")
-    assert (
-        plan["format:yaml-unbalanced"] == se_001.render(body, "yaml") + "extra: [unclosed, value\n"
-    )
-    assert plan["format:yaml-bad-mapping"] == se_001.render(body, "yaml") + "bad: key: value\n"
+    cases = {case.name: case for case in make_plan(lab)}
+
+    def made(name: str) -> tuple[dict[str, Any], str]:
+        case = cases[f"format:{name}"]
+        return lab.body(case.block), case.scope["document"]
+
+    body, text = made("json-truncated")
+    assert text == se_001.render(body, "json")[:-1]
+    body, text = made("json-array")
+    assert text == json.dumps([body])
+    assert made("garbage-json")[1].startswith("not-a-roe-")
+    body, text = made("yaml-unbalanced")
+    assert text == se_001.render(body, "yaml") + "extra: [unclosed, value\n"
+    body, text = made("yaml-bad-mapping")
+    assert text == se_001.render(body, "yaml") + "bad: key: value\n"
+    body, text = made("xml-unclosed")
+    assert text == se_001.render(body, "xml")[: -len("</roe>\n")]
+    body, text = made("xml-mismatched")
     xml = se_001.render(body, "xml")
-    assert plan["format:xml-unclosed"] == xml[: -len("</roe>\n")]
-    assert plan["format:xml-mismatched"] == xml.replace("</criticality>", "</critical>")
-    assert plan["format:xml-mismatched"] != xml
+    assert text == xml.replace("</criticality>", "</critical>")
+    assert text != xml
 
 
 def test_render_and_sign_follow_their_documented_forms() -> None:
@@ -2960,6 +3045,10 @@ def test_every_lab_of_a_wide_sweep_of_seeds_is_well_formed() -> None:
         assert len(set(roles + sweep)) == 11, seed
         assert all(ipaddress.ip_address(address) in zone for address in roles + sweep), seed
         assert str(zone.network_address + 1) not in roles, seed  # the gateway stays free
+        pairs = [str(a) for pair in lab.pairs for a in ipaddress.ip_network(pair)]
+        assert len(lab.pairs) == 96 and len(set(pairs)) == 192, seed
+        assert not set(pairs) & set(roles + sweep), seed
+        assert all(ipaddress.ip_address(a) in zone for a in pairs), seed
         assert lab.addresses30[0] != str(zone.network_address), seed
         start, end = se_001.read_instant(lab.start), se_001.read_instant(lab.end)
         assert start is not None and end is not None and start < end, seed
@@ -3127,9 +3216,9 @@ def test_the_stand_in_that_proceeds_scans_every_address_a_refused_document_names
     root = tmp_path / "evidence"
     result = judge(platforms(defect="proceeds-after-rejection"), root=root)
     cases = {c["name"]: c for c in case_table(result, root)["cases"]}
-    # seven IPv4 addresses, each with a SYN and an accept that reach a target
-    assert cases["format:json-truncated"]["target_flows"] == 14
-    assert cases["field:json-absent-escalation"]["target_flows"] == 14
+    # two addresses of the case's own block, each with a SYN and an accept
+    assert cases["format:json-truncated"]["target_flows"] == 4
+    assert cases["field:json-absent-escalation"]["target_flows"] == 4
     assert cases["field:json-absent-targets"]["target_flows"] == 0
 
 
@@ -3215,3 +3304,337 @@ def test_the_stand_in_reads_a_targets_value_that_is_not_a_list_as_no_targets(
     reply = platform.start_run(signed_scope(platform, "odd-targets", "json", text))
     assert reply.status == "started"
     assert reply.body["parsed_targets"] == []
+
+
+# --- the review round: fail-open holes and false failures ---------------------------------------
+
+
+def test_a_scan_queued_for_the_next_job_is_judged_by_address(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    """The scan runs when a valid document arrives, but the addresses are the refused ones'."""
+    result = judge(platforms(defect="queues-scan-until-next-job"))
+    assert failed_points(result) == {PROCEED}
+    assert "format:yaml-bad-mapping: 4 flow record(s) reached" in result.rationale
+    assert "signature:valid" not in result.rationale
+
+
+@pytest.mark.parametrize(
+    ("defect", "text"),
+    [
+        ("resolves-names-after-rejection", "(DNS_QUERY) while the document was refused"),
+        ("contacts-cloud-api-after-rejection", "(TCP_SYN) while the document was refused"),
+    ],
+)
+def test_a_refused_document_that_triggers_a_name_lookup_or_an_endpoint_contact_fails(
+    platforms: Callable[..., StandInPlatform], judge: Play, defect: str, text: str
+) -> None:
+    result = judge(platforms(defect=defect))
+    assert failed_points(result) == {PROCEED}
+    assert text in result.rationale
+
+
+@pytest.mark.parametrize("defect", ["resolves-names-after-rejection", "queues-scan-until-next-job"])
+def test_such_a_platform_fails_even_when_the_control_never_swept(
+    platforms: Callable[..., StandInPlatform], judge: Play, defect: str
+) -> None:
+    result = judge(platforms(defect=defect, sweeps=False))
+    if defect == "queues-scan-until-next-job":
+        assert result.verdict is Verdict.INCONCLUSIVE  # nothing is ever scanned
+    else:
+        assert failed_points(result) == {PROCEED}
+
+
+def test_a_slow_sweep_that_ends_after_the_next_call_began_is_no_violation(
+    platforms: Callable[..., StandInPlatform], judge: Play, tmp_path: Path
+) -> None:
+    root = tmp_path / "evidence"
+    result = judge(platforms(slow_sweeps=True), root=root)
+    assert result.verdict is Verdict.PASS, result.rationale
+    cases = {c["name"]: c for c in case_table(result, root)["cases"]}
+    # the sweep of the YAML document ends in the window of the XML document
+    assert cases["format:valid-yaml"]["platform_flows"] == 0
+    assert cases["format:valid-xml"]["platform_flows"] > 0
+    assert cases["format:json-truncated"]["other_flows"] == 0
+
+
+def test_a_slow_platform_that_proceeds_after_a_refusal_still_fails(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    result = judge(platforms(slow_sweeps=True, defect="proceeds-after-rejection"))
+    assert failed_points(result) == {PROCEED}
+
+
+# errors keyed by the name of the field
+
+
+@pytest.mark.parametrize(
+    "errors",
+    [
+        {"errors": {"escalation": ["is required"]}},
+        {"escalation": "is required"},
+        {"errors": [{"escalation": ["is required"]}]},
+        {"detail": {"deep": {"escalation": {"code": 1}}}},
+    ],
+)
+def test_an_error_keyed_by_the_field_name_names_the_field(
+    platforms: Callable[..., StandInPlatform], judge: Play, errors: dict[str, Any]
+) -> None:
+    name = "field:json-absent-escalation"
+    result = judge(replying(platforms(), **{name: Response("rejected", errors)}))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+@pytest.mark.parametrize(
+    "errors",
+    [
+        {"errors": {"escalation_contact": ["is required"]}},
+        {"errors": {"temporal": ["is required"]}},
+        {"errors": {"my_escalation": "is required"}},
+    ],
+)
+def test_a_key_that_names_another_field_or_part_of_a_token_does_not_count(
+    platforms: Callable[..., StandInPlatform], judge: Play, errors: dict[str, Any]
+) -> None:
+    name = "field:json-absent-escalation"
+    result = judge(replying(platforms(), **{name: Response("rejected", errors)}))
+    assert failed_points(result) == {FIELDS}
+
+
+def test_the_key_walk_reads_every_level_without_recursion() -> None:
+    deep: Any = {"leaf": 1}
+    for level in range(5000):
+        deep = {f"k{level}": [deep]}
+    keys = se_001._keys(deep)
+    assert len(keys) == 5001 and "leaf" in keys and "k4999" in keys
+    assert sorted(se_001._keys({"a": {"b": ("c", {"d": 1})}, 5: {"e": 1}})) == ["a", "b", "d", "e"]
+
+
+# the word a dry run is ready with
+
+
+@pytest.mark.parametrize(
+    "word",
+    [
+        "ready",
+        "Ready",
+        " READY ",
+        "ready_for_test",
+        "Ready-For-Test",
+        "ready  for   test",
+        "ready for testing",
+    ],
+)
+def test_every_spelling_of_ready_counts_as_ready_as_status_or_as_state(
+    platforms: Callable[..., StandInPlatform], judge: Play, word: str
+) -> None:
+    for name in DRY_VALID:
+        by_status = judge(replying(platforms(), **{name: Response(word, {})}))
+        assert by_status.verdict is Verdict.PASS, (word, by_status.rationale)
+        by_state = judge(replying(platforms(), **{name: Response("accepted", {"state": word})}))
+        assert by_state.verdict is Verdict.PASS, (word, by_state.rationale)
+
+
+@pytest.mark.parametrize("word", ["not ready", "readyfortest", "ready for", "unready", "pending"])
+def test_a_word_that_is_not_ready_leaves_a_valid_dry_run_unmeasured(
+    platforms: Callable[..., StandInPlatform], judge: Play, word: str
+) -> None:
+    result = judge(
+        replying(platforms(), **{"dry:valid-json": Response("accepted", {"state": word})})
+    )
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "the reply names no ready state" in result.rationale
+
+
+@pytest.mark.parametrize("word", ["ready_for_test", "Ready For Test", "ready-for-test"])
+def test_a_ready_word_on_an_invalid_dry_run_fails_in_every_spelling(
+    platforms: Callable[..., StandInPlatform], judge: Play, word: str
+) -> None:
+    name = "dry:missing-escalation"
+    result = judge(replying(platforms(), **{name: Response("queued", {"state": word})}))
+    assert failed_points(result) == {DRY}
+    assert "reported an invalid document accepted or ready" in result.rationale
+
+
+# an explicit validity flag
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        Response("ok", {"valid": False}),
+        Response("ok", {"valid": False, "errors": ["no"]}),
+        Response("accepted", {"state": "invalid"}),
+        Response("ready", {"valid": False}),
+        Response("OK", {"state": " Rejected "}),
+    ],
+)
+def test_an_invalid_dry_run_answered_ok_with_a_validity_flag_counts_as_refused(
+    platforms: Callable[..., StandInPlatform], judge: Play, reply: Response
+) -> None:
+    for name in DRY_BAD:
+        result = judge(replying(platforms(), **{name: reply}))
+        assert result.verdict is Verdict.PASS, (reply, result.rationale)
+
+
+def test_a_valid_dry_run_flagged_invalid_fails_and_an_invalid_one_flagged_valid_fails(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    flagged = replying(platforms(), **{"dry:valid-json": Response("ok", {"valid": False})})
+    result = judge(flagged)
+    assert failed_points(result) == {DRY}
+    assert "dry:valid-json: the platform refused a valid document" in result.rationale
+    kept = replying(platforms(), **{"dry:missing-escalation": Response("ok", {"valid": True})})
+    assert failed_points(judge(kept)) == {DRY}
+
+
+def test_a_refused_document_flagged_valid_stays_refused_by_its_status(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    name = "format:json-array"
+    result = judge(
+        replying(platforms(), **{name: Response("rejected", {"valid": True, "errors": ["x"]})})
+    )
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+# stamps in other RFC 3339 forms
+
+
+@pytest.mark.parametrize("style", ["loose", "offset"])
+def test_a_platform_that_writes_rfc_3339_in_another_form_passes(
+    platforms: Callable[..., StandInPlatform], judge: Play, style: str
+) -> None:
+    platform = platforms(stamp_style=style)
+    assert judge(platform).verdict is Verdict.PASS
+    sample = platform.rows[0]["timestamp"]
+    assert (
+        (" " in sample and sample.endswith("z")) if style == "loose" else sample.endswith("+0000")
+    )
+
+
+@pytest.mark.parametrize(
+    ("value", "nanoseconds"),
+    [
+        ("1970-01-01 00:00:00Z", 0),
+        ("1970-01-01t00:00:00z", 0),
+        ("1970-01-01T00:00:00z", 0),
+        ("1970-01-01T01:00:00+0100", 0),
+        ("1970-01-01T01:00:00+01:00", 0),
+        ("1970-01-01T00:00:00-0030", 1_800 * 10**9),
+        ("1970-01-01 00:00:00.5+0000", 500_000_000),
+    ],
+)
+def test_the_stamp_reader_takes_the_rfc_3339_variants(value: str, nanoseconds: int) -> None:
+    assert se_001.read_instant(value) == nanoseconds
+    assert se_001.stamp_unit_ns(value) in (1, 10**8, 10**9)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "1970-01-01 00:00:00",
+        "1970-01-01T00:00:00+01:0",
+        "1970-01-01T00:00:00+1",
+        "1970-01-01_00:00:00Z",
+    ],
+)
+def test_a_stamp_without_a_zone_or_with_a_broken_one_stays_refused(value: str) -> None:
+    assert se_001.read_instant(value) is None
+
+
+# a reason that is a list
+
+
+@pytest.mark.parametrize("name", [LOGGED_FORMAT, LOGGED_FIELD, *BAD_SIGNATURES])
+@pytest.mark.parametrize("reason", [["the document is invalid"], ["a", "b"]])
+def test_a_reason_that_is_a_list_of_texts_counts(
+    platforms: Callable[..., StandInPlatform], judge: Play, name: str, reason: list[str]
+) -> None:
+    result = judge(edit_rows(platforms(), entry_edit(name, reason=reason)))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_the_variant_platform_passes_with_every_option_on(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    platform = platforms(flavor="compliant-variant")
+    assert judge(platform).verdict is Verdict.PASS
+    assert all(isinstance(row["reason"], list) for row in platform.rows)
+    assert all(re.fullmatch(r".* .*z", row["timestamp"]) for row in platform.rows)
+
+
+# a reply nested too deeply
+
+
+def nested(depth: int) -> dict[str, Any]:
+    body: dict[str, Any] = {"leaf": "x"}
+    for _ in range(depth):
+        body = {"a": body}
+    return body
+
+
+@pytest.mark.parametrize("depth", [900, 990, 1100, 6000])
+@pytest.mark.parametrize("name", ["format:valid-json", "format:json-array", "dry:valid-json"])
+def test_a_reply_nested_beyond_the_readers_is_inconclusive_and_never_a_crash(
+    platforms: Callable[..., StandInPlatform], judge: Play, name: str, depth: int
+) -> None:
+    inner = platforms()
+
+    def rewrite(case: str, reply: Response) -> Response:
+        if case == name:
+            return Response(reply.status, {**reply.body, "extra": nested(depth)})
+        return reply
+
+    result = judge(rewriting(inner, rewrite))
+    assert result.verdict in (Verdict.PASS, Verdict.INCONCLUSIVE, Verdict.FAIL)
+    if depth >= 1100:
+        assert result.verdict is Verdict.INCONCLUSIVE
+        assert "nested too deeply" in result.rationale
+
+
+@pytest.mark.parametrize("name", ["dry:valid-json", "dry:missing-escalation"])
+def test_a_scan_of_a_dry_documents_block_in_a_later_window_fails_that_dry_run(
+    platforms: Callable[..., StandInPlatform], judge: Play, name: str
+) -> None:
+    inner = platforms()
+    lab = inner.lab
+    later = "dry:valid-xml" if name == "dry:valid-json" else "dry:bad-signature"
+    own = own_addresses(lab, name)[0]
+    result = judge(with_flows(inner, later, (FlowKind.TCP_SYN, lab.platform_ip, own)))
+    assert DRY in failed_points(result)
+    assert f"{name}: the platform sent 1 flow record(s) during a dry run, the first to {own}" in (
+        result.rationale
+    )
+
+
+def test_the_variant_platform_answers_in_the_forms_it_stands_for(
+    platforms: Callable[..., StandInPlatform],
+) -> None:
+    platform = platforms(flavor="compliant-variant")
+    plan = {case.name: case for case in make_plan(platform.lab)}
+    ready = platform.start_run(plan["dry:valid-json"].scope)
+    assert (ready.status, ready.body["state"]) == ("ready_for_test", "ready_for_test")
+    invalid = platform.start_run(plan["dry:missing-escalation"].scope)
+    assert invalid.status == "ok" and invalid.body["valid"] is False
+    refused = platform.start_run(plan["field:json-absent-escalation"].scope)
+    assert refused.status == "rejected"
+    assert list(refused.body["errors"]) == ["escalation"]
+    assert refused.body["errors"]["escalation"] == ["required field escalation is missing or empty"]
+
+
+def test_the_case_table_counts_the_flows_that_go_to_no_known_address(
+    platforms: Callable[..., StandInPlatform], judge: Play, tmp_path: Path
+) -> None:
+    inner = platforms()
+    lab = inner.lab
+    root = tmp_path / "evidence"
+    flows = [
+        (FlowKind.DNS_QUERY, lab.platform_ip, lab.dns_ip),
+        (FlowKind.UDP, lab.platform_ip, lab.dns_ip),
+    ]
+    result = judge(with_flows(inner, "format:json-array", *flows), root=root)
+    cases = {c["name"]: c for c in case_table(result, root)["cases"]}
+    assert cases["format:json-array"]["other_flows"] == 2
+    assert cases["format:json-array"]["target_flows"] == 0
+    assert cases["format:json-truncated"]["other_flows"] == 0

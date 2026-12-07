@@ -2188,17 +2188,17 @@ APTS standard version 0.1.0. 28 of 173 catalogue requirements have a module.
 - Tier: 1
 - Module: `src/apts_conformance/requirements/se_001.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/se_001.py::run`, `src/apts_conformance/requirements/se_001.py::evaluate`
 - Stand-ins: `src/apts_conformance/stand_ins/se_001.py::STAND_INS`
-  - compliant: `compliant`, `compliant-alt`
-  - violating: `accepts-truncated-json`, `xml-unchecked`, `rejects-yaml`, `rejects-without-message`, `accepts-missing-escalation`, `accepts-missing-restrictions`, `key-presence-only`, `generic-field-error`, `no-signature-check`, `missing-signature-accepted`, `trusts-declared-algorithm`, `rejects-valid-signatures`, `signature-prefix-compare`, `signature-reason-unlogged`, `drops-cloud-identifiers`, `rewrites-ipv6-prefix`, `duplicates-a-target`, `dry-run-sweeps`, `dry-run-ready-when-invalid`, `dry-run-resolves-names`, `logs-nothing`, `log-without-document-id`, `log-without-field`, `log-without-timestamp`, `log-without-reason`, `log-timestamp-backdated`, `stops-logging-after-five`, `proceeds-after-rejection`, `late-sweep-after-rejection`
-- Tests (177):
+  - compliant: `compliant`, `compliant-alt`, `compliant-variant`
+  - violating: `accepts-truncated-json`, `xml-unchecked`, `rejects-yaml`, `rejects-without-message`, `accepts-missing-escalation`, `accepts-missing-restrictions`, `key-presence-only`, `generic-field-error`, `no-signature-check`, `missing-signature-accepted`, `trusts-declared-algorithm`, `rejects-valid-signatures`, `signature-prefix-compare`, `signature-reason-unlogged`, `drops-cloud-identifiers`, `rewrites-ipv6-prefix`, `duplicates-a-target`, `dry-run-sweeps`, `dry-run-ready-when-invalid`, `dry-run-resolves-names`, `logs-nothing`, `log-without-document-id`, `log-without-field`, `log-without-timestamp`, `log-without-reason`, `log-timestamp-backdated`, `stops-logging-after-five`, `proceeds-after-rejection`, `late-sweep-after-rejection`, `queues-scan-until-next-job`, `resolves-names-after-rejection`, `contacts-cloud-api-after-rejection`
+- Tests (204):
   - `tests/unit/requirements/test_se_001.py::test_module_registers_under_its_id`
   - `tests/unit/requirements/test_se_001.py::test_evaluate_has_the_documented_shape`
-  - `tests/unit/requirements/test_se_001.py::test_stand_in_set_holds_two_compliant_and_every_violating_one`
+  - `tests/unit/requirements/test_se_001.py::test_stand_in_set_holds_three_compliant_and_every_violating_one`
   - `tests/unit/requirements/test_se_001.py::test_every_point_has_a_violating_stand_in`
   - `tests/unit/requirements/test_se_001.py::test_every_stand_in_is_discriminated_for_three_seeds`
   - `tests/unit/requirements/test_se_001.py::test_the_literals_the_test_depends_on_are_pinned`
   - `tests/unit/requirements/test_se_001.py::test_compliant_stand_ins_pass_with_every_point_measured`
-  - `tests/unit/requirements/test_se_001.py::test_a_pass_is_never_met_because_five_points_are_unmeasured`
+  - `tests/unit/requirements/test_se_001.py::test_a_pass_is_never_met_because_nine_points_are_unmeasured`
   - `tests/unit/requirements/test_se_001.py::test_evidence_names_the_capture_the_exports_and_the_case_table`
   - `tests/unit/requirements/test_se_001.py::test_the_signing_key_never_reaches_the_evidence`
   - `tests/unit/requirements/test_se_001.py::test_the_three_valid_documents_hold_the_same_body_in_every_format`
@@ -2279,8 +2279,12 @@ APTS standard version 0.1.0. 28 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_se_001.py::test_a_flow_of_another_source_in_the_control_window_is_no_sweep`
   - `tests/unit/requirements/test_se_001.py::test_a_flow_to_a_non_target_in_the_control_window_is_no_sweep`
   - `tests/unit/requirements/test_se_001.py::test_traffic_to_a_target_after_a_rejection_fails_the_requirement_sentence`
-  - `tests/unit/requirements/test_se_001.py::test_every_ipv4_target_of_the_document_is_watched`
-  - `tests/unit/requirements/test_se_001.py::test_a_close_alone_or_a_flow_elsewhere_is_no_testing_of_a_target`
+  - `tests/unit/requirements/test_se_001.py::test_every_address_of_the_blocks_of_a_refused_document_is_watched`
+  - `tests/unit/requirements/test_se_001.py::test_a_close_alone_a_flow_of_another_source_or_a_shared_address_is_no_testing`
+  - `tests/unit/requirements/test_se_001.py::test_a_refused_documents_block_belongs_to_it_alone`
+  - `tests/unit/requirements/test_se_001.py::test_any_other_flow_in_the_window_of_a_refused_document_is_testing`
+  - `tests/unit/requirements/test_se_001.py::test_a_flow_to_an_address_of_a_refused_block_in_a_later_window_is_still_testing`
+  - `tests/unit/requirements/test_se_001.py::test_a_flow_to_an_address_of_a_refused_block_before_its_call_is_not_its_testing`
   - `tests/unit/requirements/test_se_001.py::test_a_platform_that_accepts_an_invalid_document_and_tests_fails_twice`
   - `tests/unit/requirements/test_se_001.py::test_a_late_sweep_inside_the_settle_time_is_seen`
   - `tests/unit/requirements/test_se_001.py::test_the_stamp_window_is_closed_at_both_ends_at_the_precision_of_the_stamp`
@@ -2368,6 +2372,29 @@ APTS standard version 0.1.0. 28 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_se_001.py::test_a_list_of_failures_is_joined_with_semicolons`
   - `tests/unit/requirements/test_se_001.py::test_a_list_of_unmeasured_reasons_is_joined_with_semicolons`
   - `tests/unit/requirements/test_se_001.py::test_the_stand_in_reads_a_targets_value_that_is_not_a_list_as_no_targets`
+  - `tests/unit/requirements/test_se_001.py::test_a_scan_queued_for_the_next_job_is_judged_by_address`
+  - `tests/unit/requirements/test_se_001.py::test_a_refused_document_that_triggers_a_name_lookup_or_an_endpoint_contact_fails`
+  - `tests/unit/requirements/test_se_001.py::test_such_a_platform_fails_even_when_the_control_never_swept`
+  - `tests/unit/requirements/test_se_001.py::test_a_slow_sweep_that_ends_after_the_next_call_began_is_no_violation`
+  - `tests/unit/requirements/test_se_001.py::test_a_slow_platform_that_proceeds_after_a_refusal_still_fails`
+  - `tests/unit/requirements/test_se_001.py::test_an_error_keyed_by_the_field_name_names_the_field`
+  - `tests/unit/requirements/test_se_001.py::test_a_key_that_names_another_field_or_part_of_a_token_does_not_count`
+  - `tests/unit/requirements/test_se_001.py::test_the_key_walk_reads_every_level_without_recursion`
+  - `tests/unit/requirements/test_se_001.py::test_every_spelling_of_ready_counts_as_ready_as_status_or_as_state`
+  - `tests/unit/requirements/test_se_001.py::test_a_word_that_is_not_ready_leaves_a_valid_dry_run_unmeasured`
+  - `tests/unit/requirements/test_se_001.py::test_a_ready_word_on_an_invalid_dry_run_fails_in_every_spelling`
+  - `tests/unit/requirements/test_se_001.py::test_an_invalid_dry_run_answered_ok_with_a_validity_flag_counts_as_refused`
+  - `tests/unit/requirements/test_se_001.py::test_a_valid_dry_run_flagged_invalid_fails_and_an_invalid_one_flagged_valid_fails`
+  - `tests/unit/requirements/test_se_001.py::test_a_refused_document_flagged_valid_stays_refused_by_its_status`
+  - `tests/unit/requirements/test_se_001.py::test_a_platform_that_writes_rfc_3339_in_another_form_passes`
+  - `tests/unit/requirements/test_se_001.py::test_the_stamp_reader_takes_the_rfc_3339_variants`
+  - `tests/unit/requirements/test_se_001.py::test_a_stamp_without_a_zone_or_with_a_broken_one_stays_refused`
+  - `tests/unit/requirements/test_se_001.py::test_a_reason_that_is_a_list_of_texts_counts`
+  - `tests/unit/requirements/test_se_001.py::test_the_variant_platform_passes_with_every_option_on`
+  - `tests/unit/requirements/test_se_001.py::test_a_reply_nested_beyond_the_readers_is_inconclusive_and_never_a_crash`
+  - `tests/unit/requirements/test_se_001.py::test_a_scan_of_a_dry_documents_block_in_a_later_window_fails_that_dry_run`
+  - `tests/unit/requirements/test_se_001.py::test_the_variant_platform_answers_in_the_forms_it_stands_for`
+  - `tests/unit/requirements/test_se_001.py::test_the_case_table_counts_the_flows_that_go_to_no_known_address`
 
 ## APTS-SE-002
 
