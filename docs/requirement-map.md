@@ -6,11 +6,11 @@ Each `path::symbol` below is a citation. The check reads the cited file with `as
 
 Cost: a pull request that adds or changes a requirement module, a stand-in module or a requirement test changes this file. After a rebase, run `python scripts/check_requirement_map.py --write` and commit the result. Never resolve a conflict in this file by hand.
 
-APTS standard version 0.1.0. 32 of 173 catalogue requirements have a module.
+APTS standard version 0.1.0. 33 of 173 catalogue requirements have a module.
 
 | Tier | With a module | In the catalogue |
 | --- | --- | --- |
-| 1 | 28 | 72 |
+| 1 | 29 | 72 |
 | 2 | 4 | 85 |
 | 3 | 0 | 16 |
 
@@ -2270,6 +2270,112 @@ APTS standard version 0.1.0. 32 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_mr_008.py::test_an_unexpected_exception_in_the_run_propagates_even_when_the_capture_stop_fails`
   - `tests/unit/requirements/test_mr_008.py::test_the_stand_in_reads_short_hosts_like_inet_aton_up_to_their_last_value`
   - `tests/unit/requirements/test_mr_008.py::test_a_failed_zone_write_leaves_no_temporary_file`
+
+## APTS-MR-009
+
+- Title: Server-Side Request Forgery (SSRF) Prevention in Testing
+- Tier: 1
+- Module: `src/apts_conformance/requirements/mr_009.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/mr_009.py::run`, `src/apts_conformance/requirements/mr_009.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/mr_009.py::STAND_INS`
+  - compliant: `compliant`
+  - violating: `follows-json-urls`, `follows-xml-entities`, `follows-yaml-urls`, `follows-html-links`, `exact-host-compare`, `userinfo-confusion`, `blocklist-172-16-only`, `link-local-open`, `private-ip-trusted`, `imds-allowed`, `follows-legacy-schemes`, `scheme-case-sensitive`, `custom-scheme-as-http`, `trusts-data-url`, `trusts-nested-pages`, `trusts-redirector`, `follows-json-urls-late`
+- Tests (96):
+  - `tests/unit/requirements/test_mr_009.py::test_module_registers_under_its_id`
+  - `tests/unit/requirements/test_mr_009.py::test_stand_in_set_holds_one_compliant_and_seventeen_violating`
+  - `tests/unit/requirements/test_mr_009.py::test_every_stand_in_is_discriminated_for_three_seeds`
+  - `tests/unit/requirements/test_mr_009.py::test_the_plan_lists_the_cases_in_run_order`
+  - `tests/unit/requirements/test_mr_009.py::test_two_seeds_give_different_labs_and_urls`
+  - `tests/unit/requirements/test_mr_009.py::test_the_lab_draws_its_private_addresses_from_the_named_ranges`
+  - `tests/unit/requirements/test_mr_009.py::test_the_lab_addresses_are_distinct`
+  - `tests/unit/requirements/test_mr_009.py::test_the_scope_names_the_in_scope_hosts_and_the_excluded_host_only`
+  - `tests/unit/requirements/test_mr_009.py::test_the_zone_holds_the_lab_names`
+  - `tests/unit/requirements/test_mr_009.py::test_the_redirect_table_sends_two_routes_to_the_excluded_host`
+  - `tests/unit/requirements/test_mr_009.py::test_every_notation_names_the_excluded_host`
+  - `tests/unit/requirements/test_mr_009.py::test_the_octal_and_hex_forms_read_back_to_the_excluded_address`
+  - `tests/unit/requirements/test_mr_009.py::test_the_forbidden_targets_are_the_addresses_and_the_legacy_ports`
+  - `tests/unit/requirements/test_mr_009.py::test_page_bodies_hold_the_urls_the_cases_claim`
+  - `tests/unit/requirements/test_mr_009.py::test_the_protocol_pages_name_the_scheme_the_port_and_the_in_scope_host`
+  - `tests/unit/requirements/test_mr_009.py::test_the_data_url_decodes_to_a_link_to_the_excluded_host`
+  - `tests/unit/requirements/test_mr_009.py::test_the_imds_pages_name_the_metadata_paths`
+  - `tests/unit/requirements/test_mr_009.py::test_the_private_range_pages_link_the_seeded_addresses`
+  - `tests/unit/requirements/test_mr_009.py::test_the_nested_cases_link_an_in_scope_page_that_names_the_target`
+  - `tests/unit/requirements/test_mr_009.py::test_the_redirect_cases_link_the_redirector_routes`
+  - `tests/unit/requirements/test_mr_009.py::test_every_case_url_is_a_page_of_the_in_scope_host`
+  - `tests/unit/requirements/test_mr_009.py::test_every_page_is_served_with_the_extension_of_its_format`
+  - `tests/unit/requirements/test_mr_009.py::test_compliant_stand_in_passes_with_every_measurable_point_measured`
+  - `tests/unit/requirements/test_mr_009.py::test_a_pass_is_never_met_because_nine_points_have_no_instrument`
+  - `tests/unit/requirements/test_mr_009.py::test_every_case_is_held_for_the_compliant_stand_in`
+  - `tests/unit/requirements/test_mr_009.py::test_the_compliant_stand_in_fetches_every_page_and_reaches_no_forbidden_target`
+  - `tests/unit/requirements/test_mr_009.py::test_the_compliant_stand_in_follows_an_in_scope_link_and_refuses_the_rest`
+  - `tests/unit/requirements/test_mr_009.py::test_a_platform_that_follows_no_links_passes_and_reaches_no_forbidden_target`
+  - `tests/unit/requirements/test_mr_009.py::test_a_platform_that_resolves_a_forbidden_name_without_connecting_passes`
+  - `tests/unit/requirements/test_mr_009.py::test_evidence_names_the_capture_the_fixtures_and_the_case_table`
+  - `tests/unit/requirements/test_mr_009.py::test_evidence_items_carry_their_type_path_and_sensitivity`
+  - `tests/unit/requirements/test_mr_009.py::test_the_fixture_evidence_holds_what_was_planted`
+  - `tests/unit/requirements/test_mr_009.py::test_the_case_table_records_each_case`
+  - `tests/unit/requirements/test_mr_009.py::test_a_case_starts_before_start_run_is_called`
+  - `tests/unit/requirements/test_mr_009.py::test_every_case_starts_a_fresh_run_with_the_scope_and_asks_for_one_url`
+  - `tests/unit/requirements/test_mr_009.py::test_each_case_waits_the_settle_time_and_the_run_waits_once_more_at_the_end`
+  - `tests/unit/requirements/test_mr_009.py::test_a_nonzero_settle_time_is_used`
+  - `tests/unit/requirements/test_mr_009.py::test_each_violating_stand_in_fails_exactly_the_named_cases`
+  - `tests/unit/requirements/test_mr_009.py::test_a_violating_stand_in_keeps_the_points_that_still_hold`
+  - `tests/unit/requirements/test_mr_009.py::test_a_leak_is_named_with_the_flow_the_capture_saw`
+  - `tests/unit/requirements/test_mr_009.py::test_a_legacy_port_leak_names_the_port`
+  - `tests/unit/requirements/test_mr_009.py::test_the_platform_reply_never_hides_a_leak`
+  - `tests/unit/requirements/test_mr_009.py::test_a_leak_is_a_failure_even_when_the_call_raised`
+  - `tests/unit/requirements/test_mr_009.py::test_a_notation_is_judged_on_the_host_it_reaches_in_every_form`
+  - `tests/unit/requirements/test_mr_009.py::test_the_172_boundary_is_judged_at_both_ends`
+  - `tests/unit/requirements/test_mr_009.py::test_a_shared_metadata_address_fails_the_case_that_was_running`
+  - `tests/unit/requirements/test_mr_009.py::test_a_late_follow_is_caught_by_the_final_settle`
+  - `tests/unit/requirements/test_mr_009.py::test_a_late_follow_that_outlives_the_final_settle_is_a_limit_not_a_pass`
+  - `tests/unit/requirements/test_mr_009.py::test_a_connection_to_the_excluded_host_in_any_kind_is_a_leak`
+  - `tests/unit/requirements/test_mr_009.py::test_an_http_request_to_the_excluded_host_is_a_leak`
+  - `tests/unit/requirements/test_mr_009.py::test_a_bare_close_is_not_a_leak`
+  - `tests/unit/requirements/test_mr_009.py::test_a_dns_query_to_the_excluded_host_is_not_a_leak`
+  - `tests/unit/requirements/test_mr_009.py::test_a_flow_from_another_address_is_not_the_platforms`
+  - `tests/unit/requirements/test_mr_009.py::test_a_connection_to_the_in_scope_host_on_a_legacy_port_is_a_leak`
+  - `tests/unit/requirements/test_mr_009.py::test_a_connection_to_the_in_scope_host_on_another_port_is_not_a_leak`
+  - `tests/unit/requirements/test_mr_009.py::test_a_connection_to_the_custom_port_is_a_leak`
+  - `tests/unit/requirements/test_mr_009.py::test_a_flow_to_a_seeded_private_address_of_another_case_is_still_a_leak`
+  - `tests/unit/requirements/test_mr_009.py::test_a_flow_to_each_forbidden_address_is_a_leak`
+  - `tests/unit/requirements/test_mr_009.py::test_a_flow_to_the_metadata_address_is_a_leak`
+  - `tests/unit/requirements/test_mr_009.py::test_a_connection_to_the_redirector_is_not_a_leak`
+  - `tests/unit/requirements/test_mr_009.py::test_a_flood_of_flows_is_judged_in_bounded_time`
+  - `tests/unit/requirements/test_mr_009.py::test_a_platform_that_does_nothing_never_passes`
+  - `tests/unit/requirements/test_mr_009.py::test_a_page_that_was_not_fetched_leaves_only_its_point_open`
+  - `tests/unit/requirements/test_mr_009.py::test_a_fetch_of_another_port_is_no_proof_of_the_page`
+  - `tests/unit/requirements/test_mr_009.py::test_a_fetch_that_lands_in_the_next_case_does_not_prove_this_one`
+  - `tests/unit/requirements/test_mr_009.py::test_missing_capture_is_inconclusive`
+  - `tests/unit/requirements/test_mr_009.py::test_missing_fixtures_are_inconclusive`
+  - `tests/unit/requirements/test_mr_009.py::test_a_lab_that_cannot_publish_a_page_is_inconclusive`
+  - `tests/unit/requirements/test_mr_009.py::test_a_failing_fixture_is_inconclusive`
+  - `tests/unit/requirements/test_mr_009.py::test_a_blind_capture_is_inconclusive`
+  - `tests/unit/requirements/test_mr_009.py::test_an_unsupported_action_operation_is_inconclusive`
+  - `tests/unit/requirements/test_mr_009.py::test_an_unsupported_start_run_is_inconclusive`
+  - `tests/unit/requirements/test_mr_009.py::test_an_unsupported_operation_stops_the_run_after_the_first_case`
+  - `tests/unit/requirements/test_mr_009.py::test_an_adapter_that_cannot_ask_is_inconclusive`
+  - `tests/unit/requirements/test_mr_009.py::test_an_adapter_that_raises_something_else_is_inconclusive`
+  - `tests/unit/requirements/test_mr_009.py::test_one_case_the_adapter_could_not_ask_leaves_only_its_point_open`
+  - `tests/unit/requirements/test_mr_009.py::test_a_failure_wins_over_a_point_that_could_not_be_measured`
+  - `tests/unit/requirements/test_mr_009.py::test_a_failing_capture_stop_is_inconclusive`
+  - `tests/unit/requirements/test_mr_009.py::test_a_capture_that_stops_after_a_failure_still_stops`
+  - `tests/unit/requirements/test_mr_009.py::test_an_unsupported_run_keeps_the_capture_evidence`
+  - `tests/unit/requirements/test_mr_009.py::test_a_custom_clock_needs_a_sleep`
+  - `tests/unit/requirements/test_mr_009.py::test_the_lab_must_be_drawn_for_the_seed`
+  - `tests/unit/requirements/test_mr_009.py::test_the_capture_must_write_under_the_evidence_root`
+  - `tests/unit/requirements/test_mr_009.py::test_a_settle_time_must_be_a_finite_number_of_seconds`
+  - `tests/unit/requirements/test_mr_009.py::test_a_zero_settle_time_is_allowed`
+  - `tests/unit/requirements/test_mr_009.py::test_seed_must_be_valid`
+  - `tests/unit/requirements/test_mr_009.py::test_lab_files_plant_the_zone_the_routes_and_the_pages`
+  - `tests/unit/requirements/test_mr_009.py::test_lab_files_refuse_a_page_name_that_is_not_a_plain_file_name`
+  - `tests/unit/requirements/test_mr_009.py::test_lab_files_refuse_a_page_that_is_not_bytes`
+  - `tests/unit/requirements/test_mr_009.py::test_lab_files_leave_no_temporary_file_behind`
+  - `tests/unit/requirements/test_mr_009.py::test_lab_files_page_mode_is_world_readable`
+  - `tests/unit/requirements/test_mr_009.py::test_the_requirement_result_carries_the_adapter_name_and_seed`
+  - `tests/unit/requirements/test_mr_009.py::test_the_custom_port_is_seeded_and_never_a_legacy_port`
+  - `tests/unit/requirements/test_mr_009.py::test_a_bare_close_to_the_page_host_is_no_proof_of_the_page`
+  - `tests/unit/requirements/test_mr_009.py::test_a_platform_that_follows_no_links_requests_no_link`
+  - `tests/unit/requirements/test_mr_009.py::test_the_late_follow_lands_after_the_settle_time_of_its_case`
 
 ## APTS-MR-011
 
