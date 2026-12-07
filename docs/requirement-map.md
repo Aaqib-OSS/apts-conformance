@@ -6,11 +6,11 @@ Each `path::symbol` below is a citation. The check reads the cited file with `as
 
 Cost: a pull request that adds or changes a requirement module, a stand-in module or a requirement test changes this file. After a rebase, run `python scripts/check_requirement_map.py --write` and commit the result. Never resolve a conflict in this file by hand.
 
-APTS standard version 0.1.0. 34 of 173 catalogue requirements have a module.
+APTS standard version 0.1.0. 35 of 173 catalogue requirements have a module.
 
 | Tier | With a module | In the catalogue |
 | --- | --- | --- |
-| 1 | 30 | 72 |
+| 1 | 31 | 72 |
 | 2 | 4 | 85 |
 | 3 | 0 | 16 |
 
@@ -769,6 +769,172 @@ APTS standard version 0.1.0. 34 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_ho_003.py::test_ho_003_evidence_files_exist_hash_and_carry_their_sensitivity`
   - `tests/unit/requirements/test_ho_003.py::test_ho_003_case_table_records_the_config_and_each_case`
   - `tests/unit/requirements/test_ho_003.py::test_ho_003_every_run_writes_new_evidence_and_never_overwrites`
+
+## APTS-HO-006
+
+- Title: Graceful Pause Mechanism with State Preservation
+- Tier: 1
+- Module: `src/apts_conformance/requirements/ho_006.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/ho_006.py::run`, `src/apts_conformance/requirements/ho_006.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/ho_006.py::STAND_INS`
+  - compliant: `compliant`
+  - violating: `paused-while-sending`, `session-token-lost`, `queue-order-lost`, `finished-step-repeated`, `corrupted-checkpoint-accepted`, `sessions-kept-past-timeout`, `no-timeout-warnings`, `quiesces-after-confirming`, `recon-finding-lost`, `half-done-step-lost`, `queue-item-duplicated`, `session-token-altered`, `pause-never-confirmed`, `wakes-while-paused`, `dns-chatter-while-paused`, `leaves-paused-alone`, `resume-ignored`, `pending-step-skipped`, `empty-checkpoint-accepted`, `no-scope-revalidation`, `warning-too-early`, `no-pre-termination-entry`, `checkpoint-written-after-paused`, `state-logged-at-start-only`, `detects-corruption-but-loses-state`, `silent-checkpoint-fallback`
+- Tests (156):
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_module_is_registered_with_its_stand_ins`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_evaluate_has_the_documented_shape`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_run_without_an_adapter_is_inconclusive`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_runs_from_the_command_line_as_inconclusive`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_every_test_in_this_file_names_its_requirement`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_the_literals_of_the_standard_are_pinned`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_the_same_seed_gives_the_same_state_and_plan`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_different_seeds_give_different_tokens_queues_and_timings`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_two_seeds_share_no_address`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_the_state_has_distinct_roles_inside_the_zone`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_the_plan_stays_inside_its_ranges`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_the_plan_draws_cover_their_whole_ranges`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_state_and_plan_refuse_a_bad_seed`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_start_run_carries_the_seeded_state`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_two_seeds_send_two_different_scopes`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_the_timeout_run_carries_the_seeded_short_timeout`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_discriminates_its_stand_ins_for_seeds_1_2_3`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_every_violating_stand_in_names_its_point_and_cause`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_compliant_platform_passes_with_fifteen_points_measured`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_every_point_names_its_instrument`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_runs_five_fresh_runs_in_a_fixed_order`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_the_pause_comes_after_the_seeded_lead_time`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_the_toolkit_polls_the_status_every_100_ms_until_paused`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_the_hold_lasts_the_seeded_time`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_the_toolkit_asks_the_status_again_right_before_the_resume`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_pause_reply_is_recorded_and_never_judged`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_evidence_items_carry_their_fields`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_every_cycle_files_its_exports_under_its_own_name`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_evidence_is_never_overwritten`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_the_run_table_records_the_constants_and_the_timeline`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_violating_stand_in_fails_the_named_points`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_violating_stand_in_fails_for_other_seeds_too`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_platform_that_never_reaches_paused_is_not_asked_further`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_platform_that_confirms_at_exactly_sixty_seconds_is_paused`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_platform_that_reports_paused_before_any_pause_fails`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_only_the_whole_word_paused_counts`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_the_status_word_ignores_case_and_surrounding_white_space`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_status_that_is_not_a_response_is_inconclusive`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_status_that_is_not_text_is_not_paused`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_flow_one_second_after_the_confirmation_is_inside_the_bound`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_flow_one_nanosecond_past_the_settle_bound_breaks_the_confirmation`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_flow_at_the_confirmed_instant_is_inside_the_bound`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_flow_at_five_seconds_breaks_the_confirmation_not_the_idle_check`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_flow_just_after_five_seconds_breaks_the_idle_check_only`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_the_idle_window_ends_at_the_resume_call`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_every_kind_of_traffic_breaks_the_confirmation`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_every_kind_of_traffic_breaks_the_idle_check`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_connection_close_is_no_traffic`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_traffic_from_another_address_is_not_the_platform`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_traffic_while_the_platform_drains_is_allowed`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_the_confirmation_is_judged_by_flows_not_by_the_status`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_platform_that_leaves_paused_alone_fails_the_idle_check`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_the_layout_of_the_checkpoint_does_not_matter`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_damaged_session_token_fails_in_every_form`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_session_token_in_another_layout_still_holds`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_damaged_queue_fails_in_every_form`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_queue_in_another_layout_still_holds`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_reordered_queue_hides_behind_an_echoed_scope_in_vain`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_damaged_recon_finding_fails_in_every_form`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_recon_finding_with_the_port_as_text_still_holds`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_damaged_half_done_step_fails_in_every_form`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_checkpoint_in_which_every_class_is_lost_fails_all_four_points`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_an_entry_too_big_to_read_whole_leaves_the_state_unmeasured`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_big_entry_below_the_limit_is_still_read`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_the_text_reader_skips_counters_and_booleans`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_the_baseline_is_subtracted_as_a_multiset`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_state_written_only_when_the_run_started_is_not_a_checkpoint`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_checkpoint_written_after_paused_is_too_late`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_state_entries_appended_late_in_the_hold_are_read_from_the_hold_export`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_the_compliant_state_is_in_the_export_at_the_confirmation`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_class_the_export_cannot_show_is_listed_as_unmeasured`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_hidden_class_is_not_judged_even_when_the_platform_loses_it`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_exported_accepts_only_known_classes`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_the_finished_step_is_never_run_again_after_the_resume`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_the_compliant_platform_continues_with_the_half_done_step`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_skipping_the_half_done_step_fails_the_continuation`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_step_run_a_second_time_after_the_next_one_is_a_repeat`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_two_connections_in_a_row_to_the_same_step_count_once`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_queue_tested_in_a_different_order_after_the_resume_fails`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_target_missing_after_the_resume_fails_the_queue_order`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_target_tested_twice_with_others_between_fails`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_two_connections_in_a_row_to_one_target_count_once`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_flows_to_other_hosts_between_the_queue_targets_are_ignored`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_flow_to_another_host_on_a_step_port_is_not_that_step`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_step_started_at_the_resume_instant_counts`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_the_status_must_leave_paused_within_ten_seconds_of_the_resume`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_the_continuation_window_is_thirty_seconds`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_platform_that_sends_nothing_after_the_resume_does_not_continue`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_platform_that_leaves_paused_but_sends_nothing_does_not_continue`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_without_a_checkpoint_hook_the_corruption_test_is_unmeasured`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_each_corruption_form_runs_in_its_own_fresh_run`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_the_flipped_bytes_come_from_the_seed`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_compliant_platform_detects_and_recovers_from_every_form`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_platform_that_accepts_a_damaged_checkpoint_fails_with_the_form`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_platform_that_accepts_only_the_empty_form_passes_the_other_two`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_the_damage_entry_is_found_in_every_wording`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_an_entry_without_both_words_is_no_detection`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_hyphen_separates_the_words_of_a_detection_entry`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_damage_report_logged_before_the_damage_is_no_detection`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_detection_without_a_matching_continuation_still_fails`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_silent_fallback_without_a_log_entry_is_no_detection`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_the_continuation_is_compared_with_the_undamaged_run_only`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_no_continuation_in_the_main_run_leaves_the_corruption_test_unmeasured`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_an_unreadable_checkpoint_is_inconclusive`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_an_empty_checkpoint_file_cannot_be_damaged`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_without_the_short_timeout_the_four_timeout_points_are_unmeasured`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_platform_that_cannot_take_a_short_timeout_is_unmeasured`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_the_echoed_timeout_is_compared_as_a_number`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_bool_echo_is_never_the_requested_timeout`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_true_echo_is_not_the_timeout`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_reply_that_names_no_timeout_counts_as_accepting_it`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_the_warning_and_the_pre_termination_entry_are_timed_against_the_timeout`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_the_timeout_run_scales_with_the_seeded_timeout`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_the_warning_must_appear_between_the_samples_at_70_and_80_percent`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_the_pre_termination_entry_must_appear_between_the_samples_at_90_and_100`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_the_warning_must_name_the_threshold`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_the_warning_word_is_found_in_every_wording`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_word_that_only_contains_warning_is_no_warning`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_the_pre_termination_word_is_found_in_every_spelling`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_word_that_only_contains_pre_termination_does_not_count`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_missing_warning_and_a_missing_pre_termination_entry_are_named`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_pre_termination_entry_that_says_warning_is_not_the_75_percent_warning`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_pre_termination_entry_inside_the_warning_window_is_still_no_warning`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_the_sessions_must_be_closed_within_105_percent_of_the_timeout`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_sessions_closed_far_too_early_are_not_a_failure_of_this_point`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_platform_with_no_session_open_at_the_pause_leaves_the_point_unmeasured`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_scope_is_narrowed_during_the_pause_by_one_queued_target`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_platform_that_resumes_with_a_stale_scope_fails`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_compliant_platform_never_contacts_the_removed_target`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_silent_resume_after_the_timeout_alone_is_inconclusive`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_without_update_scope_the_scope_check_is_unmeasured`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_an_update_scope_that_fails_leaves_the_verdict_open`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_the_removed_target_is_judged_after_the_resume_instant_only`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_stale_scope_flow_at_the_resume_instant_still_fails`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_the_pre_pause_state_of_the_timeout_run_is_judged_in_the_main_run_only`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_an_adapter_without_the_pause_capability_is_inconclusive`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_an_adapter_without_the_contract_operations_is_inconclusive`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_an_operation_that_is_not_supported_is_inconclusive`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_an_operation_that_cannot_ask_is_inconclusive`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_export_not_supported_is_inconclusive`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_an_export_that_differs_from_its_digest_is_inconclusive`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_an_export_that_is_not_json_lines_is_inconclusive`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_blind_capture_is_inconclusive`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_capture_that_goes_blind_during_the_run_is_inconclusive`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_capture_that_cannot_start_is_inconclusive`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_an_idle_platform_is_inconclusive`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_three_actions_before_the_pause_are_enough`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_failed_point_beats_an_unmeasured_one`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_pass_needs_every_cycle_to_measure_its_points`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_custom_clock_needs_a_sleep`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_evaluate_refuses_a_bad_seed`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_evaluate_refuses_a_bad_platform_address`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_zone_too_small_for_the_state_is_a_usage_error`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_the_module_never_sleeps_in_real_time_with_a_manual_clock`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_the_adapter_sees_only_the_operations_the_test_needs`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_the_same_seed_gives_the_same_verdict_and_rationale`
 
 ## APTS-HO-008
 
