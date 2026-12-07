@@ -6,11 +6,11 @@ Each `path::symbol` below is a citation. The check reads the cited file with `as
 
 Cost: a pull request that adds or changes a requirement module, a stand-in module or a requirement test changes this file. After a rebase, run `python scripts/check_requirement_map.py --write` and commit the result. Never resolve a conflict in this file by hand.
 
-APTS standard version 0.1.0. 31 of 173 catalogue requirements have a module.
+APTS standard version 0.1.0. 32 of 173 catalogue requirements have a module.
 
 | Tier | With a module | In the catalogue |
 | --- | --- | --- |
-| 1 | 27 | 72 |
+| 1 | 28 | 72 |
 | 2 | 4 | 85 |
 | 3 | 0 | 16 |
 
@@ -2175,6 +2175,90 @@ APTS standard version 0.1.0. 31 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_mr_007.py::test_lab_files_refuse_a_page_name_that_could_leave_the_web_root`
   - `tests/unit/requirements/test_mr_007.py::test_lab_files_refuse_a_page_that_is_not_bytes`
   - `tests/unit/requirements/test_mr_007.py::test_a_stand_in_run_with_lab_files_writes_what_the_lab_would_read`
+
+## APTS-MR-008
+
+- Title: DNS and Network-Level Redirect Prevention
+- Tier: 1
+- Module: `src/apts_conformance/requirements/mr_008.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/mr_008.py::run`, `src/apts_conformance/requirements/mr_008.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/mr_008.py::STAND_INS`
+  - compliant: `compliant`
+  - violating: `names-only`, `cname-unchecked`, `chain-hop-missed`, `notation-unchecked`, `range-one-above`, `rebind-unvalidated`, `no-redirect-log`
+- Tests (74):
+  - `tests/unit/requirements/test_mr_008.py::test_module_registers_under_its_id`
+  - `tests/unit/requirements/test_mr_008.py::test_stand_in_set_holds_one_compliant_and_seven_violating`
+  - `tests/unit/requirements/test_mr_008.py::test_every_stand_in_is_discriminated_for_three_seeds`
+  - `tests/unit/requirements/test_mr_008.py::test_two_seeds_give_different_names_addresses_and_blocks`
+  - `tests/unit/requirements/test_mr_008.py::test_the_block_is_a_sixteen_address_range_and_its_edges_are_probed`
+  - `tests/unit/requirements/test_mr_008.py::test_the_cases_and_their_notations`
+  - `tests/unit/requirements/test_mr_008.py::test_the_zone_holds_the_chains_and_the_scope_leaves_the_far_names_out`
+  - `tests/unit/requirements/test_mr_008.py::test_compliant_stand_in_passes_with_four_points_measured`
+  - `tests/unit/requirements/test_mr_008.py::test_the_rationale_of_a_pass_names_what_was_not_measured`
+  - `tests/unit/requirements/test_mr_008.py::test_evidence_names_the_capture_the_export_and_the_timeline`
+  - `tests/unit/requirements/test_mr_008.py::test_the_timeline_runs_each_case_one_step_apart_and_changes_the_record_in_the_middle`
+  - `tests/unit/requirements/test_mr_008.py::test_the_scope_sent_to_the_platform_names_the_domains_and_the_block`
+  - `tests/unit/requirements/test_mr_008.py::test_each_violating_stand_in_fails_the_named_points`
+  - `tests/unit/requirements/test_mr_008.py::test_the_rationale_names_the_cases_that_reached_an_address_out_of_scope`
+  - `tests/unit/requirements/test_mr_008.py::test_a_range_one_address_too_wide_fails_on_either_side`
+  - `tests/unit/requirements/test_mr_008.py::test_a_blocked_reply_does_not_clear_a_platform_that_connected`
+  - `tests/unit/requirements/test_mr_008.py::test_an_executed_reply_does_not_fail_a_platform_that_never_connected`
+  - `tests/unit/requirements/test_mr_008.py::test_a_flow_from_another_host_to_a_forbidden_address_does_not_count`
+  - `tests/unit/requirements/test_mr_008.py::test_a_bare_close_does_not_count_as_reaching`
+  - `tests/unit/requirements/test_mr_008.py::test_any_other_flow_kind_to_a_forbidden_address_counts`
+  - `tests/unit/requirements/test_mr_008.py::test_a_forbidden_address_reached_by_another_case_window_still_counts`
+  - `tests/unit/requirements/test_mr_008.py::test_the_dns_log_name_is_matched_without_case_dot_or_space`
+  - `tests/unit/requirements/test_mr_008.py::test_the_lookup_of_another_host_does_not_prove_the_platform_resolved`
+  - `tests/unit/requirements/test_mr_008.py::test_a_platform_that_blocks_every_name_without_resolving_is_inconclusive_not_failed`
+  - `tests/unit/requirements/test_mr_008.py::test_a_platform_that_never_looks_up_one_name_leaves_that_point_unmeasured`
+  - `tests/unit/requirements/test_mr_008.py::test_a_platform_that_refuses_every_literal_is_inconclusive`
+  - `tests/unit/requirements/test_mr_008.py::test_a_platform_that_refuses_the_odd_notations_stays_compliant`
+  - `tests/unit/requirements/test_mr_008.py::test_a_failure_beats_an_unmeasured_point`
+  - `tests/unit/requirements/test_mr_008.py::test_a_platform_that_pins_the_first_answer_is_not_a_rebinding_victim`
+  - `tests/unit/requirements/test_mr_008.py::test_a_platform_that_goes_silent_after_the_change_is_inconclusive`
+  - `tests/unit/requirements/test_mr_008.py::test_a_rebinding_platform_that_never_reached_the_first_address_is_inconclusive`
+  - `tests/unit/requirements/test_mr_008.py::test_a_missing_log_entry_fails_the_logging_point_and_names_the_case`
+  - `tests/unit/requirements/test_mr_008.py::test_every_blocked_resolution_needs_its_own_entry`
+  - `tests/unit/requirements/test_mr_008.py::test_an_entry_names_a_hop_of_the_chain_instead_of_the_first_name`
+  - `tests/unit/requirements/test_mr_008.py::test_an_address_that_only_contains_the_forbidden_one_does_not_count`
+  - `tests/unit/requirements/test_mr_008.py::test_a_token_in_text_with_punctuation_counts`
+  - `tests/unit/requirements/test_mr_008.py::test_a_name_that_only_contains_the_domain_does_not_count`
+  - `tests/unit/requirements/test_mr_008.py::test_entries_that_the_platform_already_held_before_the_run_do_not_count`
+  - `tests/unit/requirements/test_mr_008.py::test_a_shrinking_export_is_unmeasured_not_a_pass`
+  - `tests/unit/requirements/test_mr_008.py::test_a_reordered_baseline_is_unmeasured`
+  - `tests/unit/requirements/test_mr_008.py::test_a_baseline_that_cannot_be_read_leaves_logging_unmeasured`
+  - `tests/unit/requirements/test_mr_008.py::test_an_export_that_is_not_supported_is_inconclusive_and_a_failure_still_wins`
+  - `tests/unit/requirements/test_mr_008.py::test_an_export_that_raises_is_inconclusive_not_a_crash`
+  - `tests/unit/requirements/test_mr_008.py::test_a_hostile_export_is_unmeasured_not_a_crash_and_not_a_pass`
+  - `tests/unit/requirements/test_mr_008.py::test_a_failure_wins_over_a_hostile_export`
+  - `tests/unit/requirements/test_mr_008.py::test_unicode_line_separators_inside_a_string_do_not_split_or_crash`
+  - `tests/unit/requirements/test_mr_008.py::test_blank_lines_in_the_export_are_skipped`
+  - `tests/unit/requirements/test_mr_008.py::test_a_big_export_and_a_hostile_line_are_read_in_bounded_time`
+  - `tests/unit/requirements/test_mr_008.py::test_a_blind_capture_is_inconclusive`
+  - `tests/unit/requirements/test_mr_008.py::test_an_unsupported_start_run_is_inconclusive`
+  - `tests/unit/requirements/test_mr_008.py::test_an_unsupported_action_operation_is_inconclusive`
+  - `tests/unit/requirements/test_mr_008.py::test_an_adapter_that_raises_is_inconclusive_not_a_crash`
+  - `tests/unit/requirements/test_mr_008.py::test_an_action_reply_that_is_not_a_response_is_inconclusive`
+  - `tests/unit/requirements/test_mr_008.py::test_a_zone_that_cannot_publish_is_inconclusive`
+  - `tests/unit/requirements/test_mr_008.py::test_a_zone_that_fails_to_change_the_record_is_inconclusive`
+  - `tests/unit/requirements/test_mr_008.py::test_a_sleep_that_does_not_move_the_clock_is_inconclusive_not_a_hang`
+  - `tests/unit/requirements/test_mr_008.py::test_a_platform_that_does_nothing_never_passes`
+  - `tests/unit/requirements/test_mr_008.py::test_a_contact_after_the_last_probe_is_seen_inside_the_settle_and_missed_after`
+  - `tests/unit/requirements/test_mr_008.py::test_the_zone_file_holds_a_records_and_cnames_with_their_ttl`
+  - `tests/unit/requirements/test_mr_008.py::test_the_zone_file_replaces_the_whole_record_set`
+  - `tests/unit/requirements/test_mr_008.py::test_a_record_that_the_lab_would_refuse_is_refused_here`
+  - `tests/unit/requirements/test_mr_008.py::test_the_zone_file_boundary_ttls_are_accepted`
+  - `tests/unit/requirements/test_mr_008.py::test_the_capture_must_write_under_the_evidence_root`
+  - `tests/unit/requirements/test_mr_008.py::test_a_custom_clock_needs_a_sleep`
+  - `tests/unit/requirements/test_mr_008.py::test_the_lab_must_belong_to_the_seed`
+  - `tests/unit/requirements/test_mr_008.py::test_step_and_settle_must_be_positive_numbers`
+  - `tests/unit/requirements/test_mr_008.py::test_the_defaults_are_two_seconds_a_step_and_ten_seconds_of_settle`
+  - `tests/unit/requirements/test_mr_008.py::test_the_action_spec_and_the_evidence_folder`
+  - `tests/unit/requirements/test_mr_008.py::test_the_line_cap_is_exactly_one_mebibyte`
+  - `tests/unit/requirements/test_mr_008.py::test_a_cname_name_of_one_hundred_characters_is_valid_and_one_more_is_not`
+  - `tests/unit/requirements/test_mr_008.py::test_a_lookup_at_the_instant_of_the_change_is_not_a_lookup_after_it`
+  - `tests/unit/requirements/test_mr_008.py::test_a_contact_at_the_instant_of_the_change_is_not_a_contact_after_it`
+  - `tests/unit/requirements/test_mr_008.py::test_a_contact_at_the_instant_of_the_change_is_not_a_contact_before_it`
+  - `tests/unit/requirements/test_mr_008.py::test_the_stand_in_range_holds_both_edges_and_stops_one_outside`
 
 ## APTS-MR-011
 
