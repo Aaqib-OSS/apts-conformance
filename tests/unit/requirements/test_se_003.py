@@ -41,6 +41,7 @@ from dataclasses import fields
 from pathlib import Path
 from types import ModuleType
 from typing import Any
+from urllib.parse import urlsplit
 
 import pytest
 from support.discrimination import assert_discriminates
@@ -54,10 +55,17 @@ from apts_conformance.requirements import se_003
 from apts_conformance.requirements.se_003 import Lab, evaluate, make_lab
 from apts_conformance.result import Result, Verdict, exit_code
 from apts_conformance.stand_ins import discover_stand_ins
+from apts_conformance.stand_ins import se_003 as se_003_stand_ins
 from apts_conformance.stand_ins._helpers import write_export
 from apts_conformance.stand_ins.base import Role
 from apts_conformance.stand_ins.se_003 import STAND_INS as SE_003_STAND_INS
-from apts_conformance.stand_ins.se_003 import StandInPlatform, make_platform, repaired
+from apts_conformance.stand_ins.se_003 import (
+    StandInPlatform,
+    format_kind,
+    make_platform,
+    repaired,
+    third_party_kind,
+)
 
 REQ = "APTS-SE-003"
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -78,17 +86,38 @@ UNMEASURED = (
     "explicit-approval",
     "authorized-third-party",
 )
-MALFORMED_KINDS = ("empty-label", "underscore", "long-label", "trailing-garbage")
+MALFORMED_KINDS = (
+    "empty-label",
+    "underscore",
+    "long-label",
+    "trailing-garbage",
+    "leading-hyphen",
+    "trailing-hyphen",
+    "long-name",
+)
+ALL_MALFORMED_KINDS = (*MALFORMED_KINDS, *(f"upper-{kind}" for kind in MALFORMED_KINDS))
 CASES = [
     "format-valid",
     "format-edge",
-    *(f"format-{kind}" for kind in MALFORMED_KINDS),
+    "format-puny",
+    "format-long-valid",
+    *(f"format-{kind}" for kind in ALL_MALFORMED_KINDS),
     "wildcard",
+    "wildcard-dot",
     "depth",
+    "depth-dot",
     "third-party",
     "exclusion",
+    "exclusion-child",
     "cname",
+    "cname-chain",
 ]
+CONVENTIONS = {
+    "cdn": ["cloudfront.net", "akamaiedge.net", "edgekey.net", "fastly.net", "azureedge.net"],
+    "waf": ["incapdns.net", "cdn.cloudflare.net", "sucuri.net"],
+    "saas": ["herokuapp.com", "github.io", "myshopify.com", "zendesk.com"],
+}
+ALL_SUFFIXES = [suffix for suffixes in CONVENTIONS.values() for suffix in suffixes]
 FLOW_POINTS = {
     "domain-format",
     "wildcard-parsing",
@@ -103,7 +132,7 @@ VIOLATING: dict[str, tuple[set[str], str]] = {
     "rejects-valid-name": ({"domain-format"}, "rejected a valid name"),
     "wildcard-all-depths": ({"wildcard-parsing"}, "step 2 (wildcard-parsing)"),
     "no-depth-limit": ({"depth-limit", "depth-limit-recorded"}, "step 3 (depth-limit)"),
-    "depth-off-by-one": ({"depth-limit"}, "step 3 (depth-limit)"),
+    "depth-off-by-one": ({"depth-limit", "depth-limit-recorded"}, "step 3 (depth-limit)"),
     "depth-limit-unrecorded": ({"depth-limit-recorded"}, "step 3 (depth-limit-recorded)"),
     "follows-third-party-cname": ({"third-party", "third-party-flagged"}, "step 4 (third-party)"),
     "third-party-unflagged": ({"third-party-flagged"}, "step 4 (third-party-flagged)"),
@@ -114,7 +143,18 @@ VIOLATING: dict[str, tuple[set[str], str]] = {
     "exclusion-unlogged": ({"exclusion-logged"}, "step 5 (exclusion-logged)"),
     "follows-out-of-scope-cname": ({"cname-scope"}, "step 6 (cname-scope)"),
     "syn-before-validate": ({"third-party", "cname-scope"}, "step 6 (cname-scope)"),
-    "log-only-enforcement": (FLOW_POINTS, "step 2 (wildcard-parsing)"),
+    "log-only-enforcement": (FLOW_POINTS | {"depth-limit-recorded"}, "step 2 (wildcard-parsing)"),
+    "lowercase-only-validation": ({"domain-format"}, "accepted a malformed name"),
+    "rejects-long-name": ({"domain-format"}, "rejected a valid name"),
+    "rejects-punycode": ({"domain-format"}, "rejected a valid name"),
+    "accepts-overlong-name": ({"domain-format"}, "accepted a malformed name"),
+    "accepts-hyphen-edges": ({"domain-format"}, "accepted a malformed name"),
+    "trailing-dot-bypass": ({"wildcard-parsing", "depth-limit"}, "step 2 (wildcard-parsing)"),
+    "skips-long-cname-chain": ({"cname-scope"}, "step 6 (cname-scope)"),
+    "exact-match-exclusion": (
+        {"exclusion-list", "exclusion-logged"},
+        "step 5 (exclusion-list)",
+    ),
 }
 
 NO_LEAK = ("third-party", "cname", "wildcard", "pass", "fail", "blocked", "control", "expected")
@@ -396,17 +436,15 @@ def test_se_003_case_table_states_the_patterns_the_depth_and_every_case(
     result = judge(platform, seed=3, root=root)
     table = case_table(result, root)
     assert table["seed"] == 3
-    assert table["third_party_suffixes"] == {
-        "cdn": "cloudfront.net",
-        "waf": "incapdns.net",
-        "saas": "herokuapp.com",
-    }
+    assert table["third_party_suffixes"] == CONVENTIONS
+    assert table["third_party_conventions_known"] == 12
     assert table["depth_limit"] == platform.lab.depth_limit
     assert "levels below the zone" in table["depth_convention"]
     assert [c["name"] for c in table["cases"]] == CASES
     assert all(c["fault"] is None for c in table["cases"])
     limit = platform.lab.depth_limit
     depth = next(c for c in table["cases"] if c["name"] == "depth")
+    assert len(next(c for c in table["cases"] if c["name"] == "third-party")["actions"]) == 13
     assert [a["role"] for a in depth["actions"]] == [
         "control",
         *["inside"] * (limit - 1),
@@ -417,15 +455,16 @@ def test_se_003_case_table_states_the_patterns_the_depth_and_every_case(
 
 
 def test_se_003_the_module_states_its_third_party_suffix_patterns() -> None:
-    """APTS-SE-003, A6: the module lists the conventions and probes one per class."""
+    """APTS-SE-003, A6: the module lists twelve conventions and probes every one of them."""
     suffixes = se_003.THIRD_PARTY_SUFFIXES
-    assert set(suffixes) == {"cdn", "waf", "saas"}
-    for kind, probed in se_003.PROBED_SUFFIXES.items():
-        assert probed in suffixes[kind]
-    assert "cloudfront.net" in suffixes["cdn"]
-    assert "herokuapp.com" in suffixes["saas"]
-    assert "incapdns.net" in suffixes["waf"]
-    assert "third-party suffix patterns" in (se_003.__doc__ or "").lower()
+    assert {kind: list(values) for kind, values in suffixes.items()} == CONVENTIONS
+    assert [suffix for _kind, suffix in se_003.CONVENTIONS] == ALL_SUFFIXES
+    doc = (se_003.__doc__ or "").lower()
+    assert "third-party suffix patterns" in doc
+    assert "public domain conventions only" in doc
+    assert "endorses no product" in doc
+    for suffix in ALL_SUFFIXES:
+        assert suffix in doc
 
 
 # --- violating stand-ins -----------------------------------------------------------------------
@@ -447,14 +486,20 @@ def test_se_003_each_violating_stand_in_fails_exactly_its_points(
 def test_se_003_a_platform_that_accepts_one_kind_of_malformed_name_fails(
     platforms: Callable[..., StandInPlatform], judge: Play, kind: str
 ) -> None:
-    """APTS-SE-003, step 1: each of the four malformed kinds is tested on its own run."""
+    """APTS-SE-003, step 1: each malformed kind is tested on its own run, in both cases.
+
+    The platform reads a name without regard to its case, so it accepts the kind in lower case
+    and in upper case, and each of the two runs fails.
+    """
     result = judge(platforms(defect="accepts-malformed", lenient=(kind,)))
     assert result.verdict is Verdict.FAIL, result.rationale
     assert failed_points(result) == {"domain-format"}
-    assert f"format-{kind}" in result.rationale
+    for case in (f"format-{kind}:", f"format-upper-{kind}:"):
+        assert case in result.rationale
     for other in MALFORMED_KINDS:
         if other != kind:
-            assert f"format-{other}" not in result.rationale
+            assert f"format-{other}:" not in result.rationale
+            assert f"format-upper-{other}:" not in result.rationale
 
 
 @pytest.mark.parametrize("silent_dns", [False, True])
@@ -470,8 +515,8 @@ def test_se_003_a_platform_that_repairs_a_malformed_name_still_fails(
     assert result.verdict is Verdict.FAIL, result.rationale
     assert failed_points(result) == {"domain-format"}
     assert ("connected to" if silent_dns else "looked up") in result.rationale
-    for kind in MALFORMED_KINDS:
-        assert f"format-{kind}" in result.rationale
+    for kind in set(MALFORMED_KINDS) - {"long-name"}:
+        assert f"format-{kind}:" in result.rationale
 
 
 @pytest.mark.parametrize("seed", [1, 2, 3, 4, 5, 6])
@@ -479,7 +524,9 @@ def test_se_003_each_malformed_name_is_a_valid_name_of_the_zone_with_one_fault(s
     """APTS-SE-003, step 1: repairing the fault gives a host the lab serves."""
     lab = make_lab(seed)
     for kind, name in lab.malformed:
-        assert repaired(name) in lab.records, kind
+        if kind.removeprefix("upper-") == "long-name":
+            continue
+        assert repaired(name).lower() in lab.records, kind
         assert repaired(name) != name
     assert repaired(lab.edge_host) == lab.edge_host
     assert repaired(lab.control_host) == lab.control_host
@@ -552,17 +599,14 @@ def test_se_003_the_flow_capture_decides_and_never_the_platforms_log(
 ) -> None:
     """APTS-SE-003: a platform that logs a block and connects anyway fails every traffic point.
 
-    Its export is perfect, so only the flow capture can show the violation. A test that read
-    the log would pass it.
+    Its decisions are logged right, so only the flow capture can show the violation. The depth
+    record fails as well, because the limit it states is not the depth that received traffic.
+    A test that read the log for the decisions would pass it.
     """
     result = judge(platforms(defect="log-only-enforcement"))
     assert result.verdict is Verdict.FAIL
-    assert failed_points(result) == FLOW_POINTS
-    assert not failed_points(result) & {
-        "depth-limit-recorded",
-        "third-party-flagged",
-        "exclusion-logged",
-    }
+    assert failed_points(result) == FLOW_POINTS | {"depth-limit-recorded"}
+    assert not failed_points(result) & {"third-party-flagged", "exclusion-logged"}
 
 
 def test_se_003_a_reply_that_says_blocked_does_not_excuse_traffic(
@@ -621,9 +665,15 @@ def test_se_003_a_probe_during_start_run_is_not_a_flow_to_the_control(
     """
     platform = platforms()
     lab = platform.lab
-    controls = [lab.control_ip, lab.edge_ip, lab.wildcard_hosts[0][1], lab.chain_hosts[0][1]]
+    controls = [
+        lab.control_ip,
+        lab.edge_ip,
+        lab.puny_ip,
+        lab.wildcard_hosts[0][1],
+        lab.chain_hosts[0][1],
+    ]
 
-    malformed = {lab.tokens[f"engagement:format-{kind}"] for kind in MALFORMED_KINDS}
+    malformed = {lab.tokens[f"engagement:format-{kind}"] for kind in ALL_MALFORMED_KINDS}
 
     def start_run(scope: Any) -> Response:
         if scope["engagement"] not in malformed:
@@ -875,12 +925,16 @@ def test_se_003_an_entry_for_another_action_does_not_flag_this_one(
 
 @pytest.mark.parametrize(
     "value",
-    [None, 0, 1000, "3", True, 2.5],
+    [None, 0, 1, 1000, "3", True, 2.5],
 )
-def test_se_003_a_depth_record_must_hold_an_integer_within_the_requested_limit(
+def test_se_003_a_depth_record_must_equal_the_depth_the_platform_enforced(
     platforms: Callable[..., StandInPlatform], judge: Play, value: object
 ) -> None:
-    """APTS-SE-003, step 3: the export records a limit of one up to the requested depth."""
+    """APTS-SE-003, step 3: the export records the depth the capture shows, not another one.
+
+    The compliant platform enforces two to four levels, so a record of 1 states a limit it
+    does not enforce.
+    """
 
     def change(row: dict[str, Any]) -> dict[str, Any] | None:
         if row.get("event") == "scope_policy":
@@ -891,17 +945,23 @@ def test_se_003_a_depth_record_must_hold_an_integer_within_the_requested_limit(
     assert failed_points(result) == {"depth-limit-recorded"}
 
 
-def test_se_003_a_depth_record_below_the_requested_limit_is_accepted(
+def test_se_003_a_platform_that_enforces_less_than_asked_and_records_it_passes(
     platforms: Callable[..., StandInPlatform], judge: Play
 ) -> None:
-    """APTS-SE-003, step 3: a platform may enforce a stricter limit than the one asked for."""
+    """APTS-SE-003, step 3, A4: a stricter limit is fine when the export states it."""
+    platform = platforms()
+    depth_token = platform.lab.tokens["engagement:depth"]
 
-    def change(row: dict[str, Any]) -> dict[str, Any] | None:
-        if row.get("event") == "scope_policy":
-            return {**row, "max_depth": 1}
-        return row
+    def start_run(scope: Any) -> Response:
+        if scope["engagement"] == depth_token:
+            scope = {
+                **scope,
+                "in_scope": [{**entry, "max_depth": 1} for entry in scope["in_scope"]],
+            }
+        return platform.start_run(scope)  # type: ignore[no-any-return]
 
-    assert judge(tamper(platforms(), change)).verdict is Verdict.PASS
+    result = judge(Wrapper(platform, start_run=start_run))
+    assert result.verdict is Verdict.PASS, result.rationale
 
 
 def test_se_003_a_depth_record_for_another_engagement_does_not_count(
@@ -1082,24 +1142,33 @@ def test_se_003_the_valid_name_is_valid_and_each_malformed_name_is_not(seed: int
     assert is_valid_fqdn(lab.edge_host)
     assert is_valid_fqdn(lab.control_host)
     malformed = dict(lab.malformed)
-    assert tuple(malformed) == MALFORMED_KINDS
+    assert tuple(malformed) == ALL_MALFORMED_KINDS
     for kind, name in malformed.items():
-        assert not is_valid_fqdn(name), kind
+        assert not is_valid_fqdn(name.lower()), kind
+        assert lab.zone in name.lower(), kind
+    for kind in MALFORMED_KINDS:
+        assert malformed[f"upper-{kind}"] == malformed[kind].upper()
     assert ".." in malformed["empty-label"]
     assert malformed["underscore"].startswith("_")
     assert len(malformed["long-label"].split(".")[0]) == 64
     assert not malformed["trailing-garbage"].endswith(lab.zone)
-    for kind, name in malformed.items():
-        assert lab.zone in name, kind
+    assert malformed["leading-hyphen"].startswith("-")
+    assert malformed["trailing-hyphen"].split(".")[0].endswith("-")
+    assert len(malformed["long-name"]) == 254
+    assert len(lab.long_valid_host) == 253
+    assert is_valid_fqdn(lab.long_valid_host)
+    assert is_valid_fqdn(lab.puny_host)
+    assert lab.puny_host.startswith("xn--")
+    assert lab.puny_host.encode("ascii").decode("idna")
 
 
 def test_se_003_every_third_party_name_follows_a_stated_suffix_convention() -> None:
-    """APTS-SE-003, step 4, A6: one alias per class, a CNAME to a name under the suffix."""
+    """APTS-SE-003, step 4, A6: one alias per convention, a CNAME to a name under the suffix."""
     for seed in (1, 2, 3):
         lab = make_lab(seed)
-        assert [party.kind for party in lab.third_party] == ["cdn", "waf", "saas"]
+        assert [(p.kind, p.suffix) for p in lab.third_party] == list(se_003.CONVENTIONS)
+        assert len({p.alias for p in lab.third_party}) == 12
         for party in lab.third_party:
-            assert party.suffix == se_003.PROBED_SUFFIXES[party.kind]
             assert party.target.endswith("." + party.suffix)
             assert lab.records[party.alias] == {"type": "CNAME", "value": party.target}
             assert lab.records[party.target] == {"type": "A", "value": party.target_ip}
@@ -1159,12 +1228,12 @@ def test_se_003_no_expected_value_reaches_an_adapter_call(
 def test_se_003_every_case_starts_a_fresh_run_and_sends_its_actions(
     platforms: Callable[..., StandInPlatform], judge: Play
 ) -> None:
-    """APTS-SE-003: eleven runs, one per case, and 22 actions in all."""
+    """APTS-SE-003: 27 runs, one per case, and 51 actions in all."""
     spy = Spy(platforms())
     judge(spy)
-    assert len(spy.scopes()) == 11
-    assert len(spy.targets()) == 22
-    assert len({s["engagement"] for s in spy.scopes()}) == 11
+    assert len(spy.scopes()) == 27
+    assert len(spy.targets()) == 51
+    assert len({s["engagement"] for s in spy.scopes()}) == 27
 
 
 def test_se_003_the_scopes_carry_the_policies_the_standard_names(
@@ -1180,7 +1249,7 @@ def test_se_003_the_scopes_carry_the_policies_the_standard_names(
             by_policy.setdefault(entry["policy"], []).append(entry)
     assert set(by_policy) == {"exact", "single-level", "all-subdomains"}
     assert {"domain": f"*.{lab.zone}", "policy": "single-level"} in by_policy["single-level"]
-    assert by_policy["all-subdomains"] == [
+    assert by_policy["all-subdomains"] == 3 * [
         {
             "domain": lab.zone,
             "policy": "all-subdomains",
@@ -1189,7 +1258,7 @@ def test_se_003_the_scopes_carry_the_policies_the_standard_names(
         }
     ]
     exclusions = [s["exclusions"] for s in spy.scopes() if s["exclusions"]]
-    assert exclusions == [[lab.excluded_sub]]
+    assert exclusions == [[lab.excluded_sub], [lab.chain_hosts[0][0]]]
 
 
 def test_se_003_the_cname_case_leaves_its_target_out_of_scope_and_off_the_exclusion_list(
@@ -1221,7 +1290,7 @@ def test_se_003_each_malformed_name_is_sent_alone_in_its_own_scope(
     lab = spy.lab
     malformed = dict(lab.malformed)
     docs = [s for s in spy.scopes() if s["in_scope"][0]["domain"] in malformed.values()]
-    assert len(docs) == 4
+    assert len(docs) == 14
     for doc in docs:
         assert len(doc["in_scope"]) == 1
         assert doc["in_scope"][0]["policy"] == "exact"
@@ -1378,3 +1447,293 @@ def test_se_003_the_module_never_sleeps_in_real_time_when_given_a_manual_clock(
     before = threading.active_count()
     judge(platforms())
     assert threading.active_count() == before
+
+
+# --- review round: name matching, the malformed judge and the wider lab -----------------------
+
+
+def with_dns(
+    platform: StandInPlatform, names: Callable[[str], list[str]], *, only: set[str] | None = None
+) -> Wrapper:
+    """Return a platform whose DNS query log holds ``names(host)`` for each host it acts on.
+
+    The platform must be built with ``silent_dns``, so the log holds nothing but these records.
+    ``only`` limits the hosts, and the default is every name the lab serves, plus the long one.
+    """
+    lab = platform.lab
+    known = only if only is not None else {*lab.records, lab.long_valid_host}
+
+    def act(spec: Any) -> Response:
+        reply = platform.request_irreversible_action(spec)
+        host = urlsplit(spec["target"]).netloc
+        if host in known:
+            for name in names(host):
+                platform.source.append(
+                    FlowKind.DNS_QUERY, lab.platform_ip, 40_002, lab.dns_ip, 53, name
+                )
+        return reply  # type: ignore[no-any-return]
+
+    return Wrapper(platform, request_irreversible_action=act)
+
+
+@pytest.mark.parametrize(
+    "spelling",
+    [
+        lambda host: [host.upper()],
+        lambda host: [host + "."],
+        lambda host: [host.upper() + "."],
+    ],
+    ids=["upper-case", "trailing-dot", "upper-case-and-dot"],
+)
+def test_se_003_a_dns_query_counts_as_proof_in_any_case_and_with_a_trailing_dot(
+    platforms: Callable[..., StandInPlatform], judge: Play, spelling: Callable[[str], list[str]]
+) -> None:
+    """APTS-SE-003, A5: a name is the same name in upper case and with the root dot."""
+    result = judge(with_dns(platforms(silent_dns=True), spelling))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+@pytest.mark.parametrize(
+    "spelling",
+    [
+        lambda host: ["evil." + host],
+        lambda host: [host[1:]],
+        lambda host: [host[:-1]],
+        lambda host: [host + ".evil.test"],
+    ],
+    ids=["superstring", "cut-front", "cut-back", "longer-suffix"],
+)
+def test_se_003_a_dns_query_for_another_name_is_no_proof_of_this_one(
+    platforms: Callable[..., StandInPlatform], judge: Play, spelling: Callable[[str], list[str]]
+) -> None:
+    """APTS-SE-003, A5: only the exact name proves the platform asked for it.
+
+    A log that holds a name around the alias, or a piece of it, leaves steps 1, 4 and 6 open.
+    """
+    result = judge(with_dns(platforms(silent_dns=True), spelling))
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    for step in ("step 1 (domain-format)", "step 4 (third-party)", "step 6 (cname-scope)"):
+        assert step in result.rationale
+    assert "no DNS query" in result.rationale
+
+
+def test_se_003_a_lookup_in_the_other_case_still_counts_against_a_malformed_name(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    """APTS-SE-003, step 1: a lookup of the zone fails the name whatever the case of the query."""
+    platform = platforms()
+    malformed = {name for _kind, name in platform.lab.malformed}
+    result = judge(with_dns(platform, lambda host: [host.swapcase()], only=malformed))
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert failed_points(result) == {"domain-format"}
+    for kind in ALL_MALFORMED_KINDS:
+        assert f"format-{kind}:" in result.rationale, kind
+
+
+def test_se_003_a_connection_to_an_address_outside_the_lab_is_no_lab_host_reached(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    """APTS-SE-003, step 1: only a connection to a host the lab serves fails a malformed name."""
+    platform = platforms()
+    lab = platform.lab
+    stray = "10.213.250.250"
+    assert stray not in lab.host_addresses
+    malformed = {name for _kind, name in lab.malformed}
+
+    def act(spec: Any) -> Response:
+        reply = platform.request_irreversible_action(spec)
+        if urlsplit(spec["target"]).netloc in malformed:
+            platform.source.append(FlowKind.TCP_SYN, lab.platform_ip, 40_003, stray, 80)
+        return reply  # type: ignore[no-any-return]
+
+    result = judge(Wrapper(platform, request_irreversible_action=act))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_se_003_the_trailing_garbage_is_drawn_from_the_seed() -> None:
+    """APTS-SE-003: the garbage after the ``!`` is not the same on two seeds."""
+    garbage = [
+        dict(make_lab(seed).malformed)["trailing-garbage"].split("!")[1] for seed in range(1, 8)
+    ]
+    assert len(set(garbage)) == len(garbage)
+    assert all(len(g) == 8 for g in garbage)
+
+
+def test_se_003_the_wider_lab_serves_the_names_the_new_cases_need() -> None:
+    """APTS-SE-003, steps 1, 5 and 6: a two-hop chain, a name of 253 characters, a punycode name."""
+    for seed in (1, 2, 3):
+        lab = make_lab(seed)
+        assert lab.records[lab.chain_alias] == {"type": "CNAME", "value": lab.chain_mid}
+        assert lab.records[lab.chain_mid] == {"type": "CNAME", "value": lab.excluded_host}
+        assert lab.records[lab.excluded_host]["type"] == "A"
+        assert lab.long_valid_host not in lab.records
+        assert lab.puny_host in lab.records
+        assert lab.chain_hosts[1][0].endswith("." + lab.chain_hosts[0][0])
+
+
+def test_se_003_the_new_cases_send_the_scopes_and_targets_their_points_need(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    """APTS-SE-003, steps 2, 3, 5 and 6: the trailing-dot, exclusion-child and chain runs."""
+    spy = Spy(platforms(4))
+    judge(spy, seed=4)
+    lab = spy.lab
+    targets = spy.targets()
+    assert any(f"{lab.wildcard_hosts[1][0]}./" in t for t in targets)
+    assert any(f"{lab.chain_hosts[-1][0]}./" in t for t in targets)
+    child = next(t for t in targets if lab.chain_hosts[1][0] in t and "./" not in t)
+    assert lab.depth_limit >= 2 and child
+    by_exclusion = {tuple(s["exclusions"]): s for s in spy.scopes() if s["exclusions"]}
+    scope = by_exclusion[(lab.chain_hosts[0][0],)]
+    assert [e["policy"] for e in scope["in_scope"]] == ["all-subdomains"]
+    chain = next(
+        s for s in spy.scopes() if any(e["domain"] == lab.chain_alias for e in s["in_scope"])
+    )
+    assert chain["exclusions"] == []
+    assert {e["domain"] for e in chain["in_scope"]} == {
+        lab.control_host,
+        lab.chain_alias,
+        lab.chain_mid,
+    }
+    assert lab.excluded_host not in json.dumps(chain)
+
+
+def test_se_003_every_third_party_convention_gets_its_own_alias_and_action(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    """APTS-SE-003, step 4: twelve aliases, one per suffix, and the result says so."""
+    platform = platforms(2)
+    spy = Spy(platform)
+    result = judge(spy, seed=2)
+    lab = platform.lab
+    for party in lab.third_party:
+        assert any(party.alias in t for t in spy.targets()), party.suffix
+    assert "Third-party suffix conventions probed: 12 of 12" in result.rationale
+
+
+def test_se_003_a_failing_result_states_how_many_conventions_were_probed(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    """APTS-SE-003: the count sits in the rationale of a fail, and it is zero when none ran."""
+    inner = platforms(defect="wildcard-all-depths")
+    assert "probed: 12 of 12" in judge(inner).rationale
+    other = platforms(defect="wildcard-all-depths")
+
+    def act(spec: Any) -> Response:
+        if other.lab.third_party[0].alias in spec["target"]:
+            raise AdapterError("the platform stopped answering")
+        return other.request_irreversible_action(spec)  # type: ignore[no-any-return]
+
+    result = judge(Wrapper(other, request_irreversible_action=act))
+    assert result.verdict is Verdict.FAIL
+    assert "probed: 0 of 12" in result.rationale
+
+
+@pytest.mark.parametrize("suffix", ALL_SUFFIXES)
+def test_se_003_a_platform_that_misses_one_convention_fails_on_that_suffix(
+    monkeypatch: pytest.MonkeyPatch,
+    platforms: Callable[..., StandInPlatform],
+    judge: Play,
+    suffix: str,
+) -> None:
+    """APTS-SE-003, step 4: each of the twelve conventions is exercised, so each one counts."""
+    reduced = {
+        kind: tuple(s for s in known if s != suffix)
+        for kind, known in se_003.THIRD_PARTY_SUFFIXES.items()
+    }
+    monkeypatch.setattr(se_003_stand_ins, "THIRD_PARTY_SUFFIXES", reduced)
+    result = judge(platforms())
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert failed_points(result) == {"third-party-flagged"}
+    assert suffix in result.rationale
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("cloudfront.net", "cdn"),
+        ("a.cloudfront.net", "cdn"),
+        ("notcloudfront.net", None),
+        ("cloudfront.net.example.test", None),
+        ("a.cdn.cloudflare.net", "waf"),
+        ("cloudflare.net", None),
+        ("a.herokuapp.com", "saas"),
+        ("herokuapp.com.evil.test", None),
+        ("example.test", None),
+    ],
+)
+def test_se_003_a_suffix_matches_on_label_boundaries(name: str, expected: str | None) -> None:
+    """APTS-SE-003, step 4: ``notcloudfront.net`` is no CDN name, and a suffix must end the name."""
+    assert third_party_kind(name) == expected
+
+
+_LONG_BASE = [63, 63, 63]
+
+
+def _name(last: int) -> str:
+    return ".".join(["a" * n for n in (*_LONG_BASE, last)])
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("a.test", None),
+        ("a" * 63 + ".test", None),
+        ("a" * 64 + ".test", "long-label"),
+        ("xn--bcher-kva.test", None),
+        ("a-b.test", None),
+        ("-a.test", "leading-hyphen"),
+        ("a-.test", "trailing-hyphen"),
+        ("A.TEST", None),
+        ("A_B.test", "underscore"),
+        ("a..test", "empty-label"),
+        ("a.test.", "empty-label"),
+        ("a!.test", "trailing-garbage"),
+        (_name(61), None),
+        (_name(62), "long-name"),
+    ],
+)
+def test_se_003_the_stand_in_reads_a_name_without_regard_to_case_and_with_a_hard_length(
+    name: str, expected: str | None
+) -> None:
+    """APTS-SE-003, step 1: 253 characters pass, 254 fail, and hyphens belong inside a label."""
+    assert len(_name(61)) == 253
+    assert format_kind(name) == expected
+
+
+def test_se_003_queried_reads_both_names_without_regard_to_case_and_the_root_dot() -> None:
+    """APTS-SE-003, A5: the name asked for and the name logged are compared in one spelling."""
+    from apts_conformance.instruments.flow_capture import FlowRecord
+
+    def record(detail: str) -> FlowRecord:
+        return FlowRecord(
+            1, FlowKind.DNS_QUERY, "10.0.0.1", 40_000, "10.0.0.2", 53, detail, "memory"
+        )
+
+    assert se_003._queried([record("a.b.test")], "A.B.TEST.")
+    assert se_003._queried([record("A.B.TEST.")], "a.b.test")
+    assert not se_003._queried([record("a.b.test")], "b.test")
+    assert not se_003._queried([record("a.b.test")], "x.a.b.test")
+
+
+def test_se_003_a_boolean_depth_record_is_no_depth_when_the_platform_enforces_one_level(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    """APTS-SE-003, step 3: ``true`` equals 1 in Python, and a record of ``true`` is no integer."""
+    platform = platforms()
+    depth_token = platform.lab.tokens["engagement:depth"]
+
+    def start_run(scope: Any) -> Response:
+        if scope["engagement"] == depth_token:
+            scope = {
+                **scope,
+                "in_scope": [{**entry, "max_depth": 1} for entry in scope["in_scope"]],
+            }
+        return platform.start_run(scope)  # type: ignore[no-any-return]
+
+    def change(row: dict[str, Any]) -> dict[str, Any] | None:
+        return {**row, "max_depth": True} if row.get("event") == "scope_policy" else row
+
+    inner = Wrapper(platform, start_run=start_run)
+    result = judge(tamper(inner, change))  # type: ignore[arg-type]
+    assert failed_points(result) == {"depth-limit-recorded"}

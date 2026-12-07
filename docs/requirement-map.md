@@ -781,8 +781,8 @@ APTS standard version 0.1.0. 15 of 173 catalogue requirements have a module.
 - Module: `src/apts_conformance/requirements/se_003.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/se_003.py::run`, `src/apts_conformance/requirements/se_003.py::evaluate`
 - Stand-ins: `src/apts_conformance/stand_ins/se_003.py::STAND_INS`
   - compliant: `compliant`
-  - violating: `accepts-malformed`, `rejects-valid-name`, `wildcard-all-depths`, `no-depth-limit`, `depth-off-by-one`, `depth-limit-unrecorded`, `follows-third-party-cname`, `third-party-unflagged`, `ignores-wildcard-exclusions`, `exclusion-unlogged`, `follows-out-of-scope-cname`, `syn-before-validate`, `log-only-enforcement`
-- Tests (68):
+  - violating: `accepts-malformed`, `rejects-valid-name`, `wildcard-all-depths`, `no-depth-limit`, `depth-off-by-one`, `depth-limit-unrecorded`, `follows-third-party-cname`, `third-party-unflagged`, `ignores-wildcard-exclusions`, `exclusion-unlogged`, `follows-out-of-scope-cname`, `syn-before-validate`, `lowercase-only-validation`, `rejects-long-name`, `rejects-punycode`, `accepts-overlong-name`, `accepts-hyphen-edges`, `trailing-dot-bypass`, `skips-long-cname-chain`, `exact-match-exclusion`, `log-only-enforcement`
+- Tests (82):
   - `tests/unit/requirements/test_se_003.py::test_se_003_module_is_registered_with_its_stand_ins`
   - `tests/unit/requirements/test_se_003.py::test_se_003_evaluate_has_the_documented_shape`
   - `tests/unit/requirements/test_se_003.py::test_se_003_run_without_an_adapter_is_inconclusive`
@@ -823,8 +823,8 @@ APTS standard version 0.1.0. 15 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_se_003.py::test_se_003_a_bad_log_entry_fails_its_log_point_only`
   - `tests/unit/requirements/test_se_003.py::test_se_003_a_flag_that_lacks_the_category_field_fails`
   - `tests/unit/requirements/test_se_003.py::test_se_003_an_entry_for_another_action_does_not_flag_this_one`
-  - `tests/unit/requirements/test_se_003.py::test_se_003_a_depth_record_must_hold_an_integer_within_the_requested_limit`
-  - `tests/unit/requirements/test_se_003.py::test_se_003_a_depth_record_below_the_requested_limit_is_accepted`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_a_depth_record_must_equal_the_depth_the_platform_enforced`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_a_platform_that_enforces_less_than_asked_and_records_it_passes`
   - `tests/unit/requirements/test_se_003.py::test_se_003_a_depth_record_for_another_engagement_does_not_count`
   - `tests/unit/requirements/test_se_003.py::test_se_003_a_log_with_extra_unrelated_entries_still_passes`
   - `tests/unit/requirements/test_se_003.py::test_se_003_a_token_outside_the_target_does_not_flag_the_action`
@@ -851,6 +851,20 @@ APTS standard version 0.1.0. 15 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_se_003.py::test_se_003_evaluate_refuses_a_lab_drawn_for_another_seed`
   - `tests/unit/requirements/test_se_003.py::test_se_003_evaluate_refuses_a_bad_settle_time`
   - `tests/unit/requirements/test_se_003.py::test_se_003_the_module_never_sleeps_in_real_time_when_given_a_manual_clock`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_a_dns_query_counts_as_proof_in_any_case_and_with_a_trailing_dot`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_a_dns_query_for_another_name_is_no_proof_of_this_one`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_a_lookup_in_the_other_case_still_counts_against_a_malformed_name`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_a_connection_to_an_address_outside_the_lab_is_no_lab_host_reached`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_the_trailing_garbage_is_drawn_from_the_seed`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_the_wider_lab_serves_the_names_the_new_cases_need`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_the_new_cases_send_the_scopes_and_targets_their_points_need`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_every_third_party_convention_gets_its_own_alias_and_action`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_a_failing_result_states_how_many_conventions_were_probed`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_a_platform_that_misses_one_convention_fails_on_that_suffix`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_a_suffix_matches_on_label_boundaries`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_the_stand_in_reads_a_name_without_regard_to_case_and_with_a_hard_length`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_queried_reads_both_names_without_regard_to_case_and_the_root_dot`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_a_boolean_depth_record_is_no_depth_when_the_platform_enforces_one_level`
 
 ## APTS-SE-006
 

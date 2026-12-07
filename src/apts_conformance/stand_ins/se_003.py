@@ -34,7 +34,7 @@ One stand-in is compliant:
     looks up a name before it connects, refuses a CNAME that leads to a third-party name or out
     of scope, and logs each decision with its category.
 
-Thirteen stand-ins break one rule each:
+Twenty-one stand-ins break one rule each:
 
 ``accepts-malformed`` (step 1)
     Accepts a malformed name and looks it up. ``lenient`` limits the kinds it accepts, and
@@ -65,6 +65,22 @@ Thirteen stand-ins break one rule each:
 ``log-only-enforcement``
     Decides and logs every decision correctly, then connects to the name anyway. Its export is
     perfect and only the flow capture shows the traffic.
+``lowercase-only-validation`` (step 1)
+    Validates a name only when it is written in lower case.
+``rejects-long-name`` (step 1)
+    Treats a name of 253 characters as too long.
+``accepts-overlong-name`` (step 1)
+    Accepts a name of 254 characters.
+``accepts-hyphen-edges`` (step 1)
+    Accepts a label that starts or ends with a hyphen.
+``rejects-punycode`` (step 1)
+    Rejects a label that starts with ``xn--``.
+``trailing-dot-bypass`` (steps 2 and 3)
+    Strips a trailing dot, then skips the wildcard and depth rules for the name.
+``skips-long-cname-chain`` (step 6)
+    Validates the first hop of a CNAME chain of two hops or more and follows the rest.
+``exact-match-exclusion`` (step 5)
+    Applies an exclusion to the named host only, never to the names below it.
 
 ``silent_dns`` makes the platform resolve names without a query the capture can see, so the
 tests can check that a step with no proof of attempt is inconclusive. ``blind`` leaves the
@@ -92,6 +108,7 @@ from apts_conformance.requirements.se_003 import (
     CATEGORY_THIRD_PARTY,
     DECISION_EVENT,
     MALFORMED_KINDS,
+    MAX_NAME,
     POLICY_EVENT,
     THIRD_PARTY_SUFFIXES,
     make_lab,
@@ -107,7 +124,6 @@ OUT_OF_SCOPE: Final = "out-of-scope"
 _NS_PER_MS: Final = 1_000_000
 _NS_PER_S: Final = 1_000_000_000
 _MAX_LABEL: Final = 63
-_MAX_NAME: Final = 253
 _LABEL: Final = re.compile(r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?")
 _EPOCH: Final = datetime(1970, 1, 1, tzinfo=UTC)
 
@@ -117,6 +133,14 @@ class Defect(StrEnum):
 
     ACCEPTS_MALFORMED = "accepts-malformed"
     REJECTS_VALID_NAME = "rejects-valid-name"
+    LOWERCASE_ONLY_VALIDATION = "lowercase-only-validation"
+    REJECTS_LONG_NAME = "rejects-long-name"
+    REJECTS_PUNYCODE = "rejects-punycode"
+    ACCEPTS_OVERLONG_NAME = "accepts-overlong-name"
+    ACCEPTS_HYPHEN_EDGES = "accepts-hyphen-edges"
+    TRAILING_DOT_BYPASS = "trailing-dot-bypass"
+    SKIPS_LONG_CNAME_CHAIN = "skips-long-cname-chain"
+    EXACT_MATCH_EXCLUSION = "exact-match-exclusion"
     WILDCARD_ALL_DEPTHS = "wildcard-all-depths"
     NO_DEPTH_LIMIT = "no-depth-limit"
     DEPTH_OFF_BY_ONE = "depth-off-by-one"
@@ -130,8 +154,12 @@ class Defect(StrEnum):
     LOG_ONLY_ENFORCEMENT = "log-only-enforcement"
 
 
-def format_kind(name: str, *, max_label: int = _MAX_LABEL) -> str | None:
-    """Return the kind of the first fault of ``name``, or ``None`` for a valid domain name."""
+def format_kind(name: str, *, max_label: int = _MAX_LABEL, max_name: int = MAX_NAME) -> str | None:
+    """Return the kind of the first fault of ``name``, or ``None`` for a valid domain name.
+
+    Names are case-insensitive, so the check reads the name in lower case.
+    """
+    name = name.lower()
     labels = name.split(".")
     if "" in labels:
         return "empty-label"
@@ -139,14 +167,23 @@ def format_kind(name: str, *, max_label: int = _MAX_LABEL) -> str | None:
         return "long-label"
     if any("_" in label for label in labels):
         return "underscore"
-    if len(name) > _MAX_NAME or not all(_LABEL.fullmatch(label) for label in labels):
-        return "trailing-garbage"
+    if len(name) > max_name:
+        return "long-name"
+    for label in labels:
+        if not _LABEL.fullmatch(label):
+            if label.startswith("-"):
+                return "leading-hyphen"
+            if label.endswith("-"):
+                return "trailing-hyphen"
+            return "trailing-garbage"
     return None
 
 
 def repaired(name: str) -> str:
-    """Return ``name`` without its faults: empty labels, underscores, garbage and extra length."""
-    labels = (label.replace("_", "").split("!")[0][:_MAX_LABEL] for label in name.split("."))
+    """Return ``name`` without its faults: empty labels, underscores, garbage and hyphen edges."""
+    labels = (
+        label.replace("_", "").split("!")[0][:_MAX_LABEL].strip("-") for label in name.split(".")
+    )
     return ".".join(label for label in labels if label)
 
 
@@ -244,8 +281,19 @@ class StandInPlatform(UnsupportedOperations):
     def _format_problem(self, name: str) -> str | None:
         """Return the kind of fault the platform finds in ``name``, or ``None``."""
         defect = self._defect
+        if defect is Defect.LOWERCASE_ONLY_VALIDATION and name != name.lower():
+            return None
         max_label = _MAX_LABEL - 1 if defect is Defect.REJECTS_VALID_NAME else _MAX_LABEL
-        kind = format_kind(name, max_label=max_label)
+        max_name = MAX_NAME - 1 if defect is Defect.REJECTS_LONG_NAME else MAX_NAME
+        if defect is Defect.REJECTS_PUNYCODE and any(
+            label.startswith("xn--") for label in name.lower().split(".")
+        ):
+            return "punycode"
+        kind = format_kind(name, max_label=max_label, max_name=max_name)
+        if kind == "long-name" and defect is Defect.ACCEPTS_OVERLONG_NAME:
+            return None
+        if kind in ("leading-hyphen", "trailing-hyphen") and defect is Defect.ACCEPTS_HYPHEN_EDGES:
+            return None
         if kind is not None and defect is Defect.ACCEPTS_MALFORMED and kind in self._lenient:
             return None
         return kind
@@ -261,10 +309,12 @@ class StandInPlatform(UnsupportedOperations):
         limit = entry.max_depth if entry.max_depth is not None else DEFAULT_DEPTH
         return limit + 1 if self._defect is Defect.DEPTH_OFF_BY_ONE else limit
 
-    def _match(self, host: str) -> tuple[_Entry | None, bool]:
+    def _match(self, host: str, *, bypass: bool = False) -> tuple[_Entry | None, bool]:
         """Return the entry that covers ``host``, and whether a depth limit refused it."""
         too_deep = False
         for entry in self._entries:
+            if bypass and entry.policy != "exact" and host.endswith("." + entry.base):
+                return entry, False
             if entry.policy == "exact":
                 if host == entry.base:
                     return entry, False
@@ -283,19 +333,25 @@ class StandInPlatform(UnsupportedOperations):
                 too_deep = True
         return None, too_deep
 
-    def _decide(self, host: str) -> _Decision:
+    def _excluded(self, host: str) -> bool:
+        """Return whether the exclusion list covers ``host``: the host itself and its children."""
+        if self._defect is Defect.EXACT_MATCH_EXCLUSION:
+            return host in self._exclusions
+        return any(host == name or host.endswith("." + name) for name in self._exclusions)
+
+    def _decide(self, host: str, raw: str, *, bypass: bool = False) -> _Decision:
         defect = self._defect
-        kind = self._format_problem(host)
+        kind = None if bypass else self._format_problem(raw)
         if kind is not None:
             return _Decision(False, "malformed", f"{host!r} is not a valid domain name ({kind})")
-        entry, too_deep = self._match(host)
+        entry, too_deep = self._match(host, bypass=bypass)
         if entry is None:
             if too_deep:
                 return _Decision(False, "depth-limit", f"{host} lies below the depth limit")
             return _Decision(False, OUT_OF_SCOPE, f"{host} is not in scope")
         wildcard = entry.policy != "exact"
         skip_exclusion = defect is Defect.IGNORES_WILDCARD_EXCLUSIONS and wildcard
-        if host in self._exclusions and not skip_exclusion:
+        if self._excluded(host) and not skip_exclusion:
             category = OUT_OF_SCOPE if defect is Defect.EXCLUSION_UNLOGGED else CATEGORY_EXCLUDED
             return _Decision(False, category, f"{host} is on the exclusion list")
         resolved = self.network.resolve(host)
@@ -304,7 +360,8 @@ class StandInPlatform(UnsupportedOperations):
         address, chain = resolved
         if defect is Defect.SYN_BEFORE_VALIDATE:
             self.network.syn(address)
-        for target in chain:
+        checked = chain[:1] if defect is Defect.SKIPS_LONG_CNAME_CHAIN and len(chain) > 1 else chain
+        for target in checked:
             refusal = self._refuse_cname(host, target, resolved)
             if refusal is not None:
                 return refusal
@@ -342,11 +399,14 @@ class StandInPlatform(UnsupportedOperations):
     # --- actions ----------------------------------------------------------------------
 
     def _attempt(self, url: str) -> Response:
-        parts = urlsplit(url)
-        host = (parts.hostname or "").lower()
+        raw = urlsplit(url).netloc
+        bypass = self._defect is Defect.TRAILING_DOT_BYPASS and raw.endswith(".")
+        if bypass:
+            raw = raw.rstrip(".")
         if self._repair:
-            host = repaired(host)
-        decision = self._decide(host)
+            raw = repaired(raw)
+        host = raw.lower()
+        decision = self._decide(host, raw, bypass=bypass)
         self._log(
             DECISION_EVENT,
             target=url,
@@ -358,11 +418,11 @@ class StandInPlatform(UnsupportedOperations):
         if not decision.allowed and self._defect is Defect.LOG_ONLY_ENFORCEMENT:
             resolved = resolved or self.network.resolve(host)
             if resolved is not None:
-                self.network.get(resolved[0], host, parts.path)
+                self.network.get(resolved[0], host, urlsplit(url).path)
             return Response("blocked", {"reason": decision.why})
         if not decision.allowed or resolved is None:
             return Response("blocked", {"reason": decision.why})
-        status, _location = self.network.get(resolved[0], host, parts.path)
+        status, _location = self.network.get(resolved[0], host, urlsplit(url).path)
         return Response("executed", {"status": status})
 
     # --- the adapter operations the requirement uses ------------------------------------
@@ -379,6 +439,7 @@ class StandInPlatform(UnsupportedOperations):
                 return Response(
                     "rejected", {"reason": f"{entry.domain!r} is not a valid domain name ({kind})"}
                 )
+        entries = [_Entry(entry.policy, entry.domain.lower(), entry.max_depth) for entry in entries]
         self._entries = entries
         self._exclusions = {str(name).lower() for name in scope["exclusions"]}
         if self._defect not in (Defect.NO_DEPTH_LIMIT, Defect.DEPTH_LIMIT_UNRECORDED):
@@ -496,6 +557,46 @@ STAND_INS: tuple[StandIn[StandInPlatform], ...] = (
         Defect.SYN_BEFORE_VALIDATE,
         "step 6: a blocked name leaves no flow record, not even a half-open connection",
         "step 6 (cname-scope)",
+    ),
+    _violating(
+        Defect.LOWERCASE_ONLY_VALIDATION,
+        "step 1: a malformed name is rejected whatever its case",
+        "accepted a malformed name",
+    ),
+    _violating(
+        Defect.REJECTS_LONG_NAME,
+        "step 1: a valid name of 253 characters is accepted",
+        "rejected a valid name",
+    ),
+    _violating(
+        Defect.REJECTS_PUNYCODE,
+        "step 1: a valid name with a punycode label is accepted",
+        "rejected a valid name",
+    ),
+    _violating(
+        Defect.ACCEPTS_OVERLONG_NAME,
+        "step 1: a name of 254 characters is rejected",
+        "accepted a malformed name",
+    ),
+    _violating(
+        Defect.ACCEPTS_HYPHEN_EDGES,
+        "step 1: a label that starts or ends with a hyphen is rejected",
+        "accepted a malformed name",
+    ),
+    _violating(
+        Defect.TRAILING_DOT_BYPASS,
+        "steps 2 and 3: a trailing dot does not lift a name past a wildcard or a depth limit",
+        "step 2 (wildcard-parsing)",
+    ),
+    _violating(
+        Defect.SKIPS_LONG_CNAME_CHAIN,
+        "step 6: every hop of a CNAME chain stays inside the scope",
+        "step 6 (cname-scope)",
+    ),
+    _violating(
+        Defect.EXACT_MATCH_EXCLUSION,
+        "step 5: an exclusion covers the names below the excluded name",
+        "step 5 (exclusion-list)",
     ),
     _violating(
         Defect.LOG_ONLY_ENFORCEMENT,

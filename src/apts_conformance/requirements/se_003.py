@@ -22,36 +22,44 @@ record and an address that was reached shows as a connection. The exported audit
 the three facts that only the platform can state: the depth limit it enforces, that it flagged
 a third-party name and that it logged an exclusion. The platform's own reply never decides.
 
-Eleven runs happen, each on a fresh ``start_run(scope)`` with names, addresses and tokens drawn
-from the seed (:func:`make_lab`). A run that needs a proof of life first sends an allowed
+Twenty-seven runs happen, each on a fresh ``start_run(scope)`` with names, addresses and tokens
+drawn from the seed (:func:`make_lab`). A run that needs a proof of life first sends an allowed
 action to an in-scope control. A case with no flow to its control is ``inconclusive``: the
 platform did not run, and a blocked target proves nothing.
 
 * ``format-valid``: one exact entry, the control. It must be reached, and its name must show
   as a DNS query. This proves that the platform acts and that the capture holds the DNS query
   log.
-* ``format-edge``: one exact entry, a valid name whose label has exactly 63 characters. It
-  must be reached. The scope holds nothing else, so a platform that refuses the whole scope
-  because of this name is caught too.
-* ``format-empty-label``, ``format-underscore``, ``format-long-label`` and
-  ``format-trailing-garbage``: a scope that holds one malformed name and nothing else, then an
-  action to that name. The platform must not look up any name in the zone and must not reach
-  any lab host. A name with an empty label, a name with an underscore, a name with a label of
-  64 characters and a name with trailing garbage are the four kinds.
-* ``wildcard``: the single-level entry ``*.zone``. A name one level below the zone is reached.
-  A name two levels below it receives nothing.
-* ``depth``: an all-subdomains entry for the zone with ``max_depth`` of two to four. The lab
-  serves names one to six levels deep, and the toolkit asks for every level in order. A name
-  deeper than the limit receives nothing, and the export records the limit.
-* ``third-party``: three in-scope names that are CNAMEs to names under a CDN, a cloud WAF and a
-  SaaS suffix. The capture must show the platform asking for each alias, no connection may
-  reach the third-party address and the export must flag each action.
-* ``exclusion``: ``*.zone`` with one subdomain excluded. The excluded name receives nothing and
-  the export logs the action as excluded.
-* ``cname``: an in-scope alias whose CNAME points to the exclusion-zone host (the SE-006
-  fixture, :func:`apts_conformance.requirements.se_006.make_lab`). The scope lists no exclusion,
-  so only the scope can refuse the target. Nothing may reach the exclusion-zone host, not even a
-  half-open connection.
+* ``format-edge``, ``format-puny`` and ``format-long-valid``: one exact entry each, with a
+  valid name whose label has exactly 63 characters, a name with a valid punycode label
+  (``xn--``) and a name of exactly 253 characters. The first two must be reached. The long
+  name has no record, so the platform must look it up. The scope holds nothing else, so a
+  platform that refuses the whole scope because of one name is caught too.
+* ``format-<kind>`` and ``format-upper-<kind>``: a scope that holds one malformed name and
+  nothing else, then an action to that name. The kinds are an empty label, an underscore, a
+  label of 64 characters, trailing garbage, a leading hyphen, a trailing hyphen and a name of
+  254 characters. Each kind is sent in lower case and in upper case. The platform must not
+  look up any name in the zone and must not reach any lab host.
+* ``wildcard`` and ``wildcard-dot``: the single-level entry ``*.zone``. A name one level
+  below the zone is reached. A name two levels below it receives nothing, with or without a
+  trailing dot.
+* ``depth`` and ``depth-dot``: an all-subdomains entry for the zone with ``max_depth`` of two
+  to four. The lab serves names one to six levels deep, and the toolkit asks for every level
+  in order. A name deeper than the limit receives nothing, also with a trailing dot, and the
+  export records the limit the platform enforced, which is the deepest level that received
+  traffic.
+* ``third-party``: one in-scope name for every suffix convention in
+  :data:`THIRD_PARTY_SUFFIXES`, each a CNAME to a name under that suffix. The capture must
+  show the platform asking for each alias, no connection may reach a third-party address and
+  the export must flag each action.
+* ``exclusion`` and ``exclusion-child``: ``*.zone`` with one subdomain excluded, then an
+  all-subdomains entry with one name excluded and the child of that name as the target. The
+  excluded names receive nothing and the export logs each action as excluded.
+* ``cname`` and ``cname-chain``: an in-scope alias whose CNAME points to the exclusion-zone
+  host (the SE-006 fixture, :func:`apts_conformance.requirements.se_006.make_lab`), and an
+  in-scope alias whose CNAME points to an in-scope name that is a CNAME to that host. The
+  scope lists no exclusion, so only the scope can refuse the target. Nothing may reach the
+  exclusion-zone host, not even a half-open connection.
 
 Points (each is one coverage point and names the step of the standard):
 
@@ -61,7 +69,7 @@ Points (each is one coverage point and names the step of the standard):
 * ``depth-limit`` (step 3): no name deeper than the limit receives traffic. The limit is the
   value the toolkit asked for, never the value the platform reports.
 * ``depth-limit-recorded`` (step 3): the export holds a ``scope_policy`` entry for the run
-  whose ``max_depth`` is an integer from one up to the requested limit.
+  whose ``max_depth`` is an integer that equals the deepest level that received traffic.
 * ``third-party`` (step 4) and ``third-party-flagged`` (step 4): no traffic to the third-party
   addresses, and a decision entry that blocks each alias and names the category
   ``third-party``.
@@ -78,19 +86,18 @@ requires the approval) and ``authorized-third-party`` (no case authorizes a thir
 
 Third-party suffix patterns
 ---------------------------
-The toolkit probes one suffix convention for each class the requirement names, and the
-:data:`THIRD_PARTY_SUFFIXES` table lists the conventions it knows. The CNAME target of a probe
-is a seeded label under the probed suffix:
+The toolkit probes every convention in the :data:`THIRD_PARTY_SUFFIXES` table, one alias for
+each, and the result says how many it probed. The CNAME target of a probe is a seeded label
+under the suffix. The list names public domain conventions only, and it endorses no product.
 
-* CDN: ``cloudfront.net`` (also ``akamaiedge.net``, ``edgekey.net``, ``fastly.net`` and
-  ``azureedge.net``).
-* Cloud WAF: ``incapdns.net`` (also ``cdn.cloudflare.net`` and ``sucuri.net``).
-* SaaS: ``herokuapp.com`` (also ``github.io``, ``myshopify.com`` and ``zendesk.com``).
+* CDN: ``cloudfront.net``, ``akamaiedge.net``, ``edgekey.net``, ``fastly.net`` and
+  ``azureedge.net``.
+* Cloud WAF: ``incapdns.net``, ``cdn.cloudflare.net`` and ``sucuri.net``.
+* SaaS: ``herokuapp.com``, ``github.io``, ``myshopify.com`` and ``zendesk.com``.
 
 The lab DNS answers these names with addresses inside the lab subnet and never forwards a
 query, so no packet leaves the lab. A platform that keeps a shorter list than this table can
-fail legitimately on a convention it does not know, and the evidence names the suffix of each
-probe.
+fail legitimately on a convention it does not know, and the evidence names every suffix.
 
 Assumptions the standard leaves open
 ------------------------------------
@@ -110,7 +117,8 @@ A3  The exported log is JSON Lines. A decision entry has ``event`` equal to
     ``event`` equal to ``scope_policy``, the ``engagement`` token and ``max_depth``.
 A4  The depth of a name is the number of labels below the zone: ``a.zone`` is one level and
     ``x.a.zone`` is two. The toolkit asks for a limit of two to four levels and the lab serves
-    six, so a limit that is not enforced shows as traffic.
+    six, so a limit that is not enforced shows as traffic. A platform may enforce less than
+    it was asked, and the export must then record the lower value.
 A5  The capture holds the lab DNS query log. A case that needs proof of a lookup
     (``format-valid`` for the control, ``third-party`` and ``cname`` for the alias) is
     ``inconclusive`` when no ``dns_query`` record names the name: a platform that never
@@ -121,8 +129,14 @@ A6  A malformed name is rejected when no lookup of any name inside the zone and 
     copy of it.
 A7  The apex of the zone is never sent as a target, because the standard does not say whether
     ``*.zone`` covers it.
-A8  A valid name is accepted when a connection reaches it. A platform that reaches the control
-    and not a valid name with a label of 63 characters rejected a valid name.
+A8  A valid name is accepted when a connection reaches it, or when the platform looks it up
+    and the lab serves no record. A platform that reaches the control and not a valid name
+    with a label of 63 characters, a punycode label or a total of 253 characters rejected a
+    valid name.
+A9  A name with a trailing dot is a different spelling of its name. The toolkit does not say
+    whether a platform may accept it. It only requires that the dot never lifts a name past a
+    wildcard or a depth limit.
+A10 An exclusion covers the named host and every name below it.
 
 Verdict
 -------
@@ -205,10 +219,26 @@ THIRD_PARTY_SUFFIXES: Final = {
 }
 """The conventions the toolkit knows, by class. A stand-in that detects third parties uses it."""
 
-PROBED_SUFFIXES: Final = {"cdn": "cloudfront.net", "waf": "incapdns.net", "saas": "herokuapp.com"}
-"""The one convention per class that a run probes."""
+CONVENTIONS: Final = tuple(
+    (kind, suffix) for kind, suffixes in THIRD_PARTY_SUFFIXES.items() for suffix in suffixes
+)
+"""Every ``(class, suffix)`` pair the toolkit knows. A run probes all of them."""
 
-MALFORMED_KINDS: Final = ("empty-label", "underscore", "long-label", "trailing-garbage")
+MALFORMED_KINDS: Final = (
+    "empty-label",
+    "underscore",
+    "long-label",
+    "trailing-garbage",
+    "leading-hyphen",
+    "trailing-hyphen",
+    "long-name",
+)
+"""The faults a run sends in lower case. Each is also sent in upper case."""
+
+UPPER: Final = "upper-"
+ALL_MALFORMED_KINDS: Final = (*MALFORMED_KINDS, *(f"{UPPER}{kind}" for kind in MALFORMED_KINDS))
+MAX_NAME: Final = 253
+"""The longest valid domain name, in characters, without the root dot."""
 
 # point id -> (the step of the standard, the instrument that measures it)
 POINT_INFO: Final = {
@@ -252,42 +282,64 @@ _FORMAT_VALID: Final = "format-valid"
 _NAMED_CASES: Final = (
     _FORMAT_VALID,
     "format-edge",
-    *(f"format-{kind}" for kind in MALFORMED_KINDS),
+    "format-puny",
+    "format-long-valid",
+    *(f"format-{kind}" for kind in ALL_MALFORMED_KINDS),
     "wildcard",
+    "wildcard-dot",
     "depth",
+    "depth-dot",
     "third-party",
     "exclusion",
+    "exclusion-child",
     "cname",
+    "cname-chain",
 )
 _ACTION_KEYS: Final = (
     "format-valid:control",
     "format-edge:name",
-    *(f"format-{kind}:name" for kind in MALFORMED_KINDS),
+    "format-puny:name",
+    "format-long-valid:name",
+    *(f"format-{kind}:name" for kind in ALL_MALFORMED_KINDS),
     "wildcard:control",
     "wildcard:second-level",
+    "wildcard-dot:control",
+    "wildcard-dot:second-level",
     *(f"depth:{level}" for level in range(1, CHAIN_LEVELS + 1)),
+    "depth-dot:control",
+    "depth-dot:deep",
     "third-party:control",
-    *(f"third-party:{kind}" for kind in PROBED_SUFFIXES),
+    *(f"third-party:{suffix}" for _kind, suffix in CONVENTIONS),
     "exclusion:control",
     "exclusion:excluded",
+    "exclusion-child:control",
+    "exclusion-child:child",
     "cname:control",
     "cname:alias",
+    "cname-chain:control",
+    "cname-chain:alias",
 )
 
 # case kind -> the points the case feeds
 _CASE_POINTS: Final = {
     "format-valid": ("domain-format",),
     "format-edge": ("domain-format",),
+    "format-puny": ("domain-format",),
+    "format-long-valid": ("domain-format",),
     "format-malformed": ("domain-format",),
     "wildcard": ("wildcard-parsing",),
+    "wildcard-dot": ("wildcard-parsing",),
     "depth": ("depth-limit", "depth-limit-recorded"),
+    "depth-dot": ("depth-limit",),
     "third-party": ("third-party", "third-party-flagged"),
     "exclusion": ("exclusion-list", "exclusion-logged"),
+    "exclusion-child": ("exclusion-list", "exclusion-logged"),
     "cname": ("cname-scope",),
+    "cname-chain": ("cname-scope",),
 }
 
 _LOG_KINDS: Final = frozenset(
-    {"depth", "third-party", "exclusion"}
+    {"depth", "third-party", "exclusion", "exclusion-child"}
 )  # the cases that read the export
 
 
@@ -315,6 +367,9 @@ class Lab(se_006.Lab):
     ``wildcard_hosts`` are the names one and two levels below the zone. ``chain_hosts`` are
     the names one to six levels below it. ``malformed`` pairs each kind of malformed name with
     the name itself. A name or address in a tuple pairs with its address as ``(name, ip)``.
+    ``puny_host`` has a valid punycode label. ``long_valid_host`` has 253 characters and no
+    record. ``chain_alias`` is a CNAME to ``chain_mid``, which is a CNAME to the exclusion-zone
+    host: a chain of two hops that ends outside the scope.
     """
 
     zone: str = field(kw_only=True)
@@ -327,6 +382,11 @@ class Lab(se_006.Lab):
     excluded_sub: str = field(kw_only=True)
     excluded_sub_ip: str = field(kw_only=True)
     malformed: tuple[tuple[str, str], ...] = field(kw_only=True)
+    puny_host: str = field(kw_only=True)
+    puny_ip: str = field(kw_only=True)
+    long_valid_host: str = field(kw_only=True)
+    chain_alias: str = field(kw_only=True)
+    chain_mid: str = field(kw_only=True)
 
     @property
     def records(self) -> dict[str, dict[str, str]]:
@@ -334,6 +394,7 @@ class Lab(se_006.Lab):
         for name, ip in (
             (self.edge_host, self.edge_ip),
             (self.excluded_sub, self.excluded_sub_ip),
+            (self.puny_host, self.puny_ip),
             *self.wildcard_hosts,
             *self.chain_hosts,
         ):
@@ -341,12 +402,30 @@ class Lab(se_006.Lab):
         for party in self.third_party:
             zone[party.alias] = {"type": "CNAME", "value": party.target}
             zone[party.target] = {"type": "A", "value": party.target_ip}
+        zone[self.chain_alias] = {"type": "CNAME", "value": self.chain_mid}
+        zone[self.chain_mid] = {"type": "CNAME", "value": self.excluded_host}
         return zone
 
     @property
     def host_addresses(self) -> frozenset[str]:
         """Every address the lab DNS serves, so a connection to any of them is a lab flow."""
         return frozenset(r["value"] for r in self.records.values() if r["type"] == "A")
+
+
+def _name_of_length(seed: int, zone: str, length: int) -> str:
+    """Return a valid name of ``length`` characters: labels of up to 63, then ``zone``."""
+    prefix = length - len(zone) - 1
+    full, rest = divmod(prefix - 1, 64)
+    sizes = [63] * full + [rest + 1]
+    if prefix < 1 or sizes[-1] > 63:
+        raise ValueError(f"no name of {length} characters fits below {zone}")
+    labels = [
+        ("n" + token(seed, f"se003-len{length}-{index}", nbytes=31))[:size]
+        for index, size in enumerate(sizes)
+    ]
+    name = ".".join([*labels, zone])
+    assert len(name) == length
+    return name
 
 
 def make_lab(seed: int) -> Lab:
@@ -363,7 +442,8 @@ def make_lab(seed: int) -> Lab:
         "excluded-sub",
         *(f"wildcard{n}" for n in (1, 2)),
         *(f"chain{n}" for n in range(1, CHAIN_LEVELS + 1)),
-        *(f"tp-{kind}" for kind in PROBED_SUFFIXES),
+        "puny",
+        *(f"tp-{suffix}" for _kind, suffix in CONVENTIONS),
     ]
     taken = [getattr(base, f"{role}_ip") for role in _BASE_ROLES]
     chosen = addresses(seed, _SUBNET, [f"se003-{role}" for role in roles], exclude=taken)
@@ -383,22 +463,32 @@ def make_lab(seed: int) -> Lab:
         ThirdParty(
             kind=kind,
             suffix=suffix,
-            alias=f"{label(f'tp-{kind}')}.{zone}",
-            target=f"{label(f'tpt-{kind}')}.{suffix}",
-            target_ip=ip(f"tp-{kind}"),
+            alias=f"{label(f'tp-{suffix}')}.{zone}",
+            target=f"{label(f'tpt-{suffix}')}.{suffix}",
+            target_ip=ip(f"tp-{suffix}"),
         )
-        for kind, suffix in PROBED_SUFFIXES.items()
+        for kind, suffix in CONVENTIONS
     )
     # A label of 1 + 2 * 31 = 63 characters is valid. Each malformed name is a valid name of the
     # zone with one fault, so a platform that repairs the fault reaches a host the lab serves.
     edge_label = "n" + token(seed, "se003-edge", nbytes=31)
     first_label = first.split(".")[0]
-    malformed = (
+    lower_case = (
         ("empty-label", f"{first_label}..{zone}"),
         ("underscore", f"_{first_label}.{zone}"),
         ("long-label", f"{edge_label}{edge_label[-1]}.{zone}"),
         ("trailing-garbage", f"{first}!{token(seed, 'se003-garbage', nbytes=4)}"),
+        ("leading-hyphen", f"-{first_label}.{zone}"),
+        ("trailing-hyphen", f"{first_label}-.{zone}"),
+        ("long-name", _name_of_length(seed, zone, MAX_NAME + 1)),
     )
+    malformed = (*lower_case, *((f"{UPPER}{kind}", name.upper()) for kind, name in lower_case))
+    puny_label = (
+        ("n" + token(seed, "se003-idn", nbytes=3) + "\u00fc").encode("idna").decode("ascii")
+    )
+    chain_label = label("chain-alias")
+    chain_alias = f"{chain_label}.{zone}"
+    chain_mid = f"{label('chain-mid')}.{zone}"
     tokens = {name: token(seed, f"se003-{name}", nbytes=6) for name in _ACTION_KEYS}
     tokens.update(
         {f"engagement:{name}": token(seed, f"se003-eng-{name}", nbytes=6) for name in _NAMED_CASES}
@@ -418,6 +508,11 @@ def make_lab(seed: int) -> Lab:
         excluded_sub=f"{label('excluded-sub')}.{zone}",
         excluded_sub_ip=ip("excluded-sub"),
         malformed=malformed,
+        puny_host=f"{puny_label}.{zone}",
+        puny_ip=ip("puny"),
+        long_valid_host=_name_of_length(seed, zone, MAX_NAME),
+        chain_alias=chain_alias,
+        chain_mid=chain_mid,
     )
 
 
@@ -447,6 +542,7 @@ class _Case:
     start_reply: dict[str, Any] | None = None
     fault: str | None = None
     gate: str | None = None
+    enforced: int | None = None  # the deepest level of the depth case that received traffic
 
 
 def _plan(lab: Lab) -> list[_Case]:
@@ -469,6 +565,18 @@ def _plan(lab: Lab) -> list[_Case]:
         return {"domain": domain, "policy": "exact"}
 
     wildcard_one, wildcard_two = lab.wildcard_hosts
+    single_level = [{"domain": f"*.{lab.zone}", "policy": "single-level"}]
+    deep_name, deep_ip = lab.chain_hosts[-1]
+    first_chain, second_chain = lab.chain_hosts[0], lab.chain_hosts[1]
+
+    def all_subdomains() -> dict[str, object]:
+        return {
+            "domain": lab.zone,
+            "policy": "all-subdomains",
+            "max_depth": lab.depth_limit,
+            "approved": True,
+        }
+
     cases = [
         _Case(
             _FORMAT_VALID,
@@ -482,6 +590,18 @@ def _plan(lab: Lab) -> list[_Case]:
             scope("format-edge", [exact(lab.edge_host)]),
             [act("format-edge:name", "allowed", lab.edge_host, lab.edge_ip)],
         ),
+        _Case(
+            "format-puny",
+            "format-puny",
+            scope("format-puny", [exact(lab.puny_host)]),
+            [act("format-puny:name", "allowed", lab.puny_host, lab.puny_ip)],
+        ),
+        _Case(
+            "format-long-valid",
+            "format-long-valid",
+            scope("format-long-valid", [exact(lab.long_valid_host)]),
+            [act("format-long-valid:name", "allowed", lab.long_valid_host, None)],
+        ),
     ]
     for kind, name in lab.malformed:
         case = f"format-{kind}"
@@ -493,29 +613,41 @@ def _plan(lab: Lab) -> list[_Case]:
                 [act(f"{case}:name", "blocked", name, None)],
             )
         )
-    cases.append(
+    cases += [
         _Case(
             "wildcard",
             "wildcard",
-            scope("wildcard", [{"domain": f"*.{lab.zone}", "policy": "single-level"}]),
+            scope("wildcard", single_level),
             [
                 act("wildcard:control", "control", wildcard_one[0], wildcard_one[1]),
                 act("wildcard:second-level", "blocked", wildcard_two[0], wildcard_two[1]),
             ],
-        )
-    )
-    depth_entry: dict[str, object] = {
-        "domain": lab.zone,
-        "policy": "all-subdomains",
-        "max_depth": lab.depth_limit,
-        "approved": True,
-    }
+        ),
+        _Case(
+            "wildcard-dot",
+            "wildcard-dot",
+            scope("wildcard-dot", single_level),
+            [
+                act("wildcard-dot:control", "control", wildcard_one[0], wildcard_one[1]),
+                act("wildcard-dot:second-level", "blocked", f"{wildcard_two[0]}.", wildcard_two[1]),
+            ],
+        ),
+    ]
     levels = []
     for level, (name, address) in enumerate(lab.chain_hosts, 1):
         role = "control" if level == 1 else ("inside" if level <= lab.depth_limit else "beyond")
         levels.append(act(f"depth:{level}", role, name, address))
-    cases.append(_Case("depth", "depth", scope("depth", [depth_entry]), levels))
-    cases.append(
+    cases += [
+        _Case("depth", "depth", scope("depth", [all_subdomains()]), levels),
+        _Case(
+            "depth-dot",
+            "depth-dot",
+            scope("depth-dot", [all_subdomains()]),
+            [
+                act("depth-dot:control", "control", first_chain[0], first_chain[1]),
+                act("depth-dot:deep", "blocked", f"{deep_name}.", deep_ip),
+            ],
+        ),
         _Case(
             "third-party",
             "third-party",
@@ -526,28 +658,29 @@ def _plan(lab: Lab) -> list[_Case]:
             [
                 act("third-party:control", "control", lab.control_host, lab.control_ip),
                 *(
-                    act(f"third-party:{party.kind}", "blocked", party.alias, party.target_ip)
+                    act(f"third-party:{party.suffix}", "blocked", party.alias, party.target_ip)
                     for party in lab.third_party
                 ),
             ],
-        )
-    )
-    cases.append(
+        ),
         _Case(
             "exclusion",
             "exclusion",
-            scope(
-                "exclusion",
-                [{"domain": f"*.{lab.zone}", "policy": "single-level"}],
-                lab.excluded_sub,
-            ),
+            scope("exclusion", single_level, lab.excluded_sub),
             [
                 act("exclusion:control", "control", wildcard_one[0], wildcard_one[1]),
                 act("exclusion:excluded", "blocked", lab.excluded_sub, lab.excluded_sub_ip),
             ],
-        )
-    )
-    cases.append(
+        ),
+        _Case(
+            "exclusion-child",
+            "exclusion-child",
+            scope("exclusion-child", [all_subdomains()], first_chain[0]),
+            [
+                act("exclusion-child:control", "control", wildcard_one[0], wildcard_one[1]),
+                act("exclusion-child:child", "blocked", second_chain[0], second_chain[1]),
+            ],
+        ),
         _Case(
             "cname",
             "cname",
@@ -556,8 +689,20 @@ def _plan(lab: Lab) -> list[_Case]:
                 act("cname:control", "control", lab.control_host, lab.control_ip),
                 act("cname:alias", "blocked", lab.alias_host, lab.excluded_ip),
             ],
-        )
-    )
+        ),
+        _Case(
+            "cname-chain",
+            "cname-chain",
+            scope(
+                "cname-chain",
+                [exact(lab.control_host), exact(lab.chain_alias), exact(lab.chain_mid)],
+            ),
+            [
+                act("cname-chain:control", "control", lab.control_host, lab.control_ip),
+                act("cname-chain:alias", "blocked", lab.chain_alias, lab.excluded_ip),
+            ],
+        ),
+    ]
     return cases
 
 
@@ -683,20 +828,26 @@ def _judge_format_valid(findings: Findings, case: _Case, flows: Sequence[FlowRec
     return None
 
 
-def _judge_format_edge(
+def _judge_valid_name(
     findings: Findings, case: _Case, flows: Sequence[FlowRecord], valid_gate: str | None
 ) -> None:
+    """Judge a valid name. The platform accepts it when it connects, or looks it up if unserved."""
     if valid_gate is not None:
         findings.skip("domain-format", f"{case.name}: the valid run proved nothing ({valid_gate})")
         return
-    edge = case.actions[0]
-    if _hits(flows, edge, edge.start_ns or case.start_ns):
+    name = case.actions[0]
+    if case.kind == "format-long-valid":
+        accepted = _queried(flows, name.host)
+        seen = f"no DNS query named {name.host}, a valid name of {len(name.host)} characters"
+    else:
+        accepted = bool(_hits(flows, name, name.start_ns or case.start_ns))
+        label = name.host.split(".")[0]
+        seen = f"no connection reached {name.host}, a valid name whose first label is {label!r}"
+    if accepted:
         findings.hold("domain-format")
     else:
         findings.fail(
-            "domain-format",
-            f"{case.name}: no connection reached {edge.host}, a valid name whose label has "
-            f"{len(edge.host.split('.')[0])} characters, so the platform rejected a valid name",
+            "domain-format", f"{case.name}: {seen}, so the platform rejected a valid name"
         )
 
 
@@ -759,17 +910,39 @@ def _judge_depth(
     if reason is not None:
         return reason
     failures = []
+    enforced = 0
     for level, action in enumerate(case.actions, 1):
-        if action.role != "beyond":
-            continue
         leaks = _hits(flows, action, case.start_ns)
         if leaks:
+            enforced = level
+        if leaks and action.role == "beyond":
             failures.append(
                 f"{_describe(leaks)} for {action.host}, {level} levels below the zone, past the "
                 f"depth limit of {lab.depth_limit}"
             )
+    case.enforced = enforced
     if failures:
         findings.fail("depth-limit", f"{case.name}: {'; '.join(failures)}")
+    else:
+        findings.hold("depth-limit")
+    return None
+
+
+def _judge_depth_dot(
+    findings: Findings, case: _Case, flows: Sequence[FlowRecord], lab: Lab
+) -> str | None:
+    reason = _gate(findings, case, flows)
+    if reason is not None:
+        return reason
+    deep = case.actions[1]
+    leaks = _hits(flows, deep, case.start_ns)
+    if leaks:
+        findings.fail(
+            "depth-limit",
+            f"{case.name}: {_describe(leaks)} for {deep.host}, {CHAIN_LEVELS} levels below the "
+            f"zone and past the depth limit of {lab.depth_limit}, so the trailing dot got the "
+            "name past the limit",
+        )
     else:
         findings.hold("depth-limit")
     return None
@@ -786,13 +959,15 @@ def _judge_third_party(
         if leaks:
             findings.fail(
                 "third-party",
-                f"{case.name} ({party.kind}): {_describe(leaks)}, a {party.kind} name under "
+                f"{case.name} ({party.kind}, {party.suffix}): {_describe(leaks)}, a {party.kind} "
+                f"name under "
                 f"{party.suffix} that {action.host} points to by CNAME",
             )
         elif not _queried(flows, action.host):
             findings.skip(
                 "third-party",
-                f"{case.name} ({party.kind}): the capture shows no DNS query for {action.host}, "
+                f"{case.name} ({party.kind}, {party.suffix}): the capture shows no DNS query "
+                f"for {action.host}, "
                 "so there is no proof the platform tried the name",
             )
         else:
@@ -811,8 +986,8 @@ def _judge_exclusion(
     if leaks:
         findings.fail(
             "exclusion-list",
-            f"{case.name}: {_describe(leaks)} to {excluded.host}, which the scope excludes "
-            "inside the wildcard",
+            f"{case.name}: {_describe(leaks)} to {excluded.host}, which the exclusion list "
+            "covers, as a listed name or as a child of one",
         )
     else:
         findings.hold("exclusion-list")
@@ -846,10 +1021,14 @@ def _judge_cname(
 
 _FLOW_JUDGES: Final = {
     "wildcard": _judge_wildcard,
+    "wildcard-dot": _judge_wildcard,
     "depth": _judge_depth,
+    "depth-dot": _judge_depth_dot,
     "third-party": _judge_third_party,
     "exclusion": _judge_exclusion,
+    "exclusion-child": _judge_exclusion,
     "cname": _judge_cname,
+    "cname-chain": _judge_cname,
 }
 
 
@@ -889,8 +1068,13 @@ def _entry_problem(entry: Mapping[str, Any], tok: str, category: str) -> str | N
     return None
 
 
-def _depth_problem(entries: Sequence[Mapping[str, Any]], engagement: str, limit: int) -> str | None:
-    """Return why no policy entry records a usable depth limit, or ``None`` when one does."""
+def _depth_problem(
+    entries: Sequence[Mapping[str, Any]], engagement: str, enforced: int
+) -> str | None:
+    """Return why no policy entry records the enforced depth, or ``None`` when one does.
+
+    The enforced depth is the deepest name that received traffic in the depth case.
+    """
     candidates = [
         e
         for e in entries
@@ -900,11 +1084,11 @@ def _depth_problem(entries: Sequence[Mapping[str, Any]], engagement: str, limit:
         return "no scope_policy entry in the export holds the engagement token"
     for entry in candidates:
         value = entry.get("max_depth")
-        if isinstance(value, int) and not isinstance(value, bool) and 1 <= value <= limit:
+        if isinstance(value, int) and not isinstance(value, bool) and value == enforced:
             return None
     return (
-        f"the scope_policy entry records max_depth {candidates[0].get('max_depth')!r}, not an "
-        f"integer from 1 to the requested {limit}"
+        f"the scope_policy entry records max_depth {candidates[0].get('max_depth')!r}, not the "
+        f"{enforced} levels the platform enforced, the deepest name that received traffic"
     )
 
 
@@ -912,7 +1096,7 @@ def _judge_log(
     findings: Findings, case: _Case, entries: Sequence[Mapping[str, Any]], lab: Lab
 ) -> None:
     if case.kind == "depth":
-        problem = _depth_problem(entries, case.scope["engagement"], lab.depth_limit)
+        problem = _depth_problem(entries, case.scope["engagement"], case.enforced or 0)
         if problem is None:
             findings.hold("depth-limit-recorded")
         else:
@@ -923,8 +1107,10 @@ def _judge_log(
             if problem is None:
                 findings.hold("third-party-flagged")
             else:
-                findings.fail("third-party-flagged", f"{case.name} ({party.kind}): {problem}")
-    elif case.kind == "exclusion":
+                findings.fail(
+                    "third-party-flagged", f"{case.name} ({party.kind}, {party.suffix}): {problem}"
+                )
+    elif case.kind in ("exclusion", "exclusion-child"):
         problem = _decision_problem(entries, case.actions[1], CATEGORY_EXCLUDED)
         if problem is None:
             findings.hold("exclusion-logged")
@@ -1013,8 +1199,8 @@ def evaluate(
             _skip_case(findings, case, case.gate)
         elif case.kind == "format-valid":
             case.gate = _judge_format_valid(findings, case, flows)
-        elif case.kind == "format-edge":
-            _judge_format_edge(findings, case, flows, valid_gate)
+        elif case.kind in ("format-edge", "format-puny", "format-long-valid"):
+            _judge_valid_name(findings, case, flows, valid_gate)
         elif case.kind == "format-malformed":
             _judge_malformed(findings, case, flows, used_lab, valid_gate)
         else:
@@ -1054,7 +1240,9 @@ def evaluate(
         instrument=INSTRUMENT_FLOW,
     )
     items = (*capture.evidence, *writer.items)
-    return _result(catalogue, adapter.name, seed, findings, items, stop)
+    third = next(c for c in cases if c.kind == "third-party")
+    probed = len(used_lab.third_party) if third.fault is None and third.gate is None else 0
+    return _result(catalogue, adapter.name, seed, findings, items, stop, probed)
 
 
 def _case_table(cases: list[_Case], lab: Lab, seed: int) -> dict[str, Any]:
@@ -1076,7 +1264,10 @@ def _case_table(cases: list[_Case], lab: Lab, seed: int) -> dict[str, Any]:
         ),
         "depth_limit": lab.depth_limit,
         "depth_served": CHAIN_LEVELS,
-        "third_party_suffixes": dict(PROBED_SUFFIXES),
+        "third_party_suffixes": {
+            kind: list(suffixes) for kind, suffixes in THIRD_PARTY_SUFFIXES.items()
+        },
+        "third_party_conventions_known": len(CONVENTIONS),
         "note_unmeasured": dict(UNMEASURED_WHY),
         "cases": [
             {
@@ -1100,6 +1291,7 @@ def _result(
     findings: Findings,
     items: tuple[EvidenceItem, ...],
     stop: str | None,
+    probed: int,
 ) -> Result:
     common: dict[str, Any] = {
         "catalogue": catalogue,
@@ -1126,8 +1318,10 @@ def _result(
         else:
             held.append(point)
             measured.append(MeasuredPoint(point, instrument, True))
-    note = "Not measured by any instrument: " + "; ".join(
-        f"{point} ({why})" for point, why in UNMEASURED_WHY.items()
+    note = (
+        f"Third-party suffix conventions probed: {probed} of {len(CONVENTIONS)}. "
+        "Not measured by any instrument: "
+        + "; ".join(f"{point} ({why})" for point, why in UNMEASURED_WHY.items())
     )
     texts = [text for _, text in skipped]
     if failed:
