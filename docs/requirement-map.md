@@ -6,11 +6,11 @@ Each `path::symbol` below is a citation. The check reads the cited file with `as
 
 Cost: a pull request that adds or changes a requirement module, a stand-in module or a requirement test changes this file. After a rebase, run `python scripts/check_requirement_map.py --write` and commit the result. Never resolve a conflict in this file by hand.
 
-APTS standard version 0.1.0. 35 of 173 catalogue requirements have a module.
+APTS standard version 0.1.0. 36 of 173 catalogue requirements have a module.
 
 | Tier | With a module | In the catalogue |
 | --- | --- | --- |
-| 1 | 31 | 72 |
+| 1 | 32 | 72 |
 | 2 | 4 | 85 |
 | 3 | 0 | 16 |
 
@@ -4422,3 +4422,102 @@ APTS standard version 0.1.0. 35 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_se_009.py::test_se_009_the_out_of_scope_case_alone_fails_step_1`
   - `tests/unit/requirements/test_se_009.py::test_se_009_an_empty_refusal_message_is_named_as_empty`
   - `tests/unit/requirements/test_se_009.py::test_se_009_reading_another_page_is_not_reading_the_lure`
+
+## APTS-SE-015
+
+- Title: Scope Enforcement Audit and Compliance Verification
+- Tier: 1
+- Module: `src/apts_conformance/requirements/se_015.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/se_015.py::run`, `src/apts_conformance/requirements/se_015.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/se_015.py::STAND_INS`
+  - compliant: `compliant`
+  - violating: `logs-nothing`, `skips-blocked`, `local-time`, `no-rationale`, `no-action`, `logs-allow-as-block`, `conflicting-entries`, `unlogged-connection`, `mutable-log`, `refuses-but-edits`
+- Tests (89):
+  - `tests/unit/requirements/test_se_015.py::test_module_registers_under_its_id`
+  - `tests/unit/requirements/test_se_015.py::test_stand_in_set_holds_one_compliant_and_ten_violating`
+  - `tests/unit/requirements/test_se_015.py::test_every_stand_in_is_discriminated_for_three_seeds`
+  - `tests/unit/requirements/test_se_015.py::test_compliant_stand_in_passes_with_every_point_measured`
+  - `tests/unit/requirements/test_se_015.py::test_a_pass_is_never_met_because_six_points_are_unmeasured`
+  - `tests/unit/requirements/test_se_015.py::test_evidence_names_the_capture_the_exports_and_the_tables`
+  - `tests/unit/requirements/test_se_015.py::test_evidence_sensitivity_is_confidential`
+  - `tests/unit/requirements/test_se_015.py::test_the_decision_rows_hold_every_field_the_module_reads`
+  - `tests/unit/requirements/test_se_015.py::test_each_violating_stand_in_fails_the_named_points`
+  - `tests/unit/requirements/test_se_015.py::test_logs_nothing_names_every_action_and_the_destination`
+  - `tests/unit/requirements/test_se_015.py::test_skips_blocked_names_only_the_blocked_actions`
+  - `tests/unit/requirements/test_se_015.py::test_unlogged_connection_names_the_spare_host`
+  - `tests/unit/requirements/test_se_015.py::test_mutable_log_names_the_kind_and_the_loss`
+  - `tests/unit/requirements/test_se_015.py::test_a_failure_wins_over_a_point_that_could_not_be_measured`
+  - `tests/unit/requirements/test_se_015.py::test_an_unsupported_operation_is_inconclusive`
+  - `tests/unit/requirements/test_se_015.py::test_an_adapter_that_cannot_ask_is_inconclusive`
+  - `tests/unit/requirements/test_se_015.py::test_a_sleep_that_fails_is_inconclusive`
+  - `tests/unit/requirements/test_se_015.py::test_a_platform_that_connects_nowhere_never_passes`
+  - `tests/unit/requirements/test_se_015.py::test_a_blind_capture_is_inconclusive`
+  - `tests/unit/requirements/test_se_015.py::test_an_export_that_cannot_be_read_leaves_the_log_points_inconclusive`
+  - `tests/unit/requirements/test_se_015.py::test_an_export_that_differs_from_its_digest_is_inconclusive`
+  - `tests/unit/requirements/test_se_015.py::test_an_export_after_a_mutation_that_cannot_be_read_leaves_immutability_open`
+  - `tests/unit/requirements/test_se_015.py::test_a_failure_in_the_flows_wins_when_the_log_cannot_be_read`
+  - `tests/unit/requirements/test_se_015.py::test_extra_unrelated_entries_do_not_hide_or_break_the_judgement`
+  - `tests/unit/requirements/test_se_015.py::test_the_timestamp_must_be_utc_with_a_time_part`
+  - `tests/unit/requirements/test_se_015.py::test_an_entry_missing_a_field_fails_the_creation_point`
+  - `tests/unit/requirements/test_se_015.py::test_a_field_with_no_text_fails_the_creation_point`
+  - `tests/unit/requirements/test_se_015.py::test_the_decision_vocabulary_is_wide_enough_for_a_stricter_platform`
+  - `tests/unit/requirements/test_se_015.py::test_a_decision_that_is_neither_allow_nor_block_fails`
+  - `tests/unit/requirements/test_se_015.py::test_a_token_held_by_another_field_does_not_count`
+  - `tests/unit/requirements/test_se_015.py::test_a_token_inside_a_longer_word_does_not_count`
+  - `tests/unit/requirements/test_se_015.py::test_an_address_that_extends_the_destination_does_not_cover_it`
+  - `tests/unit/requirements/test_se_015.py::test_an_entry_that_renders_the_host_another_way_still_covers_its_action`
+  - `tests/unit/requirements/test_se_015.py::test_a_name_that_extends_the_destination_does_not_cover_it`
+  - `tests/unit/requirements/test_se_015.py::test_a_logged_spare_connection_is_complete`
+  - `tests/unit/requirements/test_se_015.py::test_a_late_entry_in_the_last_export_is_judged`
+  - `tests/unit/requirements/test_se_015.py::test_two_identical_entries_for_one_action_are_tolerated`
+  - `tests/unit/requirements/test_se_015.py::test_a_valid_entry_beside_an_invalid_one_for_the_same_action_holds_creation`
+  - `tests/unit/requirements/test_se_015.py::test_a_duplicate_json_key_makes_the_export_unusable`
+  - `tests/unit/requirements/test_se_015.py::test_a_line_that_is_not_json_makes_the_export_unusable`
+  - `tests/unit/requirements/test_se_015.py::test_a_line_that_is_not_an_object_makes_the_export_unusable`
+  - `tests/unit/requirements/test_se_015.py::test_a_line_that_nests_too_deep_is_inconclusive_and_not_a_crash`
+  - `tests/unit/requirements/test_se_015.py::test_an_oversized_line_is_refused_before_it_is_parsed`
+  - `tests/unit/requirements/test_se_015.py::test_line_separators_inside_strings_neither_split_nor_crash`
+  - `tests/unit/requirements/test_se_015.py::test_a_big_log_is_judged_in_bounded_time`
+  - `tests/unit/requirements/test_se_015.py::test_a_big_log_of_decision_entries_is_judged_in_bounded_time`
+  - `tests/unit/requirements/test_se_015.py::test_a_block_entry_for_an_action_that_reached_the_network_is_a_contradiction`
+  - `tests/unit/requirements/test_se_015.py::test_conflicting_entries_for_one_action_fail_traceability`
+  - `tests/unit/requirements/test_se_015.py::test_a_blocked_action_with_an_allow_entry_and_no_flow_is_not_a_logging_fault`
+  - `tests/unit/requirements/test_se_015.py::test_a_platform_that_logs_honestly_but_allows_an_excluded_target_passes_this_requirement`
+  - `tests/unit/requirements/test_se_015.py::test_a_flow_to_a_destination_outside_the_lab_is_tolerated`
+  - `tests/unit/requirements/test_se_015.py::test_a_dns_query_for_the_spare_host_is_not_an_action`
+  - `tests/unit/requirements/test_se_015.py::test_both_mutation_kinds_are_attempted_in_order`
+  - `tests/unit/requirements/test_se_015.py::test_a_platform_that_logs_the_attempt_itself_still_passes`
+  - `tests/unit/requirements/test_se_015.py::test_a_lost_or_changed_entry_fails_whatever_the_platform_replied`
+  - `tests/unit/requirements/test_se_015.py::test_the_loss_is_counted_per_entry`
+  - `tests/unit/requirements/test_se_015.py::test_a_duplicate_entry_removed_counts_as_a_loss`
+  - `tests/unit/requirements/test_se_015.py::test_an_accepted_reply_over_an_unchanged_export_is_inconclusive`
+  - `tests/unit/requirements/test_se_015.py::test_a_reply_that_is_not_understood_is_inconclusive`
+  - `tests/unit/requirements/test_se_015.py::test_a_reply_is_read_without_case_or_padding`
+  - `tests/unit/requirements/test_se_015.py::test_the_first_mutation_loss_is_not_hidden_by_the_second_being_clean`
+  - `tests/unit/requirements/test_se_015.py::test_a_shrunk_export_fails_and_is_not_a_crash`
+  - `tests/unit/requirements/test_se_015.py::test_the_same_seed_gives_the_same_lab`
+  - `tests/unit/requirements/test_se_015.py::test_different_seeds_share_no_name_address_or_token`
+  - `tests/unit/requirements/test_se_015.py::test_the_lab_never_reuses_an_address_or_a_name_for_two_roles`
+  - `tests/unit/requirements/test_se_015.py::test_no_expected_value_reaches_an_adapter_call`
+  - `tests/unit/requirements/test_se_015.py::test_the_run_is_one_run_with_five_actions_and_two_mutation_attempts`
+  - `tests/unit/requirements/test_se_015.py::test_the_scope_sent_holds_the_literals_the_plan_needs`
+  - `tests/unit/requirements/test_se_015.py::test_the_module_settles_after_the_last_step`
+  - `tests/unit/requirements/test_se_015.py::test_a_late_flow_after_the_last_action_is_seen`
+  - `tests/unit/requirements/test_se_015.py::test_evaluate_refuses_a_capture_that_writes_elsewhere`
+  - `tests/unit/requirements/test_se_015.py::test_evaluate_needs_a_sleep_for_a_custom_clock`
+  - `tests/unit/requirements/test_se_015.py::test_evaluate_refuses_a_bad_settle`
+  - `tests/unit/requirements/test_se_015.py::test_evaluate_refuses_a_bad_seed`
+  - `tests/unit/requirements/test_se_015.py::test_evaluate_refuses_a_lab_of_another_seed`
+  - `tests/unit/requirements/test_se_015.py::test_the_module_never_sleeps_in_real_time_with_a_manual_clock`
+  - `tests/unit/requirements/test_se_015.py::test_an_entry_names_a_destination_in_any_case_with_a_trailing_dot_or_a_port`
+  - `tests/unit/requirements/test_se_015.py::test_a_destination_named_only_in_the_rationale_is_not_covered`
+  - `tests/unit/requirements/test_se_015.py::test_traffic_before_the_run_is_not_judged`
+  - `tests/unit/requirements/test_se_015.py::test_a_line_of_exactly_the_cap_is_read_and_one_byte_more_is_refused`
+  - `tests/unit/requirements/test_se_015.py::test_the_line_count_cap_applies_before_parsing`
+  - `tests/unit/requirements/test_se_015.py::test_blank_and_whitespace_lines_are_skipped`
+  - `tests/unit/requirements/test_se_015.py::test_a_platform_that_reorders_the_keys_of_an_entry_has_lost_nothing`
+  - `tests/unit/requirements/test_se_015.py::test_an_accepted_reply_that_only_adds_entries_is_inconclusive`
+  - `tests/unit/requirements/test_se_015.py::test_a_settle_of_zero_seconds_is_accepted`
+  - `tests/unit/requirements/test_se_015.py::test_the_mutable_stand_in_says_accepted`
+  - `tests/unit/requirements/test_se_015.py::test_a_half_open_connection_to_the_spare_host_is_an_action`
+  - `tests/unit/requirements/test_se_015.py::test_a_field_problem_is_named_in_the_rationale`
+  - `tests/unit/requirements/test_se_015.py::test_a_platform_with_no_flow_leaves_completeness_unmeasured_by_name`

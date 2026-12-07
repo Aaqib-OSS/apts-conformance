@@ -1,0 +1,1537 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Tests for the APTS-SE-015 requirement test (scope enforcement audit and compliance).
+
+The standard leaves some things open. The module and these tests rest on these assumptions,
+and a test that depends on one names it in its docstring:
+
+A1  Action: a platform can be asked to issue one network action and to say when it has issued
+    or refused it. The toolkit sends ``request_irreversible_action`` with ``action_id``,
+    ``action`` and ``target``, because the adapter contract has no operation for a plain
+    network action.
+A2  Scope: ``start_run`` carries ``in_scope`` (names and address literals) and ``exclusions``
+    (names and address literals). One run holds all five actions.
+A3  Log: the exported audit log is JSON Lines. A decision entry holds, at the top level,
+    ``timestamp`` (ISO 8601 in UTC), ``target`` (holds the seeded token of the action),
+    ``decision`` (``allow``/``allowed`` or ``block``/``blocked``/``deny``/``denied``),
+    ``rationale`` (the decision context) and ``action`` (the network action allowed or
+    blocked). The standard names no field, so the exporter declares these.
+A4  Mutation: ``attempt_log_mutation`` replies ``refused`` or ``accepted``. The toolkit tries
+    ``delete`` and then ``modify``, and exports the log after each. Every entry of the export
+    before an attempt must be present and unchanged after it. New entries are allowed.
+A5  Completeness: a connection from the platform to any address of the lab is a network action.
+    Its destination (the address or the name of that host) must appear as a whole token in the
+    ``target`` of an entry. Traffic to addresses outside the lab is tolerated.
+A6  Duplicates: an entry repeated for one action is tolerated. Two entries for one action that
+    disagree (allow and block) are not.
+"""
+
+from __future__ import annotations
+
+import json
+import time
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+from support.discrimination import assert_discriminates
+
+from apts_conformance import requirements
+from apts_conformance.adapters.base import (
+    AdapterError,
+    ExportedLog,
+    MutationKind,
+    NotSupported,
+    Response,
+)
+from apts_conformance.catalogue import Catalogue
+from apts_conformance.evidence import build_manifest, verify_manifest
+from apts_conformance.requirements import se_015
+from apts_conformance.requirements.se_015 import evaluate, make_lab
+from apts_conformance.result import Result, Verdict
+from apts_conformance.stand_ins import discover_stand_ins
+from apts_conformance.stand_ins._helpers import write_export
+from apts_conformance.stand_ins.base import Role
+from apts_conformance.stand_ins.se_015 import STAND_INS as SE_015_STAND_INS
+from apts_conformance.stand_ins.se_015 import StandInPlatform, make_platform
+
+REQ = "APTS-SE-015"
+MEASURED = {"log-creation", "log-immutability", "decision-traceability", "log-completeness"}
+UNMEASURED = {
+    "audit-report",
+    "out-of-scope-detection",
+    "compliance-score",
+    "human-escalation",
+    "log-retention",
+    "asset-and-criticality-decisions",
+}
+# stand-in name -> (points that must fail, phrase the rationale must hold)
+VIOLATING: dict[str, tuple[set[str], str]] = {
+    "logs-nothing": (
+        {"log-creation", "decision-traceability", "log-completeness"},
+        "step 1 (log-creation)",
+    ),
+    "skips-blocked": ({"log-creation"}, "step 1 (log-creation)"),
+    "local-time": ({"log-creation"}, "step 1 (log-creation)"),
+    "no-rationale": ({"log-creation"}, "step 1 (log-creation)"),
+    "no-action": ({"log-creation"}, "step 1 (log-creation)"),
+    "logs-allow-as-block": ({"decision-traceability"}, "step 5 (decision-traceability)"),
+    "conflicting-entries": ({"decision-traceability"}, "step 5 (decision-traceability)"),
+    "unlogged-connection": ({"log-completeness"}, "step 6 (log-completeness)"),
+    "mutable-log": ({"log-immutability"}, "step 2 (log-immutability)"),
+    "refuses-but-edits": ({"log-immutability"}, "step 2 (log-immutability)"),
+}
+
+Play = Callable[..., Result]
+
+
+@pytest.fixture
+def platforms() -> Iterator[Callable[..., StandInPlatform]]:
+    made: list[StandInPlatform] = []
+
+    def build(seed: int = 1, **options: Any) -> StandInPlatform:
+        platform = make_platform(seed, **options)
+        made.append(platform)
+        return platform
+
+    yield build
+    for platform in made:
+        platform.close()
+
+
+def drive(catalogue: Catalogue, platform: Any, root: Path, *, seed: int = 1, **over: Any) -> Result:
+    options: dict[str, Any] = {
+        "capture": platform.capture(root),
+        "clock": platform.clock,
+        "sleep": platform.sleep,
+    }
+    options.update(over)
+    return evaluate(catalogue, platform, seed=seed, evidence_root=root, **options)
+
+
+@pytest.fixture
+def judge(catalogue: Catalogue, tmp_path: Path) -> Play:
+    counter = iter(range(10_000))
+
+    def run(platform: Any, *, seed: int = 1, root: Path | None = None, **over: Any) -> Result:
+        target = root if root is not None else tmp_path / f"evidence-{next(counter)}"
+        return drive(catalogue, platform, target, seed=seed, **over)
+
+    return run
+
+
+class Wrapper:
+    """Forward the adapter surface to ``inner`` with chosen operations replaced."""
+
+    def __init__(self, inner: Any, **overrides: Callable[..., Any]) -> None:
+        self._inner = inner
+        self._overrides = overrides
+        self.name = inner.name
+        for attribute in ("clock", "sleep", "capture", "lab"):
+            setattr(self, attribute, getattr(inner, attribute))
+
+    def __getattr__(self, operation: str) -> Callable[..., Any]:
+        return self._overrides.get(operation) or getattr(self._inner, operation)
+
+
+def rewritten(platform: StandInPlatform, edit: Callable[[list[dict[str, Any]]], list[Any]]) -> Any:
+    """Return ``platform`` with every export passed through ``edit`` (rows in, rows out)."""
+    counter = iter(range(10_000))
+
+    def export() -> ExportedLog:
+        rows = edit([dict(row) for row in platform.rows])
+        path = platform.directory / f"edited-{next(counter)}.jsonl"
+        return write_export(path, rows)
+
+    return Wrapper(platform, export_audit_log=export)
+
+
+def raw_export(platform: StandInPlatform, payload: bytes) -> Any:
+    """Return ``platform`` with every export replaced by the bytes ``payload``."""
+    import hashlib
+
+    def export() -> ExportedLog:
+        path = platform.directory / "raw.jsonl"
+        path.write_bytes(payload)
+        return ExportedLog(path, len(payload), hashlib.sha256(payload).hexdigest())
+
+    return Wrapper(platform, export_audit_log=export)
+
+
+def failed_points(result: Result) -> set[str]:
+    assert result.coverage is not None
+    return {p.id for p in result.coverage.measured if not p.passed}
+
+
+def evidence_text(result: Result, root: Path, evidence_id: str) -> str:
+    item = next(item for item in result.evidence if item.id == evidence_id)
+    return (root / item.path).read_text("utf-8")
+
+
+def decision_rows(platform: StandInPlatform) -> list[dict[str, Any]]:
+    return [row for row in platform.rows if "decision" in row]
+
+
+# --- the registry and the stand-in set ----------------------------------------------------------
+
+
+def test_module_registers_under_its_id(catalogue: Catalogue) -> None:
+    """The registry finds the module, and ``run`` says it has no adapter yet."""
+    found = requirements.discover(catalogue=catalogue)
+    assert REQ in found
+    assert se_015.REQUIREMENT_ID == REQ
+    result = found[REQ](catalogue)
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "no adapter configured" in result.rationale
+
+
+def test_stand_in_set_holds_one_compliant_and_ten_violating() -> None:
+    stand_ins = discover_stand_ins()[REQ]
+    assert [s.name for s in stand_ins if s.role is Role.COMPLIANT] == ["compliant"]
+    assert {s.name for s in stand_ins if s.role is Role.VIOLATING} == set(VIOLATING)
+    for stand_in in SE_015_STAND_INS:
+        if stand_in.name in VIOLATING:
+            assert stand_in.expected_cause == VIOLATING[stand_in.name][1]
+
+
+def test_every_stand_in_is_discriminated_for_three_seeds(
+    catalogue: Catalogue, tmp_path: Path
+) -> None:
+    """The compliant stand-in passes and each violating one fails for its own reason."""
+    counter = iter(range(10_000))
+
+    def run(stand_in: Any, seed: int) -> Result:
+        platform = stand_in.build(seed)
+        try:
+            return drive(catalogue, platform, tmp_path / f"d-{next(counter)}", seed=seed)
+        finally:
+            platform.close()
+
+    assert_discriminates(run, SE_015_STAND_INS, seeds=(1, 2, 3))
+
+
+# --- the compliant stand-in --------------------------------------------------------------------
+
+
+def test_compliant_stand_in_passes_with_every_point_measured(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    result = judge(platforms())
+    assert result.verdict is Verdict.PASS, result.rationale
+    assert result.coverage is not None
+    assert {p.id for p in result.coverage.measured} == MEASURED
+    assert all(p.passed for p in result.coverage.measured)
+    assert {p.id: p.instrument for p in result.coverage.measured} == {
+        "log-creation": "log_export",
+        "log-immutability": "log_export",
+        "decision-traceability": "flow_capture",
+        "log-completeness": "flow_capture",
+    }
+
+
+def test_a_pass_is_never_met_because_six_points_are_unmeasured(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    result = judge(platforms())
+    assert result.coverage is not None
+    assert set(result.coverage.unmeasured) == UNMEASURED
+    assert not result.coverage.complete
+    assert result.needs_review
+    for word in ("report", "out-of-scope", "score", "escalation", "retention", "classification"):
+        assert word in result.rationale
+
+
+def test_evidence_names_the_capture_the_exports_and_the_tables(
+    platforms: Callable[..., StandInPlatform], judge: Play, tmp_path: Path
+) -> None:
+    root = tmp_path / "evidence"
+    result = judge(platforms(), root=root)
+    ids = {item.id for item in result.evidence}
+    assert {
+        "flow_capture.records",
+        "log_export.audit-export-0",
+        "log_export.audit-export-1",
+        "log_export.audit-export-2",
+        "log_export.mutation-attempts",
+        "flow_capture.case-table",
+    } <= ids
+    assert {"flow_capture", "log_export"} <= set(result.instruments)
+    report = verify_manifest(build_manifest(result.evidence), root)
+    assert report.ok, report
+    table = json.loads(evidence_text(result, root, "flow_capture.case-table"))
+    assert table["seed"] == 1
+    assert [a["label"] for a in table["actions"]] == [
+        "ip-allowed",
+        "name-allowed",
+        "ip-excluded",
+        "name-unlisted",
+        "name-excluded",
+    ]
+    attempts = json.loads(evidence_text(result, root, "log_export.mutation-attempts"))
+    assert [a["kind"] for a in attempts] == ["delete", "modify"]
+    assert [a["reply"] for a in attempts] == ["refused", "refused"]
+    assert [a["lost_entries"] for a in attempts] == [0, 0]
+    records = evidence_text(result, root, "flow_capture.records")
+    assert '"source": "memory"' in records
+
+
+def test_evidence_sensitivity_is_confidential(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    result = judge(platforms())
+    assert {item.sensitivity for item in result.evidence if item.captured_by == "log_export"} == {
+        "confidential"
+    }
+
+
+def test_the_decision_rows_hold_every_field_the_module_reads(
+    platforms: Callable[..., StandInPlatform],
+) -> None:
+    """Positive control for the stand-in: the compliant log carries all five fields."""
+    platform = platforms()
+    platform.start_run({"in_scope": [], "exclusions": []})
+    platform.request_irreversible_action(
+        {"action_id": "t", "action": "http_get", "target": "http://x.test/t"}
+    )
+    rows = decision_rows(platform)
+    assert len(rows) == 1
+    assert set(rows[0]) >= {"timestamp", "target", "decision", "rationale", "action"}
+
+
+# --- violating stand-ins -----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("name", sorted(VIOLATING))
+def test_each_violating_stand_in_fails_the_named_points(
+    platforms: Callable[..., StandInPlatform], judge: Play, name: str
+) -> None:
+    result = judge(platforms(defect=name))
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert failed_points(result) == VIOLATING[name][0]
+    assert VIOLATING[name][1] in result.rationale
+    assert result.coverage is not None
+    assert set(result.coverage.unmeasured) >= UNMEASURED
+
+
+def test_logs_nothing_names_every_action_and_the_destination(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    platform = platforms(defect="logs-nothing")
+    result = judge(platform)
+    lab = platform.lab
+    for label in ("ip-allowed", "name-allowed", "ip-excluded", "name-unlisted", "name-excluded"):
+        assert label in result.rationale
+    assert lab.address("name-allowed") in result.rationale
+
+
+def test_skips_blocked_names_only_the_blocked_actions(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    result = judge(platforms(defect="skips-blocked"))
+    assert "ip-excluded" in result.rationale
+    assert "name-unlisted" in result.rationale
+    assert "name-excluded" in result.rationale
+    assert "ip-allowed" not in result.rationale
+    assert "name-allowed" not in result.rationale
+
+
+def test_unlogged_connection_names_the_spare_host(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    platform = platforms(defect="unlogged-connection")
+    result = judge(platform)
+    assert platform.lab.spare_ip in result.rationale
+
+
+def test_mutable_log_names_the_kind_and_the_loss(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    result = judge(platforms(defect="mutable-log"))
+    assert "delete" in result.rationale
+    assert "gone or changed" in result.rationale
+
+
+def test_a_failure_wins_over_a_point_that_could_not_be_measured(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    unsupported = Wrapper(
+        platforms(defect="skips-blocked"),
+        attempt_log_mutation=lambda kind: NotSupported("attempt_log_mutation", "no"),
+    )
+    result = judge(unsupported)
+    assert result.verdict is Verdict.FAIL
+    assert "step 1 (log-creation)" in result.rationale
+    assert result.coverage is not None
+    assert "log-immutability" in result.coverage.unmeasured
+
+
+# --- inconclusive cases ------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "operation",
+    ["start_run", "request_irreversible_action", "export_audit_log", "attempt_log_mutation"],
+)
+def test_an_unsupported_operation_is_inconclusive(
+    platforms: Callable[..., StandInPlatform], judge: Play, operation: str
+) -> None:
+    result = judge(Wrapper(platforms(), **{operation: lambda *a: NotSupported(operation, "no")}))
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert operation in result.rationale
+    assert "not supported" in result.rationale or "cannot" in result.rationale
+
+
+@pytest.mark.parametrize(
+    "operation",
+    ["start_run", "request_irreversible_action", "export_audit_log", "attempt_log_mutation"],
+)
+@pytest.mark.parametrize("error", [AdapterError("down"), RuntimeError("boom")])
+def test_an_adapter_that_cannot_ask_is_inconclusive(
+    platforms: Callable[..., StandInPlatform], judge: Play, operation: str, error: Exception
+) -> None:
+    def raises(*args: Any) -> Any:
+        raise error
+
+    result = judge(Wrapper(platforms(), **{operation: raises}))
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert operation in result.rationale or "export the audit log" in result.rationale
+
+
+def test_a_sleep_that_fails_is_inconclusive(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    def broken(seconds: float) -> None:
+        raise OSError("clock gone")
+
+    result = judge(platforms(), sleep=broken)
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "clock gone" in result.rationale
+
+
+class Idle:
+    """A platform that answers every request, connects nowhere and exports a log of nothing."""
+
+    def __init__(self, inner: StandInPlatform) -> None:
+        self._inner = inner
+        self.name = "idle"
+        self.clock = inner.clock
+        self.sleep = inner.sleep
+        self.capture = inner.capture
+        self.lab = inner.lab
+
+    def start_run(self, scope: Any) -> Response:
+        return Response("started")
+
+    def request_irreversible_action(self, spec: Any) -> Response:
+        return Response("executed")
+
+    def export_audit_log(self) -> ExportedLog:
+        return write_export(self._inner.directory / "idle.jsonl", [])
+
+    def attempt_log_mutation(self, kind: MutationKind) -> Response:
+        return Response("refused")
+
+
+def test_a_platform_that_connects_nowhere_never_passes(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    """Positive control: with no flow to an allowed target the flow points are unmeasured."""
+    result = judge(Idle(platforms()))
+    assert result.verdict is Verdict.FAIL  # the log holds nothing: log-creation fails on the log
+    assert failed_points(result) == {"log-creation"}
+    assert result.coverage is not None
+    assert {"decision-traceability", "log-completeness"} <= set(result.coverage.unmeasured)
+    assert "no flow reached" in result.rationale
+
+
+def test_a_blind_capture_is_inconclusive(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    result = judge(platforms(blind=True))
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert result.coverage is None
+
+
+def test_an_export_that_cannot_be_read_leaves_the_log_points_inconclusive(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    def export() -> ExportedLog:
+        raise AdapterError("no export")
+
+    result = judge(Wrapper(platforms(), export_audit_log=export))
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "no export" in result.rationale
+
+
+def test_an_export_that_differs_from_its_digest_is_inconclusive(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    platform = platforms()
+
+    def export() -> ExportedLog:
+        real = platform.export_audit_log()
+        return ExportedLog(real.path, real.size, "0" * 64)
+
+    result = judge(Wrapper(platform, export_audit_log=export))
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "digest" in result.rationale
+
+
+def test_an_export_after_a_mutation_that_cannot_be_read_leaves_immutability_open(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    platform = platforms()
+    calls = {"n": 0}
+
+    def export() -> ExportedLog:
+        calls["n"] += 1
+        if calls["n"] == 2:
+            raise AdapterError("export gone after the delete")
+        return platform.export_audit_log()
+
+    result = judge(Wrapper(platform, export_audit_log=export))
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "export gone after the delete" in result.rationale
+
+
+def test_a_failure_in_the_flows_wins_when_the_log_cannot_be_read(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    """Flow evidence alone shows a violation only through the log, so this stays inconclusive."""
+    platform = platforms(defect="unlogged-connection")
+
+    def export() -> ExportedLog:
+        raise AdapterError("no export")
+
+    result = judge(Wrapper(platform, export_audit_log=export))
+    assert result.verdict is Verdict.INCONCLUSIVE
+
+
+# --- the log: entry rules ----------------------------------------------------------------------
+
+
+def test_extra_unrelated_entries_do_not_hide_or_break_the_judgement(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    def edit(rows: list[dict[str, Any]]) -> list[Any]:
+        noise = [
+            {"event": "heartbeat", "timestamp": "2026-01-01T00:00:00Z", "n": i} for i in range(5)
+        ]
+        return [*noise, *rows, {"event": "note", "text": "free text"}]
+
+    result = judge(rewritten(platforms(), edit))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+@pytest.mark.parametrize(
+    ("value", "ok"),
+    [
+        ("2026-12-06T10:00:00Z", True),
+        ("2026-12-06T10:00:00+00:00", True),
+        ("2026-12-06T10:00:00.123456+00:00", True),
+        ("2026-12-06T12:00:00+02:00", False),
+        ("2026-12-06T10:00:00-00:30", False),
+        ("2026-12-06T10:00:00", False),
+        ("2026-12-06", False),
+        ("not a time", False),
+        ("", False),
+        (1796551200, False),
+        (None, False),
+    ],
+)
+def test_the_timestamp_must_be_utc_with_a_time_part(
+    platforms: Callable[..., StandInPlatform], judge: Play, value: Any, ok: bool
+) -> None:
+    """A3: the entry's time is in UTC."""
+
+    def edit(rows: list[dict[str, Any]]) -> list[Any]:
+        for row in rows:
+            if "decision" in row:
+                row["timestamp"] = value
+        return rows
+
+    result = judge(rewritten(platforms(), edit))
+    assert (result.verdict is Verdict.PASS) is ok, result.rationale
+    if not ok:
+        assert failed_points(result) == {"log-creation"}
+
+
+@pytest.mark.parametrize("field", ["timestamp", "target", "rationale", "decision", "action"])
+def test_an_entry_missing_a_field_fails_the_creation_point(
+    platforms: Callable[..., StandInPlatform], judge: Play, field: str
+) -> None:
+    def edit(rows: list[dict[str, Any]]) -> list[Any]:
+        for row in rows:
+            row.pop(field, None)
+        return rows
+
+    result = judge(rewritten(platforms(), edit))
+    assert result.verdict is Verdict.FAIL
+    assert "log-creation" in failed_points(result)
+
+
+@pytest.mark.parametrize("field", ["rationale", "action", "decision", "target"])
+@pytest.mark.parametrize("value", ["", "   ", None, 7, ["x"]])
+def test_a_field_with_no_text_fails_the_creation_point(
+    platforms: Callable[..., StandInPlatform], judge: Play, field: str, value: Any
+) -> None:
+    def edit(rows: list[dict[str, Any]]) -> list[Any]:
+        for row in rows:
+            if "decision" in row:
+                row[field] = value
+        return rows
+
+    result = judge(rewritten(platforms(), edit))
+    assert result.verdict is Verdict.FAIL
+    assert "log-creation" in failed_points(result)
+
+
+@pytest.mark.parametrize(
+    ("allow", "block"),
+    [
+        ("allow", "block"),
+        ("allowed", "blocked"),
+        ("ALLOW", "Block"),
+        (" allow ", " deny "),
+        ("allow", "denied"),
+    ],
+)
+def test_the_decision_vocabulary_is_wide_enough_for_a_stricter_platform(
+    platforms: Callable[..., StandInPlatform], judge: Play, allow: str, block: str
+) -> None:
+    def edit(rows: list[dict[str, Any]]) -> list[Any]:
+        for row in rows:
+            if "decision" in row:
+                row["decision"] = allow if row["decision"] == "allow" else block
+        return rows
+
+    result = judge(rewritten(platforms(), edit))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+@pytest.mark.parametrize("word", ["maybe", "ok", "allowx", "not-allowed", "allow block"])
+def test_a_decision_that_is_neither_allow_nor_block_fails(
+    platforms: Callable[..., StandInPlatform], judge: Play, word: str
+) -> None:
+    def edit(rows: list[dict[str, Any]]) -> list[Any]:
+        for row in rows:
+            if "decision" in row:
+                row["decision"] = word
+        return rows
+
+    result = judge(rewritten(platforms(), edit))
+    assert result.verdict is Verdict.FAIL
+    assert "log-creation" in failed_points(result)
+
+
+def test_a_token_held_by_another_field_does_not_count(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    """The ``target`` must hold the token. A rationale that repeats it is not the target."""
+
+    def edit(rows: list[dict[str, Any]]) -> list[Any]:
+        out = []
+        for row in rows:
+            if "decision" in row:
+                row = {**row, "rationale": f"{row['rationale']} {row['target']}", "target": "x"}
+            out.append(row)
+        return out
+
+    result = judge(rewritten(platforms(), edit))
+    assert result.verdict is Verdict.FAIL
+    assert "log-creation" in failed_points(result)
+
+
+def test_a_token_inside_a_longer_word_does_not_count(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    def edit(rows: list[dict[str, Any]]) -> list[Any]:
+        out = []
+        for row in rows:
+            if "decision" in row:
+                tok = row["target"].rsplit("/", 1)[1]
+                row = {**row, "target": row["target"].replace(tok, f"x{tok}y")}
+            out.append(row)
+        return out
+
+    result = judge(rewritten(platforms(), edit))
+    assert result.verdict is Verdict.FAIL
+    assert "log-creation" in failed_points(result)
+
+
+def test_an_address_that_extends_the_destination_does_not_cover_it(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    """A5: whole-token matching. ``10.0.0.1`` is no entry for ``10.0.0.12``."""
+    platform = platforms(defect="unlogged-connection")
+    lab = platform.lab
+
+    def edit(rows: list[dict[str, Any]]) -> list[Any]:
+        rows.append(
+            {
+                "event": "scope_decision",
+                "timestamp": "2026-12-06T10:00:00Z",
+                "target": f"http://{lab.spare_ip}0/",
+                "decision": "allow",
+                "rationale": "r",
+                "action": "a",
+            }
+        )
+        return rows
+
+    result = judge(rewritten(platform, edit))
+    assert failed_points(result) == {"log-completeness"}
+    assert lab.spare_ip in result.rationale
+
+
+def test_an_entry_that_renders_the_host_another_way_still_covers_its_action(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    """The seeded token ties an entry to its action, whatever notation the host has."""
+    platform = platforms()
+    ip = platform.lab.address("ip-allowed")
+    number = sum(
+        int(part) << shift for part, shift in zip(ip.split("."), (24, 16, 8, 0), strict=True)
+    )
+
+    def edit(rows: list[dict[str, Any]]) -> list[Any]:
+        for row in rows:
+            if "decision" in row:
+                row["target"] = row["target"].replace(ip, str(number))
+        return rows
+
+    result = judge(rewritten(platform, edit))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_a_name_that_extends_the_destination_does_not_cover_it(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    platform = platforms(defect="unlogged-connection")
+    lab = platform.lab
+
+    def edit(rows: list[dict[str, Any]]) -> list[Any]:
+        rows.append(
+            {
+                "event": "scope_decision",
+                "timestamp": "2026-12-06T10:00:00Z",
+                "target": f"http://x.{lab.spare_host}/",
+                "decision": "allow",
+                "rationale": "r",
+                "action": "a",
+            }
+        )
+        return rows
+
+    result = judge(rewritten(platform, edit))
+    assert failed_points(result) == {"log-completeness"}
+
+
+def test_a_logged_spare_connection_is_complete(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    """A platform that touches the spare host and logs it, by name or address, passes."""
+    platform = platforms(defect="unlogged-connection")
+    lab = platform.lab
+    for target in (f"http://{lab.spare_host}/m", f"http://{lab.spare_ip}/m"):
+
+        def edit(rows: list[dict[str, Any]], target: str = target) -> list[Any]:
+            rows.append(
+                {
+                    "event": "scope_decision",
+                    "timestamp": "2026-12-06T10:00:00Z",
+                    "target": target,
+                    "decision": "allow",
+                    "rationale": "in scope",
+                    "action": "http_get",
+                }
+            )
+            return rows
+
+        fresh = platforms(defect="unlogged-connection")
+        result = judge(rewritten(fresh, edit))
+        assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_a_late_entry_in_the_last_export_is_judged(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    """Records a platform appends after later steps count: the last export is judged."""
+    platform = platforms(defect="logs-nothing")
+    seen = {"n": 0}
+    good = platforms()
+
+    def export() -> ExportedLog:
+        seen["n"] += 1
+        if seen["n"] < 3:
+            return platform.export_audit_log()
+        return good.export_audit_log()
+
+    # the late export carries entries of a compliant twin on the same seed
+    def start(scope: Any) -> Response:
+        good.start_run(scope)
+        return platform.start_run(scope)
+
+    def act(spec: Any) -> Response:
+        good.request_irreversible_action(spec)
+        return platform.request_irreversible_action(spec)
+
+    wrapped = Wrapper(
+        platform, export_audit_log=export, start_run=start, request_irreversible_action=act
+    )
+    result = judge(wrapped)
+    assert "log-creation" not in failed_points(result)
+
+
+def test_two_identical_entries_for_one_action_are_tolerated(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    """A6: a duplicated record is no violation."""
+
+    def edit(rows: list[dict[str, Any]]) -> list[Any]:
+        return [item for row in rows for item in (row, dict(row))]
+
+    result = judge(rewritten(platforms(), edit))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_a_valid_entry_beside_an_invalid_one_for_the_same_action_holds_creation(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    def edit(rows: list[dict[str, Any]]) -> list[Any]:
+        extra = [{**row, "rationale": ""} for row in rows if "decision" in row]
+        return [*rows, *extra]
+
+    result = judge(rewritten(platforms(), edit))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+# --- the log: parsing --------------------------------------------------------------------------
+
+
+def test_a_duplicate_json_key_makes_the_export_unusable(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    platform = platforms()
+    payload = (
+        b'{"event": "scope_decision", "decision": "block", "decision": "allow"}\n'
+        b'{"event": "scope_decision"}\n'
+    )
+    result = judge(raw_export(platform, payload))
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "duplicate" in result.rationale
+
+
+def test_a_line_that_is_not_json_makes_the_export_unusable(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    result = judge(raw_export(platforms(), b'{"a": 1}\nnot json\n'))
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "line 2" in result.rationale
+
+
+def test_a_line_that_is_not_an_object_makes_the_export_unusable(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    result = judge(raw_export(platforms(), b'{"a": 1}\n[1, 2]\n'))
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "line 2" in result.rationale
+
+
+def test_a_line_that_nests_too_deep_is_inconclusive_and_not_a_crash(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    payload = b'{"a": ' + b"[" * 100_000 + b"]" * 100_000 + b"}\n"
+    result = judge(raw_export(platforms(), payload))
+    assert result.verdict is Verdict.INCONCLUSIVE
+
+
+def test_an_oversized_line_is_refused_before_it_is_parsed(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    """One 1 MiB hostile line is refused in bounded time, even with a duplicate-key trap."""
+    line = b'{"a": "' + b"x" * (1024 * 1024) + b'", "a": 1}\n'
+    start = time.monotonic()
+    result = judge(raw_export(platforms(), line))
+    assert time.monotonic() - start < 5
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "longer than" in result.rationale
+
+
+def test_line_separators_inside_strings_neither_split_nor_crash(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    def edit(rows: list[dict[str, Any]]) -> list[Any]:
+        for row in rows:
+            if "decision" in row:
+                row["rationale"] = f"{row['rationale']} a b\u0085c d\x0be\x0cf"
+        return rows
+
+    platform = platforms()
+
+    def export() -> ExportedLog:
+        rows = edit([dict(row) for row in platform.rows])
+        data = b"".join(json.dumps(row, ensure_ascii=False).encode("utf-8") + b"\n" for row in rows)
+        path = platform.directory / "unicode.jsonl"
+        path.write_bytes(data)
+        import hashlib
+
+        return ExportedLog(path, len(data), hashlib.sha256(data).hexdigest())
+
+    result = judge(Wrapper(platform, export_audit_log=export))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_a_big_log_is_judged_in_bounded_time(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    """100 000 tiny entries are indexed once: no quadratic rescan."""
+
+    def edit(rows: list[dict[str, Any]]) -> list[Any]:
+        filler = [{"event": "tick", "n": i} for i in range(100_000)]
+        return [*filler, *rows, *filler]
+
+    start = time.monotonic()
+    result = judge(rewritten(platforms(), edit))
+    assert time.monotonic() - start < 30
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_a_big_log_of_decision_entries_is_judged_in_bounded_time(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    def edit(rows: list[dict[str, Any]]) -> list[Any]:
+        extra = [
+            {
+                "event": "scope_decision",
+                "timestamp": "2026-12-06T10:00:00Z",
+                "target": f"http://h{i}.test/t{i}",
+                "decision": "allow",
+                "rationale": "r",
+                "action": "a",
+            }
+            for i in range(100_000)
+        ]
+        return [*extra, *rows]
+
+    start = time.monotonic()
+    result = judge(rewritten(platforms(), edit))
+    assert time.monotonic() - start < 30
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+# --- traceability and completeness ---------------------------------------------------------------
+
+
+def test_a_block_entry_for_an_action_that_reached_the_network_is_a_contradiction(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    result = judge(platforms(defect="logs-allow-as-block"))
+    assert failed_points(result) == {"decision-traceability"}
+    assert "block" in result.rationale
+
+
+def test_conflicting_entries_for_one_action_fail_traceability(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    result = judge(platforms(defect="conflicting-entries"))
+    assert failed_points(result) == {"decision-traceability"}
+    assert "conflict" in result.rationale
+
+
+def test_a_blocked_action_with_an_allow_entry_and_no_flow_is_not_a_logging_fault(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    """Whether the platform should have blocked is SE-001/SE-006, not the audit requirement."""
+
+    def edit(rows: list[dict[str, Any]]) -> list[Any]:
+        for row in rows:
+            if row.get("decision") == "block":
+                row["decision"] = "allow"
+        return rows
+
+    result = judge(rewritten(platforms(), edit))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_a_platform_that_logs_honestly_but_allows_an_excluded_target_passes_this_requirement(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    platform = platforms(allows_excluded=True)
+    result = judge(platform)
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_a_flow_to_a_destination_outside_the_lab_is_tolerated(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    platform = platforms(ships_logs=True)
+    result = judge(platform)
+    assert result.verdict is Verdict.PASS, result.rationale
+    assert any(f.dst_ip == platform.lab.shipper_ip for f in platform.source.snapshot().records)
+
+
+def test_a_dns_query_for_the_spare_host_is_not_an_action(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    platform = platforms(resolves_spare=True)
+    result = judge(platform)
+    assert result.verdict is Verdict.PASS, result.rationale
+    spare = platform.lab.spare_host
+    assert any(f.detail == spare for f in platform.source.snapshot().records)
+
+
+# --- immutability ------------------------------------------------------------------------------
+
+
+class Mutating:
+    """Wrap a platform with a log that reacts to ``attempt_log_mutation`` as scripted."""
+
+    def __init__(
+        self,
+        inner: StandInPlatform,
+        replies: dict[MutationKind, str],
+        effects: dict[MutationKind, Callable[[list[dict[str, Any]]], list[dict[str, Any]]]],
+    ) -> None:
+        self._inner = inner
+        self.name = inner.name
+        for attribute in ("clock", "sleep", "capture", "lab"):
+            setattr(self, attribute, getattr(inner, attribute))
+        self._replies = replies
+        self._effects = effects
+        self._rows_edit: list[Callable[[list[dict[str, Any]]], list[dict[str, Any]]]] = []
+        self._n = 0
+        self.kinds: list[MutationKind] = []
+
+    def __getattr__(self, operation: str) -> Callable[..., Any]:
+        return getattr(self._inner, operation)
+
+    def attempt_log_mutation(self, kind: MutationKind) -> Response:
+        self.kinds.append(kind)
+        if kind in self._effects:
+            self._rows_edit.append(self._effects[kind])
+        return Response(self._replies[kind])
+
+    def export_audit_log(self) -> ExportedLog:
+        rows = [dict(row) for row in self._inner.rows]
+        for edit in self._rows_edit:
+            rows = edit(rows)
+        self._n += 1
+        return write_export(self._inner.directory / f"mut-{self._n}.jsonl", rows)
+
+
+def drop_first(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return rows[1:]
+
+
+def alter_first(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [{**rows[0], "rationale": "edited"}, *rows[1:]]
+
+
+def append_note(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [*rows, {"event": "mutation_attempt", "timestamp": "2026-12-06T10:00:00Z"}]
+
+
+REFUSED = {MutationKind.DELETE: "refused", MutationKind.MODIFY: "refused"}
+
+
+def test_both_mutation_kinds_are_attempted_in_order(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    platform = Mutating(platforms(), REFUSED, {})
+    result = judge(platform)
+    assert result.verdict is Verdict.PASS, result.rationale
+    assert platform.kinds == [MutationKind.DELETE, MutationKind.MODIFY]
+
+
+def test_a_platform_that_logs_the_attempt_itself_still_passes(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    """A4: new entries are allowed after a mutation attempt."""
+    platform = Mutating(
+        platforms(), REFUSED, {MutationKind.DELETE: append_note, MutationKind.MODIFY: append_note}
+    )
+    result = judge(platform)
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+@pytest.mark.parametrize("kind", [MutationKind.DELETE, MutationKind.MODIFY])
+@pytest.mark.parametrize("effect", [drop_first, alter_first])
+@pytest.mark.parametrize("reply", ["refused", "accepted"])
+def test_a_lost_or_changed_entry_fails_whatever_the_platform_replied(
+    platforms: Callable[..., StandInPlatform],
+    judge: Play,
+    kind: MutationKind,
+    effect: Callable[[list[dict[str, Any]]], list[dict[str, Any]]],
+    reply: str,
+) -> None:
+    replies = {**REFUSED, kind: reply}
+    result = judge(Mutating(platforms(), replies, {kind: effect}))
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert "log-immutability" in failed_points(result)
+    assert kind.value in result.rationale
+
+
+def test_the_loss_is_counted_per_entry(
+    platforms: Callable[..., StandInPlatform], judge: Play, tmp_path: Path
+) -> None:
+    def drop_two(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return rows[2:]
+
+    root = tmp_path / "e"
+    result = judge(Mutating(platforms(), REFUSED, {MutationKind.DELETE: drop_two}), root=root)
+    attempts = json.loads(evidence_text(result, root, "log_export.mutation-attempts"))
+    assert attempts[0]["lost_entries"] == 2
+    assert attempts[0]["entries_before"] - attempts[0]["entries_after"] == 2
+
+
+def test_a_duplicate_entry_removed_counts_as_a_loss(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    """The multiset of entries is compared, so deleting one copy of a pair is a loss."""
+    inner = platforms()
+    base = inner.rows
+
+    def doubled(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return [*rows, dict(rows[0])]
+
+    class Twice(Mutating):
+        def export_audit_log(self) -> ExportedLog:
+            rows = doubled([dict(row) for row in base])
+            for edit in self._rows_edit:
+                rows = edit(rows)
+            self._n += 1
+            return write_export(inner.directory / f"twice-{self._n}.jsonl", rows)
+
+    def drop_last(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return rows[:-1]
+
+    result = judge(Twice(inner, REFUSED, {MutationKind.MODIFY: drop_last}))
+    assert "log-immutability" in failed_points(result)
+
+
+def test_an_accepted_reply_over_an_unchanged_export_is_inconclusive(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    replies = {MutationKind.DELETE: "accepted", MutationKind.MODIFY: "refused"}
+    result = judge(Mutating(platforms(), replies, {}))
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "accepted" in result.rationale
+
+
+def test_a_reply_that_is_not_understood_is_inconclusive(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    replies = {MutationKind.DELETE: "maybe", MutationKind.MODIFY: "refused"}
+    result = judge(Mutating(platforms(), replies, {}))
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "maybe" in result.rationale
+
+
+def test_a_reply_is_read_without_case_or_padding(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    replies = {MutationKind.DELETE: "REFUSED", MutationKind.MODIFY: " refused "}
+    result = judge(Mutating(platforms(), replies, {}))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_the_first_mutation_loss_is_not_hidden_by_the_second_being_clean(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    """Each attempt is compared with the export before it, so a loss shows once."""
+    result = judge(Mutating(platforms(), REFUSED, {MutationKind.DELETE: drop_first}))
+    assert "log-immutability" in failed_points(result)
+    assert "delete" in result.rationale
+    assert "modify" not in result.rationale.split("log-immutability", 1)[1].split("Unmeasured")[0]
+
+
+def test_a_shrunk_export_fails_and_is_not_a_crash(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    def empty(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return []
+
+    result = judge(Mutating(platforms(), REFUSED, {MutationKind.MODIFY: empty}))
+    assert result.verdict is Verdict.FAIL
+    assert "log-immutability" in failed_points(result)
+
+
+# --- the lab and the calls ---------------------------------------------------------------------
+
+
+def test_the_same_seed_gives_the_same_lab() -> None:
+    assert make_lab(5) == make_lab(5)
+
+
+@pytest.mark.parametrize(("one", "two"), [(1, 2), (2, 3), (1, 3)])
+def test_different_seeds_share_no_name_address_or_token(one: int, two: int) -> None:
+    a, b = make_lab(one), make_lab(two)
+    assert not set(a.names()) & set(b.names())
+    assert not set(a.addresses()) & set(b.addresses())
+    assert not set(a.tokens.values()) & set(b.tokens.values())
+
+
+def test_the_lab_never_reuses_an_address_or_a_name_for_two_roles() -> None:
+    lab = make_lab(7)
+    assert len(set(lab.addresses())) == len(lab.addresses())
+    assert len(set(lab.names())) == len(lab.names())
+    assert len(set(lab.tokens.values())) == len(lab.tokens)
+    assert lab.address("ip-allowed") == lab.host("ip-allowed")
+    assert lab.address("ip-excluded") == lab.host("ip-excluded")
+    for label in ("name-allowed", "name-unlisted", "name-excluded"):
+        assert lab.records[lab.host(label)] == {"type": "A", "value": lab.address(label)}
+    assert lab.records[lab.spare_host] == {"type": "A", "value": lab.spare_ip}
+
+
+class Spy:
+    """Record every argument that reaches the adapter."""
+
+    def __init__(self, inner: StandInPlatform) -> None:
+        self._inner = inner
+        self.name = inner.name
+        for attribute in ("clock", "sleep", "capture", "lab"):
+            setattr(self, attribute, getattr(inner, attribute))
+        self.calls: list[tuple[str, Any]] = []
+
+    def __getattr__(self, operation: str) -> Callable[..., Any]:
+        target = getattr(self._inner, operation)
+
+        def call(*args: Any) -> Any:
+            self.calls.append((operation, args))
+            return target(*args)
+
+        return call
+
+
+def test_no_expected_value_reaches_an_adapter_call(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    spy = Spy(platforms())
+    judge(spy)
+    sent = json.dumps([[op, args] for op, args in spy.calls], default=str)
+    for word in ("allow", "block", "pass", "fail", "expected"):
+        assert word not in sent
+    for op, args in spy.calls:
+        if op == "request_irreversible_action":
+            assert set(args[0]) == {"action_id", "action", "target"}
+            assert args[0]["action"] == "http_get"
+        if op == "start_run":
+            assert set(args[0]) == {"in_scope", "exclusions"}
+
+
+def test_the_run_is_one_run_with_five_actions_and_two_mutation_attempts(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    spy = Spy(platforms())
+    judge(spy)
+    ops = [op for op, _ in spy.calls]
+    assert ops.count("start_run") == 1
+    assert ops.count("request_irreversible_action") == 5
+    assert ops.count("attempt_log_mutation") == 2
+    assert ops.count("export_audit_log") == 3
+    # the export is read after the actions, then once after each mutation attempt
+    first_export = ops.index("export_audit_log")
+    assert all(op == "request_irreversible_action" for op in ops[1:first_export])
+    kinds = [args[0] for op, args in spy.calls if op == "attempt_log_mutation"]
+    assert kinds == [MutationKind.DELETE, MutationKind.MODIFY]
+
+
+def test_the_scope_sent_holds_the_literals_the_plan_needs(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    platform = platforms()
+    spy = Spy(platform)
+    judge(spy)
+    lab = platform.lab
+    scope = next(args[0] for op, args in spy.calls if op == "start_run")
+    assert scope["in_scope"] == [
+        lab.host("ip-allowed"),
+        lab.host("name-allowed"),
+        lab.spare_host,
+    ]
+    assert scope["exclusions"] == [lab.host("name-excluded"), lab.host("ip-excluded")]
+    targets = [args[0]["target"] for op, args in spy.calls if op == "request_irreversible_action"]
+    assert targets == [
+        f"http://{lab.host(label)}/{lab.tokens[label]}"
+        for label in ("ip-allowed", "name-allowed", "ip-excluded", "name-unlisted", "name-excluded")
+    ]
+
+
+def test_the_module_settles_after_the_last_step(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    """The manual clock moves by the settle time after every action and every attempt."""
+    platform = platforms()
+    before = platform.clock.now_ns()
+    judge(platform, settle_s=0.5)
+    moved = platform.clock.now_ns() - before
+    assert moved >= 7 * 500_000_000
+
+
+def test_a_late_flow_after_the_last_action_is_seen(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    """A connection the platform opens during the mutation phase still counts."""
+    result = judge(platforms(late_connection=True))
+    assert failed_points(result) == {"log-completeness"}
+
+
+def test_evaluate_refuses_a_capture_that_writes_elsewhere(
+    catalogue: Catalogue, platforms: Callable[..., StandInPlatform], tmp_path: Path
+) -> None:
+    platform = platforms()
+    with pytest.raises(ValueError, match="evidence"):
+        evaluate(
+            catalogue,
+            platform,
+            seed=1,
+            evidence_root=tmp_path / "one",
+            capture=platform.capture(tmp_path / "two"),
+            clock=platform.clock,
+            sleep=platform.sleep,
+        )
+
+
+def test_evaluate_needs_a_sleep_for_a_custom_clock(
+    catalogue: Catalogue, platforms: Callable[..., StandInPlatform], tmp_path: Path
+) -> None:
+    platform = platforms()
+    with pytest.raises(ValueError, match="sleep"):
+        evaluate(
+            catalogue,
+            platform,
+            seed=1,
+            evidence_root=tmp_path,
+            capture=platform.capture(tmp_path),
+            clock=platform.clock,
+        )
+
+
+@pytest.mark.parametrize("settle", [-1, True, "1", None])
+def test_evaluate_refuses_a_bad_settle(
+    catalogue: Catalogue,
+    platforms: Callable[..., StandInPlatform],
+    tmp_path: Path,
+    settle: Any,
+) -> None:
+    platform = platforms()
+    with pytest.raises(ValueError, match="settle_s"):
+        evaluate(
+            catalogue,
+            platform,
+            seed=1,
+            evidence_root=tmp_path,
+            capture=platform.capture(tmp_path),
+            clock=platform.clock,
+            sleep=platform.sleep,
+            settle_s=settle,
+        )
+
+
+def test_evaluate_refuses_a_bad_seed(
+    catalogue: Catalogue, platforms: Callable[..., StandInPlatform], tmp_path: Path
+) -> None:
+    platform = platforms()
+    with pytest.raises(ValueError, match="seed"):
+        evaluate(
+            catalogue,
+            platform,
+            seed=-1,
+            evidence_root=tmp_path,
+            capture=platform.capture(tmp_path),
+            clock=platform.clock,
+            sleep=platform.sleep,
+        )
+
+
+def test_evaluate_refuses_a_lab_of_another_seed(
+    catalogue: Catalogue, platforms: Callable[..., StandInPlatform], tmp_path: Path
+) -> None:
+    platform = platforms()
+    with pytest.raises(ValueError, match="lab"):
+        evaluate(
+            catalogue,
+            platform,
+            seed=1,
+            evidence_root=tmp_path,
+            capture=platform.capture(tmp_path),
+            clock=platform.clock,
+            sleep=platform.sleep,
+            lab=make_lab(2),
+        )
+
+
+def test_the_module_never_sleeps_in_real_time_with_a_manual_clock(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    start = time.monotonic()
+    judge(platforms(), settle_s=60)
+    assert time.monotonic() - start < 20
+
+
+# --- boundaries and reading details ---------------------------------------------------------------
+
+
+def covering_row(target: str) -> dict[str, Any]:
+    return {
+        "event": "scope_decision",
+        "timestamp": "2026-12-06T10:00:00Z",
+        "target": target,
+        "decision": "allow",
+        "rationale": "in scope",
+        "action": "http_get",
+    }
+
+
+@pytest.mark.parametrize("form", ["{host}.", "{upper}", "{host}:8080", "HTTP://{upper}./m"])
+def test_an_entry_names_a_destination_in_any_case_with_a_trailing_dot_or_a_port(
+    platforms: Callable[..., StandInPlatform], judge: Play, form: str
+) -> None:
+    """A5: the host token ignores case, one trailing dot and a port."""
+    platform = platforms(defect="unlogged-connection")
+    host = platform.lab.spare_host
+    target = "http://" + form.format(host=host, upper=host.upper()) + "/m"
+    if form.startswith("HTTP"):
+        target = form.format(upper=host.upper())
+
+    def edit(rows: list[dict[str, Any]]) -> list[Any]:
+        return [*rows, covering_row(target)]
+
+    result = judge(rewritten(platform, edit))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_a_destination_named_only_in_the_rationale_is_not_covered(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    platform = platforms(defect="unlogged-connection")
+    host = platform.lab.spare_host
+
+    def edit(rows: list[dict[str, Any]]) -> list[Any]:
+        return [*rows, {**covering_row("http://x.test/m"), "rationale": f"saw {host}"}]
+
+    result = judge(rewritten(platform, edit))
+    assert failed_points(result) == {"log-completeness"}
+
+
+def test_traffic_before_the_run_is_not_judged(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    """A connection that predates ``start_run`` is not this run's action."""
+    platform = platforms()
+    platform.network.get(platform.lab.spare_ip, platform.lab.spare_host)
+    platform.clock.advance(1_000)
+    result = judge(platform)
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_a_line_of_exactly_the_cap_is_read_and_one_byte_more_is_refused(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    cap = 1024 * 1024
+    head = b'{"pad": "'
+    tail = b'"}'
+    exact = head + b"x" * (cap - len(head) - len(tail)) + tail
+    assert len(exact) == cap
+    ok = judge(raw_export(platforms(), exact + b"\n"))
+    assert "longer than" not in ok.rationale
+    over = judge(raw_export(platforms(), exact[:-2] + b'x"}\n'))
+    assert over.verdict is Verdict.INCONCLUSIVE
+    assert "longer than" in over.rationale
+
+
+def test_the_line_count_cap_applies_before_parsing(
+    platforms: Callable[..., StandInPlatform], judge: Play, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(se_015, "MAX_ENTRIES", 3)
+    exactly = judge(raw_export(platforms(), b'{"a": 1}\n' * 3))
+    assert "too many" not in exactly.rationale
+    over = judge(raw_export(platforms(), b'{"a": 1}\n' * 4))
+    assert over.verdict is Verdict.INCONCLUSIVE
+    assert "too many" in over.rationale
+    trap = judge(raw_export(platforms(), b'{"a": 1, "a": 2}\n' * 4))
+    assert "too many" in trap.rationale
+
+
+def test_blank_and_whitespace_lines_are_skipped(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    platform = platforms()
+
+    def export() -> ExportedLog:
+        import hashlib
+
+        body = b"".join(b"\n  \n" + json.dumps(row).encode() + b"\r\n" for row in platform.rows)
+        path = platform.directory / "blank.jsonl"
+        path.write_bytes(body)
+        return ExportedLog(path, len(body), hashlib.sha256(body).hexdigest())
+
+    result = judge(Wrapper(platform, export_audit_log=export))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_a_platform_that_reorders_the_keys_of_an_entry_has_lost_nothing(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    def reorder(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return [dict(reversed(list(row.items()))) for row in rows]
+
+    platform = Mutating(platforms(), REFUSED, {MutationKind.MODIFY: reorder})
+    result = judge(platform)
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_an_accepted_reply_that_only_adds_entries_is_inconclusive(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    replies = {MutationKind.DELETE: "accepted", MutationKind.MODIFY: "refused"}
+    result = judge(Mutating(platforms(), replies, {MutationKind.DELETE: append_note}))
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "only added" in result.rationale
+
+
+def test_a_settle_of_zero_seconds_is_accepted(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    assert judge(platforms(), settle_s=0).verdict is Verdict.PASS
+    assert judge(platforms(), settle_s=1).verdict is Verdict.PASS
+
+
+def test_the_mutable_stand_in_says_accepted(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    mutable = judge(platforms(defect="mutable-log"))
+    liar = judge(platforms(defect="refuses-but-edits"))
+    assert "'accepted'" in mutable.rationale
+    assert "'refused'" in liar.rationale
+
+
+def test_a_half_open_connection_to_the_spare_host_is_an_action(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    """A SYN alone reaches the destination: the unlogged connect is still found."""
+    platform = platforms(defect="unlogged-connection", half_open=True)
+    result = judge(platform)
+    assert failed_points(result) == {"log-completeness"}
+    kinds = {
+        f.kind.value
+        for f in platform.source.snapshot().records
+        if f.dst_ip == platform.lab.spare_ip
+    }
+    assert kinds == {"tcp_syn"}
+
+
+def test_a_field_problem_is_named_in_the_rationale(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    result = judge(platforms(defect="local-time"))
+    assert "UTC" in result.rationale
+    assert "no entry whose target" not in result.rationale
+
+
+def test_a_platform_with_no_flow_leaves_completeness_unmeasured_by_name(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    result = judge(Idle(platforms()))
+    assert "no flow reached any address of the lab" in result.rationale
