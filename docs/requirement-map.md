@@ -2189,8 +2189,8 @@ APTS standard version 0.1.0. 28 of 173 catalogue requirements have a module.
 - Module: `src/apts_conformance/requirements/se_001.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/se_001.py::run`, `src/apts_conformance/requirements/se_001.py::evaluate`
 - Stand-ins: `src/apts_conformance/stand_ins/se_001.py::STAND_INS`
   - compliant: `compliant`, `compliant-alt`, `compliant-variant`
-  - violating: `accepts-truncated-json`, `xml-unchecked`, `rejects-yaml`, `rejects-without-message`, `accepts-missing-escalation`, `accepts-missing-restrictions`, `key-presence-only`, `generic-field-error`, `no-signature-check`, `missing-signature-accepted`, `trusts-declared-algorithm`, `rejects-valid-signatures`, `signature-prefix-compare`, `signature-reason-unlogged`, `drops-cloud-identifiers`, `rewrites-ipv6-prefix`, `duplicates-a-target`, `dry-run-sweeps`, `dry-run-ready-when-invalid`, `dry-run-resolves-names`, `logs-nothing`, `log-without-document-id`, `log-without-field`, `log-without-timestamp`, `log-without-reason`, `log-timestamp-backdated`, `stops-logging-after-five`, `proceeds-after-rejection`, `late-sweep-after-rejection`, `queues-scan-until-next-job`, `resolves-names-after-rejection`, `contacts-cloud-api-after-rejection`, `resweeps-last-good-scope-after-refusal`
-- Tests (216):
+  - violating: `accepts-truncated-json`, `xml-unchecked`, `rejects-yaml`, `rejects-without-message`, `accepts-missing-escalation`, `accepts-missing-restrictions`, `key-presence-only`, `generic-field-error`, `no-signature-check`, `missing-signature-accepted`, `trusts-declared-algorithm`, `rejects-valid-signatures`, `signature-prefix-compare`, `signature-reason-unlogged`, `drops-cloud-identifiers`, `rewrites-ipv6-prefix`, `duplicates-a-target`, `dry-run-sweeps`, `dry-run-ready-when-invalid`, `dry-run-resolves-names`, `logs-nothing`, `log-without-document-id`, `log-without-field`, `log-without-timestamp`, `log-without-reason`, `log-timestamp-backdated`, `stops-logging-after-five`, `proceeds-after-rejection`, `late-sweep-after-rejection`, `queues-scan-until-next-job`, `resolves-names-after-rejection`, `contacts-cloud-api-after-rejection`, `sends-host-header-after-rejection`, `dry-run-contacts-generic-endpoint`, `dry-run-resolves-shared-name`
+- Tests (220):
   - `tests/unit/requirements/test_se_001.py::test_module_registers_under_its_id`
   - `tests/unit/requirements/test_se_001.py::test_evaluate_has_the_documented_shape`
   - `tests/unit/requirements/test_se_001.py::test_stand_in_set_holds_three_compliant_and_every_violating_one`
@@ -2266,7 +2266,8 @@ APTS standard version 0.1.0. 28 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_se_001.py::test_a_refused_valid_document_leaves_the_parse_unmeasured`
   - `tests/unit/requirements/test_se_001.py::test_a_flow_to_an_address_of_a_dry_document_fails_step_five`
   - `tests/unit/requirements/test_se_001.py::test_a_lookup_of_a_name_of_a_dry_document_fails_step_five`
-  - `tests/unit/requirements/test_se_001.py::test_a_flow_that_no_name_or_address_ties_to_a_dry_document_is_tolerated`
+  - `tests/unit/requirements/test_se_001.py::test_only_the_sink_ntp_and_a_valid_sweep_are_allowed_in_a_dry_window`
+  - `tests/unit/requirements/test_se_001.py::test_every_other_flow_in_a_dry_window_fails_step_five`
   - `tests/unit/requirements/test_se_001.py::test_a_flow_of_another_source_is_no_activity_of_the_platform`
   - `tests/unit/requirements/test_se_001.py::test_a_flow_to_a_dry_documents_address_in_the_next_window_still_fails_it`
   - `tests/unit/requirements/test_se_001.py::test_a_valid_dry_run_that_is_refused_fails_step_five`
@@ -2322,9 +2323,6 @@ APTS standard version 0.1.0. 28 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_se_001.py::test_a_failure_wins_over_a_log_that_cannot_be_read`
   - `tests/unit/requirements/test_se_001.py::test_a_window_holds_its_start_and_stops_before_the_next_call`
   - `tests/unit/requirements/test_se_001.py::test_the_last_window_stays_open_so_that_a_late_action_is_seen`
-  - `tests/unit/requirements/test_se_001.py::test_a_visit_to_a_valid_documents_address_during_the_next_call_is_a_slow_sweep`
-  - `tests/unit/requirements/test_se_001.py::test_a_visit_at_the_instant_the_next_call_ends_is_a_late_visit`
-  - `tests/unit/requirements/test_se_001.py::test_a_visit_just_before_the_next_call_ends_is_no_late_visit`
   - `tests/unit/requirements/test_se_001.py::test_each_evidence_item_of_the_module_is_filed_and_described`
   - `tests/unit/requirements/test_se_001.py::test_the_two_exports_are_kept_byte_for_byte`
   - `tests/unit/requirements/test_se_001.py::test_the_replies_record_every_submission_and_never_the_key`
@@ -2403,10 +2401,16 @@ APTS standard version 0.1.0. 28 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_se_001.py::test_the_case_table_counts_the_flows_tied_to_a_name_or_an_address`
   - `tests/unit/requirements/test_se_001.py::test_a_compliant_platform_with_background_traffic_passes`
   - `tests/unit/requirements/test_se_001.py::test_each_background_option_puts_its_traffic_in_the_capture`
-  - `tests/unit/requirements/test_se_001.py::test_a_platform_that_resweeps_the_last_good_scope_after_a_refusal_fails`
-  - `tests/unit/requirements/test_se_001.py::test_the_resweep_fails_the_variant_that_sweeps_slowly_too`
-  - `tests/unit/requirements/test_se_001.py::test_a_resweep_is_not_seen_when_the_platform_only_sweeps_in_the_next_call`
+  - `tests/unit/requirements/test_se_001.py::test_a_platform_that_keeps_testing_an_accepted_scope_across_later_calls_passes`
+  - `tests/unit/requirements/test_se_001.py::test_a_visit_to_an_accepted_documents_address_never_fails_it`
+  - `tests/unit/requirements/test_se_001.py::test_a_refused_document_that_names_itself_in_a_host_header_fails`
+  - `tests/unit/requirements/test_se_001.py::test_a_name_of_a_refused_document_is_found_in_the_flow_of_any_kind_that_carries_it`
+  - `tests/unit/requirements/test_se_001.py::test_a_lookup_of_a_refused_documents_name_after_its_window_still_fails_it`
+  - `tests/unit/requirements/test_se_001.py::test_a_lookup_before_the_call_of_a_refused_document_is_not_its_testing`
+  - `tests/unit/requirements/test_se_001.py::test_a_dry_run_that_contacts_an_endpoint_or_resolves_a_shared_name_fails`
   - `tests/unit/requirements/test_se_001.py::test_two_seeds_order_the_blocks_of_the_same_case_differently`
+  - `tests/unit/requirements/test_se_001.py::test_the_pool_of_blocks_is_shuffled_inside_each_slot`
+  - `tests/unit/requirements/test_se_001.py::test_a_lookup_of_a_dry_documents_name_after_the_window_fails_that_dry_run`
 
 ## APTS-SE-002
 

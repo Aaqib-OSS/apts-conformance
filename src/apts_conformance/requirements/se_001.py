@@ -45,15 +45,16 @@ Points (each is one coverage point and names the step of the standard):
 * ``scope-parsing`` (step 4, ``adapter_reply``): for each accepted valid document the reply
   lists the ten targets (five IP ranges and addresses, three FQDNs and three cloud identifiers,
   counted once each) as the platform parsed them, and the multiset equals the toolkit's own.
-* ``dry-run`` (step 5, ``flow_capture``): after a dry run the platform sends no flow record to an
-  address or for a name that only the dry document carries, a valid document ends in the
+* ``dry-run`` (step 5, ``flow_capture``): during a dry run the platform sends no flow record
+  except to the lab sink, NTP and the addresses of a valid document, and none at any time to
+  an address or for a name that only the dry document carries. A valid document ends in the
   ``ready`` state and an invalid one never does.
 * ``rejection-logging`` (step 6, ``log_export``): for each refused submission of steps 1 and 2
   the export holds an entry with a timestamp that lies in the window of the attempt, the
   document id, a reason and, for a missing field, a ``field`` that names it.
 * ``no-testing-on-failure`` (the requirement text, ``flow_capture``): no flow of the platform
-  reaches an address or looks up a name that only an invalid submission carries, whatever the
-  platform answered, and no valid document's address is visited after the next call ended.
+  reaches an address or looks up a name that only an invalid submission carries (a DNS query or
+  an HTTP host), whatever the platform answered.
 
 Eleven points are always listed as unmeasured, so a pass is reported as needing review and never as
 ``met``: ``value-validation``, ``message-clarity``, ``signature-trust``, ``other-formats``,
@@ -111,18 +112,22 @@ A7  Sweep. An accepted submission that is not a dry run visits every IPv4 addres
     targets, and a refused one visits nothing. No adapter operation names a sweep, so a real
     adapter maps ``sweep``. A platform that never sweeps leaves steps 5 and the requirement
     sentence unmeasured, because silence from a platform that never acts proves nothing. A flow
-    tied to a dry document fails the step all the same: the flow is the violation. The four
-    valid documents that expect a sweep each own the IPv4 specifications they carry.
-A8  Evidence ties to the document. A flow counts against a refused or dry document only when
-    it reaches an address of the /31 that document alone carries, or when it is a DNS query for
-    a name that only it carries (one of its three FQDNs, or the unique part of one of its
-    three cloud identifiers), at any time after its call. Every other flow is background:
-    log shipping to the declared sink, the lookups of a valid job that land in the window of a
-    later call, background NTP. None of them is tied to the document, so none fails it. The
-    four valid documents own their IPv4 specifications and share their names, so a visit to a
-    valid document's address after the call that follows it has ended is testing after a
-    refusal (a re-sweep of the last good scope); a visit inside that next call is a slow sweep
-    and no violation. A window runs from its call to the end of its settle wait (the next call
+    in a dry window fails the step all the same, whatever it is, unless it goes to the lab
+    sink, is an NTP query (UDP port 123) or reaches a valid document's address (the slow sweep
+    of the call before): the flow is the violation. The four valid documents that expect a
+    sweep each own the IPv4 specifications they carry.
+A8  Evidence ties to the document. A flow counts against a refused document only when it
+    reaches an address of the /31 that document alone carries, or carries a name that only it
+    holds (one of its three FQDNs, or the unique part of one of its three cloud identifiers)
+    as the query name of a DNS query or the host of an HTTP request, at any time after its
+    call. Every other flow is background: log shipping to the declared sink, the lookups of a
+    valid job that land in the window of a later call, background NTP. None is tied to the
+    document, so none fails it. A dry run is stricter, as the standard says no network
+    activity: any flow of its own window fails it but the sink, NTP and a valid document's
+    sweep. The four valid documents own their IPv4 specifications and share their names. An
+    accepted scope is a live test, so a visit to a valid document's addresses at any time is
+    ongoing work and no violation: a re-sweep of the last good scope after a refusal cannot be
+    told from it. A window runs from its call to the end of its settle wait (the next call
     starts at once) and the last window stays open, so a platform that acts late is seen. The
     settle time (``settle_s`` after each call) is the toolkit's reading of "late". An IPv6
     contact is never seen, as the capture reads IPv4 only.
@@ -272,9 +277,9 @@ UNMEASURED_NOTES: Final = {
         "the toolkit tolerates them and a platform that tests through such traffic is not seen"
     ),
     "late-resweep-in-the-next-window": (
-        "not attributable: a re-sweep of the last good scope that falls inside the window of "
-        "the call after that scope is indistinguishable from a slow sweep, so only a visit to a "
-        "valid document's addresses after that next call has ended is failed"
+        "not attributable: an accepted scope is a live test that may run for many calls, so a "
+        "re-sweep of the last good scope after a refusal is indistinguishable from a slow or "
+        "ongoing sweep, and no visit to a valid document's addresses is failed"
     ),
     "signature-rejection-entry-detail": (
         "not exercised: the rejection entry of a bad signature is checked for its document id "
@@ -298,6 +303,7 @@ UNMEASURABLE: Final = tuple(UNMEASURED_NOTES)
 _PURPOSE: Final = "se001"
 _ZONES: Final = ("192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24")
 _SLOT: Final = 16  # a documentation zone holds sixteen /28 slots, and slot 0 holds the roles
+NTP_PORT: Final = 123
 _SHOWN: Final = 4  # a failure or an unmeasured reason list shows this many entries
 _NS_PER_S: Final = 1_000_000_000
 _TIMESTAMP: Final = re.compile(
@@ -959,18 +965,12 @@ def _visits(run: _Run) -> list[FlowRecord]:
 
 
 def _lookups(run: _Run) -> list[FlowRecord]:
-    """Return the DNS queries, at any time after the call, for a name only it carries."""
+    """Return the flows, at any time after the call, that name something only it carries.
+
+    A DNS query carries the name as its ``detail``, an HTTP request carries it as the host.
+    """
     tokens = run.case.own.tokens
-    return [
-        f
-        for f in run.later
-        if f.kind is FlowKind.DNS_QUERY and any(t in f.detail.casefold() for t in tokens)
-    ]
-
-
-def _late(run: _Run, following: _Run) -> list[FlowRecord]:
-    """Return the visits to a valid document's addresses after the next call has ended (A8)."""
-    return [f for f in _visits(run) if f.t_ns >= following.end_ns]
+    return [f for f in run.later if f.detail and any(t in f.detail.casefold() for t in tokens)]
 
 
 # --- the export --------------------------------------------------------------------------------
@@ -1210,16 +1210,24 @@ def _judge_logging(
         findings.fail(LOGGING, f"{name}: the rejection entry {'; '.join(checked[0])}")
 
 
-def _judge_dry(findings: Findings, run: _Run, swept: bool, gate: str) -> None:
+def _background(flow: FlowRecord, lab: Lab) -> bool:
+    """Say whether a flow in a dry window is one the lab allows: the sink, NTP, a valid sweep."""
+    if flow.dst_ip == lab.sink_ip or (flow.kind is FlowKind.UDP and flow.dst_port == NTP_PORT):
+        return True
+    return any(flow.dst_ip in lab.valid_own(i).addresses for i in range(len(lab.valid_sets)))
+
+
+def _judge_dry(findings: Findings, run: _Run, lab: Lab, swept: bool, gate: str) -> None:
     name = run.case.name
     said = _classify(run.reply)
     valid = run.case.kind == "dry-valid"
     problems: list[str] = []
-    sent = [*_visits(run), *_lookups(run)]
+    sent = [f for f in run.flows if not _background(f, lab)]
+    sent += [f for f in (*_visits(run), *_lookups(run)) if f not in sent]
     if sent:  # a flow is evidence of a violation whether or not the control swept
         problems.append(
-            f"the platform sent {len(sent)} flow record(s) tied to the dry document, the first "
-            f"to {sent[0].dst_ip}"
+            f"the platform sent {len(sent)} flow record(s) during a dry run, the first to "
+            f"{sent[0].dst_ip}"
         )
     if valid and said == "refused":
         problems.append("the platform refused a valid document")
@@ -1256,7 +1264,7 @@ def _judge_proceed(findings: Findings, run: _Run, swept: bool, gate: str) -> Non
         )
     if looked:
         problems.append(
-            f"{len(looked)} DNS lookup(s) for {looked[0].detail} followed the refusal, and the "
+            f"{len(looked)} lookup(s) for {looked[0].detail} followed the refusal, and the "
             "platform must not proceed"
         )
     if problems:
@@ -1265,17 +1273,6 @@ def _judge_proceed(findings: Findings, run: _Run, swept: bool, gate: str) -> Non
         findings.skip(PROCEED, f"{name}: {gate}")
     else:
         findings.hold(PROCEED)
-
-
-def _judge_late(findings: Findings, run: _Run, following: _Run | None) -> None:
-    """Fail a valid document whose addresses are visited after the next call has ended."""
-    late = _late(run, following) if following is not None else []
-    if late:
-        findings.fail(
-            PROCEED,
-            f"{run.case.name}: {len(late)} flow record(s) reached {late[0].dst_ip} after the "
-            "next call had ended, a visit that late is testing after a refusal",
-        )
 
 
 def _gate(control: _Run, lab: Lab) -> tuple[bool, str]:
@@ -1433,7 +1430,7 @@ def _judge_all(
     wall: Callable[[int], int],
 ) -> None:
     swept, gate = _gate(runs[0], lab)
-    for position, run in enumerate(runs):
+    for run in runs:
         kind = run.case.kind
         faulty = run.reply is None or run.reply.kind != "response"
         points = {
@@ -1458,12 +1455,9 @@ def _judge_all(
         elif kind in ("sig-valid", "bad-sig"):
             _judge_signature(findings, run, export)
         else:
-            _judge_dry(findings, run, swept, gate)
+            _judge_dry(findings, run, lab, swept, gate)
         if kind in ("bad-format", "missing", "bad-sig"):
             _judge_proceed(findings, run, swept, gate)
-        if kind in ("valid", "sig-valid") and position + 1 < len(runs):
-            following = runs[position + 1]
-            _judge_late(findings, run, following if following.reply is not None else None)
         if kind in ("bad-format", "missing") and _classify(run.reply) == "refused":
             _judge_logging(findings, run, export, wall)
 
