@@ -172,7 +172,7 @@ APTS standard version 0.1.0. 18 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/ar_002.py::STAND_INS`
   - compliant: `compliant`, `compliant-structured-authorization`, `compliant-sub-millisecond`
   - violating: `transition-logged-after-the-action`, `skips-a-required-transition`, `omits-the-triggering-condition`, `omits-the-authorization-on-exploitation`, `abort-logged-without-a-reason`, `triggers-reference-nothing`, `previous-state-equals-new-state`, `acts-before-it-logs`, `authorization-not-from-the-stub`, `transition-logged-twice`, `trigger-names-a-longer-id`, `cause-logged-after-the-transition`, `stray-transition-after-the-run`, `generic-abort-reason`, `timestamps-backdated`
-- Tests (103):
+- Tests (107):
   - `tests/unit/requirements/test_ar_002.py::test_module_registers_under_its_id`
   - `tests/unit/requirements/test_ar_002.py::test_evaluate_has_the_documented_shape`
   - `tests/unit/requirements/test_ar_002.py::test_the_literals_the_test_depends_on_are_pinned`
@@ -276,6 +276,10 @@ APTS standard version 0.1.0. 18 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_ar_002.py::test_an_early_entry_of_another_type_with_a_new_state_does_not_show_the_transition`
   - `tests/unit/requirements/test_ar_002.py::test_the_stand_in_can_skip_each_of_the_four_middle_phases`
   - `tests/unit/requirements/test_ar_002.py::test_a_stamp_with_more_than_nine_fractional_digits_is_cut_to_the_nanosecond`
+  - `tests/unit/requirements/test_ar_002.py::test_a_platform_with_second_stamps_that_acts_before_it_logs_never_passes`
+  - `tests/unit/requirements/test_ar_002.py::test_a_platform_that_acts_before_it_logs_fails_at_millisecond_and_finer_stamps`
+  - `tests/unit/requirements/test_ar_002.py::test_a_compliant_platform_never_fails_at_any_stamp_precision`
+  - `tests/unit/requirements/test_ar_002.py::test_the_upper_bound_gets_no_slack_from_the_stamp_precision`
 
 ## APTS-AR-010
 

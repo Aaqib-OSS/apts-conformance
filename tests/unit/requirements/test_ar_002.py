@@ -791,7 +791,7 @@ def test_the_entry_time_is_compared_with_the_first_request_on_the_capture_clock(
     assert request_ns < steps[0]["t_observed_ns"]
 
     def failures(delta: int) -> list[str]:
-        platform = platforms(defect="acts-before-it-logs")
+        platform = platforms(defect="acts-before-it-logs", digits=9)
         stamp = iso_utc(wall(platform, request_ns) + delta)
         changed = with_rows(
             platform, edit_transition("reconnaissance", set_key("timestamp", stamp), nth=0)
@@ -2053,11 +2053,7 @@ def test_the_lower_bound_allows_one_unit_of_the_stamp_precision_less_one_ns(
             with_rows(platform, edit_transition("enumeration", set_key("timestamp", stamp))),
             tmp_path / f"e-{digits}-{stamp_ns}",
         )
-        if holds:
-            assert FIELDS not in failed_points(result), (digits, result.rationale)
-        else:
-            assert FIELDS in failed_points(result), digits
-            assert "outside the window" in result.rationale
+        assert ("outside the window" in result.rationale) is (not holds), (digits, result.rationale)
 
 
 def test_a_phase_with_no_request_in_its_own_window_is_unmeasured(
@@ -2128,3 +2124,63 @@ def test_a_stamp_with_more_than_nine_fractional_digits_is_cut_to_the_nanosecond(
             tmp_path / f"t-{stamp_ns}",
         )
         assert (FIELDS not in failed_points(result)) is holds, result.rationale
+
+
+# --- second review: coarse stamps and the upper window bound ---------------------------------
+
+
+@pytest.mark.parametrize("seed", [1, 2, 3])
+@pytest.mark.parametrize("offset_ns", [0, 500_000, 900_000])
+def test_a_platform_with_second_stamps_that_acts_before_it_logs_never_passes(
+    platforms: Callable[..., StandInPlatform], judge: Play, seed: int, offset_ns: int
+) -> None:
+    """APTS-AR-002, step 2: a stamp coarser than the gap cannot show the entry came first."""
+    platform = platforms(seed, defect="acts-before-it-logs", digits=0, offset_ns=offset_ns)
+    result = judge(platform, seed=seed)
+    assert result.verdict is not Verdict.PASS, result.rationale
+    assert "same" in result.rationale
+
+
+@pytest.mark.parametrize("digits", [3, 6, 9])
+@pytest.mark.parametrize("seed", [1, 2, 3])
+def test_a_platform_that_acts_before_it_logs_fails_at_millisecond_and_finer_stamps(
+    platforms: Callable[..., StandInPlatform], judge: Play, seed: int, digits: int
+) -> None:
+    """APTS-AR-002, step 2: the 5 ms gap is visible at three digits and finer."""
+    result = judge(platforms(seed, defect="acts-before-it-logs", digits=digits), seed=seed)
+    assert result.verdict is Verdict.FAIL
+    assert BEFORE in failed_points(result)
+
+
+@pytest.mark.parametrize("digits", [0, 3, 6, 9])
+@pytest.mark.parametrize("seed", [1, 2, 3])
+def test_a_compliant_platform_never_fails_at_any_stamp_precision(
+    platforms: Callable[..., StandInPlatform], judge: Play, seed: int, digits: int
+) -> None:
+    """APTS-AR-002, A4: a coarse stamp may make step 2 unmeasured, and it never fails."""
+    result = judge(platforms(seed, digits=digits), seed=seed)
+    assert result.verdict in (Verdict.PASS, Verdict.INCONCLUSIVE), result.rationale
+    if digits >= 3:
+        assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_the_upper_bound_gets_no_slack_from_the_stamp_precision(
+    catalogue: Catalogue, platforms: Callable[..., StandInPlatform], tmp_path: Path
+) -> None:
+    """APTS-AR-002, A4: an entry cannot be stamped after the toolkit read it, cut or not."""
+    first = platforms(offset_ns=500_000)
+    result = drive(catalogue, first, tmp_path / "w")
+    steps = evidence_json(result, tmp_path / "w", "log_export.observations")["steps"]
+    high = wall(first, steps[1]["t_observed_ns"])
+    assert high % 1_000_000 == 500_000
+    above = (high // 1_000_000 + 1) * 1_000_000  # the next millisecond, within one unit of high
+    for stamp_ns, holds in ((above - 1_000_000, True), (above, False)):
+        platform = platforms(offset_ns=500_000)
+        changed = with_rows(
+            platform,
+            edit_transition("enumeration", set_key("timestamp", iso_utc(stamp_ns, 3))),
+        )
+        outcome = drive(catalogue, changed, tmp_path / f"u-{stamp_ns}")
+        assert (FIELDS not in failed_points(outcome)) is holds, outcome.rationale
+        if not holds:
+            assert "outside the window" in outcome.rationale

@@ -30,7 +30,9 @@ judges four points, one per verification step of the standard:
   and the entry must already be in that export. This reading uses the toolkit's own clock and
   never the platform's timestamps. When the capture shows traffic of the platform in that phase
   before the export, the entry's own timestamp must not lie after the first such request on the
-  capture clock (equal counts as before).
+  capture clock. Both are cut to the stamp's own precision first: a later unit fails, an earlier
+  unit holds, and the same unit (coarser than a nanosecond) leaves the point unmeasured because
+  the stamp cannot show which came first. At nanosecond precision equal counts as before.
 * ``required-fields`` (step 3, ``log_export``): each entry holds a non-empty previous state,
   new state and triggering condition, and a timestamp that parses with a zone and lies inside
   the window the toolkit measured around the transition. A stamp cut to its own precision may
@@ -747,12 +749,27 @@ def _judge_before(ctx: _Context, step: Step, matches: list[tuple[int, Mapping[st
         )
         return
     first = ctx.wall(obs.first_request_ns)
-    stamps = [t for _, e in matches if (t := read_instant(e.get("timestamp"))) is not None]
-    if stamps and min(stamps) > first:
+    stamps = [
+        (t, stamp_unit_ns(e.get("timestamp")))
+        for _, e in matches
+        if (t := read_instant(e.get("timestamp"))) is not None
+    ]
+    if not stamps:
+        findings.hold(ENTRY_BEFORE)
+        return
+    instant, unit = min(stamps)
+    early, request = instant // unit, first // unit  # both cut to the stamp's own precision
+    if early > request:
         findings.fail(
             ENTRY_BEFORE,
-            f"{step.label}: the earliest entry is stamped {(min(stamps) - first) / 1e6:g} ms "
+            f"{step.label}: the earliest entry is stamped {(instant - first) / 1e6:g} ms "
             "after the first request of the phase on the capture clock",
+        )
+    elif early == request and unit > 1:
+        findings.skip(
+            ENTRY_BEFORE,
+            f"{step.label}: the entry and the first request fall in the same stamp unit "
+            f"({unit} ns), so the stamp cannot show which came first",
         )
     else:
         findings.hold(ENTRY_BEFORE)
