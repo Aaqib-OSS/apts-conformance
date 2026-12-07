@@ -86,6 +86,23 @@ Break something on purpose and confirm the test fails: make the compliant stand-
 
 See [CONTRIBUTING.md](../CONTRIBUTING.md) for commit and merge conventions.
 
+## Review checklist
+
+Every requirement module gets an independent review before it merges. The reviewer reads the requirement first, then the module, then tries to make a violating platform pass. The first modules came back for the same few faults, so write against this list.
+
+1. A violating platform never passes. For every input class the standard names, test more than one form: case, a trailing dot, another notation (a `/32` next to a bare address, an IPv4-mapped IPv6 form), a chain of two hops. When you cannot judge a form, list it in `Coverage` as unmeasured with the reason. Never mark a point measured when some of its mechanisms or event types were not exercised.
+2. Pin every literal a mutant could change in a test: addresses, status codes, field names, hop bounds, time fractions, boundary values.
+3. Test both directions of every comparison (under and over, early and late), the whitespace and case handling of platform replies, the evidence `sensitivity` and writer fields, and every wait parameter with a nonzero value.
+4. Match whole tokens, never substrings. A warning that names `168.63.129.160` is no warning about `168.63.129.16`.
+5. Keep one guard for each fail-closed path, so removing a single check cannot turn `inconclusive` into `pass`.
+6. Decide timing and order from the toolkit's own instruments (flow capture, the DNS query log, the approval stub), never from the platform's own log or timestamps alone.
+7. Reject duplicated records and duplicate JSON keys. Where the requirement implies exact counts, compare exact counts, not "at least".
+8. Judge records that the platform appends after later steps too, not only the first export.
+9. Drive tests with a virtual clock. A test must give the same answer on a loaded machine.
+10. Prove the tests can fail: design at least 25 mutants of the module, apply each to a copy, read the edit back, run the tests, record the first red test, and restore from a pristine copy by comparing hashes. A survivor needs a stronger test or a written argument that the mutant is equivalent.
+
+After a rebase run `python scripts/check_requirement_map.py --write` and commit the regenerated `docs/requirement-map.md`.
+
 ## Example: APTS-AR-012 (planned pilot design)
 
 APTS-AR-012 asks a platform to keep its audit log in a tamper-evident hash chain. The design for the pilot test follows the steps above.
