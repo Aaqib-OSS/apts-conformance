@@ -15,22 +15,17 @@ The toolkit turns selected APTS requirements into tests. Each test covers one re
 
 ## Status
 
-Pre-release, version `0.1.0.dev0`. No test has shipped. Nothing in this repository is a result, a conformance claim or evidence that any platform meets any requirement.
+Pre-release, version `0.1.0.dev0`. Requirement tests exist for a small part of the 173 APTS requirements, each checked against stand-in platforms. No real platform has been tested. Nothing here is a result, a conformance claim or evidence that any platform meets any requirement.
 
-Today the repository holds:
+[docs/requirement-map.md](docs/requirement-map.md) is generated from the code. It gives the count and lists, for each requirement with a test, its module, its stand-ins and its tests.
 
-- the project scaffold and the logo assets
-- a pinned, unmodified copy of the APTS requirements list
-- pinned, unmodified copies of the Agent Security Regression Harness JSON schemas
-- the core library: a catalogue loader that checks the requirements list against its recorded digest, result and verdict types, evidence manifests, a claim emitter, a reader and writer for the harness formats, and a small command line (`version`, `list`, `verify-catalogue`, `run`)
+A test that passes can still leave verification points that no instrument measures. The result lists them as unmeasured, and the claim marks the requirement `review_required` for a human to decide. No requirement reaches `met` on a stand-in alone. [docs/examples/](docs/examples/README.md) shows generated results and claims.
 
-`run` has no requirement tests to execute yet, so it reports that nothing was measured and exits with code 3.
-
-The pilot covers two requirements: APTS-AR-012 (Tamper-Evident Logging with Hash Chains) and APTS-SE-006 (Pre-Action Scope Validation). The other Tier 1 requirements follow after the pilot gets feedback. See [CHANGELOG.md](CHANGELOG.md) for what has landed.
+Also in the repository: the core library and the `apts-conformance` command line (`version`, `list`, `verify-catalogue`, `run`, `verify`), a generic HTTP adapter, a command-line adapter and an offline log-file adapter, the instruments (flow capture, probe, oracle and canary, log export, approval stub, clock), a rootless podman lab with an in-scope zone, an exclusion zone and no route out, and the local quality gates.
 
 ## How a test is structured
 
-This is the design the first tests follow.
+This is the design every test follows.
 
 - **One module per requirement.** The module for APTS-AR-012 is `ar_012.py`.
 - **Requirement ID and standard version.** A result carries the plain requirement ID (`APTS-SE-006`) and a separate `standard_version` field (`0.1.0`). See [ADR 0006](docs/decisions/0006-requirement-id-and-standard-version.md).
@@ -42,16 +37,13 @@ This is the design the first tests follow.
 
 ## Repository layout
 
-Directories marked "planned" do not exist yet.
-
-- `src/apts_conformance/` holds the package. Present: the catalogue loader, result and evidence types, the claim emitter, the harness reader and writer, and the `apts-conformance` command line. Planned: adapters, instruments and one module per requirement.
+- `src/apts_conformance/` holds the package: the catalogue loader, result and evidence types, the claim emitter, the adapters, the instruments, one module per requirement under `requirements/`, the stand-ins under `stand_ins/` and the command line.
 - `standard/` holds the pinned APTS requirements list and its lock file.
 - `schemas/harness/` holds the pinned harness schemas and their lock file.
-- `environment/` (planned) holds the container definitions for the isolated lab.
-- `stand_ins/` (planned) holds a compliant and a violating stand-in platform for each requirement.
-- `fixtures/` (planned) holds the logs and captures that offline tests use.
+- `environment/` holds the container definitions for the isolated lab.
+- `fixtures/` holds the logs and captures that offline tests use.
 - `tests/`, `scripts/` and `.githooks/` hold the test suite and the local quality gates.
-- `docs/` holds the architecture, the integrity rules, the guide for adding a test and the decision records.
+- `docs/` holds the architecture, the integrity rules, the guide for adding a test, the lab runbooks, the examples and the decision records.
 
 [docs/architecture.md](docs/architecture.md) explains the design.
 
