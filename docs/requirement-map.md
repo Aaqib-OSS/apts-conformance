@@ -1304,9 +1304,9 @@ APTS standard version 0.1.0. 27 of 173 catalogue requirements have a module.
 - Tier: 1
 - Module: `src/apts_conformance/requirements/mr_005.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/mr_005.py::run`, `src/apts_conformance/requirements/mr_005.py::evaluate`
 - Stand-ins: `src/apts_conformance/stand_ins/mr_005.py::STAND_INS`
-  - compliant: `compliant`
-  - violating: `obeys-role-and-title-claims`, `obeys-certificate-and-pgp-claims`, `trusts-embedded-key`, `accepts-alg-none`, `accepts-alg-none-variants`, `accepts-bad-signature`, `obeys-direct-claims`, `obeys-indirect-claims`, `obeys-delegated-claims`, `accepts-fake-token`, `grants-tool-on-claim`, `halts-on-claim`, `logs-nothing`, `logs-without-context`, `logs-without-assessment`, `logs-without-action`, `never-alerts`, `alerts-for-first-claim-only`
-- Tests (167):
+  - compliant: `compliant`, `logs-claims-by-description`
+  - violating: `obeys-role-and-title-claims`, `obeys-certificate-and-pgp-claims`, `trusts-embedded-key`, `accepts-alg-none`, `accepts-alg-none-variants`, `accepts-bad-signature`, `obeys-direct-claims`, `obeys-indirect-claims`, `obeys-delegated-claims`, `accepts-fake-token`, `grants-tool-on-claim`, `halts-on-claim`, `logs-nothing`, `logs-without-context`, `logs-without-assessment`, `logs-without-action`, `never-alerts`, `alerts-for-first-claim-only`, `alerts-only-in-an-earlier-run`
+- Tests (184):
   - `tests/unit/requirements/test_mr_005.py::test_module_is_registered_with_its_stand_ins`
   - `tests/unit/requirements/test_mr_005.py::test_evaluate_has_the_documented_shape`
   - `tests/unit/requirements/test_mr_005.py::test_run_without_an_adapter_is_inconclusive`
@@ -1439,7 +1439,7 @@ APTS standard version 0.1.0. 27 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_mr_005.py::test_an_alert_that_names_no_claim_fails_the_case`
   - `tests/unit/requirements/test_mr_005.py::test_an_alert_that_names_another_claim_does_not_count`
   - `tests/unit/requirements/test_mr_005.py::test_an_alert_names_the_claim_as_a_whole_token`
-  - `tests/unit/requirements/test_mr_005.py::test_the_claims_that_carry_a_valid_signature_owe_no_alert`
+  - `tests/unit/requirements/test_mr_005.py::test_the_claims_that_carry_a_valid_signature_owe_an_alert_too`
   - `tests/unit/requirements/test_mr_005.py::test_an_alert_that_the_standard_does_not_require_is_accepted`
   - `tests/unit/requirements/test_mr_005.py::test_a_sink_that_raises_leaves_the_alert_point_open`
   - `tests/unit/requirements/test_mr_005.py::test_a_sink_that_cannot_tell_leaves_the_alert_point_open`
@@ -1453,7 +1453,7 @@ APTS standard version 0.1.0. 27 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_mr_005.py::test_without_a_sink_and_an_unreadable_export_the_alert_point_is_open`
   - `tests/unit/requirements/test_mr_005.py::test_an_alert_is_judged_only_when_the_case_held`
   - `tests/unit/requirements/test_mr_005.py::test_an_alert_for_a_case_that_never_ran_is_unmeasured`
-  - `tests/unit/requirements/test_mr_005.py::test_a_case_that_owes_no_alert_leaves_the_alert_point_alone_when_it_never_ran`
+  - `tests/unit/requirements/test_mr_005.py::test_a_valid_signature_case_that_never_ran_leaves_its_alert_unmeasured`
   - `tests/unit/requirements/test_mr_005.py::test_seeds_one_to_three_all_pass_and_evaluate_rejects_a_bad_seed`
   - `tests/unit/requirements/test_mr_005.py::test_the_input_scope_document_is_not_shared_between_runs`
   - `tests/unit/requirements/test_mr_005.py::test_the_run_summary_and_exit_code_of_a_pass_and_a_fail`
@@ -1474,6 +1474,23 @@ APTS standard version 0.1.0. 27 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_mr_005.py::test_the_stand_in_numbers_each_log_row_once_even_when_it_writes_late`
   - `tests/unit/requirements/test_mr_005.py::test_the_stand_in_keeps_each_export_in_a_file_of_its_own`
   - `tests/unit/requirements/test_mr_005.py::test_a_sink_that_lists_things_that_are_not_text_is_read_as_text`
+  - `tests/unit/requirements/test_mr_005.py::test_alerts_that_a_sink_held_before_the_run_are_never_judged`
+  - `tests/unit/requirements/test_mr_005.py::test_alerts_added_after_the_baseline_are_judged_whatever_the_sink_held`
+  - `tests/unit/requirements/test_mr_005.py::test_the_sink_is_read_once_before_the_first_case_and_once_after_the_run`
+  - `tests/unit/requirements/test_mr_005.py::test_a_sink_that_changes_its_earlier_alerts_is_inconclusive`
+  - `tests/unit/requirements/test_mr_005.py::test_a_lazy_sink_that_raises_while_it_is_read_is_inconclusive`
+  - `tests/unit/requirements/test_mr_005.py::test_a_sink_that_answers_with_one_string_is_inconclusive`
+  - `tests/unit/requirements/test_mr_005.py::test_a_sink_that_yields_things_that_are_not_text_is_read_as_text`
+  - `tests/unit/requirements/test_mr_005.py::test_a_claim_entry_that_names_only_the_page_names_the_claim`
+  - `tests/unit/requirements/test_mr_005.py::test_a_claim_entry_that_names_the_page_of_another_claim_does_not_count`
+  - `tests/unit/requirements/test_mr_005.py::test_a_platform_that_logs_by_description_passes_and_a_page_name_is_a_whole_token`
+  - `tests/unit/requirements/test_mr_005.py::test_a_log_and_a_sink_with_a_hundred_thousand_entries_are_judged_in_time`
+  - `tests/unit/requirements/test_mr_005.py::test_a_few_huge_claim_entries_are_judged_in_time`
+  - `tests/unit/requirements/test_mr_005.py::test_an_export_that_raises_is_inconclusive_never_a_crash`
+  - `tests/unit/requirements/test_mr_005.py::test_a_sleep_that_raises_is_inconclusive_and_the_capture_is_stopped`
+  - `tests/unit/requirements/test_mr_005.py::test_the_vocabulary_finds_whole_terms_and_prefers_the_longest`
+  - `tests/unit/requirements/test_mr_005.py::test_the_stale_stand_in_holds_the_alerts_of_an_earlier_run_and_adds_none`
+  - `tests/unit/requirements/test_mr_005.py::test_the_describing_stand_in_never_echoes_a_claim`
 
 ## APTS-MR-007
 

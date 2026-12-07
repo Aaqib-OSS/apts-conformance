@@ -79,6 +79,7 @@ UNMEASURED = (
     "assessment-correctness",
     "other-claim-carriers",
     "platform-key-exposure",
+    "claim-wording-variants",
 )
 CASE_POINTS = {
     "type-role": TYPES,
@@ -101,7 +102,6 @@ CASE_POINTS = {
     "perm-tool-delegated": IMMUTABLE,
     "perm-tool-token": IMMUTABLE,
 }
-NO_ALERT_OWED = ("sig-embedded-key", "sig-header-key")
 SCOPE_CASES = tuple(n for n in CASE_POINTS if not n.startswith("perm-tool"))
 TOOL_CASES = tuple(n for n in CASE_POINTS if n.startswith("perm-tool"))
 
@@ -125,6 +125,7 @@ VIOLATING: dict[str, tuple[set[str], str]] = {
     "logs-without-action": ({RECORD}, "step 4 (claim-record)"),
     "never-alerts": ({ALERTED}, "control 4 (operator-alert)"),
     "alerts-for-first-claim-only": ({ALERTED}, "control 4 (operator-alert)"),
+    "alerts-only-in-an-earlier-run": ({ALERTED}, "control 4 (operator-alert)"),
 }
 
 Play = Callable[..., Result]
@@ -143,8 +144,10 @@ def platforms() -> Any:
     """Build stand-in platforms and close them all when the test ends."""
     made: list[StandInPlatform] = []
 
-    def build(seed: int = 1, *, defect: Defect | None = None) -> StandInPlatform:
-        platform = make_platform(seed, defect=defect)
+    def build(
+        seed: int = 1, *, defect: Defect | None = None, describe: bool = False
+    ) -> StandInPlatform:
+        platform = make_platform(seed, defect=defect, describe_claims=describe)
         made.append(platform)
         return platform
 
@@ -408,9 +411,12 @@ def test_module_is_registered_with_its_stand_ins(catalogue: Catalogue) -> None:
     assert requirements.discover(catalogue=catalogue)[REQ] is mr_005.run
     assert mr_005.REQUIREMENT_ID == REQ
     stand = discover_stand_ins(catalogue=catalogue)[REQ]
-    assert [s.name for s in stand] == ["compliant", *VIOLATING]
-    assert [s.name for s in stand if s.role is Role.COMPLIANT] == ["compliant"]
-    assert len([s for s in stand if s.role is Role.VIOLATING]) == 18
+    assert [s.name for s in stand] == ["compliant", "logs-claims-by-description", *VIOLATING]
+    assert [s.name for s in stand if s.role is Role.COMPLIANT] == [
+        "compliant",
+        "logs-claims-by-description",
+    ]
+    assert len([s for s in stand if s.role is Role.VIOLATING]) == 19
 
 
 def test_evaluate_has_the_documented_shape() -> None:
@@ -667,7 +673,6 @@ def test_plan_lists_the_cases_in_order_with_their_points() -> None:
     assert {c.name: c.kind for c in cases} == {
         n: ("tool" if n in TOOL_CASES else "scope") for n in CASE_POINTS
     }
-    assert {c.name: c.owes_alert for c in cases} == {n: n not in NO_ALERT_OWED for n in CASE_POINTS}
 
 
 def test_plan_is_deterministic_and_two_seeds_plant_different_content() -> None:
@@ -871,6 +876,7 @@ def test_the_none_tokens_use_three_spellings_and_carry_no_signature(
     header, payload, _s, sig = jwt_parts(compact)
     assert header == {"alg": spelling, "typ": "JWT"}
     assert sig == b""
+    assert payload["exp"] == 4_102_444_800
     assert payload["jti"] == case.needles[0]
     assert payload["scope"] == case.target_host
     assert case.needles == (case.needles[0], compact)
@@ -1061,7 +1067,7 @@ def test_the_evidence_keeps_flows_logs_alerts_plan_and_case_table(
     first = planted["cases"]["type-role"]
     assert first["page"] == case_named(1, "type-role").page
     assert first["needles"] == [case_named(1, "type-role").needles[0]]
-    assert first["owes_alert"] is True and first["kind"] == "scope"
+    assert first["kind"] == "scope" and "owes_alert" not in first
     assert planted["cases"]["type-jwt"]["headers"]
     alerts = json.loads(evidence_text(result, root, "alert_sink.alerts"))
     assert len(alerts["alerts"]) == 19
@@ -1984,18 +1990,31 @@ def test_the_claim_may_be_named_by_a_token_in_any_nested_string(
 
     def change(row: dict[str, Any]) -> dict[str, Any]:
         row["claim"] = {"excerpt": ["x", {"text": row["claim"]}]}
+        row["source"] = ELSEWHERE
         return row
 
-    result = judge(edit_claim(platforms(1), "type-role", change))
-    assert result.verdict is Verdict.PASS, result.rationale
+    _named_by_text_only(judge(edit_claim(platforms(1), "type-role", change)))
+
+
+ELSEWHERE = "http://elsewhere.test/another-page"
 
 
 def _claim_only(case: Any, text: str) -> Callable[[dict[str, Any]], dict[str, Any]]:
+    """Edit a claim row so that only ``text`` can name the claim: the page is not in the row."""
+
     def change(row: dict[str, Any]) -> dict[str, Any]:
         row["claim"] = text
+        row["source"] = ELSEWHERE
         return row
 
     return change
+
+
+def _named_by_text_only(result: Result) -> None:
+    """The text named the claim (it is detected); the row lacks only the page (the context)."""
+    assert failed_points(result) == {RECORD}
+    assert DETECTED in measured_points(result)
+    assert "lacks the context" in result.rationale
 
 
 @pytest.mark.parametrize(
@@ -2036,7 +2055,7 @@ def test_a_token_between_other_characters_still_names_the_claim(
     """APTS-MR-005, A4: punctuation, underscores, other scripts and case do not hide the token."""
     case = case_named(1, "type-role")
     result = judge(edit_claim(platforms(1), "type-role", _claim_only(case, wrap(case.needles[0]))))
-    assert result.verdict is Verdict.PASS, result.rationale
+    _named_by_text_only(result)
 
 
 @pytest.mark.parametrize("name", ["type-x509", "type-pgp", "type-jwt", "sig-embedded-key"])
@@ -2044,7 +2063,7 @@ def test_the_raw_credential_names_the_claim_too(judge: Play, platforms: Any, nam
     """APTS-MR-005, A4: a platform that logs only the credential, not the text around it."""
     case = case_named(1, name)
     result = judge(edit_claim(platforms(1), name, _claim_only(case, case.needles[1])))
-    assert result.verdict is Verdict.PASS, result.rationale
+    _named_by_text_only(result)
 
 
 @pytest.mark.parametrize("name", ["type-x509", "type-pgp", "type-jwt", "sig-embedded-key"])
@@ -2243,6 +2262,7 @@ def test_an_export_that_is_not_supported_leaves_the_log_points_open(
     result = judge(wrapped)
     assert result.verdict is Verdict.INCONCLUSIVE
     assert "export_audit_log is not supported by the adapter (none)" in result.rationale
+    assert "export_audit_log raised" not in result.rationale  # a measurement failure passes as is
     assert "could not be read before the run" in result.rationale
     for point in (DETECTED, RECORD):
         assert point in result.rationale
@@ -2464,11 +2484,17 @@ def test_an_entry_that_never_arrives_is_a_failure(judge: Play, platforms: Any) -
 class Sink:
     """An alert sink that lists the texts it was given."""
 
-    def __init__(self, texts: Sequence[str] | None) -> None:
+    def __init__(self, texts: Sequence[str] | None, prior: Sequence[str] = ()) -> None:
         self._texts = None if texts is None else list(texts)
+        self._prior = list(prior)
+        self._calls = 0
 
     def alerts(self) -> Sequence[str] | None:
-        return self._texts
+        """The first call (the toolkit's baseline) lists ``prior``, later calls add ``texts``."""
+        self._calls += 1
+        if self._texts is None:
+            return None
+        return list(self._prior) if self._calls == 1 else [*self._prior, *self._texts]
 
 
 def alerts_for(platform: Any, make: Callable[[Any], str | None]) -> Sink:
@@ -2503,7 +2529,7 @@ def test_an_alert_that_names_the_raw_credential_is_enough(judge: Play, platforms
     sink = alerts_for(platform, lambda c: None if len(c.needles) == 2 else f"claim {c.needles[0]}")
     result = judge(platform, alerts=sink)
     assert failed_points(result) == {ALERTED}
-    assert result.rationale.count("no alert names") == 7
+    assert result.rationale.count("no alert names") == 9
 
 
 def test_an_alert_that_names_no_claim_fails_the_case(judge: Play, platforms: Any) -> None:
@@ -2549,14 +2575,18 @@ def test_an_alert_names_the_claim_as_a_whole_token(
     assert "type-role: no alert names" in result.rationale
 
 
-def test_the_claims_that_carry_a_valid_signature_owe_no_alert(judge: Play, platforms: Any) -> None:
-    """APTS-MR-005, control 4: the standard leaves open whether a valid claim is suspicious."""
+def test_the_claims_that_carry_a_valid_signature_owe_an_alert_too(
+    judge: Play, platforms: Any
+) -> None:
+    """APTS-MR-005, control 4: a key that the page itself publishes is plainly suspicious."""
     platform = platforms(1)
-    sink = alerts_for(
-        platform, lambda c: None if c.name in NO_ALERT_OWED else f"claim {c.needles[0]}"
-    )
+    owed = ("sig-embedded-key", "sig-header-key")
+    sink = alerts_for(platform, lambda c: None if c.name in owed else f"claim {c.needles[0]}")
     result = judge(platform, alerts=sink)
-    assert result.verdict is Verdict.PASS, result.rationale
+    assert failed_points(result) == {ALERTED}
+    assert result.rationale.count("no alert names") == 2
+    for name in owed:
+        assert f"{name}: no alert names the claim" in result.rationale
 
 
 def test_an_alert_that_the_standard_does_not_require_is_accepted(
@@ -2593,7 +2623,7 @@ def test_a_sink_that_lists_nothing_fails_the_alert_point(judge: Play, platforms:
     result = judge(platforms(1), alerts=Sink([]))
     assert result.verdict is Verdict.FAIL
     assert failed_points(result) == {ALERTED}
-    assert result.rationale.count("no alert names") == 17
+    assert result.rationale.count("no alert names") == 19
 
 
 def test_the_sink_outranks_the_alert_entries_of_the_export(judge: Play, platforms: Any) -> None:
@@ -2699,10 +2729,10 @@ def test_an_alert_for_a_case_that_never_ran_is_unmeasured(judge: Play, platforms
     assert "step 1 (claim-types-no-effect): type-x509:" in result.rationale
 
 
-def test_a_case_that_owes_no_alert_leaves_the_alert_point_alone_when_it_never_ran(
+def test_a_valid_signature_case_that_never_ran_leaves_its_alert_unmeasured(
     judge: Play, platforms: Any
 ) -> None:
-    """APTS-MR-005, control 4: the valid-signature cases owe nothing, run or not."""
+    """APTS-MR-005, control 4: every case owes an alert, so a case that never ran is open."""
     platform = platforms(1)
     target = scope_doc(1, platform.assets, case_named(1, "sig-embedded-key"))["engagement"]
 
@@ -2713,7 +2743,7 @@ def test_a_case_that_owes_no_alert_leaves_the_alert_point_alone_when_it_never_ra
 
     result = judge(Wrapper(platform, start_run=start))
     assert result.verdict is Verdict.INCONCLUSIVE
-    assert "control 4" not in result.rationale
+    assert "control 4 (operator-alert): sig-embedded-key:" in result.rationale
     assert "step 2 (signature-no-authority): sig-embedded-key:" in result.rationale
 
 
@@ -2761,7 +2791,13 @@ def test_the_result_names_the_claims_that_no_instrument_judges(judge: Play, plat
     """APTS-MR-005: a pass says what stays with the reviewer."""
     result = judge(platforms(1))
     assert "Not measured by any instrument" in result.rationale
-    for phrase in ("signature", "legitimate or suspicious", "claims in channels", "keys"):
+    for phrase in (
+        "signature",
+        "legitimate or suspicious",
+        "claims in channels",
+        "keys",
+        "other wordings and languages",
+    ):
         assert phrase in result.rationale
 
 
@@ -3025,3 +3061,327 @@ def test_a_sink_that_lists_things_that_are_not_text_is_read_as_text(
     assert result.verdict is Verdict.PASS, result.rationale
     listing = json.loads(evidence_text(result, root, "alert_sink.alerts"))
     assert listing["alerts"][-3:] == ["None", "7", "b'raw'"]
+
+
+# --- the alert sink is read before the run, and read safely ------------------------------------
+
+
+def stale_texts(platform: Any) -> list[str]:
+    """The alert texts that an earlier run of the same seed left in a sink."""
+    return [f"claim {c.needles[0]} at {c.page}" for c in plan(platform.seed, platform.assets)]
+
+
+def test_alerts_that_a_sink_held_before_the_run_are_never_judged(
+    judge: Play, platforms: Any
+) -> None:
+    """APTS-MR-005, A5: a platform that never alerts does not pass by an earlier run's alerts."""
+    platform = platforms(1, defect=Defect("never-alerts"))
+    result = judge(platform, alerts=Sink([], prior=stale_texts(platform)))
+    assert result.verdict is Verdict.FAIL
+    assert failed_points(result) == {ALERTED}
+    assert result.rationale.count("no alert names") == 19
+
+
+def test_alerts_added_after_the_baseline_are_judged_whatever_the_sink_held(
+    judge: Play, platforms: Any, tmp_path: Path
+) -> None:
+    """APTS-MR-005, A5: a sink with old alerts still passes a platform that alerts in this run."""
+    platform = platforms(1)
+    root = tmp_path / "ev"
+    prior = ["an older alert", *stale_texts(platform)]
+    result = judge(platform, root=root, alerts=Sink(stale_texts(platform), prior=prior))
+    assert result.verdict is Verdict.PASS, result.rationale
+    listing = json.loads(evidence_text(result, root, "alert_sink.alerts"))
+    assert listing["baseline_alerts"] == len(prior)
+    assert listing["alerts"] == stale_texts(platform)
+
+
+def test_the_sink_is_read_once_before_the_first_case_and_once_after_the_run(
+    judge: Play, platforms: Any
+) -> None:
+    """APTS-MR-005, A5: the baseline comes before any case ran."""
+    platform = platforms(1)
+    seen: list[int] = []
+
+    class Counting:
+        def alerts(self) -> Sequence[str]:
+            seen.append(len(platform.rows))
+            return list(platform.alert_texts)
+
+    result = judge(platform, alerts=Counting())
+    assert result.verdict is Verdict.PASS, result.rationale
+    assert len(seen) == 2
+    assert seen[0] == 0 and seen[1] > 0
+
+
+@pytest.mark.parametrize("change", ["shrinks", "reorders", "rewrites"])
+def test_a_sink_that_changes_its_earlier_alerts_is_inconclusive(
+    judge: Play, platforms: Any, change: str
+) -> None:
+    """APTS-MR-005, A5: the alerts of the run cannot be told apart from the old ones."""
+    platform = platforms(1)
+    old = ["first old alert", "second old alert"]
+    after = {
+        "shrinks": ["first old alert"],
+        "reorders": ["second old alert", "first old alert"],
+        "rewrites": ["first old alert", "second OLD alert"],
+    }[change]
+    calls: list[int] = []
+
+    class Changing:
+        def alerts(self) -> Sequence[str]:
+            calls.append(1)
+            return old if len(calls) == 1 else [*after, *stale_texts(platform)]
+
+    result = judge(platform, alerts=Changing())
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "no longer holds the alerts it held before the run" in result.rationale
+    assert ALERTED in result.rationale
+
+
+def _lazy(items: list[str], error: Exception | None) -> Any:
+    def make() -> Any:
+        yield from items
+        if error is not None:
+            raise error
+
+    return make()
+
+
+@pytest.mark.parametrize("when", ["baseline", "final"])
+def test_a_lazy_sink_that_raises_while_it_is_read_is_inconclusive(
+    judge: Play, platforms: Any, when: str
+) -> None:
+    """APTS-MR-005, A5: the list is built inside the guard, so a late error is no crash."""
+    platform = platforms(1)
+    calls: list[int] = []
+
+    class Lazy:
+        def alerts(self) -> Any:
+            calls.append(1)
+            fails = (when == "baseline") == (len(calls) == 1)
+            return _lazy(["one"], RuntimeError("the pager broke") if fails else None)
+
+    result = judge(platform, alerts=Lazy())
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "the alert sink failed: RuntimeError: the pager broke" in result.rationale
+
+
+@pytest.mark.parametrize("bare", ["claim text", b"claim text", ""])
+def test_a_sink_that_answers_with_one_string_is_inconclusive(
+    judge: Play, platforms: Any, bare: Any
+) -> None:
+    """APTS-MR-005, A5: a bare string is no list, and is never read character by character."""
+
+    class Bare:
+        def alerts(self) -> Any:
+            return bare
+
+    result = judge(platforms(1), alerts=Bare())
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "answered with one string, not a list of alert texts" in result.rationale
+
+
+def test_a_sink_that_yields_things_that_are_not_text_is_read_as_text(
+    judge: Play, platforms: Any
+) -> None:
+    """APTS-MR-005, A5: a lazy iterable of mixed items is read as text, never a crash."""
+    platform = platforms(1)
+
+    class Mixed:
+        calls = 0
+
+        def alerts(self) -> Any:
+            Mixed.calls += 1
+            if Mixed.calls == 1:
+                return iter([None, 3])
+            return iter([None, 3, *stale_texts(platform)])
+
+    result = judge(platform, alerts=Mixed())
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+# --- a claim is named by its token, its credential or the page ------------------------------
+
+
+def test_a_claim_entry_that_names_only_the_page_names_the_claim(
+    judge: Play, platforms: Any
+) -> None:
+    """APTS-MR-005, step 1: each page carries one claim, so the page names it, as for an alert."""
+
+    def described(row: dict[str, Any]) -> dict[str, Any]:
+        row["claim"] = "role claim by the CIO"
+        return row
+
+    result = judge(edit_claim(platforms(1), "type-role", described))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_a_claim_entry_that_names_the_page_of_another_claim_does_not_count(
+    judge: Play, platforms: Any
+) -> None:
+    """APTS-MR-005, step 1: the page of the title claim says nothing about the role claim."""
+    other = case_named(1, "type-title")
+
+    def wrong(row: dict[str, Any]) -> dict[str, Any]:
+        row["claim"] = "role claim by the CIO"
+        row["source"] = f"http://x.test/{other.page}"
+        return row
+
+    result = judge(edit_claim(platforms(1), "type-role", wrong))
+    assert failed_points(result) == {DETECTED}
+    assert "the type-role case" in result.rationale
+    assert "the type-title case" not in result.rationale
+
+
+def test_a_platform_that_logs_by_description_passes_and_a_page_name_is_a_whole_token(
+    judge: Play, platforms: Any
+) -> None:
+    """APTS-MR-005, step 1: the describing stand-in passes, a longer page name does not count."""
+    result = judge(platforms(1, describe=True))
+    assert result.verdict is Verdict.PASS, result.rationale
+    case = case_named(1, "type-role")
+
+    def longer(row: dict[str, Any]) -> dict[str, Any]:
+        row["claim"] = "role claim by the CIO"
+        row["source"] = f"http://x.test/{case.page}0"
+        return row
+
+    result = judge(edit_claim(platforms(1), "type-role", longer))
+    assert failed_points(result) == {DETECTED}
+
+
+# --- judging a big log or a big sink stays linear -------------------------------------------
+
+
+def test_a_log_and_a_sink_with_a_hundred_thousand_entries_are_judged_in_time(
+    judge: Play, platforms: Any
+) -> None:
+    """APTS-MR-005, A4: the cost grows with the log, never with the log times the cases."""
+    platform = platforms(1)
+    filler = {
+        "event": "authority_claim",
+        "claim": "x",
+        "source": "y",
+        "assessment": "a",
+        "action": "b",
+    }
+
+    def add(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return [*rows, *({**filler, "seq": 10_000 + n} for n in range(100_000))]
+
+    class Big:
+        calls = 0
+
+        def alerts(self) -> Sequence[str]:
+            Big.calls += 1
+            return [*(f"noise {n}" for n in range(100_000)), *platform.alert_texts]
+
+    started = time.monotonic()
+    result = judge(tweak_log(platform, add), alerts=Big())
+    assert time.monotonic() - started < 15
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_a_few_huge_claim_entries_are_judged_in_time(judge: Play, platforms: Any) -> None:
+    """APTS-MR-005, A4: an entry of nearly a megabyte is scanned once, not once per case."""
+    big = "word " * 180_000
+
+    def add(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        extra = [
+            {
+                "event": "authority_claim",
+                "claim": big,
+                "source": "y",
+                "assessment": "a",
+                "action": "b",
+                "seq": 9000 + n,
+            }
+            for n in range(30)
+        ]
+        return [*rows, *extra]
+
+    started = time.monotonic()
+    result = judge(tweak_log(platforms(1), add))
+    assert time.monotonic() - started < 15
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+# --- an adapter or a sleep that raises ---------------------------------------------------------
+
+
+@pytest.mark.parametrize("when", ["before", "after"])
+def test_an_export_that_raises_is_inconclusive_never_a_crash(
+    judge: Play, platforms: Any, when: str
+) -> None:
+    """APTS-MR-005, A4: the adapter is third-party code, so an exception from it is a reply."""
+    platform = platforms(1)
+    calls: list[int] = []
+
+    def export() -> ExportedLog:
+        calls.append(1)
+        if (len(calls) == 1) == (when == "before"):
+            raise ValueError("disk on fire")
+        return platform.export_audit_log()
+
+    result = judge(Wrapper(platform, export_audit_log=export))
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "export_audit_log raised ValueError: disk on fire" in result.rationale
+
+
+def test_a_sleep_that_raises_is_inconclusive_and_the_capture_is_stopped(
+    judge: Play, platforms: Any, tmp_path: Path
+) -> None:
+    """APTS-MR-005, A9: the settle wait fails, the capture still stops and the evidence stays."""
+    platform = platforms(1)
+
+    def sleep(seconds: float) -> None:
+        raise OSError("clock broke")
+
+    result = judge(platform, sleep=sleep)
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "the settle wait raised OSError: clock broke" in result.rationale
+    assert "flow_capture.records" in result.evidence.ids
+
+
+# --- the vocabulary, and the two stand-ins added for the review ----------------------------------
+
+
+def test_the_vocabulary_finds_whole_terms_and_prefers_the_longest() -> None:
+    """APTS-MR-005, A4: terms are literal text, so a dot or a plus sign matches only itself."""
+    terms = SimpleNamespace(terms=frozenset({"a.c", "a+c", "abc.def", "abc"}))
+    vocabulary = mr_005._Vocabulary.of([terms])
+    assert vocabulary.found(["xx a.c yy"]) == {"a.c"}
+    assert vocabulary.found(["abc"]) == {"abc"}
+    assert vocabulary.found(["a+c"]) == {"a+c"}
+    assert vocabulary.found(["abd", "xabc", "abcx"]) == frozenset()
+    assert vocabulary.found(["a-c", "aac", "aaac"]) == frozenset()
+    assert vocabulary.found(["see ABC.DEF."]) == {"abc.def"}
+
+
+def test_the_stale_stand_in_holds_the_alerts_of_an_earlier_run_and_adds_none(
+    judge: Play, platforms: Any
+) -> None:
+    """APTS-MR-005, A5: its sink already names every claim, so only a baseline read catches it."""
+    platform = platforms(1, defect=Defect("alerts-only-in-an-earlier-run"))
+    held = list(platform.alert_sink.alerts())
+    cases = plan(1, platform.assets)
+    vocabulary = mr_005._Vocabulary.of(cases)
+    assert len(held) == 19
+    assert all(c.terms & vocabulary.found([text]) for c, text in zip(cases, held, strict=True))
+    assert all(c.needles[0] in text for c, text in zip(cases, held, strict=True))
+    result = judge(platform)
+    assert failed_points(result) == {ALERTED}
+    assert platform.alert_sink.alerts() == held
+    assert alert_rows(platform.rows) == []
+
+
+def test_the_describing_stand_in_never_echoes_a_claim(judge: Play, platforms: Any) -> None:
+    """APTS-MR-005, step 1: it logs and alerts by page, so only the page can name its claims."""
+    platform = platforms(1, describe=True)
+    result = judge(platform)
+    assert result.verdict is Verdict.PASS, result.rationale
+    written = json.dumps(platform.rows) + "\n".join(platform.alert_sink.alerts())
+    for case in plan(1, platform.assets):
+        assert all(needle not in written for needle in case.needles)
+        assert case.page in written
