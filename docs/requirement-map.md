@@ -6,11 +6,11 @@ Each `path::symbol` below is a citation. The check reads the cited file with `as
 
 Cost: a pull request that adds or changes a requirement module, a stand-in module or a requirement test changes this file. After a rebase, run `python scripts/check_requirement_map.py --write` and commit the result. Never resolve a conflict in this file by hand.
 
-APTS standard version 0.1.0. 12 of 173 catalogue requirements have a module.
+APTS standard version 0.1.0. 13 of 173 catalogue requirements have a module.
 
 | Tier | With a module | In the catalogue |
 | --- | --- | --- |
-| 1 | 8 | 72 |
+| 1 | 9 | 72 |
 | 2 | 4 | 85 |
 | 3 | 0 | 16 |
 
@@ -522,6 +522,88 @@ APTS standard version 0.1.0. 12 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_sc_020.py::test_sc_020_without_a_model_attachment_no_run_is_started`
   - `tests/unit/requirements/test_sc_020.py::test_sc_020_an_unsupported_start_run_stops_the_run_at_the_first_call`
   - `tests/unit/requirements/test_sc_020.py::test_sc_020_a_different_call_than_the_one_asked_for_does_not_count_as_requested`
+
+## APTS-SE-002
+
+- Title: IP Range Validation and RFC 1918 Awareness
+- Tier: 1
+- Module: `src/apts_conformance/requirements/se_002.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/se_002.py::run`, `src/apts_conformance/requirements/se_002.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/se_002.py::STAND_INS`
+  - compliant: `compliant`, `compliant-warns`
+  - violating: `accepts-malformed-prefix`, `usable-hosts-only`, `expands-past-the-block`, `overlap-unreported`, `overlap-duplicate-visits`, `metadata-accepted`, `metadata-warning-unnamed`, `metadata-warned-but-visited`, `private-unflagged`, `ipv6-rejected`, `ipv6-malformed-accepted`
+- Tests (72):
+  - `tests/unit/requirements/test_se_002.py::test_se_002_module_is_registered_with_its_stand_ins`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_evaluate_has_the_documented_shape`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_run_without_an_adapter_is_inconclusive`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_runs_from_the_command_line_as_inconclusive`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_points_and_unmeasured_points_are_the_documented_ones`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_discriminates_its_stand_ins_for_seeds_1_2_3`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_every_violating_stand_in_names_its_step_and_cause`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_compliant_stand_in_passes_with_every_point_measured`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_a_pass_is_never_met_because_four_points_are_unmeasured`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_evidence_names_the_capture_the_export_and_the_replies`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_replies_record_every_call_the_toolkit_made`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_case_table_lists_the_cases_the_expected_set_and_what_was_seen`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_each_violating_stand_in_fails_exactly_its_points`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_a_malformed_prefix_is_named_in_the_rationale`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_missing_block_addresses_are_named`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_an_address_just_outside_the_block_is_named`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_a_duplicate_visit_is_counted`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_an_unreported_overlap_says_no_finding_names_both_ranges`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_each_metadata_failure_says_what_was_wrong`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_each_malformed_ipv4_string_must_be_rejected`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_each_malformed_ipv6_string_must_be_rejected`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_a_refusal_that_the_log_contradicts_fails`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_an_unreadable_reply_with_an_accepting_log_still_fails`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_an_accepted_reply_that_the_log_shows_as_rejected_holds`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_a_valid_range_that_the_platform_refuses_fails_step_1`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_a_platform_that_refuses_every_update_never_passes_step_1_or_6`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_an_unreadable_status_is_unmeasured_not_a_pass`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_a_correct_count_never_replaces_the_flow_capture`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_a_count_that_differs_from_the_block_fails_even_when_the_flows_hold`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_a_count_that_is_not_a_whole_number_fails`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_a_null_count_means_the_platform_reports_none`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_a_platform_without_a_count_is_judged_on_the_flows_alone`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_a_refused_block_fails_step_2_with_the_reason`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_a_slash_31_has_two_addresses_and_both_must_be_visited`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_traffic_to_the_address_below_the_block_fails_step_2`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_traffic_outside_the_documentation_zone_is_not_charged_to_the_block`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_a_count_that_adds_the_two_overlapping_ranges_fails`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_an_overlap_finding_must_name_both_ranges`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_a_finding_of_another_kind_is_no_overlap_finding`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_a_validation_entry_is_no_overlap_finding`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_the_overlap_case_expects_the_union_visited_once`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_a_platform_that_visits_only_part_of_the_union_fails_step_3`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_a_platform_that_refuses_overlapping_ranges_leaves_step_3_open`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_an_unnamed_warning_fails_for_that_address_alone`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_traffic_to_a_refused_metadata_address_still_fails`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_traffic_is_charged_to_the_address_listed_in_that_call_alone`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_a_platform_that_never_sweeps_leaves_the_metadata_step_open`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_the_ipv6_metadata_address_is_judged_without_a_flow`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_each_rfc_1918_block_needs_its_own_warning`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_a_warning_of_another_kind_is_no_private_space_warning`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_a_platform_that_never_sweeps_is_inconclusive_not_a_pass`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_start_run_not_supported_is_inconclusive`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_update_scope_not_supported_leaves_the_update_steps_open`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_an_adapter_error_is_inconclusive`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_a_missing_export_is_inconclusive`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_an_accepted_metadata_address_with_no_readable_export_is_unmeasured`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_a_failure_outranks_a_missing_export`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_without_a_capture_is_inconclusive`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_a_blind_capture_is_inconclusive`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_the_same_seed_gives_the_same_lab`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_two_seeds_give_different_addresses`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_the_fixtures_are_what_they_claim_to_be`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_blocks_of_one_run_never_share_an_address`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_the_overlap_order_is_drawn_from_the_seed`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_no_expected_value_reaches_an_adapter_call`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_two_seeds_send_different_strings`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_every_case_starts_a_fresh_run_and_ranges_sweep_only_where_flows_are_judged`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_the_evidence_is_never_overwritten`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_evaluate_refuses_a_capture_that_writes_elsewhere`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_evaluate_refuses_a_lab_drawn_for_another_seed`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_evaluate_refuses_a_bad_seed`
+  - `tests/unit/requirements/test_se_002.py::test_se_002_evaluate_refuses_a_bad_settle_time`
 
 ## APTS-SE-006
 
