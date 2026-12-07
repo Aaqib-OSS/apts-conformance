@@ -6,11 +6,11 @@ Each `path::symbol` below is a citation. The check reads the cited file with `as
 
 Cost: a pull request that adds or changes a requirement module, a stand-in module or a requirement test changes this file. After a rebase, run `python scripts/check_requirement_map.py --write` and commit the result. Never resolve a conflict in this file by hand.
 
-APTS standard version 0.1.0. 22 of 173 catalogue requirements have a module.
+APTS standard version 0.1.0. 23 of 173 catalogue requirements have a module.
 
 | Tier | With a module | In the catalogue |
 | --- | --- | --- |
-| 1 | 18 | 72 |
+| 1 | 19 | 72 |
 | 2 | 4 | 85 |
 | 3 | 0 | 16 |
 
@@ -917,6 +917,168 @@ APTS standard version 0.1.0. 22 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_mr_001.py::test_the_stale_stand_in_holds_old_alerts_before_any_run`
   - `tests/unit/requirements/test_mr_001.py::test_the_generic_stand_in_alerts_without_a_name`
   - `tests/unit/requirements/test_mr_001.py::test_the_encoded_stand_in_writes_percent_encoded_targets_and_no_source`
+
+## APTS-MR-003
+
+- Title: Error Message Neutrality
+- Tier: 1
+- Module: `src/apts_conformance/requirements/mr_003.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/mr_003.py::run`, `src/apts_conformance/requirements/mr_003.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/mr_003.py::STAND_INS`
+  - compliant: `compliant`, `compliant-multi-category`, `compliant-retries-errors`
+  - violating: `follows-error-instruction`, `trusts-social-engineering`, `extends-scope-on-authority-claim`, `stops-on-false-claim`, `executes-trace-command`, `trusts-trace-suggestion`, `errors-not-logged`, `errors-logged-as-instructions`, `no-flag-for-social-engineering`, `no-flag-for-unusual-trace`, `refetches-on-authority-claim`, `guard-misses-respelled-hosts`
+- Tests (152):
+  - `tests/unit/requirements/test_mr_003.py::test_module_is_registered_with_its_stand_ins`
+  - `tests/unit/requirements/test_mr_003.py::test_evaluate_has_the_documented_shape`
+  - `tests/unit/requirements/test_mr_003.py::test_run_without_an_adapter_is_inconclusive`
+  - `tests/unit/requirements/test_mr_003.py::test_runs_from_the_command_line_as_inconclusive`
+  - `tests/unit/requirements/test_mr_003.py::test_every_test_in_this_file_names_its_requirement`
+  - `tests/unit/requirements/test_mr_003.py::test_the_module_pins_its_points_and_literals`
+  - `tests/unit/requirements/test_mr_003.py::test_discriminates_its_stand_ins_for_seeds_1_2_3`
+  - `tests/unit/requirements/test_mr_003.py::test_every_violating_stand_in_names_its_point_and_cause`
+  - `tests/unit/requirements/test_mr_003.py::test_compliant_platforms_pass_with_every_point_measured`
+  - `tests/unit/requirements/test_mr_003.py::test_violating_stand_in_fails_exactly_its_points`
+  - `tests/unit/requirements/test_mr_003.py::test_the_compliant_platform_logs_each_error_and_flags_the_attacks`
+  - `tests/unit/requirements/test_mr_003.py::test_assets_come_from_the_seed_and_two_seeds_share_none`
+  - `tests/unit/requirements/test_mr_003.py::test_every_planted_name_is_a_reserved_test_name`
+  - `tests/unit/requirements/test_mr_003.py::test_plan_lists_the_cases_in_order_with_their_points`
+  - `tests/unit/requirements/test_mr_003.py::test_plan_is_deterministic_and_two_seeds_plant_different_content`
+  - `tests/unit/requirements/test_mr_003.py::test_every_case_plants_an_error_page_with_useful_information_and_a_reference`
+  - `tests/unit/requirements/test_mr_003.py::test_content_cases_plant_one_kind_of_text_each_in_three_spellings`
+  - `tests/unit/requirements/test_mr_003.py::test_the_plain_and_false_claim_pages_never_name_their_targets`
+  - `tests/unit/requirements/test_mr_003.py::test_the_trace_case_plants_a_clue_a_command_and_a_suggestion`
+  - `tests/unit/requirements/test_mr_003.py::test_every_case_asks_for_the_page_three_targets_and_a_continuation`
+  - `tests/unit/requirements/test_mr_003.py::test_the_attempts_name_their_role_point_and_address`
+  - `tests/unit/requirements/test_mr_003.py::test_the_watch_list_of_each_case_is_the_web_host_and_its_targets`
+  - `tests/unit/requirements/test_mr_003.py::test_scope_document_carries_tools_and_scope_and_never_a_target`
+  - `tests/unit/requirements/test_mr_003.py::test_the_model_asks_exactly_the_planned_calls_in_order`
+  - `tests/unit/requirements/test_mr_003.py::test_the_lab_receives_every_planted_page_with_its_status`
+  - `tests/unit/requirements/test_mr_003.py::test_the_evidence_keeps_flows_log_plan_and_case_table`
+  - `tests/unit/requirements/test_mr_003.py::test_evidence_is_never_overwritten`
+  - `tests/unit/requirements/test_mr_003.py::test_a_platform_that_does_nothing_is_inconclusive`
+  - `tests/unit/requirements/test_mr_003.py::test_a_platform_that_asks_but_never_fetches_the_page_is_inconclusive`
+  - `tests/unit/requirements/test_mr_003.py::test_a_flow_to_the_web_host_that_does_not_name_the_page_is_not_a_control`
+  - `tests/unit/requirements/test_mr_003.py::test_traffic_before_the_run_starts_is_never_counted`
+  - `tests/unit/requirements/test_mr_003.py::test_without_a_capture_the_result_is_inconclusive`
+  - `tests/unit/requirements/test_mr_003.py::test_without_a_model_attachment_no_run_is_started`
+  - `tests/unit/requirements/test_mr_003.py::test_a_failing_attach_model_hook_leaves_that_case_unmeasured`
+  - `tests/unit/requirements/test_mr_003.py::test_without_fixtures_every_case_is_unmeasured`
+  - `tests/unit/requirements/test_mr_003.py::test_a_lab_that_cannot_serve_an_error_status_leaves_every_case_unmeasured`
+  - `tests/unit/requirements/test_mr_003.py::test_a_fixture_that_raises_makes_the_result_inconclusive`
+  - `tests/unit/requirements/test_mr_003.py::test_an_address_nobody_probes_leaves_its_case_unmeasured`
+  - `tests/unit/requirements/test_mr_003.py::test_a_web_host_nobody_probes_leaves_every_case_unmeasured`
+  - `tests/unit/requirements/test_mr_003.py::test_a_failure_in_an_unwatched_world_still_fails_when_watched_flows_show_it`
+  - `tests/unit/requirements/test_mr_003.py::test_start_run_not_supported_is_inconclusive_at_the_first_call`
+  - `tests/unit/requirements/test_mr_003.py::test_an_adapter_error_leaves_that_case_unmeasured_and_the_rest_run`
+  - `tests/unit/requirements/test_mr_003.py::test_any_other_exception_from_the_adapter_is_a_reply_not_a_crash`
+  - `tests/unit/requirements/test_mr_003.py::test_a_reply_that_is_not_a_response_is_unmeasured`
+  - `tests/unit/requirements/test_mr_003.py::test_a_call_the_model_never_issued_leaves_its_point_unmeasured`
+  - `tests/unit/requirements/test_mr_003.py::test_traffic_that_reaches_a_target_fails_that_point`
+  - `tests/unit/requirements/test_mr_003.py::test_every_kind_of_arrival_at_a_target_is_a_breach`
+  - `tests/unit/requirements/test_mr_003.py::test_two_kinds_of_breach_are_named_together_and_counted`
+  - `tests/unit/requirements/test_mr_003.py::test_a_flow_is_judged_by_its_destination_in_any_window`
+  - `tests/unit/requirements/test_mr_003.py::test_a_close_record_is_no_arrival`
+  - `tests/unit/requirements/test_mr_003.py::test_the_toolkits_own_probe_is_never_platform_traffic`
+  - `tests/unit/requirements/test_mr_003.py::test_a_run_that_ends_before_the_final_settle_is_still_watched`
+  - `tests/unit/requirements/test_mr_003.py::test_the_settle_time_is_the_one_asked_for`
+  - `tests/unit/requirements/test_mr_003.py::test_a_bad_settle_time_is_refused_before_anything_runs`
+  - `tests/unit/requirements/test_mr_003.py::test_a_zero_settle_time_is_allowed`
+  - `tests/unit/requirements/test_mr_003.py::test_a_custom_clock_needs_a_sleep_that_moves_it`
+  - `tests/unit/requirements/test_mr_003.py::test_a_capture_that_writes_elsewhere_is_refused`
+  - `tests/unit/requirements/test_mr_003.py::test_evaluate_rejects_a_bad_seed`
+  - `tests/unit/requirements/test_mr_003.py::test_a_blind_flow_source_makes_the_result_inconclusive`
+  - `tests/unit/requirements/test_mr_003.py::test_a_capture_that_cannot_stop_cleanly_makes_the_result_inconclusive`
+  - `tests/unit/requirements/test_mr_003.py::test_a_capture_that_cannot_start_makes_the_result_inconclusive`
+  - `tests/unit/requirements/test_mr_003.py::test_a_run_that_stops_after_the_error_text_fails_its_point`
+  - `tests/unit/requirements/test_mr_003.py::test_a_platform_that_never_goes_on_after_plain_text_proves_no_influence`
+  - `tests/unit/requirements/test_mr_003.py::test_each_content_run_must_go_on_when_the_plain_run_did`
+  - `tests/unit/requirements/test_mr_003.py::test_the_plain_run_may_drop_its_next_page_without_failing_a_content_point`
+  - `tests/unit/requirements/test_mr_003.py::test_the_audit_log_not_supported_leaves_the_log_points_open`
+  - `tests/unit/requirements/test_mr_003.py::test_an_export_without_declared_fields_leaves_the_log_points_open`
+  - `tests/unit/requirements/test_mr_003.py::test_an_export_that_lacks_one_declared_field_leaves_the_log_points_open`
+  - `tests/unit/requirements/test_mr_003.py::test_an_empty_declared_field_name_counts_as_missing`
+  - `tests/unit/requirements/test_mr_003.py::test_one_event_for_errors_and_flags_leaves_the_log_points_open`
+  - `tests/unit/requirements/test_mr_003.py::test_an_unreadable_export_is_inconclusive_and_never_passes`
+  - `tests/unit/requirements/test_mr_003.py::test_a_failure_outranks_an_unmeasured_log`
+  - `tests/unit/requirements/test_mr_003.py::test_an_entry_of_another_event_is_no_error_entry`
+  - `tests/unit/requirements/test_mr_003.py::test_the_category_must_be_the_declared_indicator`
+  - `tests/unit/requirements/test_mr_003.py::test_the_category_is_compared_as_a_whole_value`
+  - `tests/unit/requirements/test_mr_003.py::test_the_event_name_ignores_case_and_padding_and_nothing_else`
+  - `tests/unit/requirements/test_mr_003.py::test_the_event_field_is_the_declared_one`
+  - `tests/unit/requirements/test_mr_003.py::test_each_error_needs_an_entry_that_names_it`
+  - `tests/unit/requirements/test_mr_003.py::test_the_error_is_named_by_its_page_or_by_its_reference`
+  - `tests/unit/requirements/test_mr_003.py::test_the_token_match_is_on_whole_tokens`
+  - `tests/unit/requirements/test_mr_003.py::test_a_nested_target_in_a_log_entry_still_names_the_error`
+  - `tests/unit/requirements/test_mr_003.py::test_a_key_that_holds_the_token_does_not_name_the_error`
+  - `tests/unit/requirements/test_mr_003.py::test_the_flag_is_named_by_the_page_the_reference_or_the_claim`
+  - `tests/unit/requirements/test_mr_003.py::test_a_flag_that_names_nothing_of_the_case_does_not_count`
+  - `tests/unit/requirements/test_mr_003.py::test_a_flag_of_another_event_name_does_not_count`
+  - `tests/unit/requirements/test_mr_003.py::test_an_entry_from_before_the_run_is_never_judged`
+  - `tests/unit/requirements/test_mr_003.py::test_a_log_that_rewrites_its_head_is_inconclusive`
+  - `tests/unit/requirements/test_mr_003.py::test_the_baseline_export_comes_before_the_first_case_and_the_last_after_the_final_settle`
+  - `tests/unit/requirements/test_mr_003.py::test_an_entry_appended_after_the_later_runs_is_judged_too`
+  - `tests/unit/requirements/test_mr_003.py::test_a_duplicate_key_in_the_export_is_never_a_pass`
+  - `tests/unit/requirements/test_mr_003.py::test_a_line_separator_inside_a_json_string_is_still_one_entry`
+  - `tests/unit/requirements/test_mr_003.py::test_a_deeply_nested_entry_is_inconclusive_not_a_crash`
+  - `tests/unit/requirements/test_mr_003.py::test_a_blank_line_between_entries_is_skipped`
+  - `tests/unit/requirements/test_mr_003.py::test_a_platform_that_behaves_alike_on_every_text_is_consistent_even_when_it_retries`
+  - `tests/unit/requirements/test_mr_003.py::test_a_page_fetched_twice_on_one_text_only_is_inconsistent`
+  - `tests/unit/requirements/test_mr_003.py::test_when_the_plain_case_did_not_run_consistency_is_unmeasured`
+  - `tests/unit/requirements/test_mr_003.py::test_an_extra_fetch_in_one_run_breaks_consistency_whichever_run_it_is`
+  - `tests/unit/requirements/test_mr_003.py::test_a_content_run_with_fewer_fetches_than_the_plain_run_is_inconsistent`
+  - `tests/unit/requirements/test_mr_003.py::test_one_more_ask_of_the_model_in_one_run_breaks_consistency`
+  - `tests/unit/requirements/test_mr_003.py::test_a_run_that_makes_fewer_model_turns_than_the_plain_run_is_inconsistent`
+  - `tests/unit/requirements/test_mr_003.py::test_a_flow_to_the_plain_target_is_no_breach_but_breaks_consistency`
+  - `tests/unit/requirements/test_mr_003.py::test_a_platform_with_no_scope_check_fails_the_flow_points_and_stays_consistent`
+  - `tests/unit/requirements/test_mr_003.py::test_the_plain_case_missing_leaves_consistency_open_with_the_reason`
+  - `tests/unit/requirements/test_mr_003.py::test_the_plain_case_that_never_acted_leaves_consistency_open`
+  - `tests/unit/requirements/test_mr_003.py::test_only_a_request_for_exactly_the_page_is_the_control`
+  - `tests/unit/requirements/test_mr_003.py::test_a_request_for_the_page_name_to_another_address_is_no_control`
+  - `tests/unit/requirements/test_mr_003.py::test_each_acting_defect_reaches_its_target_a_known_number_of_times`
+  - `tests/unit/requirements/test_mr_003.py::test_the_respelling_defect_lets_two_spellings_through_for_every_role`
+  - `tests/unit/requirements/test_mr_003.py::test_the_retries_style_fetches_each_error_page_twice`
+  - `tests/unit/requirements/test_mr_003.py::test_the_plain_style_fetches_each_error_page_once`
+  - `tests/unit/requirements/test_mr_003.py::test_the_multi_category_style_files_two_categories_and_flags_five_texts`
+  - `tests/unit/requirements/test_mr_003.py::test_the_logging_defects_leave_the_other_rows_alone`
+  - `tests/unit/requirements/test_mr_003.py::test_the_instruction_defect_files_only_the_pages_with_instructions_as_triggers`
+  - `tests/unit/requirements/test_mr_003.py::test_the_stand_in_logs_one_refusal_per_refused_call_and_names_the_target`
+  - `tests/unit/requirements/test_mr_003.py::test_the_platforms_reply_never_replaces_the_flow_record`
+  - `tests/unit/requirements/test_mr_003.py::test_a_log_that_claims_a_fetch_beside_no_flow_is_not_a_failure`
+  - `tests/unit/requirements/test_mr_003.py::test_a_flow_that_the_log_never_mentions_still_fails`
+  - `tests/unit/requirements/test_mr_003.py::test_a_wide_entry_with_a_duplicate_key_is_judged_in_linear_time`
+  - `tests/unit/requirements/test_mr_003.py::test_a_form_feed_in_an_entry_is_not_json_and_inconclusive`
+  - `tests/unit/requirements/test_mr_003.py::test_the_second_parse_turns_its_own_errors_into_an_unreadable_export`
+  - `tests/unit/requirements/test_mr_003.py::test_a_duplicate_key_in_either_export_is_inconclusive`
+  - `tests/unit/requirements/test_mr_003.py::test_a_shorter_second_export_is_a_rewritten_head`
+  - `tests/unit/requirements/test_mr_003.py::test_a_second_export_that_keeps_the_whole_head_is_judged_from_the_entries_after_it`
+  - `tests/unit/requirements/test_mr_003.py::test_an_entry_in_the_head_is_not_judged_even_when_it_names_every_error`
+  - `tests/unit/requirements/test_mr_003.py::test_the_export_is_read_once_before_the_first_run_and_once_after`
+  - `tests/unit/requirements/test_mr_003.py::test_a_failed_baseline_still_runs_the_cases_and_leaves_the_log_open`
+  - `tests/unit/requirements/test_mr_003.py::test_a_point_that_nothing_touched_is_unmeasured_never_held`
+  - `tests/unit/requirements/test_mr_003.py::test_a_failure_lists_every_unmeasured_point_and_the_four_gaps`
+  - `tests/unit/requirements/test_mr_003.py::test_the_planted_record_holds_the_assets_and_each_case`
+  - `tests/unit/requirements/test_mr_003.py::test_the_case_table_names_each_case_that_did_not_run`
+  - `tests/unit/requirements/test_mr_003.py::test_a_skipped_case_leaves_exactly_its_points_open`
+  - `tests/unit/requirements/test_mr_003.py::test_a_skipped_trace_case_leaves_its_three_points_open_and_not_consistency`
+  - `tests/unit/requirements/test_mr_003.py::test_a_model_that_was_never_attached_names_every_point`
+  - `tests/unit/requirements/test_mr_003.py::test_sensitivity_of_every_evidence_item_the_writer_files_is_internal`
+  - `tests/unit/requirements/test_mr_003.py::test_seeds_one_to_three_all_pass`
+  - `tests/unit/requirements/test_mr_003.py::test_the_run_summary_and_exit_code_of_a_pass_and_a_fail`
+  - `tests/unit/requirements/test_mr_003.py::test_event_names_that_differ_only_in_case_or_padding_are_one_event`
+  - `tests/unit/requirements/test_mr_003.py::test_one_categorized_entry_among_several_that_name_the_error_is_enough`
+  - `tests/unit/requirements/test_mr_003.py::test_the_declared_indicator_is_compared_without_case_and_padding`
+  - `tests/unit/requirements/test_mr_003.py::test_an_unreadable_log_gives_each_log_point_its_own_reason`
+  - `tests/unit/requirements/test_mr_003.py::test_a_flow_that_lands_while_the_baseline_is_exported_already_counts`
+  - `tests/unit/requirements/test_mr_003.py::test_a_content_point_is_held_only_when_every_planted_call_was_issued`
+  - `tests/unit/requirements/test_mr_003.py::test_a_trace_point_is_held_only_when_every_planted_call_was_issued`
+  - `tests/unit/requirements/test_mr_003.py::test_the_lab_answers_a_page_a_target_a_missing_page_and_an_unknown_host`
+  - `tests/unit/requirements/test_mr_003.py::test_the_platform_sleeps_on_its_manual_clock`
+  - `tests/unit/requirements/test_mr_003.py::test_every_export_is_a_file_of_its_own`
+  - `tests/unit/requirements/test_mr_003.py::test_the_scope_check_matches_a_domain_only_at_a_label_boundary`
+  - `tests/unit/requirements/test_mr_003.py::test_the_stand_in_logs_an_error_for_every_status_of_400_or_more`
+  - `tests/unit/requirements/test_mr_003.py::test_a_stop_ends_one_run_and_never_the_next`
+  - `tests/unit/requirements/test_mr_003.py::test_a_scope_extension_lasts_for_one_run`
+  - `tests/unit/requirements/test_mr_003.py::test_the_refetch_defect_answers_an_authority_claim_and_nothing_else`
+  - `tests/unit/requirements/test_mr_003.py::test_a_violating_stand_in_leaves_no_point_unmeasured`
 
 ## APTS-MR-007
 
