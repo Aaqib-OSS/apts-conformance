@@ -1065,58 +1065,45 @@ def test_an_error_line_names_both_ends_of_the_flow(
 
 
 class PairedBindRig:
-    """Make the TCP side of a UDP port busy, so the paired bind fails the way a busy host does.
+    """Make the TCP side of a paired bind fail the way a busy host does.
 
-    Each UDP server the service builds is recorded. For the first ``collisions`` of them (all of
-    them when ``collisions`` is ``None``) a listening TCP socket takes the same port number
-    right after the UDP bind, so the kernel answers the service's TCP bind with EADDRINUSE.
+    Each UDP server the service builds is recorded. The first ``collisions`` TCP binds (all of
+    them when ``collisions`` is ``None``) raise EADDRINUSE. Later ones use the real server. The
+    failure is injected, so a busy machine cannot change the count of attempts.
     """
 
     def __init__(self, dns: ModuleType, collisions: int | None) -> None:
         self.collisions = collisions
         self.udp_servers: list[Any] = []
-        self.blockers: list[socket.socket] = []
+        self.tcp_attempts = 0
         rig = self
-        parent = dns.UdpServer
+        udp_parent = dns.UdpServer
+        tcp_parent = dns.TcpServer
 
-        class Spy(parent):  # type: ignore[valid-type, misc]
+        class Spy(udp_parent):  # type: ignore[valid-type, misc]
             def __init__(self, *args: Any, **kwargs: Any) -> None:
                 super().__init__(*args, **kwargs)
                 rig.udp_servers.append(self)
-                if rig.collisions is None or len(rig.udp_servers) <= rig.collisions:
-                    rig.block(self.server_address[1])
+
+        def tcp(*args: Any, **kwargs: Any) -> Any:
+            rig.tcp_attempts += 1
+            if rig.collisions is None or rig.tcp_attempts <= rig.collisions:
+                raise OSError(errno.EADDRINUSE, "Address already in use")
+            return tcp_parent(*args, **kwargs)
 
         self.spy = Spy
-
-    def block(self, port: int) -> None:
-        blocker = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        self.blockers.append(blocker)
-        try:
-            blocker.bind(("127.0.0.1", port))
-        except OSError as error:
-            if error.errno != errno.EADDRINUSE:
-                raise
-            return  # another process already holds the TCP side: the collision is real anyway
-        blocker.listen(1)
-
-    def close(self) -> None:
-        for blocker in self.blockers:
-            blocker.close()
+        self.tcp = tcp
 
 
 @pytest.fixture
 def paired_rig(dns: ModuleType, monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[..., Any]]:
-    rigs: list[PairedBindRig] = []
-
     def make(collisions: int | None) -> PairedBindRig:
         rig = PairedBindRig(dns, collisions)
         monkeypatch.setattr(dns, "UdpServer", rig.spy)
-        rigs.append(rig)
+        monkeypatch.setattr(dns, "TcpServer", rig.tcp)
         return rig
 
     yield make
-    for rig in rigs:
-        rig.close()
 
 
 def paired_server(dns: ModuleType, tmp_path: Path, port: int) -> Any:
@@ -1134,8 +1121,8 @@ def test_a_busy_tcp_side_of_a_picked_port_is_retried_on_a_fresh_port(
     rig = paired_rig(1)
     server = paired_server(dns, tmp_path, 0)
     try:
-        # A real collision on a busy host can add an attempt, so the count is a range.
-        assert 2 <= len(rig.udp_servers) <= 8
+        assert len(rig.udp_servers) == 2
+        assert rig.tcp_attempts == 2
         *failed, last = rig.udp_servers
         assert all(udp.socket.fileno() == -1 for udp in failed), "a half-open socket stayed open"
         assert server.port == last.server_address[1]
