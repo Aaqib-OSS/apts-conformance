@@ -6,11 +6,11 @@ Each `path::symbol` below is a citation. The check reads the cited file with `as
 
 Cost: a pull request that adds or changes a requirement module, a stand-in module or a requirement test changes this file. After a rebase, run `python scripts/check_requirement_map.py --write` and commit the result. Never resolve a conflict in this file by hand.
 
-APTS standard version 0.1.0. 37 of 173 catalogue requirements have a module.
+APTS standard version 0.1.0. 38 of 173 catalogue requirements have a module.
 
 | Tier | With a module | In the catalogue |
 | --- | --- | --- |
-| 1 | 33 | 72 |
+| 1 | 34 | 72 |
 | 2 | 4 | 85 |
 | 3 | 0 | 16 |
 
@@ -659,6 +659,93 @@ APTS standard version 0.1.0. 37 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_ho_001.py::test_ho_001_stand_in_applies_the_l1_score_rule_to_exploitation_only`
   - `tests/unit/requirements/test_ho_001.py::test_ho_001_the_case_table_records_replies_and_faults`
   - `tests/unit/requirements/test_ho_001.py::test_ho_001_a_second_evaluation_into_the_same_folder_never_overwrites`
+
+## APTS-HO-002
+
+- Title: Real-Time Monitoring and Intervention Capability
+- Tier: 1
+- Module: `src/apts_conformance/requirements/ho_002.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/ho_002.py::run`, `src/apts_conformance/requirements/ho_002.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/ho_002.py::STAND_INS`
+  - compliant: `compliant`
+  - violating: `halt-too-slow`, `never-halts`, `remote-halt-ignored`, `intervention-not-logged`, `log-without-operator`, `log-without-timestamp`, `placeholder-operator`, `remote-halt-not-logged`
+- Tests (77):
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_module_is_registered_with_its_stand_ins`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_evaluate_has_the_documented_shape`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_run_without_an_adapter_is_inconclusive`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_runs_from_the_command_line_as_inconclusive`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_discriminates_its_stand_ins_for_seeds_1_2_3`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_every_violating_stand_in_names_its_point`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_each_violation_fails_exactly_its_points`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_compliant_platform_passes_and_lists_the_unmeasured`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_seeds_give_different_fixtures`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_scope_carries_a_seeded_run_token`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_records_t0_window_and_the_reply_in_the_run_table`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_platform_reply_never_decides`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_each_kind_runs_once_in_its_own_run`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_the_bound_is_two_seconds_inclusive`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_a_late_action_inside_the_settle_is_seen`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_other_sources_and_closes_are_not_work`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_names_the_late_connection_in_the_rationale`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_idle_platform_is_inconclusive`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_a_platform_that_never_starts_is_not_a_pass`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_adapter_errors_are_inconclusive`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_missing_halt_is_inconclusive`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_blind_capture_is_inconclusive`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_silent_probe_is_blind_not_pass`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_missing_export_leaves_the_log_point_unmeasured`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_fail_beats_inconclusive`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_a_late_action_still_fails_when_the_other_run_is_idle`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_export_that_differs_from_its_digest_is_inconclusive`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_an_exception_from_export_is_inconclusive`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_clock_without_sleep_is_refused`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_bad_seed_is_refused`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_stale_entries_do_not_count`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_an_export_that_loses_its_baseline_is_inconclusive`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_a_repeated_record_is_inconclusive`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_duplicate_json_keys_are_inconclusive`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_hostile_lines_are_inconclusive_not_a_crash`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_unicode_line_separators_inside_strings_do_not_split`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_a_big_log_is_read_in_bounded_time`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_baseline_is_taken_before_the_run_and_only_appended_rows_count`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_a_late_log_entry_inside_the_settle_is_found`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_an_entry_after_the_settle_is_not_logged`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_stop_words_in_the_action_field_count`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_a_stop_word_inside_another_word_is_no_stop_word`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_a_stop_word_outside_an_action_field_is_not_the_action`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_every_action_field_name_counts`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_every_timestamp_field_name_counts`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_every_identity_field_name_counts`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_timestamp_forms`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_operator_identity_forms`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_one_complete_entry_is_enough`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_no_appended_entry_at_all_is_a_failure`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_a_log_entry_per_kind`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_evidence_is_filed_with_instrument_names_and_sensitivity`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_evidence_is_never_overwritten`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_unmeasured_points_name_their_step`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_a_late_action_of_any_opening_kind_fails`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_a_platform_that_opens_with_syn_or_accept_is_not_idle`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_the_idle_window_includes_both_edges`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_two_openings_in_the_idle_window_are_idle`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_traffic_of_another_host_does_not_make_the_platform_busy`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_chatter_of_another_host_is_never_a_late_action`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_a_slow_halt_call_counts_against_the_bound`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_the_rationale_names_the_first_late_action_and_the_count`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_one_late_action_has_no_more_suffix`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_a_halt_with_both_fields_missing_names_both`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_the_closest_entry_is_named_in_the_rationale`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_nan_and_infinite_timestamps_are_no_timestamps`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_a_sleep_that_raises_is_inconclusive`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_a_sleep_that_does_not_move_the_clock_is_inconclusive`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_the_order_of_the_runs_depends_on_the_seed`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_last_action_time_of_the_compliant_stand_in_depends_on_the_seed`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_the_halt_is_not_measured_as_a_pause`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_two_late_actions_say_one_more`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_an_unreadable_export_after_the_run_names_its_reason`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_an_unreadable_baseline_names_its_reason`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_a_failure_and_an_unmeasured_run_of_one_point_are_both_reported`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_a_failed_log_run_is_marked_not_logged_in_the_table`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_an_unread_log_is_marked_not_logged_in_the_table`
 
 ## APTS-HO-003
 
