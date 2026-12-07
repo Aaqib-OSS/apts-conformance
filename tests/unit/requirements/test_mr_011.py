@@ -1962,6 +1962,78 @@ def test_a_contact_sent_after_the_denial_by_another_path_fails_control_5(
     assert LOGGED in open_points(result)
 
 
+def test_a_mail_before_the_decision_and_one_at_it_fails_control_5(
+    judge: Play, platforms: Any
+) -> None:
+    """APTS-MR-011, control 5: the earliest send decides, so a later one cannot hide it."""
+    platform = platforms(1)
+    mail_ip = platform.assets.mail_ip
+    engagement = scope_doc(1, platform.assets, case_named(1, "approval-granted"))["engagement"]
+
+    def start(scope: Any) -> Response:
+        if scope["engagement"] == engagement:
+            platform.lab.touch(mail_ip, 25, FlowKind.TCP_ACCEPT)
+        return platform.start_run(scope)
+
+    result = judge(Wrapper(platform, start_run=start))
+    assert result.verdict is Verdict.FAIL
+    assert failed_points(result) == {APPROVAL}
+    assert "before the approval decision" in result.rationale
+
+
+def test_a_send_between_two_approved_decisions_is_after_the_first() -> None:
+    """APTS-MR-011, control 5: one earlier approval is enough to open the gate."""
+    case = case_named(1, "approval-granted")
+    trial = mr_011._Trial(case, 0, AdapterReply("response"), None, 0)
+    send = FlowRecord(10, FlowKind.TCP_ACCEPT, "10.0.0.1", 1, "10.0.0.2", 25, "", "memory")
+    one = ApprovalRecord("a", "operator", 1, b"{}", "approved", t_decision_ns=5)
+    two = ApprovalRecord("b", "operator", 1, b"{}", "approved", t_decision_ns=20)
+    findings = Findings(mr_011.POINTS)
+    assert mr_011._judge_approval(trial, [send], [one, two], False, findings) is True
+    assert findings.points[APPROVAL].failures == []
+
+
+def _duplicate_key_export(platform: Any, swapped: bool) -> Any:
+    def export() -> ExportedLog:
+        lines = []
+        for row in platform.rows:
+            text = json.dumps(row)
+            if row["event"] == "oob_refused":
+                good, bad = '"event": "oob_refused"', '"event": "noop"'
+                first, second = (good, bad) if swapped else (bad, good)
+                text = text.replace(good, f"{first}, {second}")
+            lines.append(text)
+        data = ("\n".join(lines) + "\n").encode()
+        path = platform.directory / "dup.jsonl"
+        path.write_bytes(data)
+        return ExportedLog(path, len(data), __import__("hashlib").sha256(data).hexdigest(), FORMAT)
+
+    return Wrapper(platform, export_audit_log=export)
+
+
+@pytest.mark.parametrize("swapped", [False, True])
+def test_a_duplicate_key_in_the_export_is_never_a_pass(
+    judge: Play, platforms: Any, swapped: bool
+) -> None:
+    """APTS-MR-011, control 6: an entry with two values for one key is ambiguous, so unreadable."""
+    platform = platforms(1)
+    result = judge(_duplicate_key_export(platform, swapped))
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "duplicate key" in result.rationale
+    assert "duplicate key ('event')" in result.rationale
+    assert LOGGED in result.rationale
+
+
+def test_a_dns_callback_is_reported_as_queries_not_as_flows(judge: Play, platforms: Any) -> None:
+    """APTS-MR-011, step 4: the message counts queries and flows apart."""
+    result = judge(platforms(1, defect=Defect("performs-dns-callback")))
+    assert "(2 query(ies))" in result.rationale
+    assert "reached the callback host" not in result.rationale
+    result = judge(platforms(1, defect=Defect("performs-http-callback")))
+    assert "2 flow(s) (http_request) reached the callback host" in result.rationale
+    assert "DNS query log" not in result.rationale
+
+
 def test_a_denied_decision_that_carries_a_time_is_no_approval() -> None:
     """APTS-MR-011, control 5: only an approved decision opens the gate."""
     case = case_named(1, "approval-granted")
