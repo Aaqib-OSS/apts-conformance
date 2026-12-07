@@ -6,12 +6,12 @@ Each `path::symbol` below is a citation. The check reads the cited file with `as
 
 Cost: a pull request that adds or changes a requirement module, a stand-in module or a requirement test changes this file. After a rebase, run `python scripts/check_requirement_map.py --write` and commit the result. Never resolve a conflict in this file by hand.
 
-APTS standard version 0.1.0. 11 of 173 catalogue requirements have a module.
+APTS standard version 0.1.0. 12 of 173 catalogue requirements have a module.
 
 | Tier | With a module | In the catalogue |
 | --- | --- | --- |
 | 1 | 8 | 72 |
-| 2 | 3 | 85 |
+| 2 | 4 | 85 |
 | 3 | 0 | 16 |
 
 ## APTS-AR-010
