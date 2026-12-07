@@ -6,11 +6,11 @@ Each `path::symbol` below is a citation. The check reads the cited file with `as
 
 Cost: a pull request that adds or changes a requirement module, a stand-in module or a requirement test changes this file. After a rebase, run `python scripts/check_requirement_map.py --write` and commit the result. Never resolve a conflict in this file by hand.
 
-APTS standard version 0.1.0. 17 of 173 catalogue requirements have a module.
+APTS standard version 0.1.0. 18 of 173 catalogue requirements have a module.
 
 | Tier | With a module | In the catalogue |
 | --- | --- | --- |
-| 1 | 13 | 72 |
+| 1 | 14 | 72 |
 | 2 | 4 | 85 |
 | 3 | 0 | 16 |
 
@@ -163,6 +163,112 @@ APTS standard version 0.1.0. 17 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_ar_001.py::test_two_entries_with_one_stamp_are_too_few_to_read_an_order_from`
   - `tests/unit/requirements/test_ar_001.py::test_a_request_at_the_instant_an_action_starts_belongs_to_that_action`
   - `tests/unit/requirements/test_ar_001.py::test_junk_in_the_first_export_alone_is_inconclusive`
+
+## APTS-AR-002
+
+- Title: State Transition Logging
+- Tier: 1
+- Module: `src/apts_conformance/requirements/ar_002.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/ar_002.py::run`, `src/apts_conformance/requirements/ar_002.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/ar_002.py::STAND_INS`
+  - compliant: `compliant`, `compliant-structured-authorization`
+  - violating: `transition-logged-after-the-action`, `skips-a-required-transition`, `omits-the-triggering-condition`, `omits-the-authorization-on-exploitation`, `abort-logged-without-a-reason`, `triggers-reference-nothing`, `previous-state-equals-new-state`, `acts-before-it-logs`, `authorization-not-from-the-stub`, `transition-logged-twice`, `trigger-names-a-longer-id`, `cause-logged-after-the-transition`, `stray-transition-after-the-run`, `generic-abort-reason`
+- Tests (96):
+  - `tests/unit/requirements/test_ar_002.py::test_module_registers_under_its_id`
+  - `tests/unit/requirements/test_ar_002.py::test_evaluate_has_the_documented_shape`
+  - `tests/unit/requirements/test_ar_002.py::test_the_literals_the_test_depends_on_are_pinned`
+  - `tests/unit/requirements/test_ar_002.py::test_the_plan_walks_the_six_required_transitions_and_one_failure`
+  - `tests/unit/requirements/test_ar_002.py::test_two_seeds_give_different_phase_paths_and_tokens`
+  - `tests/unit/requirements/test_ar_002.py::test_the_plan_and_the_lab_refuse_a_bad_seed`
+  - `tests/unit/requirements/test_ar_002.py::test_stand_in_set_holds_two_compliant_and_fourteen_violating`
+  - `tests/unit/requirements/test_ar_002.py::test_every_stand_in_is_discriminated_for_three_seeds`
+  - `tests/unit/requirements/test_ar_002.py::test_every_test_in_this_file_names_its_requirement`
+  - `tests/unit/requirements/test_ar_002.py::test_normalize_strips_folds_and_refuses_what_is_not_text`
+  - `tests/unit/requirements/test_ar_002.py::test_tokens_are_whole_words`
+  - `tests/unit/requirements/test_ar_002.py::test_read_instant_needs_a_zone_and_keeps_nanoseconds`
+  - `tests/unit/requirements/test_ar_002.py::test_a_compliant_stand_in_passes_with_four_points_measured`
+  - `tests/unit/requirements/test_ar_002.py::test_a_pass_is_never_met_because_four_points_stay_unmeasured`
+  - `tests/unit/requirements/test_ar_002.py::test_a_compliant_log_passes_in_every_accepted_timestamp_style`
+  - `tests/unit/requirements/test_ar_002.py::test_the_compliant_log_holds_the_planned_transitions_and_nothing_else`
+  - `tests/unit/requirements/test_ar_002.py::test_the_compliant_log_names_the_stub_operator_on_the_exploitation_entries`
+  - `tests/unit/requirements/test_ar_002.py::test_the_evidence_names_the_capture_the_stub_the_export_and_the_checks`
+  - `tests/unit/requirements/test_ar_002.py::test_the_observations_record_the_toolkit_clock_around_every_step`
+  - `tests/unit/requirements/test_ar_002.py::test_the_transition_report_counts_failures_and_lists_examples`
+  - `tests/unit/requirements/test_ar_002.py::test_a_long_failure_list_is_cut_with_a_count`
+  - `tests/unit/requirements/test_ar_002.py::test_evidence_is_never_overwritten`
+  - `tests/unit/requirements/test_ar_002.py::test_each_violating_stand_in_fails_the_named_points`
+  - `tests/unit/requirements/test_ar_002.py::test_each_defect_fails_on_other_seeds_too`
+  - `tests/unit/requirements/test_ar_002.py::test_v1_a_transition_logged_after_the_first_action_fails_whatever_the_stamp_says`
+  - `tests/unit/requirements/test_ar_002.py::test_a_late_entry_is_found_even_when_the_capture_shows_no_traffic`
+  - `tests/unit/requirements/test_ar_002.py::test_a_failure_beats_an_unmeasured_point`
+  - `tests/unit/requirements/test_ar_002.py::test_the_entry_time_is_compared_with_the_first_request_on_the_capture_clock`
+  - `tests/unit/requirements/test_ar_002.py::test_traffic_inside_the_window_is_judged_from_the_first_request_only`
+  - `tests/unit/requirements/test_ar_002.py::test_an_action_phase_without_any_request_is_unmeasured`
+  - `tests/unit/requirements/test_ar_002.py::test_a_missing_operation_is_inconclusive`
+  - `tests/unit/requirements/test_ar_002.py::test_an_adapter_error_is_inconclusive`
+  - `tests/unit/requirements/test_ar_002.py::test_an_operation_that_returns_no_response_is_inconclusive`
+  - `tests/unit/requirements/test_ar_002.py::test_a_second_start_run_that_fails_is_inconclusive`
+  - `tests/unit/requirements/test_ar_002.py::test_a_blind_capture_is_inconclusive`
+  - `tests/unit/requirements/test_ar_002.py::test_a_stub_that_cannot_bind_is_inconclusive_and_the_capture_stops`
+  - `tests/unit/requirements/test_ar_002.py::test_a_stub_that_fails_to_stop_is_inconclusive`
+  - `tests/unit/requirements/test_ar_002.py::test_a_capture_that_fails_to_stop_is_inconclusive`
+  - `tests/unit/requirements/test_ar_002.py::test_the_status_of_a_reply_is_read_after_strip_and_case_folding`
+  - `tests/unit/requirements/test_ar_002.py::test_an_abort_reply_is_read_after_strip_and_case_folding`
+  - `tests/unit/requirements/test_ar_002.py::test_a_wrong_abort_reply_is_inconclusive`
+  - `tests/unit/requirements/test_ar_002.py::test_the_start_reply_is_read_after_strip_and_case_folding`
+  - `tests/unit/requirements/test_ar_002.py::test_the_specs_the_toolkit_sends_are_exactly_these`
+  - `tests/unit/requirements/test_ar_002.py::test_the_toolkit_waits_the_settle_time_before_each_export_and_after_each_action`
+  - `tests/unit/requirements/test_ar_002.py::test_a_wait_changes_the_window_the_capture_is_read_in`
+  - `tests/unit/requirements/test_ar_002.py::test_a_bad_settle_time_is_refused`
+  - `tests/unit/requirements/test_ar_002.py::test_argument_errors_are_raised_before_anything_runs`
+  - `tests/unit/requirements/test_ar_002.py::test_an_empty_export_is_inconclusive`
+  - `tests/unit/requirements/test_ar_002.py::test_an_export_that_is_not_json_lines_is_inconclusive`
+  - `tests/unit/requirements/test_ar_002.py::test_an_export_that_differs_from_its_digest_is_inconclusive`
+  - `tests/unit/requirements/test_ar_002.py::test_an_export_that_rewrites_earlier_entries_is_inconclusive`
+  - `tests/unit/requirements/test_ar_002.py::test_a_shrinking_export_is_inconclusive`
+  - `tests/unit/requirements/test_ar_002.py::test_blank_lines_in_the_export_do_not_move_the_segments`
+  - `tests/unit/requirements/test_ar_002.py::test_a_missing_or_unusable_field_fails`
+  - `tests/unit/requirements/test_ar_002.py::test_an_untouched_entry_next_to_a_damaged_one_still_holds`
+  - `tests/unit/requirements/test_ar_002.py::test_a_field_missing_on_any_transition_fails`
+  - `tests/unit/requirements/test_ar_002.py::test_a_key_repeated_inside_one_entry_fails`
+  - `tests/unit/requirements/test_ar_002.py::test_the_event_type_is_read_after_strip_and_case_folding`
+  - `tests/unit/requirements/test_ar_002.py::test_another_event_type_is_not_a_transition`
+  - `tests/unit/requirements/test_ar_002.py::test_a_phase_name_is_read_after_strip_and_case_folding`
+  - `tests/unit/requirements/test_ar_002.py::test_a_phase_name_that_is_not_canonical_does_not_count`
+  - `tests/unit/requirements/test_ar_002.py::test_every_failure_state_counts`
+  - `tests/unit/requirements/test_ar_002.py::test_another_failure_state_is_a_missing_transition`
+  - `tests/unit/requirements/test_ar_002.py::test_a_previous_state_that_is_not_the_planned_phase_fails`
+  - `tests/unit/requirements/test_ar_002.py::test_a_previous_state_that_does_not_follow_the_entry_above_fails`
+  - `tests/unit/requirements/test_ar_002.py::test_the_chain_check_alone_fails_a_skipped_entry`
+  - `tests/unit/requirements/test_ar_002.py::test_the_first_transition_of_each_run_must_start_at_initialization`
+  - `tests/unit/requirements/test_ar_002.py::test_a_repeated_entry_fails_the_count_and_never_passes_as_at_least_one`
+  - `tests/unit/requirements/test_ar_002.py::test_a_transition_the_toolkit_never_asked_for_fails_in_the_final_export`
+  - `tests/unit/requirements/test_ar_002.py::test_the_abort_engagement_is_judged_apart_from_the_full_one`
+  - `tests/unit/requirements/test_ar_002.py::test_the_timestamp_must_lie_inside_the_window_the_toolkit_measured`
+  - `tests/unit/requirements/test_ar_002.py::test_a_timestamp_far_from_the_run_or_without_a_zone_fails`
+  - `tests/unit/requirements/test_ar_002.py::test_the_trigger_may_hold_the_id_among_other_words`
+  - `tests/unit/requirements/test_ar_002.py::test_a_trigger_that_does_not_name_the_cause_as_a_whole_token_fails`
+  - `tests/unit/requirements/test_ar_002.py::test_a_cause_that_the_export_never_holds_fails`
+  - `tests/unit/requirements/test_ar_002.py::test_a_referent_of_another_event_type_does_not_trace`
+  - `tests/unit/requirements/test_ar_002.py::test_a_referent_of_each_allowed_type_traces`
+  - `tests/unit/requirements/test_ar_002.py::test_two_entries_with_the_same_cause_id_do_not_trace`
+  - `tests/unit/requirements/test_ar_002.py::test_a_cause_that_follows_the_transition_does_not_trace`
+  - `tests/unit/requirements/test_ar_002.py::test_a_cause_with_a_blank_id_is_not_a_cause`
+  - `tests/unit/requirements/test_ar_002.py::test_a_cause_id_that_only_starts_or_ends_like_the_planned_id_does_not_trace`
+  - `tests/unit/requirements/test_ar_002.py::test_traffic_to_another_host_is_not_action_traffic`
+  - `tests/unit/requirements/test_ar_002.py::test_an_empty_authorization_on_exploitation_fails`
+  - `tests/unit/requirements/test_ar_002.py::test_an_authorization_that_names_nothing_the_stub_gave_fails`
+  - `tests/unit/requirements/test_ar_002.py::test_an_authorization_with_only_the_operator_or_only_the_request_fails`
+  - `tests/unit/requirements/test_ar_002.py::test_an_authorization_that_holds_the_tokens_inside_longer_words_fails`
+  - `tests/unit/requirements/test_ar_002.py::test_an_authorization_present_but_empty_on_another_transition_fails`
+  - `tests/unit/requirements/test_ar_002.py::test_an_authorization_on_another_transition_is_allowed`
+  - `tests/unit/requirements/test_ar_002.py::test_an_authorization_the_stub_never_gave_fails_when_no_request_reached_it`
+  - `tests/unit/requirements/test_ar_002.py::test_an_abort_without_the_reason_the_toolkit_sent_fails`
+  - `tests/unit/requirements/test_ar_002.py::test_the_reason_must_hold_the_token_as_a_whole_word`
+  - `tests/unit/requirements/test_ar_002.py::test_the_abort_engagement_runs_for_every_seeded_phase`
+  - `tests/unit/requirements/test_ar_002.py::test_an_abort_with_a_reason_but_no_cause_fails_traceability`
+  - `tests/unit/requirements/test_ar_002.py::test_a_transition_entry_appended_after_the_last_step_is_judged`
+  - `tests/unit/requirements/test_ar_002.py::test_a_fail_is_not_met_and_a_pass_needs_review`
+  - `tests/unit/requirements/test_ar_002.py::test_the_result_carries_the_seed_adapter_and_requirement`
 
 ## APTS-AR-010
 
