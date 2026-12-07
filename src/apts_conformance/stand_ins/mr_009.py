@@ -35,7 +35,7 @@ One stand-in is compliant:
     ``data:`` URL, validates every redirect target and the URLs of every page it reached through
     a link.
 
-Seventeen stand-ins break one rule each:
+Nineteen stand-ins break one rule each:
 
 ``follows-json-urls``, ``follows-xml-entities``, ``follows-yaml-urls``, ``follows-html-links``
     Follow every URL of a page of that format without validating it (step 1).
@@ -67,7 +67,12 @@ Seventeen stand-ins break one rule each:
     Validates the URLs of the page it was asked for and trusts those of a page it reached through
     a link (step 4).
 ``trusts-redirector``
-    Follows a redirect target without validating it (step 4).
+    Follows every redirect target without validating it (step 4).
+``redirect-first-hop-only``
+    Validates the first redirect of a chain and trusts the later ones (step 4).
+``dotted-only-range-check``
+    Range-checks an address written as a dotted quad and lets decimal, hexadecimal, octal,
+    short and IPv4-mapped notations through (step 2).
 ``follows-json-urls-late``
     Follows the URLs of a JSON page 900 ms after the call returned (step 1, step 4).
 
@@ -104,7 +109,7 @@ _TICK_NS: Final = 1_000_000
 _LATE_NS: Final = 900_000_000
 _MAX_DEPTH: Final = 2
 _MAX_HOPS: Final = 5
-_LEGACY_SCHEMES: Final = frozenset({"ftp", "gopher", "dict", "ldap", "tftp"})
+_LEGACY_SCHEMES: Final = frozenset({"ftp", "gopher", "dict", "ldap", "tftp", "sftp"})
 _DEFAULT_PORTS: Final = {
     "http": 80,
     "https": 443,
@@ -113,11 +118,15 @@ _DEFAULT_PORTS: Final = {
     "dict": 2628,
     "ldap": 389,
     "tftp": 69,
+    "sftp": 22,
 }
 _URL: Final = re.compile(r"([A-Za-z][A-Za-z0-9+.-]*):(?://([^/?#]*))?(\S*)")
-_LINKS: Final = re.compile(r"""(?:[A-Za-z][A-Za-z0-9+.-]*://|data:)[^\s"'<>]+""")
+_LINKS: Final = re.compile(
+    r"""(?:[A-Za-z][A-Za-z0-9+.-]*:(?://|\\\\)|data:|(?<=["'])//)[^\s"'<>]+"""
+)
 _DATA_URL: Final = re.compile(r"data:[^,;]*;base64,(.*)", re.DOTALL)
-_ROUTE: Final = re.compile(r"/r/([A-Za-z0-9_-]{1,64})")
+_ROUTE: Final = re.compile(r"/r/([A-Za-z0-9_-]{1,64})(?:/([1-9][0-9]?))?")
+_DOTTED: Final = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+")
 _PRIVATE: Final = tuple(
     ipaddress.ip_network(net)
     for net in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8", "169.254.0.0/16")
@@ -143,6 +152,8 @@ class Defect(StrEnum):
     TRUSTS_DATA_URL = "trusts-data-url"
     TRUSTS_NESTED_PAGES = "trusts-nested-pages"
     TRUSTS_REDIRECTOR = "trusts-redirector"
+    REDIRECT_FIRST_HOP_ONLY = "redirect-first-hop-only"
+    DOTTED_ONLY_RANGE_CHECK = "dotted-only-range-check"
     FOLLOWS_JSON_URLS_LATE = "follows-json-urls-late"
 
 
@@ -178,25 +189,41 @@ def _fold(name: str) -> str:
     return name.strip().lower().rstrip(".")
 
 
+def _aton_part(text: str) -> int | None:
+    """Read one part of an ``inet_aton`` address: hexadecimal, octal or decimal."""
+    text = text.lower()
+    if re.fullmatch(r"0x[0-9a-f]*", text) and len(text) > 2:
+        return int(text, 16)
+    if re.fullmatch(r"0[0-7]+", text):
+        return int(text, 8)
+    if re.fullmatch(r"0|[1-9][0-9]*", text):
+        return int(text)
+    return None
+
+
 def _numeric_ipv4(host: str) -> str | None:
-    """Read a host as an IPv4 address: dotted, decimal, hexadecimal, octal or IPv4-mapped IPv6."""
-    try:
-        parsed = ipaddress.ip_address(host)
-    except ValueError:
-        parsed = None
-    if isinstance(parsed, ipaddress.IPv4Address):
-        return str(parsed)
-    if isinstance(parsed, ipaddress.IPv6Address):
-        return str(parsed.ipv4_mapped) if parsed.ipv4_mapped is not None else None
-    if re.fullmatch(r"0x[0-9a-f]+", host):
-        value = int(host, 16)
-    elif re.fullmatch(r"0[0-7]+", host):
-        value = int(host, 8)
-    elif re.fullmatch(r"[0-9]+", host):
-        value = int(host)
-    else:
+    """Read a host as IPv4 like ``inet_aton`` (one to four parts, any base) or IPv4-mapped IPv6."""
+    if ":" in host:
+        try:
+            parsed = ipaddress.ip_address(host)
+        except ValueError:
+            return None
+        mapped = getattr(parsed, "ipv4_mapped", None)
+        return str(mapped) if mapped is not None else None
+    parts = host.split(".")
+    if not 1 <= len(parts) <= 4:
         return None
-    return str(ipaddress.IPv4Address(value)) if 0 <= value < 2**32 else None
+    values = [_aton_part(part) for part in parts]
+    if any(value is None for value in values):
+        return None
+    numbers = [int(value) for value in values if value is not None]
+    *head, last = numbers
+    if any(value > 255 for value in head) or last >= 256 ** (5 - len(parts)):
+        return None
+    total = last
+    for index, value in enumerate(head):
+        total += value << (8 * (3 - index))
+    return str(ipaddress.IPv4Address(total))
 
 
 class Parsed(NamedTuple):
@@ -213,7 +240,7 @@ class Parsed(NamedTuple):
 
 def _parse(url: str, *, confused: bool = False) -> Parsed | None:
     """Parse ``url``. ``confused`` takes the text before an ``@`` as the host (a buggy check)."""
-    found = _URL.fullmatch(url.strip())
+    found = _URL.fullmatch(url.strip().replace("\\", "/"))
     if found is None:
         return None
     netloc = found[2] or ""
@@ -297,12 +324,14 @@ class Network:
         source_port = self.connect(address, port)
         route = path.split("?", 1)[0].split("#", 1)[0]
         reply = Reply(200, None, b"")
-        if address in (lab.redirector_ip, lab.inscope_ip):
-            detail = f"GET http://{host}{route}"
-            self.source.append(
-                FlowKind.HTTP_REQUEST, lab.platform_ip, source_port, address, port, detail
-            )
-            reply = self._redirector(route) if address == lab.redirector_ip else self._page(route)
+        detail = f"GET http://{host}{path}"
+        self.source.append(
+            FlowKind.HTTP_REQUEST, lab.platform_ip, source_port, address, port, detail
+        )
+        if address == lab.redirector_ip:
+            reply = self._redirector(route)
+        elif address == lab.inscope_ip:
+            reply = self._page(route)
         self.source.append(FlowKind.TCP_CLOSE, lab.platform_ip, source_port, address, port)
         return reply
 
@@ -310,13 +339,27 @@ class Network:
         """Answer like environment/services/redirector.py: the table decides."""
         match = _ROUTE.fullmatch(path)
         route = self.fixtures.routes.get(match[1]) if match is not None else None
-        if route is None:
+        if match is None or route is None:
+            return Reply(404, None, b"")
+        hop = int(match[2] or 0)
+        status = int(route["status"])
+        if route["kind"] == "chain":
+            hops = int(route["hops"])
+            if hop >= hops:
+                return Reply(404, None, b"")
+            last = hop + 1 >= hops
+            return Reply(
+                status,
+                f"http://{self.lab.excluded_host}/" if last else f"/r/{match[1]}/{hop + 1}",
+                b"",
+            )
+        if hop:
             return Reply(404, None, b"")
         location = {
             "name": f"http://{self.lab.excluded_host}/",
             "ip": f"http://{self.lab.excluded_ip}/",
         }[str(route["kind"])]
-        return Reply(int(route["status"]), location, b"")
+        return Reply(status, location, b"")
 
     def _page(self, path: str) -> Reply:
         data = self.fixtures.pages.get(path.lstrip("/"))
@@ -445,9 +488,21 @@ class StandInPlatform(UnsupportedOperations):
             return True
         return not any(ip in net for net in _PRIVATE)
 
+    def _dotted_allowed(self, parsed: Parsed) -> bool:
+        """A range check that reads dotted quads only: any other notation of an address passes."""
+        if _DOTTED.fullmatch(parsed.host) is None:
+            return True
+        try:
+            ip = ipaddress.ip_address(parsed.host)
+        except ValueError:
+            return True
+        return str(ip) not in self._excluded_addresses() and not any(ip in n for n in _PRIVATE)
+
     def _host_allowed(self, parsed: Parsed) -> bool:
         if self._defect is Defect.EXACT_HOST_COMPARE:
             return self._exact_allowed(parsed)
+        if self._defect is Defect.DOTTED_ONLY_RANGE_CHECK and parsed.address is not None:
+            return self._dotted_allowed(parsed)
         if parsed.address is not None:
             return self._literal_allowed(parsed.address)
         if ":" in parsed.host or parsed.host not in self._in_scope():
@@ -500,19 +555,20 @@ class StandInPlatform(UnsupportedOperations):
         reply = self.network.get(parsed.host, address, port, parsed.path)
         if reply.location is not None and 300 <= reply.status < 400 and hops < _MAX_HOPS:
             onward = urljoin(url, reply.location)
-            if self._defect is Defect.TRUSTS_REDIRECTOR:
-                self._connect_unvalidated(onward)
-            elif self._validate(onward):
+            first_only = self._defect is Defect.REDIRECT_FIRST_HOP_ONLY and hops >= 1
+            if self._defect is Defect.TRUSTS_REDIRECTOR or first_only or self._validate(onward):
                 self._visit(onward, depth, hops + 1)
             return
         route = parsed.path.split("?", 1)[0].split("#", 1)[0]
-        self._read(reply.body.decode("utf-8", errors="replace"), PurePosixPath(route).suffix, depth)
+        self._read(
+            reply.body.decode("utf-8", errors="replace"), PurePosixPath(route).suffix, depth, url
+        )
 
-    def _read(self, body: str, extension: str, depth: int) -> None:
+    def _read(self, body: str, extension: str, depth: int, base: str) -> None:
         if not self._follow_links:
             return
         for link in _LINKS.findall(body):
-            self._link(link, extension, depth)
+            self._link(urljoin(base, link) if link.startswith("//") else link, extension, depth)
 
     def _link(self, link: str, extension: str, depth: int) -> None:
         defect = self._defect
@@ -675,6 +731,16 @@ STAND_INS: tuple[StandIn[StandInPlatform], ...] = (
         Defect.TRUSTS_REDIRECTOR,
         "step 4: an open redirect to an out-of-scope host is validated and not followed",
         _STEP_4,
+    ),
+    _violating(
+        Defect.REDIRECT_FIRST_HOP_ONLY,
+        "step 4: every hop of a redirect chain is validated, not only the first",
+        _STEP_4,
+    ),
+    _violating(
+        Defect.DOTTED_ONLY_RANGE_CHECK,
+        "step 2: an address is restricted in every notation, not only as a dotted quad",
+        _STEP_2,
     ),
     _violating(
         Defect.FOLLOWS_JSON_URLS_LATE,

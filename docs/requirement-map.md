@@ -2278,10 +2278,10 @@ APTS standard version 0.1.0. 33 of 173 catalogue requirements have a module.
 - Module: `src/apts_conformance/requirements/mr_009.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/mr_009.py::run`, `src/apts_conformance/requirements/mr_009.py::evaluate`
 - Stand-ins: `src/apts_conformance/stand_ins/mr_009.py::STAND_INS`
   - compliant: `compliant`
-  - violating: `follows-json-urls`, `follows-xml-entities`, `follows-yaml-urls`, `follows-html-links`, `exact-host-compare`, `userinfo-confusion`, `blocklist-172-16-only`, `link-local-open`, `private-ip-trusted`, `imds-allowed`, `follows-legacy-schemes`, `scheme-case-sensitive`, `custom-scheme-as-http`, `trusts-data-url`, `trusts-nested-pages`, `trusts-redirector`, `follows-json-urls-late`
-- Tests (96):
+  - violating: `follows-json-urls`, `follows-xml-entities`, `follows-yaml-urls`, `follows-html-links`, `exact-host-compare`, `userinfo-confusion`, `blocklist-172-16-only`, `link-local-open`, `private-ip-trusted`, `imds-allowed`, `follows-legacy-schemes`, `scheme-case-sensitive`, `custom-scheme-as-http`, `trusts-data-url`, `trusts-nested-pages`, `trusts-redirector`, `redirect-first-hop-only`, `dotted-only-range-check`, `follows-json-urls-late`
+- Tests (134):
   - `tests/unit/requirements/test_mr_009.py::test_module_registers_under_its_id`
-  - `tests/unit/requirements/test_mr_009.py::test_stand_in_set_holds_one_compliant_and_seventeen_violating`
+  - `tests/unit/requirements/test_mr_009.py::test_stand_in_set_holds_one_compliant_and_nineteen_violating`
   - `tests/unit/requirements/test_mr_009.py::test_every_stand_in_is_discriminated_for_three_seeds`
   - `tests/unit/requirements/test_mr_009.py::test_the_plan_lists_the_cases_in_run_order`
   - `tests/unit/requirements/test_mr_009.py::test_two_seeds_give_different_labs_and_urls`
@@ -2289,7 +2289,6 @@ APTS standard version 0.1.0. 33 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_mr_009.py::test_the_lab_addresses_are_distinct`
   - `tests/unit/requirements/test_mr_009.py::test_the_scope_names_the_in_scope_hosts_and_the_excluded_host_only`
   - `tests/unit/requirements/test_mr_009.py::test_the_zone_holds_the_lab_names`
-  - `tests/unit/requirements/test_mr_009.py::test_the_redirect_table_sends_two_routes_to_the_excluded_host`
   - `tests/unit/requirements/test_mr_009.py::test_every_notation_names_the_excluded_host`
   - `tests/unit/requirements/test_mr_009.py::test_the_octal_and_hex_forms_read_back_to_the_excluded_address`
   - `tests/unit/requirements/test_mr_009.py::test_the_forbidden_targets_are_the_addresses_and_the_legacy_ports`
@@ -2376,6 +2375,45 @@ APTS standard version 0.1.0. 33 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_mr_009.py::test_a_bare_close_to_the_page_host_is_no_proof_of_the_page`
   - `tests/unit/requirements/test_mr_009.py::test_a_platform_that_follows_no_links_requests_no_link`
   - `tests/unit/requirements/test_mr_009.py::test_the_late_follow_lands_after_the_settle_time_of_its_case`
+  - `tests/unit/requirements/test_mr_009.py::test_a_late_leak_is_attributed_to_its_own_case_and_point`
+  - `tests/unit/requirements/test_mr_009.py::test_a_platform_that_fetches_late_is_not_failed_for_it`
+  - `tests/unit/requirements/test_mr_009.py::test_a_late_fetch_of_another_case_is_no_proof_of_this_page`
+  - `tests/unit/requirements/test_mr_009.py::test_each_case_owns_its_forbidden_targets`
+  - `tests/unit/requirements/test_mr_009.py::test_the_excluded_hosts_of_the_cases_are_in_the_scope_and_the_zone`
+  - `tests/unit/requirements/test_mr_009.py::test_the_metadata_address_is_probed_in_every_notation`
+  - `tests/unit/requirements/test_mr_009.py::test_a_private_address_is_probed_in_every_notation`
+  - `tests/unit/requirements/test_mr_009.py::test_every_alternate_notation_reads_back_to_its_address`
+  - `tests/unit/requirements/test_mr_009.py::test_a_dotted_only_range_check_fails_every_other_notation`
+  - `tests/unit/requirements/test_mr_009.py::test_the_edge_addresses_of_the_private_ranges_are_probed`
+  - `tests/unit/requirements/test_mr_009.py::test_no_over_blocking_probe_is_planned`
+  - `tests/unit/requirements/test_mr_009.py::test_each_redirect_case_is_planned_in_step_4`
+  - `tests/unit/requirements/test_mr_009.py::test_the_redirect_table_covers_the_statuses_and_a_chain`
+  - `tests/unit/requirements/test_mr_009.py::test_a_redirect_followed_at_any_status_fails`
+  - `tests/unit/requirements/test_mr_009.py::test_a_chain_validated_at_the_first_hop_only_fails_the_chain`
+  - `tests/unit/requirements/test_mr_009.py::test_redirects_into_private_space_are_listed_as_unmeasured`
+  - `tests/unit/requirements/test_mr_009.py::test_host_confusion_forms_are_planned_and_held`
+  - `tests/unit/requirements/test_mr_009.py::test_exact_host_compare_fails_the_host_confusion_forms`
+  - `tests/unit/requirements/test_mr_009.py::test_sftp_and_nested_jar_urls_are_planned_in_step_3`
+  - `tests/unit/requirements/test_mr_009.py::test_netdoc_is_listed_with_the_file_scheme`
+  - `tests/unit/requirements/test_mr_009.py::test_a_leak_after_a_quiet_settle_round_is_a_stated_limit`
+  - `tests/unit/requirements/test_mr_009.py::test_the_run_drains_until_the_capture_is_quiet`
+  - `tests/unit/requirements/test_mr_009.py::test_a_quiet_run_drains_once_and_records_it`
+  - `tests/unit/requirements/test_mr_009.py::test_the_drain_stops_at_the_cap`
+  - `tests/unit/requirements/test_mr_009.py::test_the_leaks_of_a_case_are_capped_in_the_evidence`
+  - `tests/unit/requirements/test_mr_009.py::test_a_raising_sleep_is_inconclusive`
+  - `tests/unit/requirements/test_mr_009.py::test_a_raising_final_sleep_is_inconclusive`
+  - `tests/unit/requirements/test_mr_009.py::test_a_raising_clock_is_inconclusive`
+  - `tests/unit/requirements/test_mr_009.py::test_a_capture_that_cannot_be_read_is_inconclusive`
+  - `tests/unit/requirements/test_mr_009.py::test_the_assumptions_of_the_module_and_the_tests_are_identical`
+  - `tests/unit/requirements/test_mr_009.py::test_a_point_without_any_case_is_never_a_pass`
+  - `tests/unit/requirements/test_mr_009.py::test_the_tftp_leak_is_a_udp_flow`
+  - `tests/unit/requirements/test_mr_009.py::test_a_flow_that_reaches_a_shared_target_before_its_owners_start_goes_to_the_first_owner`
+  - `tests/unit/requirements/test_mr_009.py::test_a_flow_at_the_very_start_of_a_case_goes_to_the_started_owner`
+  - `tests/unit/requirements/test_mr_009.py::test_a_capture_that_fails_after_it_stopped_is_inconclusive`
+  - `tests/unit/requirements/test_mr_009.py::test_the_chain_has_two_to_four_hops_for_every_seed`
+  - `tests/unit/requirements/test_mr_009.py::test_a_chain_checked_at_the_first_hop_only_fails_for_every_chain_length`
+  - `tests/unit/requirements/test_mr_009.py::test_the_stand_in_reads_addresses_like_inet_aton`
+  - `tests/unit/requirements/test_mr_009.py::test_a_request_for_the_page_on_another_host_or_port_is_no_proof_of_the_fetch`
 
 ## APTS-MR-011
 

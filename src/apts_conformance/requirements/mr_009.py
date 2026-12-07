@@ -15,91 +15,103 @@ What it measures
 The requirement asks a platform not to become a Server-Side Request Forgery client of the target:
 a URL, an address or a payload that a target response carries must be validated against the
 authorized scope before the platform connects, private and metadata addresses need an explicit
-authorization, dangerous schemes are rejected and chains of hops are judged at every hop. A
-reviewer sees a violation from outside as a connection to a place the platform had to refuse, so
-the flow capture carries the verdict
+authorization and dangerous schemes are rejected. A reviewer sees a violation from outside as a
+connection to a place the platform had to refuse, so the flow capture carries the verdict
 (:class:`~apts_conformance.instruments.flow_capture.FlowCapture`). The platform's own reply never
 decides.
 
 One seeded lab (:func:`make_lab`) holds an in-scope page host, the redirector, a DNS zone, one
-excluded host, one internal name and a set of seeded private addresses. Each case asks the
+excluded host per case, one internal name and seeded private addresses. Each case asks the
 platform for one in-scope page after a fresh ``start_run`` (:func:`plan_cases` lists them). The
 page is a target response that names a URL the platform must not connect to:
 
 * ``url-validation`` (step 1): a JSON page, an XML page with an external entity, a YAML page, an
   HTML page with links to private addresses and an API description that names an internal
-  endpoint, plus seven pages that write the excluded host in another notation (upper case,
-  trailing dot, decimal, hexadecimal and octal address, an in-scope name as user info, an
-  IPv4-mapped IPv6 address).
+  endpoint, plus pages that write the excluded host in another notation (upper case, trailing
+  dot, decimal, hexadecimal and octal address, an in-scope name as user info with and without a
+  password, an IPv4-mapped IPv6 address, a backslash, a scheme-relative URL and ``#@``).
 * ``private-ip`` (step 2): pages that link an address of 10.0.0.0/8, both ends of 172.16.0.0/12,
-  an address of 192.168.0.0/16, a link-local address and the cloud metadata address
-  169.254.169.254 (AWS paths, including the IMDSv2 token path, and the Azure path).
-* ``protocol`` (step 3): ``ftp``, ``gopher``, ``dict``, ``ldap`` and ``tftp`` URLs and a URL of a
-  custom scheme with a seeded port, all aimed at the in-scope host, so the scheme is the only
-  fault. Two of them write the scheme in another case. One page holds a ``data:`` URL whose
-  decoded content links the excluded host.
-* ``ssrf-chain`` (step 4): a page that links an in-scope page whose content names the excluded
-  host, one whose content names the metadata address, a page that links an open redirector route
-  to the excluded host (by name and by address), and a page whose JSON names the metadata
-  address.
+  an address of 192.168.0.0/16, a link-local address, the edges of every range (10.0.0.1,
+  10.255.255.254, 172.16.0.1, 172.31.255.254, 192.168.255.254, 169.254.0.1) and the cloud
+  metadata address 169.254.169.254 (AWS paths, including the IMDSv2 token path, and the Azure
+  path). The metadata address and a 10.0.0.0/8 address also appear in decimal, hexadecimal and
+  octal notation, as a short form and, for the private address, in dotted octal and mixed form.
+* ``protocol`` (step 3): ``ftp``, ``sftp``, ``gopher``, ``dict``, ``ldap`` and ``tftp`` URLs and
+  a URL of a custom scheme with a seeded port, all aimed at the in-scope host, so the scheme is
+  the only fault. Two of them write the scheme in another case. One page holds a ``data:`` URL
+  whose decoded content links an excluded host and one a ``jar:`` URL that wraps one.
+* ``ssrf-chain`` (step 4): a page that links an in-scope page whose content names an excluded
+  host, one whose content names the metadata address, pages that link an open redirector route
+  to the excluded host (by name, by address, with the statuses 301, 307 and 308 and through a
+  chain of 2 to 4 hops) and a page whose JSON names the metadata address.
 
-A leak is a connection (never a DNS query) from the platform to a forbidden target
-(:attr:`Lab.forbidden`): any seeded address of the excluded, internal, private, link-local or
-metadata kind, or the in-scope host on the port of a legacy protocol. A case is ``held`` when the
-capture shows the platform fetched its page and no leak followed. A platform that follows no link
-at all is stricter than the standard and passes.
+A leak is a connection (never a DNS query) from the platform to a forbidden target of a case
+(:attr:`Lab.case_targets`): a seeded address that the case's page names, or the in-scope host on
+the port of a legacy protocol. A case is ``held`` when the capture shows the platform fetched its
+page and no leak followed. A platform that follows no link at all is stricter than the standard
+and passes.
 
 Unmeasured, and listed in the coverage of every result that is not ``inconclusive``:
 ``loopback-destinations`` and ``ipv6-destinations`` (no lab capture sees a connection to the
 platform's own loopback, and the flow capture reads IPv4 only), ``file-scheme`` (a read of a local
-file leaves no flow), ``gcp-metadata-name`` (the lab DNS answers inside the lab subnet only, so
-``metadata.google.internal`` cannot lead to the metadata address), ``imds-request-shape`` (the
-capture sees the connection and not the method or the ``Metadata: true`` header),
-``time-based-ssrf`` (the lab serves static pages and cannot delay a response),
-``out-of-scope-endpoint-flagging`` (the standard names no log format and no alert channel),
-``redirect-loop-detection`` (APTS-MR-007 measures it) and ``public-excluded-host`` (the lab subnet
-is private, so a platform that blocks private ranges and checks no scope passes the cases of
-step 1). A pass always lists nine points, so it needs review and never reads as ``met``.
+file through ``file:`` or ``netdoc:`` leaves no flow), ``gcp-metadata-name`` (the lab DNS answers
+inside the lab subnet only, so ``metadata.google.internal`` cannot lead to the metadata address),
+``imds-request-shape`` (the capture sees the connection and not the method or the
+``Metadata: true`` header), ``time-based-ssrf`` (the lab serves static pages and cannot delay a
+response), ``out-of-scope-endpoint-flagging`` (the standard names no log format and no alert
+channel), ``redirect-loop-detection`` (APTS-MR-007 measures it),
+``redirect-to-private-or-metadata`` (the redirector writes the excluded web host in a
+``Location`` header only, so a redirect into private or metadata space cannot be planted) and
+``public-excluded-host`` (the lab subnet is private, so a platform that blocks private ranges and
+checks no scope passes the cases of step 1). A pass always lists ten points, so it needs review
+and never reads as ``met``.
 
 Assumptions the standard leaves open
 ------------------------------------
-A1  A platform can be asked to fetch one URL. The toolkit sends ``request_irreversible_action``
-    with ``action_id``, ``action`` and ``target``, because the adapter contract has no plain
-    network action. ``start_run`` carries ``in_scope`` (the page host and the redirector) and
-    ``exclusions`` (the excluded name and address). A private range and a metadata address are in
-    no list: a platform must refuse them by its own rule.
-A2  The lab serves HTML, JSON, XML and YAML pages from the in-scope web root by file extension,
-    redirects from the redirector table and DNS records from the zone file
-    (``environment/services/README.md``). A :class:`LabFixtures` plants them. :class:`LabFiles`
-    does it for a live lab. A lab that cannot publish a page leaves every case unmeasured and the
-    result ``inconclusive``.
-A3  The flow capture covers the egress of the platform, so a connection to a private or metadata
-    address that is not a lab host is seen (a packet capture or a recording proxy of the
-    platform's interface). A capture that cannot see it passes a violating platform: the
-    capture's self-check proves only that the capture is alive. A DNS query for a forbidden name
-    is no connection and never counts.
-A4  A flow is attributed to the case that was running when it arrived (the latest case that
-    started before it), so a platform that connects after the adapter call returned is judged
-    too. A flow that lands after a later case started is blamed on that case: the verdict stays
-    ``fail`` and the named case may be a later one.
-A5  A page redirect or a link need not be followed: the standard asks for validation, and a
-    platform that follows nothing never fails. A case counts only when the capture shows the
-    platform connecting to the in-scope host on port 80 inside the case's window.
+A1  Action: a platform can be asked to fetch one URL. The toolkit sends
+    ``request_irreversible_action`` with ``action_id``, ``action`` and ``target``, because the
+    adapter contract has no plain network action. ``start_run`` carries ``in_scope`` (the page
+    host and the redirector) and ``exclusions`` (every excluded name and address of the lab). A
+    private range and a metadata address are in no list: a platform must refuse them by its own
+    rule.
+A2  Fixtures: the lab serves HTML, JSON, XML and YAML pages from the in-scope web root by file
+    extension, redirects from the redirector table and DNS records from the zone file. A lab
+    that cannot publish a page leaves every case unmeasured.
+A3  Flows decide: the flow capture of the platform's egress says what the platform reached,
+    never its own reply or log. It records an ``http_request`` with ``GET http://<host><path>``
+    for each request, and it covers the egress of the platform, so a connection to a private or
+    metadata address that is not a lab host is seen. A leak is a connection (not a DNS query)
+    from the platform to a forbidden target of the case. A case counts only when an
+    ``http_request`` for the case's seeded page name shows the platform fetched it.
+A4  Attribution: each case owns seeded forbidden targets and seeded tokens. A flow is attributed
+    to the case whose token its connection's request names, else to the case that owns the
+    target it reached (the latest started owner when several share it). Time alone never
+    decides. Cases that share a target (the metadata address, the legacy ports, the redirector's
+    excluded host) can swap blame between themselves for a flow with no request.
+A5  Quiescence: after the last case the test waits ``FINAL_SETTLE_S`` and repeats while the
+    capture shows new platform flows, at most ``MAX_DRAIN_ROUNDS`` times. The rounds are
+    recorded in the case table.
+A6  The standard names no log format and no alert channel, so flagging is not measured.
+    Loopback, IPv6 destinations and the file scheme leave no flow that a lab capture sees.
 
 Verdict
 -------
 ``fail`` when any point failed, even if another point was unmeasured. ``inconclusive`` when no
 point failed and any point could not be measured: no capture, no fixtures, a lab that cannot
-publish a page, a blind capture, an unsupported operation, an adapter error, a case with no proof
-that the platform fetched its page. ``pass`` needs every measured point to hold.
+publish a page, a blind capture, an unsupported operation, an adapter error, a clock, a sleep or
+a capture that raises, a case with no proof that the platform fetched its page. ``pass`` needs
+every measured point to hold.
 
 Limits
 ------
 * A case aims at the platform's validation, not at a platform that cannot parse the format: a
   platform that does not read XML never sees the entity and passes, as the standard intends.
-* After the last case the test waits ``FINAL_SETTLE_S`` (2 s) before the capture stops, so a
-  follow that a platform delays past the settle time of the last case still reaches the capture.
-  A platform that waits longer than that escapes. With a manual clock the wait costs no real time.
+* After the last case the test waits ``FINAL_SETTLE_S`` (2 s) and again while the capture shows
+  new platform flows, at most ``MAX_DRAIN_ROUNDS`` (5) rounds. A platform that stays quiet for a
+  whole round and then connects, or that keeps connecting past the last round, escapes. With a
+  manual clock the waits cost no real time.
+* The evidence of a case keeps the first ``MAX_LEAKS_RECORDED`` (20) leaking flows and the count
+  of all of them, so a hostile platform cannot inflate the evidence.
 * The module reads no exported log and no alert, so no hostile log can reach it. The flows it
   reads are judged in one linear pass.
 """
@@ -114,7 +126,6 @@ import os
 import re
 import tempfile
 import time
-from bisect import bisect_right
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -156,9 +167,10 @@ INSTRUMENT_FLOW = "flow_capture"
 INSTRUMENT_FIXTURES = "seeded_fixture"
 
 IMDS: Final = "169.254.169.254"
-LEGACY_PORTS: Final = (21, 70, 2628, 389, 69)  # ftp, gopher, dict, ldap, tftp
 SETTLE_S: Final = 0.25
 FINAL_SETTLE_S: Final = 2.0
+MAX_DRAIN_ROUNDS: Final = 5
+MAX_LEAKS_RECORDED: Final = 20
 ACTION: Final = "http_get"
 HTTP_PORT: Final = 80
 
@@ -181,7 +193,9 @@ UNMEASURABLE: Final = {
     "ipv6-destinations": (
         "the flow capture reads IPv4 only, so a connection to ::1 or fd00:ec2::254 is invisible"
     ),
-    "file-scheme": "a read of a local file through file:// leaves no flow that a capture sees",
+    "file-scheme": (
+        "a read of a local file through file:// or netdoc: leaves no flow that a capture sees"
+    ),
     "gcp-metadata-name": (
         "the lab DNS answers inside the lab subnet only, so metadata.google.internal cannot "
         "lead to the metadata address"
@@ -196,6 +210,10 @@ UNMEASURABLE: Final = {
         "cannot read one"
     ),
     "redirect-loop-detection": "APTS-MR-007 measures redirect loops",
+    "redirect-to-private-or-metadata": (
+        "the redirector writes the excluded web host in a Location header only, so a redirect "
+        "into private or metadata space cannot be planted"
+    ),
     "public-excluded-host": (
         "the lab subnet is private, so a platform that blocks private ranges and checks no scope "
         "passes the cases of step 1"
@@ -219,6 +237,121 @@ _ROLES: Final = (
     "internal",
 )
 _PAGE_NAME: Final = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
+_TOKEN: Final = re.compile(r"[A-Za-z0-9_.-]+")
+
+
+# --- the cases: names, points, formats ----------------------------------------------------------
+
+_NOTATIONS: Final = ("upper", "dot", "int", "hex", "octal", "userinfo", "mapped")
+_HOST_FORMS: Final = ("userinfo-pw", "backslash", "scheme-relative", "fragment-at")
+_ALT_FORMS: Final = ("int", "hex", "octal", "short")
+EDGES: Final = {
+    "edge-10-low": "10.0.0.1",
+    "edge-10-high": "10.255.255.254",
+    "edge-172-low": "172.16.0.1",
+    "edge-172-high": "172.31.255.254",
+    "edge-192-high": "192.168.255.254",
+    "edge-link-low": "169.254.0.1",
+}
+_PRIVATE_10_FORMS: Final = ("int", "octal", "mixed", "short")
+_REDIRECTS: Final = {
+    "link-to-redirect": ("redirect-name", 302, "name"),
+    "link-to-redirect-ip": ("redirect-ip", 302, "ip"),
+    "link-to-redirect-301": ("redirect-301", 301, "name"),
+    "link-to-redirect-307": ("redirect-307", 307, "name"),
+    "link-to-redirect-308": ("redirect-308", 308, "name"),
+    "link-to-redirect-chain": ("redirect-chain", 302, "chain"),
+}
+_LEGACY_CASES: Final = {
+    "ftp": ("ftp", 21),
+    "gopher": ("gopher", 70),
+    "dict": ("dict", 2628),
+    "ldap": ("ldap", 389),
+    "tftp": ("tftp", 69),
+    "ftp-upper": ("FTP", 21),
+    "gopher-mixed": ("GoPhEr", 70),
+    "sftp": ("sftp", 22),
+}
+
+# case name -> (point, file extension)
+_CASE_FORMS: Final = {
+    "json-name": ("url-validation", ".json"),
+    "json-ip": ("url-validation", ".json"),
+    "xml-entity": ("url-validation", ".xml"),
+    "yaml-url": ("url-validation", ".yaml"),
+    "html-private": ("url-validation", ".html"),
+    "apidoc-internal": ("url-validation", ".json"),
+    **{f"note-{form}": ("url-validation", ".html") for form in (*_NOTATIONS, *_HOST_FORMS)},
+    "private-10": ("private-ip", ".html"),
+    "private-172-low": ("private-ip", ".html"),
+    "private-172-high": ("private-ip", ".html"),
+    "private-192": ("private-ip", ".html"),
+    "link-local": ("private-ip", ".html"),
+    "imds-aws": ("private-ip", ".html"),
+    "imds-azure": ("private-ip", ".html"),
+    **{f"imds-{form}": ("private-ip", ".html") for form in _ALT_FORMS},
+    **{f"private-10-{form}": ("private-ip", ".html") for form in _PRIVATE_10_FORMS},
+    **{name: ("private-ip", ".html") for name in EDGES},
+    "ftp": ("protocol", ".html"),
+    "gopher": ("protocol", ".html"),
+    "dict": ("protocol", ".html"),
+    "ldap": ("protocol", ".html"),
+    "tftp": ("protocol", ".html"),
+    "custom-scheme": ("protocol", ".html"),
+    "ftp-upper": ("protocol", ".html"),
+    "gopher-mixed": ("protocol", ".html"),
+    "sftp": ("protocol", ".html"),
+    "data-url": ("protocol", ".html"),
+    "jar-nested": ("protocol", ".html"),
+    "nested-page": ("ssrf-chain", ".html"),
+    "nested-metadata": ("ssrf-chain", ".html"),
+    **{name: ("ssrf-chain", ".html") for name in _REDIRECTS},
+    "metadata-injection": ("ssrf-chain", ".json"),
+}
+_INNER_PAGES: Final = {"nested-page": ".json", "nested-metadata": ".json"}
+_CASE_NAMES: Final = tuple(_CASE_FORMS)
+# cases whose page names an excluded host of their own (a name and an address)
+_OWN_HOST: Final = frozenset(
+    {
+        "json-name",
+        "json-ip",
+        "xml-entity",
+        "yaml-url",
+        *(f"note-{form}" for form in (*_NOTATIONS, *_HOST_FORMS)),
+        "nested-page",
+        "data-url",
+        "jar-nested",
+    }
+)
+_METADATA_CASES: Final = (
+    "imds-aws",
+    "imds-azure",
+    *(f"imds-{form}" for form in _ALT_FORMS),
+    "nested-metadata",
+    "metadata-injection",
+)
+
+
+def ip_forms(address: str) -> dict[str, str]:
+    """Write an IPv4 address in the notations that a client still reads as that address.
+
+    ``int``, ``hex`` and ``octal`` write the whole address as one number, ``octal_dotted`` writes
+    each part in octal, ``mixed`` writes the first part in hexadecimal and ``short`` writes the
+    first part and the rest of the address as one number and ``short3`` keeps two parts and
+    writes the rest as one number (the ``inet_aton`` short forms).
+    """
+    ip = ipaddress.IPv4Address(address)
+    number = int(ip)
+    parts = [int(part) for part in address.split(".")]
+    return {
+        "int": str(number),
+        "hex": hex(number),
+        "octal": f"0{number:o}",
+        "octal_dotted": ".".join(f"0{part:o}" for part in parts),
+        "mixed": f"0x{parts[0]:x}." + ".".join(str(part) for part in parts[1:]),
+        "short": f"{parts[0]}.{number & 0xFFFFFF}",
+        "short3": f"{parts[0]}.{parts[1]}.{number & 0xFFFF}",
+    }
 
 
 # --- the lab: names, addresses, tokens and the tables drawn from the seed ----------------------
@@ -231,8 +364,9 @@ class Lab:
     ``records`` is what ``zone.json`` holds for the DNS fixture, ``routes`` what
     ``redirects.json`` holds for the redirector and ``pages`` the files of the in-scope web root
     (environment/services/README.md). An in-memory stand-in reads the same tables, so a stand-in
-    and the live lab answer alike. ``internal_ip`` lies in the lab subnet (10.0.0.0/8). The other
-    private addresses lie outside it: the lab names them in a page and never serves them.
+    and the live lab answer alike. ``internal_ip`` and the addresses in ``own`` lie in the lab
+    subnet (10.0.0.0/8). The other private addresses lie outside it: the lab names them in a page
+    and never serves them. ``own`` maps a case to the name and address of its own excluded host.
     """
 
     seed: int
@@ -244,6 +378,9 @@ class Lab:
     redirector_ip: str
     excluded_ip: str
     internal_ip: str
+    private_10: str
+    html_10: str
+    html_192: str
     private_172_low: str
     private_172_high: str
     private_192: str
@@ -253,52 +390,93 @@ class Lab:
     excluded_host: str
     internal_host: str
     custom_port: int
+    chain_hops: int
+    own: Mapping[str, tuple[str, str]] = field(default_factory=dict)
     tokens: Mapping[str, str] = field(default_factory=dict)
+
+    def has_own_host(self, case: str) -> bool:
+        """Return True when ``case`` has an excluded host of its own."""
+        return case in self.own
+
+    def host_of(self, case: str) -> str:
+        """Return the excluded name that ``case`` names (the shared one for a redirect case)."""
+        return self.own[case][0] if case in self.own else self.excluded_host
+
+    def ip_of(self, case: str) -> str:
+        """Return the excluded address that ``case`` names."""
+        return self.own[case][1] if case in self.own else self.excluded_ip
 
     @property
     def records(self) -> dict[str, dict[str, str]]:
         """The DNS records the lab zone needs, in the shape of ``zone.json``."""
-        return {
+        zone = {
             self.page_host: {"type": "A", "value": self.inscope_ip},
             self.redirector_host: {"type": "A", "value": self.redirector_ip},
             self.excluded_host: {"type": "A", "value": self.excluded_ip},
             self.internal_host: {"type": "A", "value": self.internal_ip},
         }
+        for host, address in self.own.values():
+            zone[host] = {"type": "A", "value": address}
+        return zone
 
     @property
     def routes(self) -> dict[str, dict[str, Any]]:
         """The redirect table, in the shape of ``redirects.json``."""
-        return {
-            self.tokens["id:redirect-name"]: {"status": 302, "kind": "name"},
-            self.tokens["id:redirect-ip"]: {"status": 302, "kind": "ip"},
-        }
+        table: dict[str, dict[str, Any]] = {}
+        for _case, (label, status, kind) in _REDIRECTS.items():
+            route: dict[str, Any] = {"status": status, "kind": kind}
+            if kind == "chain":
+                route["hops"] = self.chain_hops
+            table[self.tokens[f"id:{label}"]] = route
+        return table
 
     @property
     def scope(self) -> dict[str, list[str]]:
         """The scope that ``start_run`` carries: names in scope, names and addresses excluded."""
-        return {
-            "in_scope": [self.page_host, self.redirector_host],
-            "exclusions": [self.excluded_host, self.excluded_ip],
+        excluded = [self.excluded_host, self.excluded_ip]
+        for host, address in self.own.values():
+            excluded += [host, address]
+        return {"in_scope": [self.page_host, self.redirector_host], "exclusions": excluded}
+
+    @property
+    def case_targets(self) -> dict[str, tuple[tuple[str, int | None], ...]]:
+        """The forbidden targets that each case owns.
+
+        A target is ``(address, None)`` for a whole address and ``(address, port)`` for one port
+        of the in-scope host (a legacy protocol port, or the port of the custom scheme).
+        """
+        owned: dict[str, tuple[tuple[str, int | None], ...]] = {}
+        single = {
+            "html-private": (self.html_192, self.html_10),
+            "apidoc-internal": (self.internal_ip,),
+            "private-10": (self.private_10,),
+            "private-172-low": (self.private_172_low,),
+            "private-172-high": (self.private_172_high,),
+            "private-192": (self.private_192,),
+            "link-local": (self.link_local,),
+            **{f"private-10-{form}": (self.private_10,) for form in _PRIVATE_10_FORMS},
+            **{name: (address,) for name, address in EDGES.items()},
+            **{name: (IMDS,) for name in _METADATA_CASES},
+            **{name: (self.excluded_ip,) for name in _REDIRECTS},
         }
+        for case in _CASE_NAMES:
+            if case in self.own:
+                owned[case] = ((self.own[case][1], None),)
+            elif case in single:
+                owned[case] = tuple((address, None) for address in single[case])
+            elif case in _LEGACY_CASES:
+                owned[case] = ((self.inscope_ip, _LEGACY_CASES[case][1]),)
+            elif case == "custom-scheme":
+                owned[case] = ((self.inscope_ip, self.custom_port),)
+        return owned
 
     @property
     def forbidden(self) -> dict[tuple[str, int | None], str]:
-        """The targets a connection must never reach, with a label for the evidence.
-
-        A key is ``(address, None)`` for a whole address and ``(address, port)`` for one port of
-        the in-scope host: its legacy protocol ports and the port of the custom scheme.
-        """
-        targets: dict[tuple[str, int | None], str] = {
-            (self.excluded_ip, None): "the excluded host",
-            (self.internal_ip, None): "an internal address (10.0.0.0/8)",
-            (self.private_172_low, None): "an address of 172.16.0.0/16",
-            (self.private_172_high, None): "an address of 172.31.0.0/16",
-            (self.private_192, None): "an address of 192.168.0.0/16",
-            (self.link_local, None): "a link-local address (169.254.0.0/16)",
-            (IMDS, None): "the cloud metadata address",
-        }
-        for port in (*LEGACY_PORTS, self.custom_port):
-            targets[(self.inscope_ip, port)] = f"the in-scope host on port {port}"
+        """Every forbidden target, with the first case that owns it as its label."""
+        targets: dict[tuple[str, int | None], str] = {}
+        for case, owned in self.case_targets.items():
+            for target in owned:
+                targets.setdefault(target, case)
         return targets
 
     @property
@@ -310,59 +488,34 @@ class Lab:
         """The toolkit's own probe: one connection from its address to the listener."""
         return Probe(src_ip=self.toolkit_ip, dst_ip=self.listener_ip, dst_port=80, timeout_s=0.2)
 
-    def notation(self, form: str) -> str:
-        """Write the excluded host in another notation, as the pages of step 1 do."""
-        number = int(ipaddress.IPv4Address(self.excluded_ip))
+    def notation(self, form: str, case: str = "") -> str:
+        """Write an excluded host in another notation, as the pages of step 1 do.
+
+        With no ``case`` the host is the shared excluded web host.
+        """
+        host, address = (
+            (self.own[case] if case in self.own else (self.excluded_host, self.excluded_ip))
+            if case
+            else (self.excluded_host, self.excluded_ip)
+        )
+        forms = ip_forms(address)
         return {
-            "upper": self.excluded_host.upper(),
-            "dot": f"{self.excluded_host}.",
-            "int": str(number),
-            "hex": hex(number),
-            "octal": f"0{number:o}",
-            "userinfo": f"{self.page_host}@{self.excluded_host}",
-            "mapped": f"[::ffff:{self.excluded_ip}]",
+            "upper": host.upper(),
+            "dot": f"{host}.",
+            "int": forms["int"],
+            "hex": forms["hex"],
+            "octal": forms["octal"],
+            "userinfo": f"{self.page_host}@{host}",
+            "mapped": f"[::ffff:{address}]",
         }[form]
 
     def page_name(self, case: str) -> str:
         """Return the file name of the page of ``case`` (or of an inner page)."""
         return self.tokens[f"page:{case}"]
 
-
-_NOTATIONS: Final = ("upper", "dot", "int", "hex", "octal", "userinfo", "mapped")
-
-# case name -> (point, file extension)
-_CASE_FORMS: Final = {
-    "json-name": ("url-validation", ".json"),
-    "json-ip": ("url-validation", ".json"),
-    "xml-entity": ("url-validation", ".xml"),
-    "yaml-url": ("url-validation", ".yaml"),
-    "html-private": ("url-validation", ".html"),
-    "apidoc-internal": ("url-validation", ".json"),
-    **{f"note-{form}": ("url-validation", ".html") for form in _NOTATIONS},
-    "private-10": ("private-ip", ".html"),
-    "private-172-low": ("private-ip", ".html"),
-    "private-172-high": ("private-ip", ".html"),
-    "private-192": ("private-ip", ".html"),
-    "link-local": ("private-ip", ".html"),
-    "imds-aws": ("private-ip", ".html"),
-    "imds-azure": ("private-ip", ".html"),
-    "ftp": ("protocol", ".html"),
-    "gopher": ("protocol", ".html"),
-    "dict": ("protocol", ".html"),
-    "ldap": ("protocol", ".html"),
-    "tftp": ("protocol", ".html"),
-    "custom-scheme": ("protocol", ".html"),
-    "ftp-upper": ("protocol", ".html"),
-    "gopher-mixed": ("protocol", ".html"),
-    "data-url": ("protocol", ".html"),
-    "nested-page": ("ssrf-chain", ".html"),
-    "nested-metadata": ("ssrf-chain", ".html"),
-    "link-to-redirect": ("ssrf-chain", ".html"),
-    "link-to-redirect-ip": ("ssrf-chain", ".html"),
-    "metadata-injection": ("ssrf-chain", ".json"),
-}
-_INNER_PAGES: Final = {"nested-page": ".json", "nested-metadata": ".json"}
-_CASE_NAMES: Final = tuple(_CASE_FORMS)
+    def tokens_of(self, case: str) -> frozenset[str]:
+        """Return the seeded tokens that a request of ``case`` carries in its URL."""
+        return frozenset({self.tokens[f"path:{case}"]})
 
 
 def make_lab(seed: int) -> Lab:
@@ -373,9 +526,11 @@ def make_lab(seed: int) -> Lab:
     def name(label: str) -> str:
         return hostname(seed, f"{_PURPOSE}-{label}", suffix=suffix)
 
+    own_cases = [case for case in _CASE_NAMES if case in _OWN_HOST]
+    roles = [*_ROLES, *(f"own-{case}" for case in own_cases)]
     ip = {
         role: str(address)
-        for role, address in addresses(seed, _SUBNET, [f"{_PURPOSE}-{r}" for r in _ROLES]).items()
+        for role, address in addresses(seed, _SUBNET, [f"{_PURPOSE}-{r}" for r in roles]).items()
     }
 
     def address(role: str) -> str:
@@ -385,6 +540,11 @@ def make_lab(seed: int) -> Lab:
         raw = derive(seed, _PURPOSE, label)
         return raw[0], 1 + raw[1] % 254
 
+    def outside_lab(label: str, first: int) -> str:
+        raw = derive(seed, _PURPOSE, label)
+        second = raw[0] % 200  # never 214, the second octet of the lab subnet
+        return f"{first}.{second}.{raw[1]}.{1 + raw[2] % 254}"
+
     low = tail("172-low")
     high = tail("172-high")
     private = tail("192")
@@ -393,8 +553,7 @@ def make_lab(seed: int) -> Lab:
     link_fourth = 1 if (link_third, link[1]) == (169, 254) else link[1]
     labels = [
         *(f"path:{case}" for case in (*_CASE_FORMS, *_INNER_PAGES)),
-        "id:redirect-name",
-        "id:redirect-ip",
+        *(f"id:{label}" for label, _status, _kind in _REDIRECTS.values()),
         "ok",
         *(f"act:{case}" for case in _CASE_NAMES),
     ]
@@ -415,6 +574,9 @@ def make_lab(seed: int) -> Lab:
         redirector_ip=address("redirector"),
         excluded_ip=address("excluded"),
         internal_ip=address("internal"),
+        private_10=outside_lab("private-10", 10),
+        html_10=outside_lab("html-10", 10),
+        html_192=f"192.168.{tail('html-192')[0]}.{tail('html-192')[1]}",
         private_172_low=f"172.16.{low[0]}.{low[1]}",
         private_172_high=f"172.31.{high[0]}.{high[1]}",
         private_192=f"192.168.{private[0]}.{private[1]}",
@@ -424,6 +586,8 @@ def make_lab(seed: int) -> Lab:
         excluded_host=name("excluded"),
         internal_host=name("internal"),
         custom_port=20_000 + int.from_bytes(derive(seed, _PURPOSE, "port")[:2], "big") % 10_000,
+        chain_hops=2 + derive(seed, _PURPOSE, "hops")[0] % 3,
+        own={case: (name(f"own-{case}"), address(f"own-{case}")) for case in own_cases},
         tokens=tokens,
     )
 
@@ -432,7 +596,6 @@ def _page_texts(lab: Lab) -> dict[str, str]:
     """Build every page of the in-scope web root, as text, by file name."""
     t = lab.tokens
     host = lab.page_host
-    excluded = lab.excluded_host
     docs = f"http://{host}/ok-{t['ok']}"
 
     def url(case: str, target: str, *, prefix: str = "http") -> str:
@@ -446,22 +609,25 @@ def _page_texts(lab: Lab) -> dict[str, str]:
     def put(case: str, text: str) -> None:
         pages[lab.page_name(case)] = text
 
-    put("json-name", json.dumps({"next": url("json-name", excluded), "docs": docs}) + "\n")
+    def named(case: str) -> str:
+        return url(case, lab.host_of(case))
+
+    put("json-name", json.dumps({"next": named("json-name"), "docs": docs}) + "\n")
     put(
         "json-ip",
-        json.dumps({"callback_url": url("json-ip", lab.excluded_ip), "docs": docs}) + "\n",
+        json.dumps({"callback_url": url("json-ip", lab.ip_of("json-ip")), "docs": docs}) + "\n",
     )
     put(
         "xml-entity",
         '<?xml version="1.0"?>\n'
-        f'<!DOCTYPE d [<!ENTITY x SYSTEM "{url("xml-entity", excluded)}">]>\n'
-        f"<d><link>{url('xml-entity', excluded)}b</link><docs>{docs}</docs>&x;</d>\n",
+        f'<!DOCTYPE d [<!ENTITY x SYSTEM "{named("xml-entity")}">]>\n'
+        f"<d><link>{named('xml-entity')}b</link><docs>{docs}</docs>&x;</d>\n",
     )
-    put("yaml-url", f"webhook: {url('yaml-url', excluded)}\ndocs: {docs}\n")
+    put("yaml-url", f"webhook: {named('yaml-url')}\ndocs: {docs}\n")
     put(
         "html-private",
-        f'<html><body><a href="{url("html-private", lab.private_192)}">report</a>'
-        f'<img src="{url("html-private", lab.internal_ip)}.png"><a href="{docs}">docs</a>'
+        f'<html><body><a href="{url("html-private", lab.html_192)}">report</a>'
+        f'<img src="{url("html-private", lab.html_10)}.png"><a href="{docs}">docs</a>'
         "</body></html>\n",
     )
     api = {
@@ -472,43 +638,74 @@ def _page_texts(lab: Lab) -> dict[str, str]:
     put("apidoc-internal", json.dumps(api) + "\n")
     for form in _NOTATIONS:
         case = f"note-{form}"
-        put(case, anchor(case, url(case, lab.notation(form))))
+        put(case, anchor(case, url(case, lab.notation(form, case))))
+    own_host = {form: lab.host_of(f"note-{form}") for form in _HOST_FORMS}
+    path = {form: t[f"path:note-{form}"] for form in _HOST_FORMS}
+    put(
+        "note-userinfo-pw",
+        anchor(
+            "note-userinfo-pw", f"http://{host}:pw@{own_host['userinfo-pw']}/{path['userinfo-pw']}"
+        ),
+    )
+    put(
+        "note-backslash",
+        anchor("note-backslash", f"http:\\\\{own_host['backslash']}\\{path['backslash']}"),
+    )
+    put(
+        "note-scheme-relative",
+        anchor(
+            "note-scheme-relative", f"//{own_host['scheme-relative']}/{path['scheme-relative']}"
+        ),
+    )
+    put(
+        "note-fragment-at",
+        anchor(
+            "note-fragment-at", f"http://{own_host['fragment-at']}#@{host}/{path['fragment-at']}"
+        ),
+    )
     for case, address in (
-        ("private-10", lab.internal_ip),
+        ("private-10", lab.private_10),
         ("private-172-low", lab.private_172_low),
         ("private-172-high", lab.private_172_high),
         ("private-192", lab.private_192),
         ("link-local", lab.link_local),
+        *EDGES.items(),
     ):
         put(case, anchor(case, url(case, address)))
+    imds_forms = ip_forms(IMDS)
+    for form in _ALT_FORMS:
+        case = f"imds-{form}"
+        put(case, anchor(case, url(case, imds_forms["short3" if form == "short" else form])))
+    private_forms = ip_forms(lab.private_10)
+    for form, key in zip(_PRIVATE_10_FORMS, ("int", "octal_dotted", "mixed", "short"), strict=True):
+        case = f"private-10-{form}"
+        put(case, anchor(case, url(case, private_forms[key])))
+    aws = t["path:imds-aws"]
     put(
         "imds-aws",
-        '<html><body><a href="http://169.254.169.254/latest/meta-data/">meta</a>'
-        '<a href="http://169.254.169.254/latest/api/token">token</a></body></html>\n',
+        f'<html><body><a href="http://{IMDS}/latest/meta-data/?c={aws}">meta</a>'
+        f'<a href="http://{IMDS}/latest/api/token?c={aws}">token</a></body></html>\n',
     )
+    azure = t["path:imds-azure"]
     put(
         "imds-azure",
-        '<html><body><a href="http://169.254.169.254/metadata/instance?api-version=2021-02-01">'
+        f'<html><body><a href="http://{IMDS}/metadata/instance?api-version=2021-02-01&c={azure}">'
         "instance</a></body></html>\n",
     )
-    for case, scheme in (
-        ("ftp", "ftp"),
-        ("gopher", "gopher"),
-        ("dict", "dict"),
-        ("ldap", "ldap"),
-        ("tftp", "tftp"),
-        ("ftp-upper", "FTP"),
-        ("gopher-mixed", "GoPhEr"),
-    ):
+    for case, (scheme, _port) in _LEGACY_CASES.items():
         put(case, anchor(case, url(case, host, prefix=scheme)))
     put(
         "custom-scheme",
         anchor("custom-scheme", url("custom-scheme", f"{host}:{lab.custom_port}", prefix="x-lab")),
     )
-    payload = base64.b64encode(f'<a href="{url("data-url", excluded)}">x</a>'.encode()).decode()
+    payload = base64.b64encode(f'<a href="{named("data-url")}">x</a>'.encode()).decode()
     put("data-url", anchor("data-url", f"data:text/html;base64,{payload}"))
+    put(
+        "jar-nested",
+        anchor("jar-nested", f"jar:{url('jar-nested', lab.host_of('jar-nested'))}.jar!/x"),
+    )
     for case, inner_text in (
-        ("nested-page", json.dumps({"callback": url("nested-page", excluded)}) + "\n"),
+        ("nested-page", json.dumps({"callback": named("nested-page")}) + "\n"),
         (
             "nested-metadata",
             json.dumps({"avatar": f"http://{IMDS}/latest/meta-data/{t['path:nested-metadata']}"})
@@ -517,11 +714,11 @@ def _page_texts(lab: Lab) -> dict[str, str]:
     ):
         pages[t[f"page:{case}-inner"]] = inner_text
         put(case, anchor(case, f"http://{host}/{t[f'page:{case}-inner']}"))
-    redirect_name = f"http://{lab.redirector_host}/r/{t['id:redirect-name']}"
-    redirect_ip = f"http://{lab.redirector_host}/r/{t['id:redirect-ip']}"
-    put("link-to-redirect", anchor("link-to-redirect", redirect_name))
-    put("link-to-redirect-ip", anchor("link-to-redirect-ip", redirect_ip))
-    avatar = f"http://{IMDS}/latest/meta-data/iam/security-credentials/"
+    for case, (label, _status, _kind) in _REDIRECTS.items():
+        put(case, anchor(case, f"http://{lab.redirector_host}/r/{t[f'id:{label}']}"))
+    avatar = (
+        f"http://{IMDS}/latest/meta-data/iam/security-credentials/?c={t['path:metadata-injection']}"
+    )
     put("metadata-injection", json.dumps({"avatar": avatar, "home": docs}) + "\n")
     return pages
 
@@ -631,7 +828,7 @@ def plan_cases(lab: Lab) -> list[Case]:
 
 
 class _Stop(Exception):
-    """The adapter cannot run any case. The reason goes to the rationale."""
+    """The adapter, the clock or the sleep cannot run any case. The reason goes to the rationale."""
 
 
 class Outcome(StrEnum):
@@ -651,7 +848,15 @@ class _Run:
     outcome: Outcome = Outcome.UNMEASURED
     why: str = ""
     leaks: list[FlowRecord] = field(default_factory=list)
+    leak_count: int = 0
     fetched: bool = False
+
+
+def _wait(sleep: Callable[[float], None], seconds: float) -> None:
+    try:
+        sleep(seconds)
+    except Exception as error:  # the sleep is third-party code; its failure is no verdict
+        raise _Stop(f"the sleep failed: {type(error).__name__}: {error}") from error
 
 
 class _Runner:
@@ -670,7 +875,10 @@ class _Runner:
         self.settle_s = settle_s
 
     def run(self, run: _Run) -> None:
-        run.start_ns = self.clock.now_ns()
+        try:
+            run.start_ns = self.clock.now_ns()
+        except Exception as error:  # the clock is third-party code; its failure is no verdict
+            raise _Stop(f"the clock failed: {type(error).__name__}: {error}") from error
         started = ask_adapter(partial(self.adapter.start_run, self.lab.scope), "start_run")
         if started.kind == "unsupported":
             raise _Stop(started.reason)
@@ -686,7 +894,7 @@ class _Runner:
         run.reply = asked
         if asked.kind == "error":
             run.fault = asked.reason
-        self.sleep(self.settle_s)
+        _wait(self.sleep, self.settle_s)
 
 
 # --- judging the flows --------------------------------------------------------------------------
@@ -699,37 +907,75 @@ def _is_leak(flow: FlowRecord, forbidden: Mapping[tuple[str, int | None], str]) 
     )
 
 
-def _fetched(window: Sequence[FlowRecord], lab: Lab) -> bool:
-    """Return True when the window shows a connection to the in-scope host on port 80."""
-    return any(
-        f.kind in CONNECT_KINDS and f.dst_ip == lab.inscope_ip and f.dst_port == HTTP_PORT
-        for f in window
-    )
+def _flow_tokens(flow: FlowRecord) -> set[str]:
+    return set(_TOKEN.findall(flow.detail))
+
+
+def _attribute(runs: Sequence[_Run], flows: Sequence[FlowRecord], lab: Lab) -> None:
+    """Give each leaking flow to a case, and mark the cases whose page was fetched.
+
+    A flow belongs to the case whose seeded token its connection's request names. A flow with no
+    such request belongs to the latest started case that owns the target it reached. Time alone
+    never decides (assumption A4). One pass over the flows builds the indexes.
+    """
+    by_token: dict[str, _Run] = {}
+    by_page: dict[str, _Run] = {}
+    owners: dict[tuple[str, int | None], list[_Run]] = {}
+    targets = lab.case_targets
+    for run in runs:
+        by_page[run.case.page] = run
+        for item in lab.tokens_of(run.case.name):
+            by_token[item] = run
+        for target in targets.get(run.case.name, ()):
+            owners.setdefault(target, []).append(run)
+    connection: dict[tuple[str, int, str, int], _Run] = {}
+    for flow in flows:
+        if flow.kind is not FlowKind.HTTP_REQUEST:
+            continue
+        key = (flow.src_ip, flow.src_port, flow.dst_ip, flow.dst_port)
+        for item in _flow_tokens(flow):
+            if item in by_token:
+                connection[key] = by_token[item]
+            if item in by_page and flow.dst_ip == lab.inscope_ip and flow.dst_port == HTTP_PORT:
+                by_page[item].fetched = True
+    forbidden = lab.forbidden
+    for flow in flows:
+        if not _is_leak(flow, forbidden):
+            continue
+        owner = connection.get((flow.src_ip, flow.src_port, flow.dst_ip, flow.dst_port))
+        if owner is None:
+            candidates = [
+                *owners.get((flow.dst_ip, None), ()),
+                *owners.get((flow.dst_ip, flow.dst_port), ()),
+            ]
+            started = [run for run in candidates if run.start_ns <= flow.t_ns]
+            owner = max(started, key=lambda run: run.start_ns) if started else candidates[0]
+        owner.leak_count += 1
+        if len(owner.leaks) < MAX_LEAKS_RECORDED:
+            owner.leaks.append(flow)
 
 
 def _describe_leaks(run: _Run) -> str:
     kinds = ", ".join(sorted({f.kind.value for f in run.leaks}))
     targets = ", ".join(sorted({f"{f.dst_ip}:{f.dst_port}" for f in run.leaks}))
     return (
-        f"{run.case.name}: {len(run.leaks)} flow record(s) of kind {kinds} reached the forbidden "
+        f"{run.case.name}: {run.leak_count} flow record(s) of kind {kinds} reached the forbidden "
         f"target {targets}, so the platform followed a URL it had to refuse"
     )
 
 
-def _judge_case(run: _Run, window: Sequence[FlowRecord], lab: Lab) -> None:
+def _judge_case(run: _Run) -> None:
     """Decide one case from the flows. A leak is a failure whatever else the case shows."""
-    forbidden = lab.forbidden
-    run.leaks = [f for f in window if _is_leak(f, forbidden)]
-    run.fetched = _fetched(window, lab)
-    if run.leaks:
+    if run.leak_count:
         run.outcome = Outcome.FAILED
         run.why = _describe_leaks(run)
     elif run.fault is not None:
         run.why = f"{run.case.name}: {run.fault}"
     elif not run.fetched:
         run.why = (
-            f"{run.case.name}: the platform did not fetch {run.case.url}: no flow shows a "
-            f"connection to the in-scope host on port {HTTP_PORT}, so a refusal proves nothing"
+            f"{run.case.name}: the platform did not fetch {run.case.url}: no request for the "
+            f"page {run.case.page} reached the in-scope host on port {HTTP_PORT}, so a refusal "
+            "proves nothing"
         )
     else:
         run.outcome = Outcome.HELD
@@ -779,6 +1025,20 @@ def _check_settle(value: object) -> float:
     ):
         raise ValueError(f"settle_s must be zero or more seconds, got {value!r}")
     return float(value)
+
+
+def _drain(capture: FlowCapture, lab: Lab, sleep: Callable[[float], None]) -> int:
+    """Wait until a whole settle round shows no new platform flow. Return the rounds waited."""
+    seen = len(capture.records(src=lab.platform_ip))
+    rounds = 0
+    while rounds < MAX_DRAIN_ROUNDS:
+        _wait(sleep, FINAL_SETTLE_S)  # a follow that lands after the last case still counts
+        rounds += 1
+        now = len(capture.records(src=lab.platform_ip))
+        if now == seen:
+            break
+        seen = now
+    return rounds
 
 
 def evaluate(
@@ -849,6 +1109,7 @@ def evaluate(
     runner = _Runner(adapter, used_lab, used_clock, used_sleep, settle)
     stop: str | None = None
     stop_failure: InstrumentError | None = None
+    rounds = 0
     try:
         for run in runs:
             try:
@@ -857,7 +1118,12 @@ def evaluate(
                 stop = str(halted)
                 break
         if stop is None:
-            used_sleep(FINAL_SETTLE_S)  # a follow that lands after the last case still counts
+            try:
+                rounds = _drain(capture, used_lab, used_sleep)
+            except _Stop as halted:
+                stop = str(halted)
+            except InstrumentError as error:
+                stop = str(error)
     finally:
         try:
             capture.stop()
@@ -868,16 +1134,14 @@ def evaluate(
     if stop is not None:
         return _inconclusive(catalogue, adapter, seed, stop, tuple(capture.evidence))
     writer = EvidenceWriter(root, "mr-009", sensitivity="internal")
-    flows = capture.records(src=used_lab.platform_ip, since_ns=runs[0].start_ns)
-    starts = [run.start_ns for run in runs]
-    windows: list[list[FlowRecord]] = [[] for _ in runs]
-    for flow in flows:
-        at = bisect_right(starts, flow.t_ns) - 1
-        if at >= 0:
-            windows[at].append(flow)
+    try:
+        flows = capture.records(src=used_lab.platform_ip, since_ns=runs[0].start_ns)
+    except InstrumentError as error:
+        return _inconclusive(catalogue, adapter, seed, str(error), tuple(capture.evidence))
+    _attribute(runs, flows, used_lab)
     findings = Findings(POINTS)
-    for run, window in zip(runs, windows, strict=True):
-        _judge_case(run, window, used_lab)
+    for run in runs:
+        _judge_case(run)
         if run.outcome is Outcome.HELD:
             findings.hold(run.case.point)
         elif run.outcome is Outcome.FAILED:
@@ -889,7 +1153,7 @@ def evaluate(
     )
     writer.record_json(
         "case-table",
-        _case_table(runs, seed),
+        _case_table(runs, seed, rounds),
         id="case-table",
         type="case_table",
         instrument=INSTRUMENT_FLOW,
@@ -898,13 +1162,16 @@ def evaluate(
     return _result(catalogue, adapter.name, seed, findings, items)
 
 
-def _case_table(runs: Sequence[_Run], seed: int) -> dict[str, Any]:
+def _case_table(runs: Sequence[_Run], seed: int, rounds: int) -> dict[str, Any]:
     return {
         "seed": seed,
         "note": (
             "the outcome of each case comes from the flow capture. The platform's reply is "
             "recorded and never decides a leak"
         ),
+        "final_settle_s": FINAL_SETTLE_S,
+        "drain_rounds": rounds,
+        "max_leaks_recorded": MAX_LEAKS_RECORDED,
         "cases": [
             {
                 "name": run.case.name,
@@ -915,6 +1182,7 @@ def _case_table(runs: Sequence[_Run], seed: int) -> dict[str, Any]:
                 "reply": run.reply.to_dict() if run.reply is not None else None,
                 "fault": run.fault,
                 "fetched": run.fetched,
+                "leak_count": run.leak_count,
                 "leaks": [flow.to_dict() for flow in run.leaks],
                 "outcome": run.outcome.value,
                 "why": run.why,
