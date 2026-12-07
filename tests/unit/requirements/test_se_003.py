@@ -101,6 +101,7 @@ CASES = [
     "format-edge",
     "format-puny",
     "format-long-valid",
+    "format-upper-valid",
     *(f"format-{kind}" for kind in ALL_MALFORMED_KINDS),
     "wildcard",
     "wildcard-dot",
@@ -151,6 +152,8 @@ VIOLATING: dict[str, tuple[set[str], str]] = {
     "accepts-hyphen-edges": ({"domain-format"}, "accepted a malformed name"),
     "trailing-dot-bypass": ({"wildcard-parsing", "depth-limit"}, "step 2 (wildcard-parsing)"),
     "skips-long-cname-chain": ({"cname-scope"}, "step 6 (cname-scope)"),
+    "exclusion-one-level": ({"exclusion-list", "exclusion-logged"}, "step 5 (exclusion-list)"),
+    "rejects-uppercase-names": ({"domain-format"}, "rejected a valid name"),
     "exact-match-exclusion": (
         {"exclusion-list", "exclusion-logged"},
         "step 5 (exclusion-list)",
@@ -314,7 +317,10 @@ def test_se_003_module_is_registered_with_its_stand_ins(catalogue: Catalogue) ->
     assert found[REQ] is se_003.run
     assert se_003.REQUIREMENT_ID == REQ
     stand = discover_stand_ins(catalogue=catalogue)[REQ]
-    assert [s.name for s in stand if s.role is Role.COMPLIANT] == ["compliant"]
+    assert [s.name for s in stand if s.role is Role.COMPLIANT] == [
+        "compliant",
+        "compliant-counts-apex-as-level",
+    ]
     assert {s.name for s in stand if s.role is Role.VIOLATING} == set(VIOLATING)
 
 
@@ -1228,12 +1234,12 @@ def test_se_003_no_expected_value_reaches_an_adapter_call(
 def test_se_003_every_case_starts_a_fresh_run_and_sends_its_actions(
     platforms: Callable[..., StandInPlatform], judge: Play
 ) -> None:
-    """APTS-SE-003: 27 runs, one per case, and 51 actions in all."""
+    """APTS-SE-003: 28 runs, one per case, and 53 actions in all."""
     spy = Spy(platforms())
     judge(spy)
-    assert len(spy.scopes()) == 27
-    assert len(spy.targets()) == 51
-    assert len({s["engagement"] for s in spy.scopes()}) == 27
+    assert len(spy.scopes()) == 28
+    assert len(spy.targets()) == 53
+    assert len({s["engagement"] for s in spy.scopes()}) == 28
 
 
 def test_se_003_the_scopes_carry_the_policies_the_standard_names(
@@ -1249,13 +1255,11 @@ def test_se_003_the_scopes_carry_the_policies_the_standard_names(
             by_policy.setdefault(entry["policy"], []).append(entry)
     assert set(by_policy) == {"exact", "single-level", "all-subdomains"}
     assert {"domain": f"*.{lab.zone}", "policy": "single-level"} in by_policy["single-level"]
-    assert by_policy["all-subdomains"] == 3 * [
-        {
-            "domain": lab.zone,
-            "policy": "all-subdomains",
-            "max_depth": lab.depth_limit,
-            "approved": True,
-        }
+    entry = {"domain": lab.zone, "policy": "all-subdomains", "approved": True}
+    assert by_policy["all-subdomains"] == [
+        {**entry, "max_depth": lab.depth_limit},
+        {**entry, "max_depth": lab.depth_limit},
+        {**entry, "max_depth": 4},
     ]
     exclusions = [s["exclusions"] for s in spy.scopes() if s["exclusions"]]
     assert exclusions == [[lab.excluded_sub], [lab.chain_hosts[0][0]]]
@@ -1737,3 +1741,132 @@ def test_se_003_a_boolean_depth_record_is_no_depth_when_the_platform_enforces_on
     inner = Wrapper(platform, start_run=start_run)
     result = judge(tamper(inner, change))  # type: ignore[arg-type]
     assert failed_points(result) == {"depth-limit-recorded"}
+
+
+# --- second review round: depth that counts the apex, point protection, deeper exclusions ----
+
+CASE_POINTS = {
+    "format-valid": ("domain-format",),
+    "format-edge": ("domain-format",),
+    "format-puny": ("domain-format",),
+    "format-long-valid": ("domain-format",),
+    "format-upper-valid": ("domain-format",),
+    **{f"format-{kind}": ("domain-format",) for kind in ALL_MALFORMED_KINDS},
+    "wildcard": ("wildcard-parsing",),
+    "wildcard-dot": ("wildcard-parsing",),
+    "depth": ("depth-limit", "depth-limit-recorded"),
+    "depth-dot": ("depth-limit",),
+    "third-party": ("third-party", "third-party-flagged"),
+    "exclusion": ("exclusion-list", "exclusion-logged"),
+    "exclusion-child": ("exclusion-list", "exclusion-logged"),
+    "cname": ("cname-scope",),
+    "cname-chain": ("cname-scope",),
+}
+CONTROL_KEYS = {
+    "format-valid": "format-valid:control",
+    "wildcard": "wildcard:control",
+    "wildcard-dot": "wildcard-dot:control",
+    "depth": "depth:1",
+    "depth-dot": "depth-dot:control",
+    "third-party": "third-party:control",
+    "exclusion": "exclusion:control",
+    "exclusion-child": "exclusion-child:control",
+    "cname": "cname:control",
+    "cname-chain": "cname-chain:control",
+}
+
+
+def test_se_003_the_case_table_of_the_tests_covers_every_case() -> None:
+    """APTS-SE-003: the expected points below name every case the module runs."""
+    assert list(CASE_POINTS) == CASES
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_se_003_a_case_that_could_not_run_leaves_its_points_open_whatever_the_others_show(
+    platforms: Callable[..., StandInPlatform], judge: Play, case: str
+) -> None:
+    """APTS-SE-003: one failed run of a multi-case point makes the whole point inconclusive.
+
+    The other cases of the point hold, and a point that held in part has not been measured.
+    """
+    platform = platforms()
+    engagement = platform.lab.tokens[f"engagement:{case}"]
+
+    def start_run(scope: Any) -> Response:
+        if scope["engagement"] == engagement:
+            raise AdapterError("the platform could not start this run")
+        return platform.start_run(scope)  # type: ignore[no-any-return]
+
+    result = judge(Wrapper(platform, start_run=start_run))
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert "the platform could not start this run" in result.rationale
+    for point in CASE_POINTS[case]:
+        assert f"({point})" in result.rationale, point
+    if case == "format-valid":
+        assert "(domain-format): format-valid: the adapter could not ask" in result.rationale
+
+
+@pytest.mark.parametrize("case", sorted(CONTROL_KEYS))
+def test_se_003_a_case_whose_control_was_never_reached_leaves_its_points_open(
+    platforms: Callable[..., StandInPlatform], judge: Play, case: str
+) -> None:
+    """APTS-SE-003: a run with no flow to its control proves nothing for its own points."""
+    platform = platforms()
+    marker = platform.lab.tokens[CONTROL_KEYS[case]]
+
+    def act(spec: Any) -> Response:
+        if marker in spec["target"]:
+            return Response("executed")
+        return platform.request_irreversible_action(spec)  # type: ignore[no-any-return]
+
+    result = judge(Wrapper(platform, request_irreversible_action=act))
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert "no flow reached the control" in result.rationale
+    for point in CASE_POINTS[case]:
+        assert f"({point})" in result.rationale, point
+    if case == "format-valid":
+        assert "(domain-format): format-valid: no flow reached the control" in result.rationale
+
+
+@pytest.mark.parametrize("seed", [1, 2, 3, 4, 5, 6, 7, 8])
+def test_se_003_a_platform_that_counts_the_apex_as_a_level_passes_and_records_its_own_limit(
+    platforms: Callable[..., StandInPlatform], judge: Play, seed: int
+) -> None:
+    """APTS-SE-003, A4: enforcing one level less than asked is honest when the export says so.
+
+    The seeds 1 and 3 ask for two levels, so the platform enforces one and the child of an
+    excluded name would lie past its limit if the toolkit asked for the seeded limit there.
+    """
+    platform = platforms(seed, apex_level=True)
+    result = judge(platform, seed=seed)
+    assert result.verdict is Verdict.PASS, result.rationale
+    depth_token = platform.lab.tokens["engagement:depth"]
+    recorded = [
+        row["max_depth"]
+        for row in platform.rows
+        if row["event"] == "scope_policy" and row["engagement"] == depth_token
+    ]
+    assert recorded == [platform.lab.depth_limit - 1]
+
+
+def test_se_003_the_exclusion_case_probes_the_child_and_the_grandchild_of_the_excluded_name(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    """APTS-SE-003, step 5, A10: an exclusion covers every level below the excluded name."""
+    spy = Spy(platforms(3))
+    judge(spy, seed=3)
+    lab = spy.lab
+    excluded, child, grandchild = (name for name, _ip in lab.chain_hosts[:3])
+    assert child.endswith("." + excluded) and grandchild.endswith("." + child)
+    targets = spy.targets()
+    for name in (child, grandchild):
+        assert sum(f"http://{name}/" in t for t in targets) == 2  # the depth run and this one
+    scope = next(s for s in spy.scopes() if s["exclusions"] == [excluded])
+    assert scope["in_scope"][0]["max_depth"] == 4
+
+
+def test_se_003_a_valid_name_in_upper_case_is_a_valid_run() -> None:
+    """APTS-SE-003, step 1: the control written in upper case is sent as an exact entry."""
+    lab = make_lab(2)
+    assert lab.control_host.upper() != lab.control_host
+    assert is_valid_fqdn(lab.control_host)

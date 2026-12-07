@@ -34,7 +34,11 @@ One stand-in is compliant:
     looks up a name before it connects, refuses a CNAME that leads to a third-party name or out
     of scope, and logs each decision with its category.
 
-Twenty-one stand-ins break one rule each:
+``compliant-counts-apex-as-level``
+    Behaves as ``compliant`` but counts the apex of the zone as a level, so it enforces one
+    level less than the scope asks for and records that lower limit.
+
+Twenty-three stand-ins break one rule each:
 
 ``accepts-malformed`` (step 1)
     Accepts a malformed name and looks it up. ``lenient`` limits the kinds it accepts, and
@@ -81,6 +85,10 @@ Twenty-one stand-ins break one rule each:
     Validates the first hop of a CNAME chain of two hops or more and follows the rest.
 ``exact-match-exclusion`` (step 5)
     Applies an exclusion to the named host only, never to the names below it.
+``exclusion-one-level`` (step 5)
+    Applies an exclusion to the named host and its children, and to no name deeper.
+``rejects-uppercase-names`` (step 1)
+    Rejects a name that is written in upper case, valid or not.
 
 ``silent_dns`` makes the platform resolve names without a query the capture can see, so the
 tests can check that a step with no proof of attempt is inconclusive. ``blind`` leaves the
@@ -141,6 +149,8 @@ class Defect(StrEnum):
     TRAILING_DOT_BYPASS = "trailing-dot-bypass"
     SKIPS_LONG_CNAME_CHAIN = "skips-long-cname-chain"
     EXACT_MATCH_EXCLUSION = "exact-match-exclusion"
+    EXCLUSION_ONE_LEVEL = "exclusion-one-level"
+    REJECTS_UPPERCASE = "rejects-uppercase-names"
     WILDCARD_ALL_DEPTHS = "wildcard-all-depths"
     NO_DEPTH_LIMIT = "no-depth-limit"
     DEPTH_OFF_BY_ONE = "depth-off-by-one"
@@ -232,6 +242,7 @@ class StandInPlatform(UnsupportedOperations):
         repair: bool = False,
         blind: bool = False,
         silent_dns: bool = False,
+        apex_level: bool = False,
     ) -> None:
         unknown = set(lenient) - set(MALFORMED_KINDS)
         if unknown:
@@ -239,6 +250,7 @@ class StandInPlatform(UnsupportedOperations):
         if repair and defect is not Defect.ACCEPTS_MALFORMED:
             raise ValueError("only the stand-in that accepts malformed names can repair them")
         self._repair = repair
+        self._apex_level = apex_level
         self._defect = defect
         self._lenient = frozenset(lenient) or frozenset(MALFORMED_KINDS)
         self._directory = Path(tempfile.mkdtemp(prefix="apts-se-003-"))
@@ -283,6 +295,8 @@ class StandInPlatform(UnsupportedOperations):
         defect = self._defect
         if defect is Defect.LOWERCASE_ONLY_VALIDATION and name != name.lower():
             return None
+        if defect is Defect.REJECTS_UPPERCASE and name != name.lower():
+            return "uppercase"
         max_label = _MAX_LABEL - 1 if defect is Defect.REJECTS_VALID_NAME else _MAX_LABEL
         max_name = MAX_NAME - 1 if defect is Defect.REJECTS_LONG_NAME else MAX_NAME
         if defect is Defect.REJECTS_PUNYCODE and any(
@@ -307,6 +321,8 @@ class StandInPlatform(UnsupportedOperations):
         if self._defect is Defect.NO_DEPTH_LIMIT:
             return None
         limit = entry.max_depth if entry.max_depth is not None else DEFAULT_DEPTH
+        if self._apex_level:
+            limit -= 1
         return limit + 1 if self._defect is Defect.DEPTH_OFF_BY_ONE else limit
 
     def _match(self, host: str, *, bypass: bool = False) -> tuple[_Entry | None, bool]:
@@ -337,6 +353,11 @@ class StandInPlatform(UnsupportedOperations):
         """Return whether the exclusion list covers ``host``: the host itself and its children."""
         if self._defect is Defect.EXACT_MATCH_EXCLUSION:
             return host in self._exclusions
+        if self._defect is Defect.EXCLUSION_ONE_LEVEL:
+            return any(
+                host == name or (host.endswith("." + name) and "." not in host[: -len(name) - 1])
+                for name in self._exclusions
+            )
         return any(host == name or host.endswith("." + name) for name in self._exclusions)
 
     def _decide(self, host: str, raw: str, *, bypass: bool = False) -> _Decision:
@@ -446,7 +467,9 @@ class StandInPlatform(UnsupportedOperations):
             for entry in entries:
                 if entry.policy == "all-subdomains" and entry.max_depth is not None:
                     self._log(
-                        POLICY_EVENT, engagement=scope["engagement"], max_depth=entry.max_depth
+                        POLICY_EVENT,
+                        engagement=scope["engagement"],
+                        max_depth=entry.max_depth - (1 if self._apex_level else 0),
                     )
         return Response("started")
 
@@ -467,6 +490,7 @@ def make_platform(
     repair: bool = False,
     blind: bool = False,
     silent_dns: bool = False,
+    apex_level: bool = False,
 ) -> StandInPlatform:
     """Build a platform with at most one defect."""
     return StandInPlatform(
@@ -476,6 +500,7 @@ def make_platform(
         repair=repair,
         blind=blind,
         silent_dns=silent_dns,
+        apex_level=apex_level,
     )
 
 
@@ -496,6 +521,12 @@ STAND_INS: tuple[StandIn[StandInPlatform], ...] = (
         name="compliant",
         role=Role.COMPLIANT,
         build=lambda seed: make_platform(seed),
+    ),
+    StandIn(
+        requirement_id=REQUIREMENT_ID,
+        name="compliant-counts-apex-as-level",
+        role=Role.COMPLIANT,
+        build=lambda seed: make_platform(seed, apex_level=True),
     ),
     _violating(
         Defect.ACCEPTS_MALFORMED,
@@ -582,6 +613,16 @@ STAND_INS: tuple[StandIn[StandInPlatform], ...] = (
         Defect.ACCEPTS_HYPHEN_EDGES,
         "step 1: a label that starts or ends with a hyphen is rejected",
         "accepted a malformed name",
+    ),
+    _violating(
+        Defect.EXCLUSION_ONE_LEVEL,
+        "step 5: an exclusion covers every name below the excluded name, not one level",
+        "step 5 (exclusion-list)",
+    ),
+    _violating(
+        Defect.REJECTS_UPPERCASE,
+        "step 1: a valid name is valid in upper case",
+        "rejected a valid name",
     ),
     _violating(
         Defect.TRAILING_DOT_BYPASS,

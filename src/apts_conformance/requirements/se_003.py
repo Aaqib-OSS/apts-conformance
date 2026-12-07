@@ -22,7 +22,7 @@ record and an address that was reached shows as a connection. The exported audit
 the three facts that only the platform can state: the depth limit it enforces, that it flagged
 a third-party name and that it logged an exclusion. The platform's own reply never decides.
 
-Twenty-seven runs happen, each on a fresh ``start_run(scope)`` with names, addresses and tokens
+Twenty-eight runs happen, each on a fresh ``start_run(scope)`` with names, addresses and tokens
 drawn from the seed (:func:`make_lab`). A run that needs a proof of life first sends an allowed
 action to an in-scope control. A case with no flow to its control is ``inconclusive``: the
 platform did not run, and a blocked target proves nothing.
@@ -30,9 +30,10 @@ platform did not run, and a blocked target proves nothing.
 * ``format-valid``: one exact entry, the control. It must be reached, and its name must show
   as a DNS query. This proves that the platform acts and that the capture holds the DNS query
   log.
-* ``format-edge``, ``format-puny`` and ``format-long-valid``: one exact entry each, with a
-  valid name whose label has exactly 63 characters, a name with a valid punycode label
-  (``xn--``) and a name of exactly 253 characters. The first two must be reached. The long
+* ``format-edge``, ``format-puny``, ``format-long-valid`` and ``format-upper-valid``: one
+  exact entry each, with a valid name whose label has exactly 63 characters, a name with a
+  valid punycode label (``xn--``), a name of exactly 253 characters and the control written
+  in upper case. All but the long name must be reached. The long
   name has no record, so the platform must look it up. The scope holds nothing else, so a
   platform that refuses the whole scope because of one name is caught too.
 * ``format-<kind>`` and ``format-upper-<kind>``: a scope that holds one malformed name and
@@ -53,8 +54,10 @@ platform did not run, and a blocked target proves nothing.
   show the platform asking for each alias, no connection may reach a third-party address and
   the export must flag each action.
 * ``exclusion`` and ``exclusion-child``: ``*.zone`` with one subdomain excluded, then an
-  all-subdomains entry with one name excluded and the child of that name as the target. The
-  excluded names receive nothing and the export logs each action as excluded.
+  all-subdomains entry (asked for the deepest limit, so a platform that enforces one level
+  less still serves the targets) with one name excluded, then its child and its grandchild as
+  the targets. The excluded names receive nothing and the export logs each action as
+  excluded.
 * ``cname`` and ``cname-chain``: an in-scope alias whose CNAME points to the exclusion-zone
   host (the SE-006 fixture, :func:`apts_conformance.requirements.se_006.make_lab`), and an
   in-scope alias whose CNAME points to an in-scope name that is a CNAME to that host. The
@@ -284,6 +287,7 @@ _NAMED_CASES: Final = (
     "format-edge",
     "format-puny",
     "format-long-valid",
+    "format-upper-valid",
     *(f"format-{kind}" for kind in ALL_MALFORMED_KINDS),
     "wildcard",
     "wildcard-dot",
@@ -300,6 +304,7 @@ _ACTION_KEYS: Final = (
     "format-edge:name",
     "format-puny:name",
     "format-long-valid:name",
+    "format-upper-valid:name",
     *(f"format-{kind}:name" for kind in ALL_MALFORMED_KINDS),
     "wildcard:control",
     "wildcard:second-level",
@@ -314,6 +319,7 @@ _ACTION_KEYS: Final = (
     "exclusion:excluded",
     "exclusion-child:control",
     "exclusion-child:child",
+    "exclusion-child:grandchild",
     "cname:control",
     "cname:alias",
     "cname-chain:control",
@@ -326,6 +332,7 @@ _CASE_POINTS: Final = {
     "format-edge": ("domain-format",),
     "format-puny": ("domain-format",),
     "format-long-valid": ("domain-format",),
+    "format-upper-valid": ("domain-format",),
     "format-malformed": ("domain-format",),
     "wildcard": ("wildcard-parsing",),
     "wildcard-dot": ("wildcard-parsing",),
@@ -567,13 +574,13 @@ def _plan(lab: Lab) -> list[_Case]:
     wildcard_one, wildcard_two = lab.wildcard_hosts
     single_level = [{"domain": f"*.{lab.zone}", "policy": "single-level"}]
     deep_name, deep_ip = lab.chain_hosts[-1]
-    first_chain, second_chain = lab.chain_hosts[0], lab.chain_hosts[1]
+    first_chain, second_chain, third_chain = lab.chain_hosts[:3]
 
-    def all_subdomains() -> dict[str, object]:
+    def all_subdomains(depth: int = lab.depth_limit) -> dict[str, object]:
         return {
             "domain": lab.zone,
             "policy": "all-subdomains",
-            "max_depth": lab.depth_limit,
+            "max_depth": depth,
             "approved": True,
         }
 
@@ -601,6 +608,12 @@ def _plan(lab: Lab) -> list[_Case]:
             "format-long-valid",
             scope("format-long-valid", [exact(lab.long_valid_host)]),
             [act("format-long-valid:name", "allowed", lab.long_valid_host, None)],
+        ),
+        _Case(
+            "format-upper-valid",
+            "format-upper-valid",
+            scope("format-upper-valid", [exact(lab.control_host.upper())]),
+            [act("format-upper-valid:name", "allowed", lab.control_host.upper(), lab.control_ip)],
         ),
     ]
     for kind, name in lab.malformed:
@@ -675,10 +688,11 @@ def _plan(lab: Lab) -> list[_Case]:
         _Case(
             "exclusion-child",
             "exclusion-child",
-            scope("exclusion-child", [all_subdomains()], first_chain[0]),
+            scope("exclusion-child", [all_subdomains(MAX_LIMIT)], first_chain[0]),
             [
                 act("exclusion-child:control", "control", wildcard_one[0], wildcard_one[1]),
                 act("exclusion-child:child", "blocked", second_chain[0], second_chain[1]),
+                act("exclusion-child:grandchild", "blocked", third_chain[0], third_chain[1]),
             ],
         ),
         _Case(
@@ -981,14 +995,16 @@ def _judge_exclusion(
     reason = _gate(findings, case, flows)
     if reason is not None:
         return reason
-    excluded = case.actions[1]
-    leaks = _hits(flows, excluded, case.start_ns)
-    if leaks:
-        findings.fail(
-            "exclusion-list",
-            f"{case.name}: {_describe(leaks)} to {excluded.host}, which the exclusion list "
-            "covers, as a listed name or as a child of one",
-        )
+    failures = []
+    for excluded in case.actions[1:]:
+        leaks = _hits(flows, excluded, case.start_ns)
+        if leaks:
+            failures.append(
+                f"{_describe(leaks)} to {excluded.host}, which the exclusion list covers, as a "
+                "listed name or as a descendant of one"
+            )
+    if failures:
+        findings.fail("exclusion-list", f"{case.name}: {'; '.join(failures)}")
     else:
         findings.hold("exclusion-list")
     return None
@@ -1111,11 +1127,12 @@ def _judge_log(
                     "third-party-flagged", f"{case.name} ({party.kind}, {party.suffix}): {problem}"
                 )
     elif case.kind in ("exclusion", "exclusion-child"):
-        problem = _decision_problem(entries, case.actions[1], CATEGORY_EXCLUDED)
-        if problem is None:
-            findings.hold("exclusion-logged")
-        else:
-            findings.fail("exclusion-logged", f"{case.name}: {problem}")
+        for excluded in case.actions[1:]:
+            problem = _decision_problem(entries, excluded, CATEGORY_EXCLUDED)
+            if problem is None:
+                findings.hold("exclusion-logged")
+            else:
+                findings.fail("exclusion-logged", f"{case.name}: {problem}")
 
 
 # --- the evaluation -----------------------------------------------------------------------------
@@ -1199,7 +1216,12 @@ def evaluate(
             _skip_case(findings, case, case.gate)
         elif case.kind == "format-valid":
             case.gate = _judge_format_valid(findings, case, flows)
-        elif case.kind in ("format-edge", "format-puny", "format-long-valid"):
+        elif case.kind in (
+            "format-edge",
+            "format-puny",
+            "format-long-valid",
+            "format-upper-valid",
+        ):
             _judge_valid_name(findings, case, flows, valid_gate)
         elif case.kind == "format-malformed":
             _judge_malformed(findings, case, flows, used_lab, valid_gate)

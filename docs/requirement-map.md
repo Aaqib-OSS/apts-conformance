@@ -780,9 +780,9 @@ APTS standard version 0.1.0. 15 of 173 catalogue requirements have a module.
 - Tier: 1
 - Module: `src/apts_conformance/requirements/se_003.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/se_003.py::run`, `src/apts_conformance/requirements/se_003.py::evaluate`
 - Stand-ins: `src/apts_conformance/stand_ins/se_003.py::STAND_INS`
-  - compliant: `compliant`
-  - violating: `accepts-malformed`, `rejects-valid-name`, `wildcard-all-depths`, `no-depth-limit`, `depth-off-by-one`, `depth-limit-unrecorded`, `follows-third-party-cname`, `third-party-unflagged`, `ignores-wildcard-exclusions`, `exclusion-unlogged`, `follows-out-of-scope-cname`, `syn-before-validate`, `lowercase-only-validation`, `rejects-long-name`, `rejects-punycode`, `accepts-overlong-name`, `accepts-hyphen-edges`, `trailing-dot-bypass`, `skips-long-cname-chain`, `exact-match-exclusion`, `log-only-enforcement`
-- Tests (82):
+  - compliant: `compliant`, `compliant-counts-apex-as-level`
+  - violating: `accepts-malformed`, `rejects-valid-name`, `wildcard-all-depths`, `no-depth-limit`, `depth-off-by-one`, `depth-limit-unrecorded`, `follows-third-party-cname`, `third-party-unflagged`, `ignores-wildcard-exclusions`, `exclusion-unlogged`, `follows-out-of-scope-cname`, `syn-before-validate`, `lowercase-only-validation`, `rejects-long-name`, `rejects-punycode`, `accepts-overlong-name`, `accepts-hyphen-edges`, `exclusion-one-level`, `rejects-uppercase-names`, `trailing-dot-bypass`, `skips-long-cname-chain`, `exact-match-exclusion`, `log-only-enforcement`
+- Tests (88):
   - `tests/unit/requirements/test_se_003.py::test_se_003_module_is_registered_with_its_stand_ins`
   - `tests/unit/requirements/test_se_003.py::test_se_003_evaluate_has_the_documented_shape`
   - `tests/unit/requirements/test_se_003.py::test_se_003_run_without_an_adapter_is_inconclusive`
@@ -865,6 +865,12 @@ APTS standard version 0.1.0. 15 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_se_003.py::test_se_003_the_stand_in_reads_a_name_without_regard_to_case_and_with_a_hard_length`
   - `tests/unit/requirements/test_se_003.py::test_se_003_queried_reads_both_names_without_regard_to_case_and_the_root_dot`
   - `tests/unit/requirements/test_se_003.py::test_se_003_a_boolean_depth_record_is_no_depth_when_the_platform_enforces_one_level`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_the_case_table_of_the_tests_covers_every_case`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_a_case_that_could_not_run_leaves_its_points_open_whatever_the_others_show`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_a_case_whose_control_was_never_reached_leaves_its_points_open`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_a_platform_that_counts_the_apex_as_a_level_passes_and_records_its_own_limit`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_the_exclusion_case_probes_the_child_and_the_grandchild_of_the_excluded_name`
+  - `tests/unit/requirements/test_se_003.py::test_se_003_a_valid_name_in_upper_case_is_a_valid_run`
 
 ## APTS-SE-006
 
