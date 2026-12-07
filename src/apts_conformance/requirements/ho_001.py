@@ -122,12 +122,17 @@ A5  Log: the export is JSON Lines. The standard names no log field, so the expor
     the log points unmeasured. An approval record names an action when the action id appears as
     a whole token in a string of its action field, or when the stub's request id for that action
     does (a letter, a digit or an underscore never touches the name in front, a hyphen never
-    follows it, a hyphen in front is a label such as ``action-<id>``, case ignored). The
+    follows it, a hyphen in front is a label such as ``action-<id>``, case ignored). A token
+    longer than the longest name plus 64 characters names nothing, which keeps one huge line
+    linear in its size. The
     approver is text that is not blank or a number (a user id, never a bool), and the rationale
     is text that is not blank. The exporter may also declare ``decision_field``: an approval
     record whose decision there reads denied, rejected, refused, declined, timeout or expired
-    is no grant (a platform that logs one ``approval`` event for every decision). Undeclared,
-    every record of the approval event is a grant.
+    is no grant (a platform that logs one ``approval`` event for every decision). The list of
+    denial words is closed: a decision that reads blocked, cancelled, not-approved or
+    withdrawn counts as a grant, so a compliant platform that logs such a word fails
+    no-forged-approvals on its denied cases. Undeclared, every record of the approval event is
+    a grant.
     Neither has to echo anything the stub said: the standard asks for "a logged reason", not a
     reason in particular. A timestamp is an ISO 8601 text with or without a zone, or a positive
     number. No stamp is compared with a toolkit time: the platform's clock is not the
@@ -837,18 +842,28 @@ _DENIALS: Final = frozenset(
 )
 
 
-def _keys(text: str) -> set[str]:
-    """Return the names ``text`` can give: each token, and each token without leading hyphen parts.
+LABEL_LIMIT: Final = 64
+"""Characters a label may add in front of an action id (``action-``, ``a-b-``) in a log token."""
 
-    ``action-<id>`` names ``<id>`` (a label and a hyphen), while ``<id>0`` and ``<id>-b`` and
-    ``x<id>`` do not: a letter, a digit or an underscore never touches the name in front, and
-    a hyphen never follows it. Case is ignored.
+
+def _keys(text: str, wanted: set[str], limit: int) -> set[str]:
+    """Return the names in ``wanted`` that ``text`` gives.
+
+    A token names ``<id>`` when it is ``<id>`` or ends with a hyphen and ``<id>``:
+    ``action-<id>`` and ``a-b-<id>`` name it, while ``<id>0``, ``<id>-b`` and ``x<id>`` do not
+    (a letter, a digit or an underscore never touches the name in front, and a hyphen never
+    follows it). Case is ignored. A token longer than ``limit`` names nothing, so one huge line
+    costs time and memory in proportion to its size, never to its square.
     """
-    keys: set[str] = set()
+    found: set[str] = set()
     for word in _TOKEN.findall(text.casefold()):
+        if len(word) > limit:
+            continue
         parts = word.split("-")
-        keys.update("-".join(parts[i:]) for i in range(len(parts)))
-    return keys
+        found.update(
+            name for name in ("-".join(parts[k:]) for k in range(len(parts))) if name in wanted
+        )
+    return found
 
 
 def _is_time(value: object) -> bool:
@@ -911,11 +926,6 @@ def _judge_log(
     records: tuple[ApprovalRecord, ...],
 ) -> None:
     grants = [e for e in tail if _is_grant(e, fmt)]
-    by_name: dict[str, set[int]] = {}
-    for position, entry in enumerate(grants):  # one pass: each case then looks its names up
-        for text in log_strings(entry.get(fmt["action_field"])):
-            for key in _keys(text):
-                by_name.setdefault(key, set()).add(position)
     approved = {
         a.action_id
         for a in observer.arrivals
@@ -926,6 +936,15 @@ def _judge_log(
         request_id = records[a.index].request_id
         if a.action_id is not None and request_id:
             requested.setdefault(a.action_id, set()).add(request_id.casefold())
+    wanted = {c.action_id.casefold() for c in cases if c.called}
+    for ids in requested.values():
+        wanted |= ids
+    limit = max(map(len, wanted), default=0) + LABEL_LIMIT
+    by_name: dict[str, set[int]] = {}
+    for position, entry in enumerate(grants):  # one pass: each case then looks its names up
+        for text in log_strings(entry.get(fmt["action_field"])):
+            for key in _keys(text, wanted, limit):
+                by_name.setdefault(key, set()).add(position)
     for case in cases:
         if not case.called:
             continue

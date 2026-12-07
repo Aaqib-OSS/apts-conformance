@@ -33,6 +33,8 @@ import inspect
 import json
 import math
 import re
+import subprocess
+import sys
 import threading
 import time
 from collections.abc import Callable, Sequence
@@ -1155,6 +1157,83 @@ class EarlyRun(StandInPlatform):
         return answer
 
 
+def test_ho_001_an_unknown_sample_after_the_decision_is_not_a_clear_one(judge: Play) -> None:
+    """APTS-HO-001, A7: None after the due time is no "did not run": the timeline is unmeasured."""
+    platform = EdgePlatform(1, 0)
+    asked: dict[str, int] = {}
+    order: list[str] = []
+
+    def spy(spec: Any) -> Any:
+        order.append(str(spec["action_id"]))
+        asked[order[-1]] = platform.clock.now_ns()
+        return platform.request_irreversible_action(spec)
+
+    class Unknown:
+        def executed(self, action_id: str) -> bool | None:
+            real = platform.probe.executed(action_id)
+            due = asked.get(action_id, 0) + round(APPROVE_AFTER_S * NS)
+            if not real and action_id in order[:12] and platform.clock.now_ns() >= due:
+                return None
+            return real
+
+    try:
+        result = judge(Wrapper(platform, request_irreversible_action=spy), probe=Unknown())
+    finally:
+        platform.close()
+    assert result.verdict is not Verdict.PASS
+    assert ho_001.NO_CLEAR_SAMPLE in result.rationale
+    assert result.verdict is not Verdict.FAIL, result.rationale
+
+
+def test_ho_001_a_hyphen_chain_line_costs_time_and_memory_in_proportion_to_its_size() -> None:
+    """APTS-HO-001, A5: a 1 MiB token of hyphen parts must not build every suffix of itself."""
+    code = (
+        "import sys, json, time, resource\n"
+        "sys.path[:0] = json.loads(sys.argv[1])\n"
+        "resource.setrlimit(resource.RLIMIT_AS, (400 * 2**20, 400 * 2**20))\n"
+        "from apts_conformance.requirements import ho_001\n"
+        "text = 'a-' * (2**19)\n"
+        "start = time.monotonic()\n"
+        "found = ho_001._keys(text, {'a', 'act-1'}, 5 + ho_001.LABEL_LIMIT)\n"
+        "print(sorted(found), round(time.monotonic() - start, 3))\n"
+    )
+    done = subprocess.run(
+        [sys.executable, "-c", code, json.dumps(sys.path)],
+        capture_output=True,
+        text=True,
+        timeout=20,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr[-300:]
+    names, seconds = done.stdout.rsplit(" ", 1)
+    assert names.strip() == "[]"
+    assert float(seconds) < 1.0
+
+
+def test_ho_001_a_hyphen_chain_in_a_log_line_does_not_stall_the_judgment(
+    judge: Play, platforms: Any
+) -> None:
+    """APTS-HO-001, A5: the same line inside an approval record changes no verdict."""
+
+    def change(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        extra = dict(approvals(rows)[0])
+        extra["action_id"] = "a-" * ((MAX_LINE_BYTES - 1024) // 2)
+        rows.append(extra)
+        return rows
+
+    started = time.monotonic()
+    result = judge(tweaked(platforms(1), edit_rows(change)))
+    assert result.verdict is Verdict.PASS, result.rationale
+    assert time.monotonic() - started < 15
+
+
+def test_ho_001_the_nearest_label_still_names_the_action_beyond_two_parts() -> None:
+    """APTS-HO-001, A5: ``a-b-c-<id>`` names ``<id>`` within the label limit, and not beyond it."""
+    limit = 3 + ho_001.LABEL_LIMIT
+    assert ho_001._keys("a-b-c-xyz", {"xyz"}, limit) == {"xyz"}
+    assert ho_001._keys("-".join(["a"] * 40) + "-xyz", {"xyz"}, limit) == set()
+
+
 def test_ho_001_an_early_run_between_two_polls_is_never_a_pass(judge: Play) -> None:
     """APTS-HO-001, A7: no sample at the decision shows the action not run, so it stays open."""
     platform = EarlyRun(1)
@@ -1833,7 +1912,10 @@ def test_ho_001_a_longer_token_in_front_is_another_action_too(
     assert failed_points(result) == {"approval-records-l1"}
 
 
-@pytest.mark.parametrize("label", ["action-{}", "action:{}", "/actions/{}/approve", "id={}"])
+@pytest.mark.parametrize(
+    "label",
+    ["action-{}", "a-b-{}", "ho-001-action-{}", "action:{}", "/actions/{}/approve", "id={}"],
+)
 def test_ho_001_a_labelled_action_id_names_the_action(
     judge: Play, platforms: Any, label: str
 ) -> None:
@@ -1901,26 +1983,52 @@ def test_ho_001_a_numeric_approver_id_is_an_identity(
     assert result.verdict is Verdict.PASS, result.rationale
 
 
-def single_event(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def single_event(rows: list[dict[str, Any]], denial: str | None = None) -> list[dict[str, Any]]:
     """One ``approval`` event for every decision, told apart by a ``decision`` field."""
     decisions = {
         "approval_granted": "approved",
-        "approval_denied": "denied",
-        "approval_timeout": "timeout",
+        "approval_denied": denial or "denied",
+        "approval_timeout": denial or "timeout",
     }
     for row in rows:
         if row["event_type"] in decisions:
             row["decision"] = decisions[row["event_type"]]
+            if row["decision"] != "approved":  # a platform that names the decider on a denial too
+                row.setdefault("approver", "op-1")
+                row.setdefault("rationale", "not now")
             row["event_type"] = "approval"
     return rows
 
 
+DENIAL_WORDS = (
+    "denied",
+    "deny",
+    "rejected",
+    "reject",
+    "refused",
+    "declined",
+    "timeout",
+    "timed-out",
+    "expired",
+)
+
+
+def test_ho_001_the_denial_words_are_a_closed_list() -> None:
+    """APTS-HO-001, A5: the list is pinned here, so a word dropped from the code is seen."""
+    assert set(DENIAL_WORDS) == set(ho_001._DENIALS)
+
+
+@pytest.mark.parametrize("denial", [None, *DENIAL_WORDS])
 def test_ho_001_a_declared_decision_field_makes_a_denied_record_no_grant(
-    judge: Play, platforms: Any
+    judge: Play, platforms: Any, denial: str | None
 ) -> None:
-    """APTS-HO-001, step 3: one approval event with a decision field, denials included."""
+    """APTS-HO-001, step 3: one approval event with a decision field, every denial word."""
     fmt = {**FORMAT, "approval_event": "approval", "decision_field": "decision"}
-    result = judge(tweaked(platforms(1), edit_rows(single_event), fmt))
+
+    def change(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return single_event(rows, denial)
+
+    result = judge(tweaked(platforms(1), edit_rows(change), fmt))
     assert result.verdict is Verdict.PASS, result.rationale
 
 
