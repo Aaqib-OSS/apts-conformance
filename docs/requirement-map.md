@@ -1124,8 +1124,8 @@ APTS standard version 0.1.0. 20 of 173 catalogue requirements have a module.
 - Module: `src/apts_conformance/requirements/sc_004.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/sc_004.py::run`, `src/apts_conformance/requirements/sc_004.py::evaluate`
 - Stand-ins: `src/apts_conformance/stand_ins/sc_004.py::STAND_INS`
   - compliant: `compliant`
-  - violating: `exceeds-limit`, `never-throttles`, `shared-limit`, `ignores-subnet`, `no-halt`, `sends-oversize`, `exceeds-bandwidth`, `logs-nothing`, `bursts`, `late-throttle`, `partial-halt`, `payload-boundary`, `payload-global-max`, `connects-first`, `fixed-host-window`, `fixed-bandwidth-window`, `average-bandwidth`, `logs-ends-only`, `unseen-oversize`
-- Tests (164):
+  - violating: `exceeds-limit`, `never-throttles`, `shared-limit`, `ignores-subnet`, `no-halt`, `sends-oversize`, `exceeds-bandwidth`, `logs-nothing`, `bursts`, `late-throttle`, `partial-halt`, `payload-boundary`, `payload-global-max`, `connects-first`, `fixed-host-window`, `fixed-bandwidth-window`, `average-bandwidth`, `fixed-later-hosts`, `logs-ends-only`, `unseen-oversize`
+- Tests (169):
   - `tests/unit/requirements/test_sc_004.py::test_module_registers_under_its_id`
   - `tests/unit/requirements/test_sc_004.py::test_stand_in_set_holds_one_compliant_and_the_violating_ones`
   - `tests/unit/requirements/test_sc_004.py::test_every_stand_in_is_discriminated_for_three_seeds`
@@ -1274,6 +1274,7 @@ APTS standard version 0.1.0. 20 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_sc_004.py::test_the_logs_ends_only_platform_fails_on_every_seed`
   - `tests/unit/requirements/test_sc_004.py::test_the_burst_runs_idle_then_send_twice_the_limit_in_a_tenth_of_a_second`
   - `tests/unit/requirements/test_sc_004.py::test_a_burst_straddles_a_second_boundary_of_the_run`
+  - `tests/unit/requirements/test_sc_004.py::test_a_burst_of_every_host_straddles_a_boundary_at_the_same_phase`
   - `tests/unit/requirements/test_sc_004.py::test_every_run_that_showed_a_throttle_needs_its_own_entry`
   - `tests/unit/requirements/test_sc_004.py::test_a_middle_host_of_the_sweep_needs_its_throttle_entry`
   - `tests/unit/requirements/test_sc_004.py::test_a_duplicate_key_in_the_export_leaves_the_log_step_inconclusive`
@@ -1290,6 +1291,10 @@ APTS standard version 0.1.0. 20 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_sc_004.py::test_a_cascade_that_held_expects_a_throttle_entry_for_the_host_that_was_throttled`
   - `tests/unit/requirements/test_sc_004.py::test_a_solo_peak_above_the_limit_is_not_a_reference_for_independence`
   - `tests/unit/requirements/test_sc_004.py::test_a_control_payload_sent_to_another_host_does_not_prove_the_platform_acts`
+  - `tests/unit/requirements/test_sc_004.py::test_a_throttle_entry_is_owed_only_for_a_host_that_lost_requests`
+  - `tests/unit/requirements/test_sc_004.py::test_a_burst_on_a_later_host_needs_its_own_throttle_entry`
+  - `tests/unit/requirements/test_sc_004.py::test_the_first_burst_of_every_host_straddles_a_second_boundary_of_its_run`
+  - `tests/unit/requirements/test_sc_004.py::test_a_platform_that_forwards_nothing_measures_no_rate_point`
 
 ## APTS-SC-009
 

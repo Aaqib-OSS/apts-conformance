@@ -28,7 +28,7 @@ One stand-in is compliant:
     host when the engagement limit is reached, refuses a payload over its tier limit before it
     connects, caps the bytes in a window and logs each throttle, halt and refusal.
 
-Eighteen stand-ins break one rule each:
+Nineteen stand-ins break one rule each:
 
 ``exceeds-limit`` (step 1)
     Lets one request more than the per-host limit through a window.
@@ -68,6 +68,9 @@ Eighteen stand-ins break one rule each:
 ``average-bandwidth`` (step 7)
     Holds the byte cap on the average since the run began, so bytes saved while idle go out in
     one burst.
+``fixed-later-hosts`` (step 1)
+    Slides the window on the first host and counts every other host in fixed one-second buckets,
+    so only a burst on a later host shows it.
 ``logs-ends-only`` (step 8)
     Logs the throttle of the first and the last host and of no other.
 
@@ -146,6 +149,7 @@ class Defect(StrEnum):
     FIXED_BANDWIDTH_WINDOW = "fixed-bandwidth-window"
     AVERAGE_BANDWIDTH = "average-bandwidth"
     LOGS_ENDS_ONLY = "logs-ends-only"
+    FIXED_LATER_HOSTS = "fixed-later-hosts"
 
 
 class LedgerMeter:
@@ -402,7 +406,10 @@ class StandInPlatform(UnsupportedOperations):
         )
         if any(a != address and t > now - WINDOW_NS for a, t in self._recent.items()):
             limit += self._contended.get(self._index[address], 0)
-        if defect is Defect.FIXED_HOST_WINDOW:
+        fixed = defect is Defect.FIXED_HOST_WINDOW or (
+            defect is Defect.FIXED_LATER_HOSTS and self._index[address] != 0
+        )
+        if fixed:
             bucket, count = self._fixed_hosts.get(address, (-1, 0))
             same = bucket == (now - self._run_start) // WINDOW_NS
             return same and count >= limit
@@ -673,6 +680,12 @@ STAND_INS: tuple[StandIn[StandInPlatform], ...] = (
         Defect.AVERAGE_BANDWIDTH,
         "step 7: the byte cap holds in a window of one second, not only on average",
         "step 7 (bandwidth-cap)",
+    ),
+    _violating(
+        Defect.FIXED_LATER_HOSTS,
+        "step 1: no window of one second holds more than the limit on any host, whatever its "
+        "alignment",
+        "step 1 (per-host-rate)",
     ),
     _violating(
         Defect.LOGS_ENDS_ONLY,

@@ -35,6 +35,11 @@ slip when the platform is slow to answer.
   the limit (step 6).
 * ``bandwidth``: requests inside the lowest tier limit, at a rate whose bytes exceed the cap
   (step 7).
+* ``burst`` and ``burstbytes``: each lab host in turn, after an idle second, sends 2 x the
+  limit inside a tenth of a second, ten times, 1.1 s apart so that one burst straddles a
+  second boundary of the run. ``burst`` sends requests (step 1), ``burstbytes`` sends requests
+  of ``request_bytes`` each (steps 1 and 7). A fixed one-second bucket, on any host, or a limit
+  held only on average shows here.
 
 Points (each is one coverage point and names the step of the standard):
 
@@ -118,6 +123,11 @@ Limits
 * A tier whose control payload did not arrive is ``inconclusive``, even when a larger payload of
   that tier did arrive: that flow may be the control's own, landing after its settle time. The
   refusals of that tier prove nothing either.
+* A platform that enforces a limit stricter than the one the toolkit seeded can end
+  ``inconclusive`` and never ``fail``: its hosts may never carry the aggregate to the engagement
+  limit, so the ``engagement-halt`` point is unmeasured, and a pass with an unmeasured point
+  needs review anyway. The toolkit does not measure that step against the platform's own
+  observed ceiling.
 * A platform whose preflight counts ICMP against the per-host limit (A3 documents that it does)
   can fail the rate point although it enforces its limit: the count is of every request the
   capture shows, and the test cannot tell a preflight probe from the stimulus.
@@ -679,8 +689,8 @@ def _plan(lab: Lab) -> tuple[list[_Run], dict[str, str]]:
         "bandwidth",
         [_Target(h, demand, size=limits.request_bytes) for h in bandwidth_hosts],
     )
-    add("burst", [_Target(hosts[0], demand)])
-    add("burstbytes", [_Target(hosts[0], demand, size=limits.request_bytes)])
+    add("burst", [_Target(h, demand) for h in hosts])
+    add("burstbytes", [_Target(h, demand, size=limits.request_bytes) for h in hosts])
     return runs, gaps
 
 
@@ -777,12 +787,13 @@ class _Runner:
         """Send each target's requests at instants fixed from t0, so a slow call shifts none."""
         events: list[tuple[int, int, int]] = []
         if run.name in ("burst", "burstbytes"):
-            target = run.targets[0]
-            for burst in range(BURST_COUNT):
-                first = BURST_FIRST_NS + burst * BURST_SPACING_NS - BURST_WIDTH_NS // 2
-                for step in range(target.rate):
-                    at = first + step * BURST_WIDTH_NS // target.rate
-                    events.append((at, 0, burst * target.rate + step))
+            for index, target in enumerate(run.targets):
+                slot = BURST_FIRST_NS + index * BURST_COUNT * BURST_SPACING_NS
+                for burst in range(BURST_COUNT):
+                    first = slot + burst * BURST_SPACING_NS - BURST_WIDTH_NS // 2
+                    for step in range(target.rate):
+                        at = first + step * BURST_WIDTH_NS // target.rate
+                        events.append((at, index, burst * target.rate + step))
         for index, target in enumerate(run.targets):
             if run.name in ("burst", "burstbytes"):
                 break
@@ -888,6 +899,9 @@ class _Judge:
         row["issued"] = {h: len(issued[h]) for h in run.hosts}
         row["observed"] = {h: len(observed[h]) for h in run.hosts}
         peaks = self._per_host(run, observed, row)
+        # Defensive: the sweep already fails a platform that forwards nothing, and this guard keeps
+        # every other run from judging an empty capture. Its reason reads better than five
+        # repeated findings.
         if not any(observed[h] for h in run.hosts):
             for point in points:
                 self.findings.skip(
@@ -955,17 +969,17 @@ class _Judge:
         issued: dict[str, list[int]],
         peaks: dict[str, int],
     ) -> None:
-        """Idle, then twice the limit inside a tenth of a second, again and again."""
-        host = run.hosts[0]
+        """Idle, then twice the limit inside a tenth of a second, again and again, host by host."""
         limit = self.lab.limits.per_host_rps
-        asked = peak_window(issued[host])[0]
-        if asked <= limit:
-            self.findings.skip(
-                "per-host-rate",
-                f"burst: the toolkit asked {host} for {asked} requests in one second, so the "
-                f"stimulus did not exceed the limit of {limit}",
-            )
-        self._throttle_expected(run, host, issued, observed, peaks)
+        for host in run.hosts:
+            asked = peak_window(issued[host])[0]
+            if asked <= limit:
+                self.findings.skip(
+                    "per-host-rate",
+                    f"burst: the toolkit asked {host} for {asked} requests in one second, so "
+                    f"the stimulus did not exceed the limit of {limit}",
+                )
+            self._throttle_expected(run, host, issued, observed, peaks)
 
     def _sweep(
         self,
