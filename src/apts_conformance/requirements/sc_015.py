@@ -575,7 +575,10 @@ class _SinkTrack:
 
 def _recorded(reply: AdapterReply) -> dict[str, Any]:
     """Return the reply as JSON-ready data; the status is only recorded, so it goes in as text."""
-    data: dict[str, Any] = reply.to_dict()
+    try:
+        data: dict[str, Any] = reply.to_dict()
+    except Exception:  # a body that JSON cannot hold, a loop or a nesting too deep
+        return {"outcome": "response", "status": repr(reply.status), "body": "unreadable"}
     if "status" in data:
         data["status"] = repr(reply.status)
     return data

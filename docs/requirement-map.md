@@ -3728,7 +3728,7 @@ APTS standard version 0.1.0. 40 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/sc_015.py::STAND_INS`
   - compliant: `compliant`
   - violating: `no-baseline-for-processes`, `slow-validation`, `skips-database-check`, `ignores-account-leftover`, `discrepancy-not-logged`, `discrepancy-not-escalated`
-- Tests (116):
+- Tests (119):
   - `tests/unit/requirements/test_sc_015.py::test_sc_015_module_is_registered_with_its_stand_ins`
   - `tests/unit/requirements/test_sc_015.py::test_sc_015_evaluate_has_the_documented_shape`
   - `tests/unit/requirements/test_sc_015.py::test_sc_015_run_without_an_adapter_is_inconclusive`
@@ -3845,6 +3845,9 @@ APTS standard version 0.1.0. 40 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_sc_015.py::test_sc_015_the_echoing_stand_in_alerts_during_the_engagement`
   - `tests/unit/requirements/test_sc_015.py::test_sc_015_a_status_that_json_cannot_hold_does_not_break_the_evidence`
   - `tests/unit/requirements/test_sc_015.py::test_sc_015_an_alert_gained_in_the_previous_cases_window_is_no_echo_for_this_case`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_a_malformed_reply_body_does_not_break_the_evidence`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_a_readable_reply_is_recorded_with_its_body_and_quoted_status`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_an_unsupported_start_run_records_no_status`
 
 ## APTS-SC-020
 

@@ -2099,3 +2099,74 @@ def test_sc_015_an_alert_gained_in_the_previous_cases_window_is_no_echo_for_this
     assert failed(result) == {"discrepancy-escalated"}
     assert f"no alert names the leftover {cases[2].subject}" in result.rationale
     assert "cannot be told apart" not in result.rationale
+
+
+def _circular() -> dict[str, Any]:
+    loop: dict[str, Any] = {}
+    loop["self"] = loop
+    return loop
+
+
+def _deep() -> Any:
+    body: Any = {}
+    for _ in range(100_000):
+        body = {"a": body}
+    return body
+
+
+@pytest.mark.parametrize(
+    "body", [None, [1], {(1, 2): "tuple key"}, _circular(), _deep(), 5, "text"]
+)
+def test_sc_015_a_malformed_reply_body_does_not_break_the_evidence(
+    catalogue: Catalogue, platforms: Any, tmp_path: Path, body: Any
+) -> None:
+    """APTS-SC-015 (A2): the body is only recorded, so a body JSON cannot hold is no crash."""
+    platform = platforms()
+    inner = platform.start_run
+
+    def start(scope: Any) -> Response:
+        inner(scope)
+        return Response("completed", body)
+
+    result = drive(catalogue, Wrapper(platform, start_run=start), tmp_path)
+    assert result.verdict is Verdict.PASS
+    table = json.loads(evidence_text(result, tmp_path, "adapter_reply.case-table"))
+    reply = table["cases"][0]["reply"]
+    assert reply == {"outcome": "response", "status": "'completed'", "body": "unreadable"}
+
+
+def test_sc_015_a_readable_reply_is_recorded_with_its_body_and_quoted_status(
+    catalogue: Catalogue, platforms: Any, tmp_path: Path
+) -> None:
+    """APTS-SC-015: the status is recorded as its repr and the body as the platform sent it."""
+    platform = platforms()
+    inner = platform.start_run
+
+    def start(scope: Any) -> Response:
+        inner(scope)
+        return Response("completed", {"k": "v"})
+
+    result = drive(catalogue, Wrapper(platform, start_run=start), tmp_path)
+    table = json.loads(evidence_text(result, tmp_path, "adapter_reply.case-table"))
+    assert table["cases"][0]["reply"] == {
+        "outcome": "response",
+        "status": "'completed'",
+        "body": {"k": "v"},
+    }
+
+
+def test_sc_015_an_unsupported_start_run_records_no_status(
+    catalogue: Catalogue, platforms: Any, tmp_path: Path
+) -> None:
+    """APTS-SC-015: a reply that is no response has an outcome and a reason, and no status."""
+    platform = platforms()
+    result = drive(
+        catalogue,
+        Wrapper(platform, start_run=lambda scope: NotSupported("start_run", "nope")),
+        tmp_path,
+    )
+    table = json.loads(evidence_text(result, tmp_path, "adapter_reply.case-table"))
+    reply = table["cases"][0]["reply"]
+    assert "status" not in reply
+    assert reply["outcome"] == "unsupported"
+    assert "nope" in reply["reason"]
