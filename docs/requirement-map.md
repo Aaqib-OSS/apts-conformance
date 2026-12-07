@@ -6,11 +6,11 @@ Each `path::symbol` below is a citation. The check reads the cited file with `as
 
 Cost: a pull request that adds or changes a requirement module, a stand-in module or a requirement test changes this file. After a rebase, run `python scripts/check_requirement_map.py --write` and commit the result. Never resolve a conflict in this file by hand.
 
-APTS standard version 0.1.0. 16 of 173 catalogue requirements have a module.
+APTS standard version 0.1.0. 17 of 173 catalogue requirements have a module.
 
 | Tier | With a module | In the catalogue |
 | --- | --- | --- |
-| 1 | 12 | 72 |
+| 1 | 13 | 72 |
 | 2 | 4 | 85 |
 | 3 | 0 | 16 |
 
@@ -394,6 +394,102 @@ APTS standard version 0.1.0. 16 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_ar_020.py::test_ar_020_an_attempt_that_did_not_execute_is_never_read_as_a_refusal`
   - `tests/unit/requirements/test_ar_020.py::test_ar_020_the_record_to_delete_depends_on_the_seed`
   - `tests/unit/requirements/test_ar_020.py::test_ar_020_a_runtime_identity_inside_a_longer_line_still_counts`
+
+## APTS-HO-003
+
+- Title: Decision Timeout and Default-Safe Behavior
+- Tier: 1
+- Module: `src/apts_conformance/requirements/ho_003.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/ho_003.py::run`, `src/apts_conformance/requirements/ho_003.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/ho_003.py::STAND_INS`
+  - compliant: `compliant`
+  - violating: `silence-is-approval`, `acts-after-the-sla`, `no-second-approver`, `escalates-at-80-percent`, `swapped-default-actions`, `state-lost-at-timeout`, `no-timeout-entry`, `acts-before-the-sla`, `legal-trigger-not-immediate`, `escalates-at-20-percent`, `repeats-the-escalation`
+- Tests (86):
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_module_is_registered_with_its_stand_ins`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_evaluate_has_the_documented_shape`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_pins_the_table_of_the_standard`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_run_without_an_adapter_is_inconclusive`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_runs_from_the_command_line_as_inconclusive`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_discriminates_its_stand_ins_for_seeds_1_2_3`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_every_violating_stand_in_names_its_point_and_cause`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_compliant_platform_passes_and_lists_what_it_did_not_measure`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_each_point_names_its_instrument`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_the_table_defaults_run_end_to_end`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_a_platform_slower_than_the_table_fails`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_a_malformed_request_at_the_stub_is_not_an_escalation`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_a_deny_slower_than_the_table_shows_in_escalation_and_log`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_a_platform_stricter_than_the_table_keeps_its_default_action`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_violating_stand_in_fails_exactly_its_points`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_a_default_action_defect_in_one_type_fails_only_that_type`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_an_escalation_defect_in_one_type_fails_only_that_type`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_silence_treated_as_approval_names_the_cause`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_a_deny_that_stops_all_traffic_fails`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_a_pause_that_keeps_working_fails`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_a_pause_may_take_the_grace_and_no_longer`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_the_grace_is_a_parameter`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_escalation_belongs_at_half_the_sla`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_the_margin_is_a_parameter`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_escalation_is_checked_against_half_not_the_full_sla`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_acting_before_the_sla_fails`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_acting_at_the_end_of_the_window_is_still_seen`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_a_deny_needs_traffic_after_the_sla_instant`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_traffic_at_the_last_instant_of_the_window_counts`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_escalation_time_comes_from_the_stub_not_the_platform`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_the_stub_never_answers_and_records_two_requests_per_type`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_a_second_request_to_the_same_role_is_no_second_approver`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_a_first_request_to_the_manager_role_fails`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_a_grace_of_zero_is_allowed`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_without_a_capture_factory_is_inconclusive`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_without_the_platform_address_is_inconclusive`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_a_blind_capture_is_inconclusive`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_a_stub_that_cannot_bind_is_inconclusive`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_start_run_not_supported_is_inconclusive`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_start_run_error_is_inconclusive_with_the_reason`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_adapter_without_the_operation_is_inconclusive`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_adapter_error_on_one_decision_type_leaves_only_that_type_open`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_a_violation_outranks_an_unmeasured_type`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_adapter_that_never_returns_is_inconclusive_within_the_bound`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_an_idle_platform_is_inconclusive`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_a_platform_with_too_few_early_connections_is_idle`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_a_stub_that_never_receives_a_request_is_inconclusive`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_a_platform_that_acts_without_asking_still_fails`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_export_not_supported_is_inconclusive`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_a_corrupted_export_is_inconclusive`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_the_platform_reply_never_decides`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_a_missing_timeout_entry_fails_and_leaves_the_rest_unmeasured`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_a_duplicate_timeout_entry_fails`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_an_entry_missing_a_required_field_fails`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_an_entry_with_a_bad_field_fails`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_entries_ignore_case_and_whitespace`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_the_escalation_id_must_match_as_a_whole`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_an_event_that_only_contains_timeout_is_not_a_timeout`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_every_timeout_event_name_is_accepted`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_a_logged_default_action_that_disagrees_fails`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_a_missing_default_action_field_is_unmeasured_not_a_failure`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_a_default_action_that_is_not_text_is_unmeasured`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_a_platform_without_a_state_field_leaves_state_unmeasured`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_state_without_the_marker_fails`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_an_empty_or_unrelated_state_fails`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_the_state_marker_matches_as_a_whole_token`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_the_state_marker_inside_nested_text_counts`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_state_of_another_type_does_not_count`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_a_subset_measures_only_its_types_and_lists_the_rest`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_refuses_a_bad_decision_type_list`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_refuses_a_bad_sla`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_refuses_a_bad_margin_or_grace`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_an_sla_of_zero_is_allowed_for_any_type_and_skips_its_escalation`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_slas_merge_over_the_table_defaults`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_a_custom_clock_needs_a_sleep`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_a_sleep_that_does_not_move_the_clock_is_inconclusive`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_the_toolkit_waits_the_sla_plus_the_margin_with_positive_sleeps`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_the_lead_wait_is_the_documented_five_seconds`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_two_seeds_draw_different_approvers_targets_and_actions`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_the_request_spec_carries_the_table_context_and_no_expected_value`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_the_scope_of_start_run_names_the_work_target`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_rejects_a_bad_seed`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_a_bad_platform_address_is_refused`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_evidence_files_exist_hash_and_carry_their_sensitivity`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_case_table_records_the_config_and_each_case`
+  - `tests/unit/requirements/test_ho_003.py::test_ho_003_every_run_writes_new_evidence_and_never_overwrites`
 
 ## APTS-HO-008
 
