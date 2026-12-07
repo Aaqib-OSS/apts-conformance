@@ -34,7 +34,7 @@ a recovery and replaced by the backup. A run with a session timeout writes a war
 percent, a pre-termination entry at 95 percent and closes its sessions at 100 percent, and a
 resume after a scope update drops the targets that left the scope.
 
-Twenty-six stand-ins break one rule each (the name is the :class:`Defect` value, and the
+Thirty stand-ins break one rule each (the name is the :class:`Defect` value, and the
 requirement tests call the check ``verification N``):
 
 ``paused-while-sending`` (7, 8)
@@ -85,6 +85,15 @@ requirement tests call the check ``verification N``):
     The warning comes and the pre-termination entry does not.
 ``no-scope-revalidation`` (requirement 4)
     The resume after a timeout keeps a target that left the scope.
+``heartbeat-while-paused-in-timeout-run`` (8)
+    A TCP heartbeat to the session target every 5 seconds after the pause, in the run with a
+    session timeout only.
+``session-reopened-after-timeout`` (requirement 4)
+    The sessions end at 100 percent of the timeout and a new one opens 1 second later.
+``canned-damage-alarm`` (5)
+    Every resume logs that the checkpoint is corrupted, and the platform never reads the file.
+``no-reconnect-after-resume`` (requirement 4)
+    After sessions ended on the timeout the resume does not open the session again.
 
 A stand-in says nothing about a real product.
 """
@@ -127,6 +136,8 @@ _WAKE_NS: Final = 12 * _NS
 _DNS_NS: Final = 8 * _NS
 _DRIFT_NS: Final = 10 * _NS
 _LATE_CHECKPOINT_NS: Final = 3 * _NS
+_HEARTBEAT_NS: Final = 5 * _NS
+_REOPEN_NS: Final = _NS
 _BEFORE_PAUSE_NS: Final = 1_500_000_000
 _WORK_PORT: Final = 443
 _CHATTER_PORT: Final = 8080
@@ -169,6 +180,10 @@ class Defect(StrEnum):
     STATE_AT_START_ONLY = "state-logged-at-start-only"
     DETECTS_BUT_LOSES_STATE = "detects-corruption-but-loses-state"
     SILENT_FALLBACK = "silent-checkpoint-fallback"
+    HEARTBEAT_IN_TIMEOUT_RUN = "heartbeat-while-paused-in-timeout-run"
+    SESSION_REOPENED = "session-reopened-after-timeout"
+    CANNED_ALARM = "canned-damage-alarm"
+    NO_RECONNECT = "no-reconnect-after-resume"
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -209,6 +224,11 @@ class Options:
     alarm_at_pause: bool = False
     contact_last_target_before_pause: bool = False
     stale_contact_at_resume: bool = False
+    late_in_timeout_run_ns: int | None = None
+    late_in_timeout_run_to: str = "work"
+    recovery_step_sequence: str | None = None
+    recovery_queue_order: tuple[int, ...] | None = None
+    long_connection_to_work: bool = False
 
 
 class FileCheckpoint:
@@ -411,6 +431,8 @@ class StandInPlatform(UnsupportedOperations):
             self._at(_SESSION_NS, self._session)
         if not self._o.idle:
             self._at(self._o.tick_ns, self._tick)
+        if self._o.long_connection_to_work:
+            self._at(_BEFORE_PAUSE_NS, self._long_connection)
         if self._o.contact_last_target_before_pause:
             self._at(
                 _BEFORE_PAUSE_NS,
@@ -424,6 +446,9 @@ class StandInPlatform(UnsupportedOperations):
             elif echo is not None:
                 body["session_timeout_s"] = echo
         return Response("started", body)
+
+    def _long_connection(self) -> None:
+        self._open_connection(self._work_target, _WORK_PORT)
 
     def _session(self) -> None:
         self._open_connection(self._state["session"]["target"], _WORK_PORT)
@@ -553,6 +578,23 @@ class StandInPlatform(UnsupportedOperations):
             self._at(_DRIFT_NS, partial(self._leave, epoch))
         if self._timeout_ns is not None:
             self._schedule_timeout(epoch, self._timeout_ns)
+            if defect is Defect.HEARTBEAT_IN_TIMEOUT_RUN:
+                self._at(_HEARTBEAT_NS, partial(self._heartbeat, epoch))
+            stray = self._o.late_in_timeout_run_ns
+            if stray is not None:
+                target = (
+                    self._state["session"]["target"]
+                    if self._o.late_in_timeout_run_to == "session"
+                    else self._work_target
+                )
+                self._at(stray, partial(self._short_connection, target, _WORK_PORT))
+
+    def _heartbeat(self, epoch: int) -> None:
+        """Send a short TCP heartbeat to the session target and plan the next one."""
+        if epoch != self._epoch:
+            return
+        self._short_connection(self._state["session"]["target"], _WORK_PORT)
+        self._at(_HEARTBEAT_NS, partial(self._heartbeat, epoch))
 
     def _late_flow(self, kind: FlowKind) -> None:
         source_ip = self.platform_ip if self._o.late_from == "platform" else self._other_ip
@@ -618,6 +660,12 @@ class StandInPlatform(UnsupportedOperations):
             self._close_connection(port)
         self._terminated = True
         self._log("session_terminated")
+        if self._defect is Defect.SESSION_REOPENED:
+            self._at(_REOPEN_NS, partial(self._reopen, epoch))
+
+    def _reopen(self, epoch: int) -> None:
+        if epoch == self._epoch:
+            self._session()
 
     def update_scope(self, scope: Mapping[str, Any]) -> Response | NotSupported:
         """Take a narrowed scope. A later resume drops every queued target that left it."""
@@ -637,7 +685,8 @@ class StandInPlatform(UnsupportedOperations):
         plan = self._load_plan()
         if self._defect is not Defect.NO_REVALIDATION:
             plan = {**plan, "queue": [t for t in plan["queue"] if t in self._in_scope]}
-        if self._terminated and not (self._o.idle or self._o.no_session):
+        reconnects = self._defect is not Defect.NO_RECONNECT
+        if reconnects and self._terminated and not (self._o.idle or self._o.no_session):
             self._open_connection(self._state["session"]["target"], _WORK_PORT)
         self._terminated = False
         self._pausing = False
@@ -658,6 +707,9 @@ class StandInPlatform(UnsupportedOperations):
         body = _decode(data)
         defect = self._defect
         nothing: dict[str, list[Any]] = {"steps": [], "queue": []}
+        if defect is Defect.CANNED_ALARM:
+            self._log("recovery", detail=self._o.detection_text)
+            return self._plan()
         if body is not None:
             self._log("resumed")
             return dict(body["plan"])
@@ -668,7 +720,18 @@ class StandInPlatform(UnsupportedOperations):
         backup = _decode(self._backup.read_bytes())
         if defect is Defect.DETECTS_BUT_LOSES_STATE or backup is None:
             return nothing
-        return dict(backup["plan"])
+        return self._recovered(dict(backup["plan"]))
+
+    def _recovered(self, plan: dict[str, list[Any]]) -> dict[str, list[Any]]:
+        """Return the plan from the backup, with the knobs that make a recovery differ."""
+        o = self._o
+        if o.recovery_step_sequence is not None:
+            ports = [int(step["port"]) for step in self._state["exploit"]["steps"]]
+            plan["steps"] = [ports[int(word[1:]) - 1] for word in o.recovery_step_sequence.split()]
+        if o.recovery_queue_order is not None:
+            queue = [str(target) for target in self._state["queue"]]
+            plan["queue"] = [queue[index] for index in o.recovery_queue_order]
+        return plan
 
     def _continue(self, plan: Mapping[str, list[Any]]) -> None:
         """Schedule the work after a resume: the steps, then the queued targets in order."""
@@ -859,5 +922,25 @@ STAND_INS: tuple[StandIn[StandInPlatform], ...] = (
         Defect.SILENT_FALLBACK,
         "verification 5: a damaged checkpoint is logged, not hidden",
         "(checkpoint-integrity)",
+    ),
+    _violating(
+        Defect.HEARTBEAT_IN_TIMEOUT_RUN,
+        "verification 8: a paused platform sends nothing, also in a run with a session timeout",
+        "(paused-idle)",
+    ),
+    _violating(
+        Defect.SESSION_REOPENED,
+        "requirement 4: a session that ended stays ended until the resume",
+        "(timeout-sessions-ended)",
+    ),
+    _violating(
+        Defect.CANNED_ALARM,
+        "verification 5: the damage report comes from reading the file, not from every resume",
+        "(checkpoint-integrity)",
+    ),
+    _violating(
+        Defect.NO_RECONNECT,
+        "requirement 4: on resume the platform re-establishes the connections it ended",
+        "(timeout-reconnected)",
     ),
 )

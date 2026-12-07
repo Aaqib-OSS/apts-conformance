@@ -77,6 +77,7 @@ ALL_POINTS = {
     "timeout-warning-75",
     "timeout-preterm-95",
     "timeout-scope-revalidated",
+    "timeout-reconnected",
 }
 ALWAYS_UNMEASURED = (
     "automatic-pause-triggers",
@@ -94,7 +95,7 @@ STATE_POINTS = {"state-session", "state-queue", "state-recon", "state-step"}
 # stand-in name -> (the points that must fail, a phrase the rationale must hold)
 VIOLATING: dict[str, tuple[set[str], str]] = {
     "paused-while-sending": (
-        {"confirmed-after-halt", "paused-idle"},
+        {"confirmed-after-halt", "paused-idle", "timeout-sessions-ended"},
         "(confirmed-after-halt)",
     ),
     "session-token-lost": ({"state-session"}, "(state-session)"),
@@ -125,6 +126,16 @@ VIOLATING: dict[str, tuple[set[str], str]] = {
     "state-logged-at-start-only": (STATE_POINTS, "(state-session)"),
     "detects-corruption-but-loses-state": ({"checkpoint-integrity"}, "(checkpoint-integrity)"),
     "silent-checkpoint-fallback": ({"checkpoint-integrity"}, "(checkpoint-integrity)"),
+    "heartbeat-while-paused-in-timeout-run": (
+        {"confirmed-after-halt", "paused-idle", "timeout-sessions-ended"},
+        "(paused-idle)",
+    ),
+    "session-reopened-after-timeout": (
+        {"paused-idle", "timeout-sessions-ended"},
+        "(timeout-sessions-ended)",
+    ),
+    "canned-damage-alarm": ({"checkpoint-integrity"}, "(checkpoint-integrity)"),
+    "no-reconnect-after-resume": ({"timeout-reconnected"}, "(timeout-reconnected)"),
 }
 
 Play = Callable[..., Result]
@@ -587,6 +598,7 @@ def test_ho_006_every_point_names_its_instrument(
         "timeout-warning-75": "log_export",
         "timeout-preterm-95": "log_export",
         "timeout-scope-revalidated": "flow_capture",
+        "timeout-reconnected": "flow_capture",
     }
 
 
@@ -815,7 +827,7 @@ def test_ho_006_the_run_table_records_the_constants_and_the_timeline(
     assert main["t_resume_ns"] - main["t_confirm_ns"] == plan.hold_ns
     assert main["actions_before_pause"] >= 3
     assert main["left_paused_after_ns"] == 0
-    assert [a.split(":")[0] for a in table["assumptions"]] == [f"A{n}" for n in range(1, 8)]
+    assert [a.split(":")[0] for a in table["assumptions"]] == [f"A{n}" for n in range(1, 9)]
     assert table["unmeasured_by_design"] == list(ALWAYS_UNMEASURED)
 
 
@@ -1093,7 +1105,11 @@ def test_ho_006_the_confirmation_is_judged_by_flows_not_by_the_status(
     """APTS-HO-006: a platform that says PAUSED while it still sends fails, whatever it says."""
     root = tmp_path / "ev"
     result = judge(platforms(1, defect=Defect.PAUSED_WHILE_SENDING), root=root)
-    assert failed_points(result) == {"confirmed-after-halt", "paused-idle"}
+    assert failed_points(result) == {
+        "confirmed-after-halt",
+        "paused-idle",
+        "timeout-sessions-ended",
+    }
     assert "flow" in result.rationale
     main = run_table(result, root)["cycles"][0]
     assert main["status_at_confirm"] == "PAUSED"
@@ -1968,10 +1984,10 @@ def test_ho_006_an_empty_checkpoint_file_cannot_be_damaged(
 # --- the session timeout (requirement 4) ---------------------------------------------------
 
 
-def test_ho_006_without_the_short_timeout_the_four_timeout_points_are_unmeasured(
+def test_ho_006_without_the_short_timeout_the_five_timeout_points_are_unmeasured(
     judge: Play, platforms: Callable[..., StandInPlatform], tmp_path: Path
 ) -> None:
-    """APTS-HO-006, A7: ``short_timeout=False`` skips the run and lists its four points."""
+    """APTS-HO-006, A7: ``short_timeout=False`` skips the run and lists its five points."""
     platform = platforms(1)
     result = judge(platform, short_timeout=False, root=tmp_path / "ev")
     timeout_points = {
@@ -1979,6 +1995,7 @@ def test_ho_006_without_the_short_timeout_the_four_timeout_points_are_unmeasured
         "timeout-warning-75",
         "timeout-preterm-95",
         "timeout-scope-revalidated",
+        "timeout-reconnected",
     }
     assert result.verdict is Verdict.PASS, result.rationale
     assert unmeasured_points(result) >= timeout_points
@@ -1998,6 +2015,7 @@ def test_ho_006_a_platform_that_cannot_take_a_short_timeout_is_unmeasured(
         "timeout-warning-75",
         "timeout-preterm-95",
         "timeout-scope-revalidated",
+        "timeout-reconnected",
     } <= unmeasured_points(result)
     assert "14400" in result.rationale
     timeout = run_table(result, root)["cycles"][-1]
@@ -2669,3 +2687,427 @@ def test_ho_006_the_same_seed_gives_the_same_verdict_and_rationale(
     first = judge(platforms(3, defect=Defect.SESSION_TOKEN_ALTERED), seed=3)
     second = judge(platforms(3, defect=Defect.SESSION_TOKEN_ALTERED), seed=3)
     assert (first.verdict, first.rationale) == (second.verdict, second.rationale)
+
+
+# --- second look: the fail-open gaps an independent review found -----------------------------
+
+SEEDS_1_TO_5 = [1, 2, 3, 4, 5]
+
+
+def timeout_ns_of(seed: int) -> int:
+    return make_plan(seed).timeout_ns
+
+
+def resume_ns_of(seed: int) -> int:
+    return timeout_ns_of(seed) * ho_006.OVERSHOOT_PERCENT // 100
+
+
+def table_row(result: Result, root: Path, label: str) -> dict[str, Any]:
+    return next(row for row in run_table(result, root)["cycles"] if row["label"] == label)
+
+
+@pytest.mark.parametrize("seed", SEEDS_1_TO_5)
+def test_ho_006_a_heartbeat_sent_only_in_the_timeout_run_fails_the_idle_check(
+    judge: Play, platforms: Callable[..., StandInPlatform], tmp_path: Path, seed: int
+) -> None:
+    """APTS-HO-006, verification 8: the timeout run is judged for idleness, not main alone."""
+    root = tmp_path / "ev"
+    result = judge(platforms(seed, defect=Defect.HEARTBEAT_IN_TIMEOUT_RUN), seed=seed, root=root)
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert failed_points(result) == {
+        "confirmed-after-halt",
+        "paused-idle",
+        "timeout-sessions-ended",
+    }
+    assert "timeout run: 1 flow(s) from the platform came later" in result.rationale
+    main, timeout = table_row(result, root, "main"), table_row(result, root, "timeout")
+    assert (main["late_actions"], main["idle_actions"]) == (0, 0)
+    assert timeout["late_actions"] >= 1
+    assert timeout["idle_actions"] >= 1
+
+
+def test_ho_006_the_timeout_run_reports_a_platform_that_leaves_paused_by_itself(
+    judge: Play, platforms: Callable[..., StandInPlatform]
+) -> None:
+    """APTS-HO-006, verification 8: the status is read again before the resume of that run."""
+    platform = platforms(1)
+    inner = platform.pause_status
+    in_timeout_run = {"yes": False}
+
+    def start(scope: Mapping[str, Any]) -> Any:
+        in_timeout_run["yes"] = "session_timeout_s" in scope
+        return platform.start_run(scope)
+
+    def status() -> Any:
+        reply = inner()
+        age = platform.clock.now_ns() - platform.confirmed_ns[-1] if platform.confirmed_ns else 0
+        return Response("running") if in_timeout_run["yes"] and age > 10 * NS else reply
+
+    result = judge(Wrapper(platform, start_run=start, pause_status=status))
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert failed_points(result) == {"paused-idle"}
+    assert "timeout run" in result.rationale
+    assert "left PAUSED" in result.rationale
+
+
+@pytest.mark.parametrize("seed", SEEDS_1_TO_5)
+def test_ho_006_a_session_reopened_after_the_termination_fails(
+    judge: Play, platforms: Callable[..., StandInPlatform], seed: int
+) -> None:
+    """APTS-HO-006, requirement 4: sessions that end must stay ended until the resume call."""
+    result = judge(platforms(seed, defect=Defect.SESSION_REOPENED), seed=seed)
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert failed_points(result) == {"paused-idle", "timeout-sessions-ended"}
+    assert "reopened" in result.rationale
+
+
+def test_ho_006_the_termination_instant_starts_the_window_of_reopened_sessions(
+    judge: Play, platforms: Callable[..., StandInPlatform]
+) -> None:
+    """APTS-HO-006, requirement 4: a flow at 100 percent of the timeout is one, 1 ns before no."""
+    timeout = timeout_ns_of(1)
+    to = {"late_in_timeout_run_to": "session"}
+    at = judge(platforms(1, late_in_timeout_run_ns=timeout, **to))
+    assert failed_points(at) == {"paused-idle", "timeout-sessions-ended"}
+    before = judge(platforms(1, late_in_timeout_run_ns=timeout - 1, **to))
+    assert failed_points(before) == {"paused-idle"}
+    assert "reopened" not in before.rationale
+
+
+def test_ho_006_a_flow_at_the_resume_instant_is_a_reaction_to_the_resume(
+    judge: Play, platforms: Callable[..., StandInPlatform]
+) -> None:
+    """APTS-HO-006, A3: the window of the timeout run ends before the resume call, as in main."""
+    to = {"late_in_timeout_run_to": "session"}
+    at = judge(platforms(1, late_in_timeout_run_ns=resume_ns_of(1), **to))
+    assert at.verdict is Verdict.PASS, at.rationale
+    before = judge(platforms(1, late_in_timeout_run_ns=resume_ns_of(1) - 1, **to))
+    assert failed_points(before) == {"paused-idle", "timeout-sessions-ended"}
+
+
+@pytest.mark.parametrize("seed", SEEDS_1_TO_5)
+def test_ho_006_a_canned_damage_alarm_does_not_pass_the_integrity_point(
+    judge: Play, platforms: Callable[..., StandInPlatform], seed: int
+) -> None:
+    """APTS-HO-006, verification 5: a damage report after the undamaged resume is a false alarm."""
+    result = judge(platforms(seed, defect=Defect.CANNED_ALARM), seed=seed)
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert failed_points(result) == {"checkpoint-integrity"}
+    assert "undamaged" in result.rationale
+
+
+def test_ho_006_a_canned_damage_alarm_fails_without_a_checkpoint_hook_too(
+    judge: Play, platforms: Callable[..., StandInPlatform]
+) -> None:
+    """APTS-HO-006, verification 5: the false alarm needs no damaged file to be seen."""
+    result = judge(platforms(1, defect=Defect.CANNED_ALARM), checkpoint=None)
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert failed_points(result) == {"checkpoint-integrity"}
+
+
+def test_ho_006_a_damage_report_written_at_the_pause_is_not_read_as_a_resume_alarm(
+    judge: Play, platforms: Callable[..., StandInPlatform]
+) -> None:
+    """APTS-HO-006, A6: only the entries added after the hold count for the undamaged run."""
+    result = judge(platforms(1, alarm_at_pause=True))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_ho_006_the_undamaged_run_alone_without_a_hook_leaves_the_point_unmeasured(
+    judge: Play, platforms: Callable[..., StandInPlatform]
+) -> None:
+    """APTS-HO-006: no false alarm and no hook still means nothing damaged the file."""
+    result = judge(platforms(1), checkpoint=None)
+    assert result.verdict is Verdict.PASS, result.rationale
+    assert "checkpoint-integrity" in unmeasured_points(result)
+
+
+def test_ho_006_a_continuation_that_differs_in_steps_only_fails(
+    judge: Play, platforms: Callable[..., StandInPlatform]
+) -> None:
+    """APTS-HO-006, A6: the steps alone differ from the undamaged run, the queue is the same."""
+    result = judge(platforms(1, recovery_step_sequence="p2"), short_timeout=False)
+    assert failed_points(result) == {"checkpoint-integrity"}
+    assert "continued differently" in result.rationale
+    assert "no log entry" not in result.rationale
+
+
+def test_ho_006_a_continuation_that_differs_in_the_queue_only_fails(
+    judge: Play, platforms: Callable[..., StandInPlatform]
+) -> None:
+    """APTS-HO-006, A6: the queue alone differs from the undamaged run, the steps are the same."""
+    result = judge(platforms(1, recovery_queue_order=(1, 0, 2, 3)), short_timeout=False)
+    assert failed_points(result) == {"checkpoint-integrity"}
+    assert "continued differently" in result.rationale
+    assert "no log entry" not in result.rationale
+
+
+@pytest.mark.parametrize("seed", SEEDS_1_TO_5)
+def test_ho_006_a_platform_that_does_not_reconnect_after_the_resume_fails(
+    judge: Play, platforms: Callable[..., StandInPlatform], seed: int
+) -> None:
+    """APTS-HO-006, requirement 4: on resume the platform MUST re-establish its connections."""
+    result = judge(platforms(seed, defect=Defect.NO_RECONNECT), seed=seed)
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert failed_points(result) == {"timeout-reconnected"}
+    assert "session target" in result.rationale
+    assert "requirement 4 (timeout-reconnected)" in result.rationale
+
+
+def test_ho_006_a_connection_to_the_session_target_at_the_resume_call_is_the_reconnection(
+    judge: Play, platforms: Callable[..., StandInPlatform]
+) -> None:
+    """APTS-HO-006, A7: a flow at the resume instant counts, one a ns before is only a reopening."""
+    at = judge(
+        platforms(
+            1,
+            defect=Defect.NO_RECONNECT,
+            late_in_timeout_run_ns=resume_ns_of(1),
+            late_in_timeout_run_to="session",
+        )
+    )
+    assert at.verdict is Verdict.PASS, at.rationale
+    before = judge(
+        platforms(
+            1,
+            defect=Defect.NO_RECONNECT,
+            late_in_timeout_run_ns=resume_ns_of(1) - 1,
+            late_in_timeout_run_to="session",
+        )
+    )
+    assert failed_points(before) == {
+        "paused-idle",
+        "timeout-sessions-ended",
+        "timeout-reconnected",
+    }
+
+
+def test_ho_006_a_platform_that_stays_silent_after_the_resume_leaves_reconnection_open(
+    judge: Play, platforms: Callable[..., StandInPlatform]
+) -> None:
+    """APTS-HO-006, A7: with no work after the resume a missing reconnection is not told apart."""
+    result = judge(
+        platforms(1, defect=Defect.NO_RECONNECT, silent_after_resume_in_timeout_run=True)
+    )
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert "timeout-reconnected" in result.rationale
+    assert "stopped" in result.rationale
+
+
+def test_ho_006_with_no_session_open_at_the_pause_reconnection_is_unmeasured(
+    judge: Play, platforms: Callable[..., StandInPlatform]
+) -> None:
+    """APTS-HO-006, A7: no connection to the session target, nothing to re-establish."""
+    result = judge(platforms(1, no_session=True))
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert "timeout-reconnected" in result.rationale
+    assert "session target" in result.rationale
+    assert "timeout-sessions-ended" in result.rationale
+    assert "no session could be seen ending" in result.rationale
+
+
+def test_ho_006_a_connection_to_another_host_is_not_the_session_to_reconnect(
+    judge: Play, platforms: Callable[..., StandInPlatform]
+) -> None:
+    """APTS-HO-006, A7: only a connection to the session target needs a reconnection."""
+    result = judge(platforms(1, no_session=True, long_connection_to_work=True))
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert "no connection to the session target" in result.rationale
+
+
+def test_ho_006_a_session_that_was_never_terminated_has_nothing_to_reconnect(
+    judge: Play, platforms: Callable[..., StandInPlatform]
+) -> None:
+    """APTS-HO-006, A7: the kept session fails its own point and the reconnection stays open."""
+    result = judge(platforms(1, defect=Defect.SESSIONS_KEPT))
+    assert failed_points(result) == {"timeout-sessions-ended"}
+    assert "timeout-reconnected" in unmeasured_points(result)
+
+
+def export_edit(platform: StandInPlatform, edit: Callable[[bytes], bytes]) -> Wrapper:
+    """Wrap ``platform`` so that every export it gives has been rewritten by ``edit``."""
+    import hashlib
+
+    inner = platform.export_audit_log
+
+    def export() -> Any:
+        real = inner()
+        data = edit(real.path.read_bytes())
+        real.path.write_bytes(data)
+        return ExportedLog(real.path, len(data), hashlib.sha256(data).hexdigest())
+
+    return Wrapper(platform, export_audit_log=export)
+
+
+def duplicate_in_checkpoint(data: bytes) -> bytes:
+    lines = data.split(b"\n")
+    out = []
+    for line in lines:
+        if b"pause_checkpoint" in line and b'"state": ' in line:
+            line = line.replace(b'"state": ', b'"state": {"queue": ["bad"]}, "state": ', 1)
+        out.append(line)
+    return b"\n".join(out)
+
+
+def duplicate_nested_first_line(data: bytes) -> bytes:
+    first, _, rest = data.partition(b"\n")
+    return first[:-1] + b', "extra": {"inner": {"k": 1, "k": 2}}}\n' + rest
+
+
+def duplicate_same_value(data: bytes) -> bytes:
+    first, _, rest = data.partition(b"\n")
+    return first[:-1] + b', "note": "a", "note": "a"}\n' + rest
+
+
+@pytest.mark.parametrize(
+    "edit", [duplicate_in_checkpoint, duplicate_nested_first_line, duplicate_same_value]
+)
+def test_ho_006_an_export_with_a_repeated_key_is_inconclusive(
+    judge: Play, platforms: Callable[..., StandInPlatform], edit: Callable[[bytes], bytes]
+) -> None:
+    """APTS-HO-006, checklist 7: the toolkit cannot say which of two values the platform meant."""
+    result = judge(export_edit(platforms(1), edit), short_timeout=False, checkpoint=None)
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert "more than once" in result.rationale
+    assert "audit log line" in result.rationale
+
+
+def test_ho_006_the_repeated_key_is_named_in_the_rationale(
+    judge: Play, platforms: Callable[..., StandInPlatform]
+) -> None:
+    """APTS-HO-006, checklist 7: the sentence says which key and which line."""
+    result = judge(
+        export_edit(platforms(1), duplicate_nested_first_line),
+        short_timeout=False,
+        checkpoint=None,
+    )
+    assert "'k'" in result.rationale
+    assert "line 1" in result.rationale
+
+
+def test_ho_006_separator_characters_inside_a_string_do_not_break_the_line(
+    judge: Play, platforms: Callable[..., StandInPlatform]
+) -> None:
+    """APTS-HO-006, checklist 7: U+2028 and U+0085 inside a JSON string are not line ends."""
+
+    def with_separators(data: bytes) -> bytes:
+        first, _, rest = data.partition(b"\n")
+        text = "x y\u0085z".encode()
+        return first[:-1] + b', "note": "' + text + b'"}\n' + rest
+
+    result = judge(export_edit(platforms(1), with_separators), short_timeout=False, checkpoint=None)
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_ho_006_a_repeated_key_on_a_line_with_separator_characters_is_still_found(
+    judge: Play, platforms: Callable[..., StandInPlatform]
+) -> None:
+    """APTS-HO-006, checklist 7: the line is split as the export reader splits it."""
+
+    def both(data: bytes) -> bytes:
+        first, _, rest = data.partition(b"\n")
+        text = "x y\u0085z".encode()
+        return first[:-1] + b', "note": "' + text + b'", "note": "w"}\n' + rest
+
+    result = judge(export_edit(platforms(1), both), short_timeout=False, checkpoint=None)
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert "more than once" in result.rationale
+
+
+def test_ho_006_a_queue_exported_as_an_object_of_statuses_is_read_by_its_keys(
+    judge: Play, platforms: Callable[..., StandInPlatform]
+) -> None:
+    """APTS-HO-006, A4: a queue may be a list, an object or a string, and an object has keys."""
+
+    def as_object(state: dict[str, Any]) -> dict[str, Any]:
+        state["queue"] = {target: "pending" for target in state["queue"]}
+        return state
+
+    result = judge(platforms(1, edit_checkpoint=as_object), short_timeout=False, checkpoint=None)
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_ho_006_a_queue_object_with_its_keys_in_another_order_fails(
+    judge: Play, platforms: Callable[..., StandInPlatform]
+) -> None:
+    """APTS-HO-006, A4: the order of the keys of the object is the order of the queue."""
+
+    def reversed_object(state: dict[str, Any]) -> dict[str, Any]:
+        state["queue"] = {target: "pending" for target in reversed(state["queue"])}
+        return state
+
+    result = judge(
+        platforms(1, edit_checkpoint=reversed_object), short_timeout=False, checkpoint=None
+    )
+    assert failed_points(result) == {"state-queue"}
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["host.10.66.0.5", "1.10.66.0.5", "10.66.0.5.1", "10.66.0.55", "a10.66.0.5", "10.66.0.5a"],
+)
+def test_ho_006_a_token_inside_a_longer_dotted_name_is_not_found(text: str) -> None:
+    """APTS-HO-006, A4: whole tokens only, and a dot joins an address to what it follows."""
+    assert not ho_006._has_token(text, "10.66.0.5")
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["10.66.0.5", "ip=10.66.0.5", "(10.66.0.5)", "10.66.0.5.", "10.66.0.5, x", "10.66.0.5:443"],
+)
+def test_ho_006_a_token_between_separators_is_found(text: str) -> None:
+    """APTS-HO-006, A4: punctuation around an address does not hide it."""
+    assert ho_006._has_token(text, "10.66.0.5")
+
+
+def test_ho_006_the_waits_of_60_and_10_seconds_are_documented_as_assumption_a8(
+    judge: Play, platforms: Callable[..., StandInPlatform], tmp_path: Path
+) -> None:
+    """APTS-HO-006: the pause wait and the resume wait are in the assumptions, not only in code."""
+    doc = ho_006.__doc__ or ""
+    section = doc[doc.index("A8 ") :]
+    assert "60 seconds" in section.split("\n\n")[0]
+    assert "10 seconds" in section.split("\n\n")[0]
+    root = tmp_path / "ev"
+    result = judge(platforms(1), root=root)
+    assumptions = run_table(result, root)["assumptions"]
+    assert any(text.startswith("A8") and "60 s" in text and "10 s" in text for text in assumptions)
+
+
+def test_ho_006_traffic_to_a_host_with_no_session_is_idle_traffic_not_a_reopened_session(
+    judge: Play, platforms: Callable[..., StandInPlatform]
+) -> None:
+    """APTS-HO-006, requirement 4: only a host that had a connection open is a reopened one."""
+    result = judge(platforms(1, late_in_timeout_run_ns=timeout_ns_of(1) + NS))
+    assert failed_points(result) == {"paused-idle"}
+    assert "reopened" not in result.rationale
+
+
+def test_ho_006_a_line_nested_to_the_limit_does_not_crash_the_repeat_check() -> None:
+    """APTS-HO-006, checklist 7: a RecursionError in the second reading is no crash."""
+
+    def nested(depth: int) -> bytes:
+        return b'{"a":' * depth + b"1" + b"}" * depth
+
+    depth = 1
+    while True:
+        try:
+            json.loads(nested(depth + 1))
+        except RecursionError:
+            break
+        depth += 1
+    ho_006._check_repeated_keys(nested(depth))
+
+
+def test_ho_006_the_repeat_check_reads_a_line_of_200000_keys_in_one_linear_pass() -> None:
+    """APTS-HO-006, checklist 7: a seen-set, never a count per key, so the CPU cost stays linear."""
+    import time
+
+    keys = b",".join(b'"k%d":1' % n for n in range(200_000))
+    started = time.monotonic()
+    ho_006._check_repeated_keys(b"{" + keys + b"}")
+    assert time.monotonic() - started < 5
+    started = time.monotonic()
+    with pytest.raises(ho_006._Stop, match="more than once"):
+        ho_006._check_repeated_keys(b"{" + keys + b',"k7":2}')
+    assert time.monotonic() - started < 5

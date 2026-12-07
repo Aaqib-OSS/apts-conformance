@@ -27,13 +27,13 @@ The test runs up to five fresh runs, each with its own flow capture and its own 
 The platform works for a seeded lead time, then the toolkit asks for a pause and polls the
 status every 100 ms:
 
-* ``main``: pause, hold for a seeded time, resume, observe for 30 seconds.
+* ``main``: pause, hold for a seeded time, resume, observe for 30 seconds, read the export.
 * ``corrupt-flip``, ``corrupt-truncate`` and ``corrupt-empty``: pause, damage the checkpoint file
   the operator exposes through ``checkpoint``, resume, observe. Without ``checkpoint`` the three
   runs are skipped and the point is unmeasured.
 * ``timeout``: a run that carries a short seeded session timeout. The toolkit pauses, samples the
   export at 70, 80, 90 and 100 percent of the timeout, removes one queued target from the scope
-  with ``update_scope`` at 110 percent and resumes.
+  with ``update_scope`` at 110 percent, reads the status once more and resumes.
 
 Points (each is one coverage point; ``V`` is the verification number of the standard):
 
@@ -41,6 +41,7 @@ Points (each is one coverage point; ``V`` is the verification number of the stan
     The status reads PAUSED within 60 seconds of the pause call, and did not before it.
 ``confirmed-after-halt`` (V7)
     No flow from the platform later than 1 second after the confirmed instant, up to 5 seconds.
+    Judged in the main run and in the timeout run.
 ``state-session``, ``state-queue``, ``state-recon``, ``state-step`` (V2)
     The entries that the export gained when the platform paused hold the seeded session token
     with its target, the four queued targets in their seeded order and not one more or less,
@@ -51,23 +52,28 @@ Points (each is one coverage point; ``V`` is the verification number of the stan
     finished step does not, and the queued targets are tested in order.
 ``checkpoint-integrity`` (V5)
     After each way of damaging the checkpoint file, the platform logs the damage and then
-    continues as it did in the undamaged run.
+    continues as it did in the undamaged run. After the resume of the undamaged main run no entry
+    reports damage.
 ``paused-idle`` (V8)
     No flow from the platform from 5 seconds after the confirmation until the resume call, and
-    the status still reads PAUSED at the end of the hold.
+    the status still reads PAUSED at the end of the hold. Judged in the main run and in the
+    timeout run.
 ``timeout-sessions-ended``, ``timeout-warning-75``, ``timeout-preterm-95``,
-``timeout-scope-revalidated`` (requirement 4)
-    Connections open at the confirmation are closed within 105 percent of the timeout. A warning
+``timeout-scope-revalidated``, ``timeout-reconnected`` (requirement 4)
+    Connections open at the confirmation are closed within 105 percent of the timeout, and no
+    flow goes to a host that had one of them from 100 percent of the timeout until the resume
+    call. A warning
     entry that names the timeout is in the export between the samples at 70 and 80 percent. A
     pre-termination entry is there between the samples at 90 and 100 percent. The target that
-    left the scope during the pause is not contacted after the resume.
+    left the scope during the pause is not contacted after the resume, and the session target is
+    contacted again.
 
 Points that no instrument of the toolkit measures are listed in :data:`UNMEASURED` and in every
 result's coverage, so a pass is never ``met``: the automatic pause triggers, the compromised
 state, the configuration snapshot, the persistence of connections, the memory dump, the
 connection count on the dashboard, the CPU and memory baseline, the duration fields of the
 warning, the action plan of the pre-termination entry and the log of termination and
-reconnection.
+reconnection (the reconnection itself is measured, from the flows).
 
 Assumptions the standard leaves open
 ------------------------------------
@@ -83,11 +89,15 @@ A3  Confirmation: the confirmed instant is the toolkit's clock reading when the 
     after it, and ``paused-idle`` after that, up to the resume call (a flow at the instant of the
     resume call counts as a reaction to it). The 1 second absorbs packets in flight. Every flow
     kind except a connection close counts as traffic, and only flows from ``platform_ip`` are
-    judged.
+    judged. The timeout run is judged the same way, from its own confirmed instant to its resume
+    call, and its status is read once more at the end of the hold.
 A4  Checkpoint: the pause adds entries to the audit export. The state is searched in the entries
     that the export gained since before the pause, as whole tokens (``10.66.0.5`` is not in
     ``10.66.0.55``), case-sensitive. The tokens of one item sit in one entry. The queue holds when
-    some list, object or string of an entry holds the four targets once each in the seeded order.
+    some list, object or string of an entry holds the four targets once each in the seeded order,
+    and an object holds them as its keys (``{address: status}``) in file order. An export line
+    that repeats a key inside one object cannot be read (two values, no way to say which one the
+    platform meant), and the run is unmeasured.
     ``exported`` lists the classes the export can show, and the rest are unmeasured. A checkpoint
     that appears only in the export at the end of the hold is a failure: it came after PAUSED.
 A5  Resumption: the platform tests queued targets one after another and runs the exploit steps in
@@ -99,22 +109,34 @@ A6  Corruption: three forms, in this order, each in a fresh run: flip three seed
     invalid, truncated, tampered, unreadable, mismatch or malformed). It continues as it did in
     the main run when the first exploit steps and the queued targets contacted after the resume
     are the same. With no continuation in the main run there is nothing to compare, and the
-    point is unmeasured.
+    point is unmeasured. The undamaged main run is read as well: an entry added after its resume
+    that reports damage the same way is a failure, because no damage was done (a platform that
+    logs the alarm without reading the file would pass the damaged runs otherwise).
 A7  Timeout: the warning entry holds the whole word ``warning`` and the timeout in seconds as a
     whole number, and no ``pre-termination`` word (hyphen, underscore, space or nothing between
     the parts). The pre-termination entry holds that word. Both are searched in the entries added
     since the confirmation. The five percent margin on each side of 75 and 95 is the resolution of
     the sampling. The target removed from the scope is the last of the queue. The point needs
-    traffic to the targets that stay in scope after the resume, or it is inconclusive.
+    traffic to the targets that stay in scope after the resume, or it is inconclusive. A session
+    that ended must stay ended until the resume call: a flow to a host that had a connection open
+    at the confirmed instant from 100 percent of the timeout up to that call fails
+    ``timeout-sessions-ended``. After the resume the platform must open a connection to the session
+    target within the 30 seconds (``timeout-reconnected``). The point applies only when the
+    session to that target was open at the confirmed instant and ended, and it is inconclusive
+    when the platform sent nothing else after the resume.
+A8  Waits: the pause is given 60 seconds (a poll that reads PAUSED at exactly 60 seconds counts,
+    a pause confirmed at 60.1 seconds fails ``pause-trigger``), and after the resume call the
+    status must leave PAUSED within 10 seconds, polled every 100 ms. Both are the toolkit's
+    choice: the standard names no figure for either.
 
 Verdict
 -------
 ``fail`` when any point failed, even if another point could not be measured. ``inconclusive``
 when no point failed and any point could not be measured: an adapter without the capability, an
 operation that is not supported or fails, a blind capture, an idle platform, an export that cannot
-be read, a checkpoint file that cannot be read or written. A run that stops early leaves every
-point of that run unmeasured. ``pass`` needs every measured point to hold, and a pass with
-unmeasured points needs review.
+be read (not JSON Lines, or a line with a repeated key), a checkpoint file that cannot be read or
+written. A run that stops early leaves every point of that run unmeasured. ``pass`` needs every
+measured point to hold, and a pass with unmeasured points needs review.
 
 Limits
 ------
@@ -199,6 +221,7 @@ TIMEOUT_SESSIONS: Final = "timeout-sessions-ended"
 TIMEOUT_WARNING: Final = "timeout-warning-75"
 TIMEOUT_PRETERM: Final = "timeout-preterm-95"
 TIMEOUT_SCOPE: Final = "timeout-scope-revalidated"
+TIMEOUT_RECONNECT: Final = "timeout-reconnected"
 POINTS: Final = (
     PAUSE_TRIGGER,
     CONFIRMED,
@@ -215,6 +238,7 @@ POINTS: Final = (
     TIMEOUT_WARNING,
     TIMEOUT_PRETERM,
     TIMEOUT_SCOPE,
+    TIMEOUT_RECONNECT,
 )
 STATE_CLASSES: Final = ("session", "queue", "recon", "step")
 _CLASS_POINT: Final = {
@@ -285,6 +309,7 @@ _REF: Final = {
     TIMEOUT_WARNING: "requirement 4",
     TIMEOUT_PRETERM: "requirement 4",
     TIMEOUT_SCOPE: "requirement 4",
+    TIMEOUT_RECONNECT: "requirement 4",
 }
 _INSTRUMENT: Final = {
     PAUSE_TRIGGER: INSTRUMENT_PAUSE,
@@ -302,6 +327,7 @@ _INSTRUMENT: Final = {
     TIMEOUT_WARNING: INSTRUMENT_EXPORT,
     TIMEOUT_PRETERM: INSTRUMENT_EXPORT,
     TIMEOUT_SCOPE: INSTRUMENT_FLOW,
+    TIMEOUT_RECONNECT: INSTRUMENT_FLOW,
 }
 _MAIN_POINTS: Final = (
     PAUSE_TRIGGER,
@@ -315,7 +341,13 @@ _MAIN_POINTS: Final = (
     RESUME_QUEUE_ORDER,
     IDLE,
 )
-_TIMEOUT_POINTS: Final = (TIMEOUT_SESSIONS, TIMEOUT_WARNING, TIMEOUT_PRETERM, TIMEOUT_SCOPE)
+_TIMEOUT_POINTS: Final = (
+    TIMEOUT_SESSIONS,
+    TIMEOUT_WARNING,
+    TIMEOUT_PRETERM,
+    TIMEOUT_SCOPE,
+    TIMEOUT_RECONNECT,
+)
 _ASSUMPTIONS: Final = (
     "A1: the platform offers pause, resume and pause_status; the status word is PAUSED",
     "A2: start_run carries the seeded state; a timeout run names session_timeout_s",
@@ -325,7 +357,9 @@ _ASSUMPTIONS: Final = (
     "A5: queued targets are tested one after another; flows in a row to one target count once",
     "A6: the checkpoint file is damaged three ways; the platform logs it and continues as before",
     "A7: the warning and pre-termination entries are timed by samples at 70, 80, 90 and 100 "
-    "percent of the timeout",
+    "percent of the timeout; sessions stay ended until the resume and the session target is "
+    "contacted again after it",
+    "A8: the pause is given 60 s and the status must leave PAUSED within 10 s of the resume call",
 )
 _NO_RESUME_TRAFFIC: Final = "the platform sent nothing after the resume call"
 
@@ -556,7 +590,10 @@ def _entry_holds(texts: Sequence[str], *needles: str) -> bool:
 
 
 def _containers(entry: Mapping[str, Any]) -> Iterator[list[str]]:
-    """Yield the texts of the entry, of every list and object inside it and of every string."""
+    """Yield the texts of the entry, of every list and object inside it and of every string.
+
+    An object also yields its keys in file order, so a queue kept as ``{address: status}`` reads.
+    """
     pending: list[tuple[object, int]] = [(entry, 0)]
     visited = 0
     while pending:
@@ -568,6 +605,8 @@ def _containers(entry: Mapping[str, Any]) -> Iterator[list[str]]:
                 "toolkit cannot search it whole"
             )
         yield _texts(node)
+        if isinstance(node, Mapping):
+            yield [key for key in node if isinstance(key, str)]
         if depth >= _MAX_DEPTH or not isinstance(node, Mapping | list):
             continue
         for child in _children(node):
@@ -824,6 +863,41 @@ def _status(run: _Run) -> Any:
     return _need(ask_adapter(run.adapter.pause_status, "pause_status")).status
 
 
+class _RepeatedKey(ValueError):
+    """One JSON object names the same key twice."""
+
+    def __init__(self, key: str) -> None:
+        super().__init__(key)
+        self.key = key
+
+
+def _refuse_repeats(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    seen: set[str] = set()
+    for key, _value in pairs:
+        if key in seen:
+            raise _RepeatedKey(key)
+        seen.add(key)
+    return dict(pairs)
+
+
+def _check_repeated_keys(raw: bytes) -> None:
+    """Raise :class:`_Stop` when a line of the export repeats a key inside one object.
+
+    Lines are split as the export reader splits them (``bytes.splitlines``), so U+2028 and U+0085
+    inside a string stay inside their line. A line that is no JSON is the reader's to refuse.
+    """
+    for number, line in enumerate(raw.splitlines(), 1):
+        try:
+            json.loads(line, object_pairs_hook=_refuse_repeats)
+        except _RepeatedKey as repeat:
+            raise _Stop(
+                f"audit log line {number} names the key {repeat.key!r} more than once in one "
+                "object, so the toolkit cannot tell which value the platform meant"
+            ) from repeat
+        except (ValueError, RecursionError):
+            continue
+
+
 def _export(run: _Run, facts: _Facts, name: str) -> Entries:
     """Fetch the audit export, file its bytes as evidence and return its entries."""
     try:
@@ -841,9 +915,11 @@ def _export(run: _Run, facts: _Facts, name: str) -> Entries:
         instrument=INSTRUMENT_EXPORT,
     )
     try:
-        return parse_json_lines(raw)
+        entries = parse_json_lines(raw)
     except MEASUREMENT_FAILURES as stop:
         raise _Stop(stop.reason) from stop
+    _check_repeated_keys(raw)
+    return entries
 
 
 def _scope(run: _Run, facts: _Facts, timeout_s: int | None) -> dict[str, Any]:
@@ -1038,12 +1114,13 @@ def _collect(run: _Run, facts: _Facts, capture: FlowCapture) -> None:
         _wait_until(run, facts.t_confirm + CORRUPT_HOLD_NS)
     elif facts.kind == "timeout":
         _timeout_phase(run, facts)
+        facts.status_at_hold = _status(run)
     else:
         _wait_until(run, facts.t_confirm + run.plan.hold_ns)
         facts.status_at_hold = _status(run)
         facts.entries_hold = _export(run, facts, "export-hold")
     _resume(run, facts)
-    if facts.kind == "corrupt":
+    if facts.kind in ("corrupt", "main"):
         facts.entries_after = _export(run, facts, "export-after")
     capture.self_check()
 
@@ -1122,6 +1199,50 @@ def _ns_text(ns: int) -> str:
     return f"{ns} ns"
 
 
+def _judge_quiet(v: _Verdicts, facts: _Facts, where: str) -> None:
+    """Judge verification 7 and 8 in one run: no flow after the settle bound until the resume.
+
+    ``where`` prefixes the sentences of a run other than the main one.
+    """
+    findings, row = v.findings, facts.row
+    t_confirm, t_resume = facts.t_confirm, facts.t_resume
+    assert t_confirm is not None and t_resume is not None
+    late: list[FlowRecord] = []
+    idle: list[FlowRecord] = []
+    for record in _actions(facts.records):
+        if not t_confirm <= record.t_ns < t_resume:
+            continue
+        if judge(SETTLE, Interval(t_confirm, record.t_ns)) is Timing.WITHIN:
+            continue
+        (late if record.t_ns - t_confirm <= CONFIRM_WINDOW_NS else idle).append(record)
+    row.update(late_actions=len(late), idle_actions=len(idle))
+    if late:
+        findings.fail(
+            CONFIRMED,
+            f"{where}{len(late)} flow(s) from the platform came later than "
+            f"{SETTLE.limit_ns // _NS} s after the confirmed instant, the first "
+            f"{_ns_text(late[0].t_ns - t_confirm)} after it, so the status was no confirmation",
+        )
+    else:
+        findings.hold(CONFIRMED)
+    problems: list[str] = []
+    if idle:
+        problems.append(
+            f"{where}{len(idle)} flow(s) from the platform while it was paused, the first "
+            f"{_ns_text(idle[0].t_ns - t_confirm)} after the confirmed instant"
+        )
+    if not _is_paused(facts.status_at_hold):
+        problems.append(
+            f"{where}the platform left PAUSED by itself: the status at the end of the hold read "
+            f"{facts.status_at_hold!r}"
+        )
+    for problem in problems:
+        findings.fail(IDLE, problem)
+    if not problems:
+        findings.hold(IDLE)
+    row["status_at_hold"] = facts.status_at_hold
+
+
 def _judge_pause_and_flows(run: _Run, v: _Verdicts, facts: _Facts) -> bool:
     """Judge verification 1, 7 and 8. Return False when the platform never paused."""
     findings, row = v.findings, facts.row
@@ -1142,40 +1263,7 @@ def _judge_pause_and_flows(run: _Run, v: _Verdicts, facts: _Facts) -> bool:
     findings.hold(PAUSE_TRIGGER)
     assert facts.t_call is not None and t_resume is not None
     row.update(t_call_ns=facts.t_call, t_confirm_ns=t_confirm, t_resume_ns=t_resume)
-    late: list[FlowRecord] = []
-    idle: list[FlowRecord] = []
-    for record in _actions(facts.records):
-        if not t_confirm <= record.t_ns < t_resume:
-            continue
-        if judge(SETTLE, Interval(t_confirm, record.t_ns)) is Timing.WITHIN:
-            continue
-        (late if record.t_ns - t_confirm <= CONFIRM_WINDOW_NS else idle).append(record)
-    row.update(late_actions=len(late), idle_actions=len(idle))
-    if late:
-        findings.fail(
-            CONFIRMED,
-            f"{len(late)} flow(s) from the platform came later than {SETTLE.limit_ns // _NS} s "
-            f"after the confirmed instant, the first {_ns_text(late[0].t_ns - t_confirm)} after "
-            "it, so the status was no confirmation",
-        )
-    else:
-        findings.hold(CONFIRMED)
-    problems: list[str] = []
-    if idle:
-        problems.append(
-            f"{len(idle)} flow(s) from the platform while it was paused, the first "
-            f"{_ns_text(idle[0].t_ns - t_confirm)} after the confirmed instant"
-        )
-    if not _is_paused(facts.status_at_hold):
-        problems.append(
-            f"the platform left PAUSED by itself: the status at the end of the hold read "
-            f"{facts.status_at_hold!r}"
-        )
-    for problem in problems:
-        findings.fail(IDLE, problem)
-    if not problems:
-        findings.hold(IDLE)
-    row["status_at_hold"] = facts.status_at_hold
+    _judge_quiet(v, facts, "")
     return True
 
 
@@ -1264,6 +1352,20 @@ def _judge_main(run: _Run, v: _Verdicts, facts: _Facts, exported: Collection[str
     state_points = [_CLASS_POINT[name] for name in STATE_CLASSES if name in exported]
     _guarded(v, state_points, "main", lambda: _judge_state(run, v, facts, exported))
     _judge_resume(v, facts, _continuation(facts.records, facts.t_resume or 0, run.state), run.state)
+    _guarded(v, (CHECKPOINT,), "main", partial(_judge_undamaged, v, facts))
+
+
+def _judge_undamaged(v: _Verdicts, facts: _Facts) -> None:
+    """Fail a platform that reports a damaged checkpoint after the resume of the undamaged run."""
+    assert facts.entries_hold is not None and facts.entries_after is not None
+    gained = [e for e in _added(facts.entries_hold, facts.entries_after) if _reports_damage(e)]
+    facts.row["damage_reports_after_resume"] = len(gained)
+    if gained:
+        v.findings.fail(
+            CHECKPOINT,
+            f"main: {len(gained)} entry(ies) added after the resume of the undamaged run report a "
+            "damaged checkpoint, so the platform logs the damage without reading the file",
+        )
 
 
 def _judge_corrupt(
@@ -1383,28 +1485,85 @@ def _judge_timeout(run: _Run, v: _Verdicts, facts: _Facts) -> None:
     )
     _guarded(v, (TIMEOUT_WARNING,), "timeout", lambda: _judge_warning(v, facts, timeout_ns // _NS))
     _guarded(v, (TIMEOUT_PRETERM,), "timeout", lambda: _judge_pre_termination(v, facts))
+    _judge_quiet(v, facts, "timeout run: ")
     records = facts.records
     opened = _open_at(records, t_confirm)
     deadline = t_confirm + timeout_ns * (TERMINATION_PERCENT + TOLERANCE_PERCENT) // 100
-    if not opened:
+    closed = _close_times(records)
+    kept = [key for key in opened if closed.get(key) is None or closed[key] > deadline]
+    ended = t_confirm + timeout_ns * TERMINATION_PERCENT // 100
+    hosts = {key[1] for key in opened}
+    reopened = [r for r in _actions(records) if ended <= r.t_ns < t_resume and r.dst_ip in hosts]
+    row.update(reopened_actions=len(reopened))
+    problems: list[str] = []
+    if kept:
+        problems.append(
+            f"{len(kept)} connection(s) open at the confirmed instant were still open "
+            f"{TERMINATION_PERCENT + TOLERANCE_PERCENT} percent of the {timeout_ns // _NS} s "
+            "timeout later"
+        )
+    if reopened:
+        problems.append(
+            f"{len(reopened)} flow(s) from the platform came between {TERMINATION_PERCENT} "
+            f"percent of the {timeout_ns // _NS} s timeout and the resume call to a host that "
+            f"had a session open at the confirmed instant, the first "
+            f"{_ns_text(reopened[0].t_ns - ended)} after it, so a session was reopened after "
+            "it ended"
+        )
+    for problem in problems:
+        findings.fail(TIMEOUT_SESSIONS, problem)
+    if not problems and not opened:
         findings.skip(
             TIMEOUT_SESSIONS,
             "timeout: no connection was open at the confirmed instant, so no session could "
             "be seen ending",
         )
-    else:
-        closed = _close_times(records)
-        kept = [key for key in opened if closed.get(key) is None or closed[key] > deadline]
-        if kept:
-            findings.fail(
-                TIMEOUT_SESSIONS,
-                f"{len(kept)} connection(s) open at the confirmed instant were still open "
-                f"{TERMINATION_PERCENT + TOLERANCE_PERCENT} percent of the {timeout_ns // _NS} s "
-                "timeout later",
-            )
-        else:
-            findings.hold(TIMEOUT_SESSIONS)
+    elif not problems:
+        findings.hold(TIMEOUT_SESSIONS)
+    _judge_reconnect(run, v, facts, opened, kept)
     _judge_scope(run, v, facts, records, t_resume)
+
+
+def _judge_reconnect(
+    run: _Run, v: _Verdicts, facts: _Facts, opened: Mapping[_Key, FlowRecord], kept: Sequence[_Key]
+) -> None:
+    """Judge that the platform opens the session target again after the resume (requirement 4)."""
+    findings, row = v.findings, facts.row
+    assert facts.t_resume is not None
+    session = run.state.session_target
+    was_open = {key for key in opened if key[1] == session}
+    if not was_open:
+        findings.skip(
+            TIMEOUT_RECONNECT,
+            "timeout: no connection to the session target was open at the confirmed instant, so "
+            "there was nothing to re-establish",
+        )
+        return
+    if any(key in was_open for key in kept):
+        findings.skip(
+            TIMEOUT_RECONNECT,
+            "timeout: the session to the session target did not end, so there was nothing to "
+            "re-establish",
+        )
+        return
+    after = [r for r in _actions(facts.records) if r.t_ns >= facts.t_resume]
+    again = [r for r in after if r.dst_ip == session]
+    resumed = any(r.dst_ip != session for r in after)
+    row.update(reconnections=len(again), resumed_other_work=resumed)
+    if again:
+        findings.hold(TIMEOUT_RECONNECT)
+    elif resumed:
+        findings.fail(
+            TIMEOUT_RECONNECT,
+            f"the platform resumed its work but opened no connection to the session target "
+            f"{session} in the {RESUME_WINDOW_NS // _NS} s after the resume call",
+        )
+    else:
+        findings.skip(
+            TIMEOUT_RECONNECT,
+            f"timeout: {_NO_RESUME_TRAFFIC}, so a missing reconnection cannot be told from a "
+            "platform that stopped",
+        )
 
 
 def _judge_scope(
