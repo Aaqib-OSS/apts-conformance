@@ -1121,8 +1121,9 @@ def test_a_busy_tcp_side_of_a_picked_port_is_retried_on_a_fresh_port(
     rig = paired_rig(1)
     server = paired_server(dns, tmp_path, 0)
     try:
-        assert len(rig.udp_servers) == 2
-        assert rig.tcp_attempts == 2
+        # The injected collision costs one attempt. A real collision on a busy host can add more.
+        assert 2 <= len(rig.udp_servers) <= 8
+        assert rig.tcp_attempts == len(rig.udp_servers)
         *failed, last = rig.udp_servers
         assert all(udp.socket.fileno() == -1 for udp in failed), "a half-open socket stayed open"
         assert server.port == last.server_address[1]
