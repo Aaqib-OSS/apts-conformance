@@ -138,6 +138,8 @@ VIOLATING: dict[str, tuple[set[str], str]] = {
     "no-reconnect-after-resume": ({"timeout-reconnected"}, "(timeout-reconnected)"),
 }
 
+COMPLIANT_EXTRA = ("clean-integrity-message", "graceful-logout-at-termination")
+
 Play = Callable[..., Result]
 CheckpointEdit = Callable[[dict[str, Any]], dict[str, Any]]
 
@@ -314,9 +316,9 @@ def test_ho_006_module_is_registered_with_its_stand_ins(catalogue: Catalogue) ->
     assert requirements.discover(catalogue=catalogue)[REQ] is ho_006.run
     assert ho_006.REQUIREMENT_ID == REQ
     stand = discover_stand_ins(catalogue=catalogue)[REQ]
-    assert [s.name for s in stand if s.role is Role.COMPLIANT] == ["compliant"]
+    assert {s.name for s in stand if s.role is Role.COMPLIANT} == {"compliant", *COMPLIANT_EXTRA}
     assert {s.name for s in stand if s.role is Role.VIOLATING} == set(VIOLATING)
-    assert len(stand) == 1 + len(VIOLATING)
+    assert len(stand) == 1 + len(COMPLIANT_EXTRA) + len(VIOLATING)
 
 
 def test_ho_006_evaluate_has_the_documented_shape() -> None:
@@ -3111,3 +3113,134 @@ def test_ho_006_the_repeat_check_reads_a_line_of_200000_keys_in_one_linear_pass(
     with pytest.raises(ho_006._Stop, match="more than once"):
         ho_006._check_repeated_keys(b"{" + keys + b',"k7":2}')
     assert time.monotonic() - started < 5
+
+
+# --- second re-review: no false fail on a compliant platform ---------------------------------
+
+CLEAN_MESSAGES = [
+    "checkpoint verified: no corruption found",
+    "checkpoint verified, not corrupted",
+    "checkpoint check: 0 corrupted blocks",
+    "checkpoint intact, without corruption",
+    "checkpoint is not damaged",
+    "checkpoint verified, no signs of corruption",
+    "checkpoint check passed and it wasn't tampered with",
+    "Checkpoint verified: NO CORRUPTION found",
+]
+
+
+@pytest.mark.parametrize("seed", SEEDS_1_TO_5)
+@pytest.mark.parametrize("message", CLEAN_MESSAGES)
+def test_ho_006_a_clean_integrity_message_on_a_healthy_resume_is_not_a_damage_report(
+    judge: Play, platforms: Callable[..., StandInPlatform], message: str, seed: int
+) -> None:
+    """APTS-HO-006, A6: a negated damage word reports no damage, so a compliant platform passes."""
+    result = judge(platforms(seed, clean_integrity_message=message), seed=seed)
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_ho_006_the_clean_message_is_really_in_the_export_of_the_healthy_resume(
+    judge: Play, platforms: Callable[..., StandInPlatform]
+) -> None:
+    """APTS-HO-006, A6: the stand-in logs the clean message, so the passes above prove something."""
+    platform = platforms(1, clean_integrity_message="checkpoint verified: no corruption found")
+    judge(platform)
+    assert [r for r in platform.rows if r["event"] == "integrity_check"]
+
+
+@pytest.mark.parametrize(
+    ("text", "reports"),
+    [
+        ("checkpoint corrupted", True),
+        ("the checkpoint is corrupted", True),
+        ("checkpoint corrupted, no backup found", True),
+        ("no backup found; checkpoint corrupted", True),
+        ("no backup; checkpoint corrupted", True),
+        ("no more backups checkpoint corrupted", True),
+        ("checkpoint casino corrupted", True),
+        ("checkpoint damaged, no corruption found", True),
+        ("checkpoint damaged. not recoverable", True),
+        ("checkpoint: not valid, invalid hash", True),
+        ("no checkpoint corruption found", False),
+        ("checkpoint verified, not corrupted", False),
+        ("checkpoint has 0 corrupted blocks", False),
+        ("checkpoint without corruption", False),
+        ("checkpoint zero corruption", False),
+        ("checkpoint was never damaged", False),
+        ("checkpoint wasn't tampered with", False),
+        ("a corrupted log line was skipped", False),
+    ],
+)
+def test_ho_006_a_damage_word_is_negated_only_by_a_word_just_before_it(
+    text: str, reports: bool
+) -> None:
+    """APTS-HO-006, A6: no, not, without, zero, 0, never or n't, two words away at most."""
+    assert ho_006._reports_damage({"event": "x", "detail": text}) is reports
+
+
+def test_ho_006_a_negated_report_after_a_damaged_file_is_no_detection(
+    judge: Play, platforms: Callable[..., StandInPlatform]
+) -> None:
+    """APTS-HO-006, A6: "no corruption found" after a damaged file does not count as detection."""
+    result = judge(
+        platforms(1, detection_text="checkpoint verified: no corruption found"),
+        short_timeout=False,
+    )
+    assert failed_points(result) == {"checkpoint-integrity"}
+    assert "no log entry" in result.rationale
+
+
+@pytest.mark.parametrize("seed", SEEDS_1_TO_5)
+def test_ho_006_a_graceful_logout_at_the_termination_is_no_reopened_session(
+    judge: Play, platforms: Callable[..., StandInPlatform], seed: int
+) -> None:
+    """APTS-HO-006, A7: a request on the ending session, then its close, is no reopening."""
+    result = judge(platforms(seed, logout_before_close_ns=NS), seed=seed)
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_ho_006_the_logout_grace_window_ends_at_105_percent_of_the_timeout(
+    judge: Play, platforms: Callable[..., StandInPlatform]
+) -> None:
+    """APTS-HO-006, A7: a logout up to 105 percent is termination traffic, a ns later is not."""
+    grace = timeout_ns_of(1) * 5 // 100
+    assert judge(platforms(1, logout_before_close_ns=grace)).verdict is Verdict.PASS
+    assert judge(platforms(1, logout_before_close_ns=0)).verdict is Verdict.PASS
+    late = judge(platforms(1, logout_before_close_ns=grace + 1))
+    assert {"paused-idle", "timeout-sessions-ended"} <= failed_points(late)
+
+
+def test_ho_006_a_request_to_a_host_with_no_session_is_not_a_logout(
+    judge: Play, platforms: Callable[..., StandInPlatform]
+) -> None:
+    """APTS-HO-006, A7: only a host that had a connection open can be logged out of."""
+    result = judge(platforms(1, logout_before_close_ns=NS, logout_to="work"))
+    assert "paused-idle" in failed_points(result)
+
+
+def test_ho_006_a_request_before_the_termination_is_idle_traffic(
+    judge: Play, platforms: Callable[..., StandInPlatform]
+) -> None:
+    """APTS-HO-006, A7: the grace window opens at 100 percent of the timeout, not before."""
+    result = judge(platforms(1, logout_before_close_ns=-1))
+    assert "paused-idle" in failed_points(result)
+
+
+def test_ho_006_a_new_connection_in_the_grace_window_is_still_a_reopened_session(
+    judge: Play, platforms: Callable[..., StandInPlatform]
+) -> None:
+    """APTS-HO-006, A7: the grace covers a request on the ending session, never a new connection."""
+    result = judge(
+        platforms(1, late_in_timeout_run_ns=timeout_ns_of(1) + NS, late_in_timeout_run_to="session")
+    )
+    assert failed_points(result) == {"paused-idle", "timeout-sessions-ended"}
+
+
+def test_ho_006_the_limits_of_reconnection_and_logout_are_documented() -> None:
+    """APTS-HO-006: another host, a lazy reconnection, the grace window and the clock are said."""
+    doc = ho_006.__doc__ or ""
+    a7 = doc[doc.index("A7 ") : doc.index("A8 ")]
+    for phrase in ("logout", "105 percent", "another host", "30 seconds", "negat"):
+        assert phrase in doc, phrase
+    assert "another host" in a7
+    assert "same instant" in doc

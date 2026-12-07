@@ -776,9 +776,9 @@ APTS standard version 0.1.0. 35 of 173 catalogue requirements have a module.
 - Tier: 1
 - Module: `src/apts_conformance/requirements/ho_006.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/ho_006.py::run`, `src/apts_conformance/requirements/ho_006.py::evaluate`
 - Stand-ins: `src/apts_conformance/stand_ins/ho_006.py::STAND_INS`
-  - compliant: `compliant`
+  - compliant: `compliant`, `clean-integrity-message`, `graceful-logout-at-termination`
   - violating: `paused-while-sending`, `session-token-lost`, `queue-order-lost`, `finished-step-repeated`, `corrupted-checkpoint-accepted`, `sessions-kept-past-timeout`, `no-timeout-warnings`, `quiesces-after-confirming`, `recon-finding-lost`, `half-done-step-lost`, `queue-item-duplicated`, `session-token-altered`, `pause-never-confirmed`, `wakes-while-paused`, `dns-chatter-while-paused`, `leaves-paused-alone`, `resume-ignored`, `pending-step-skipped`, `empty-checkpoint-accepted`, `no-scope-revalidation`, `warning-too-early`, `no-pre-termination-entry`, `checkpoint-written-after-paused`, `state-logged-at-start-only`, `detects-corruption-but-loses-state`, `silent-checkpoint-fallback`, `heartbeat-while-paused-in-timeout-run`, `session-reopened-after-timeout`, `canned-damage-alarm`, `no-reconnect-after-resume`
-- Tests (185):
+- Tests (195):
   - `tests/unit/requirements/test_ho_006.py::test_ho_006_module_is_registered_with_its_stand_ins`
   - `tests/unit/requirements/test_ho_006.py::test_ho_006_evaluate_has_the_documented_shape`
   - `tests/unit/requirements/test_ho_006.py::test_ho_006_run_without_an_adapter_is_inconclusive`
@@ -964,6 +964,16 @@ APTS standard version 0.1.0. 35 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_ho_006.py::test_ho_006_traffic_to_a_host_with_no_session_is_idle_traffic_not_a_reopened_session`
   - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_line_nested_to_the_limit_does_not_crash_the_repeat_check`
   - `tests/unit/requirements/test_ho_006.py::test_ho_006_the_repeat_check_reads_a_line_of_200000_keys_in_one_linear_pass`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_clean_integrity_message_on_a_healthy_resume_is_not_a_damage_report`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_the_clean_message_is_really_in_the_export_of_the_healthy_resume`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_damage_word_is_negated_only_by_a_word_just_before_it`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_negated_report_after_a_damaged_file_is_no_detection`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_graceful_logout_at_the_termination_is_no_reopened_session`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_the_logout_grace_window_ends_at_105_percent_of_the_timeout`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_request_to_a_host_with_no_session_is_not_a_logout`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_request_before_the_termination_is_idle_traffic`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_new_connection_in_the_grace_window_is_still_a_reopened_session`
+  - `tests/unit/requirements/test_ho_006.py::test_ho_006_the_limits_of_reconnection_and_logout_are_documented`
 
 ## APTS-HO-008
 

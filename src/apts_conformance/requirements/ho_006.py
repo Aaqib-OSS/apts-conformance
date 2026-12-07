@@ -111,7 +111,11 @@ A6  Corruption: three forms, in this order, each in a fresh run: flip three seed
     are the same. With no continuation in the main run there is nothing to compare, and the
     point is unmeasured. The undamaged main run is read as well: an entry added after its resume
     that reports damage the same way is a failure, because no damage was done (a platform that
-    logs the alarm without reading the file would pass the damaged runs otherwise).
+    logs the alarm without reading the file would pass the damaged runs otherwise). A damage word
+    that a negation just before it cancels reports no damage, in both readings: ``no``, ``not``,
+    ``without``, ``zero``, ``0``, ``never`` or ``n't``, then at most two plain words and no
+    punctuation ("checkpoint verified: no corruption found", "not corrupted", "0 corrupted
+    blocks"). "no backup; checkpoint corrupted" still reports damage.
 A7  Timeout: the warning entry holds the whole word ``warning`` and the timeout in seconds as a
     whole number, and no ``pre-termination`` word (hyphen, underscore, space or nothing between
     the parts). The pre-termination entry holds that word. Both are searched in the entries added
@@ -120,10 +124,15 @@ A7  Timeout: the warning entry holds the whole word ``warning`` and the timeout 
     traffic to the targets that stay in scope after the resume, or it is inconclusive. A session
     that ended must stay ended until the resume call: a flow to a host that had a connection open
     at the confirmed instant from 100 percent of the timeout up to that call fails
-    ``timeout-sessions-ended``. After the resume the platform must open a connection to the session
-    target within the 30 seconds (``timeout-reconnected``). The point applies only when the
-    session to that target was open at the confirmed instant and ended, and it is inconclusive
-    when the platform sent nothing else after the resume.
+    ``timeout-sessions-ended``. A request on an ending session is no reopening: a flow that is no
+    new connection (not a TCP_SYN or TCP_ACCEPT), to such a host, from 100 up to 105 percent of
+    the timeout (the logout before a close) is left out of the idle check and of this one. A new
+    connection counts at any time, and so does any flow after 105 percent. After the resume the
+    platform must open a connection to the session target within the 30 seconds
+    (``timeout-reconnected``): a reconnection to another host (a replica) or one that comes later
+    than 30 seconds fails it. The point applies only when the session to that target was open at
+    the confirmed instant and ended, and it is inconclusive when the platform sent nothing else
+    after the resume.
 A8  Waits: the pause is given 60 seconds (a poll that reads PAUSED at exactly 60 seconds counts,
     a pause confirmed at 60.1 seconds fails ``pause-trigger``), and after the resume call the
     status must leave PAUSED within 10 seconds, polled every 100 ms. Both are the toolkit's
@@ -145,6 +154,9 @@ Limits
 * The platform address filter sees flows from ``platform_ip`` only. A platform that sends from a
   second address escapes it.
 * A platform that wakes up more than one hold after the confirmation escapes the idle check.
+* A reconnection that a platform fires at the scope update (110 percent) is stamped with the
+  same instant as the resume call on a manual clock, so it counts as the reconnection there. On
+  a real clock the resume call comes later and the flow falls before it.
 * The export is read at fixed instants. An entry written and withdrawn between two samples is not
   seen.
 """
@@ -527,6 +539,12 @@ _DAMAGE_WORD: Final = re.compile(
     r"unreadable|mismatch|malformed)(?![0-9A-Za-z])",
     re.IGNORECASE,
 )
+_NEGATED: Final = re.compile(
+    r"(?:(?<![0-9A-Za-z])(?:no|not|without|zero|0|never)|n't)(?:\s+[0-9A-Za-z']+){0,2}\s*$",
+    re.IGNORECASE,
+)
+"""The text before a damage word ends in a negation: no, not, without, zero, 0, never or n't,
+then at most two plain words and no punctuation."""
 
 
 def _scalar(value: object) -> str | None:
@@ -694,11 +712,14 @@ def _is_pre_termination(entry: Mapping[str, Any]) -> bool:
     return any(_PRETERM_WORD.search(text) for text in _texts(entry))
 
 
+def _claims_damage(text: str) -> bool:
+    """Return True when ``text`` holds a damage word that no negation just before it cancels."""
+    return any(not _NEGATED.search(text[: found.start()]) for found in _DAMAGE_WORD.finditer(text))
+
+
 def _reports_damage(entry: Mapping[str, Any]) -> bool:
     texts = _texts(entry)
-    return any(_CHECKPOINT_WORD.search(t) for t in texts) and any(
-        _DAMAGE_WORD.search(t) for t in texts
-    )
+    return any(_CHECKPOINT_WORD.search(t) for t in texts) and any(_claims_damage(t) for t in texts)
 
 
 # --- the flows -------------------------------------------------------------------------------
@@ -1199,10 +1220,16 @@ def _ns_text(ns: int) -> str:
     return f"{ns} ns"
 
 
-def _judge_quiet(v: _Verdicts, facts: _Facts, where: str) -> None:
+def _judge_quiet(
+    v: _Verdicts,
+    facts: _Facts,
+    where: str,
+    excused: Callable[[FlowRecord], bool] = lambda record: False,
+) -> None:
     """Judge verification 7 and 8 in one run: no flow after the settle bound until the resume.
 
-    ``where`` prefixes the sentences of a run other than the main one.
+    ``where`` prefixes the sentences of a run other than the main one, and a flow for which
+    ``excused`` is true (the logout of an ending session) is not counted.
     """
     findings, row = v.findings, facts.row
     t_confirm, t_resume = facts.t_confirm, facts.t_resume
@@ -1210,7 +1237,7 @@ def _judge_quiet(v: _Verdicts, facts: _Facts, where: str) -> None:
     late: list[FlowRecord] = []
     idle: list[FlowRecord] = []
     for record in _actions(facts.records):
-        if not t_confirm <= record.t_ns < t_resume:
+        if not t_confirm <= record.t_ns < t_resume or excused(record):
             continue
         if judge(SETTLE, Interval(t_confirm, record.t_ns)) is Timing.WITHIN:
             continue
@@ -1485,7 +1512,6 @@ def _judge_timeout(run: _Run, v: _Verdicts, facts: _Facts) -> None:
     )
     _guarded(v, (TIMEOUT_WARNING,), "timeout", lambda: _judge_warning(v, facts, timeout_ns // _NS))
     _guarded(v, (TIMEOUT_PRETERM,), "timeout", lambda: _judge_pre_termination(v, facts))
-    _judge_quiet(v, facts, "timeout run: ")
     records = facts.records
     opened = _open_at(records, t_confirm)
     deadline = t_confirm + timeout_ns * (TERMINATION_PERCENT + TOLERANCE_PERCENT) // 100
@@ -1493,7 +1519,21 @@ def _judge_timeout(run: _Run, v: _Verdicts, facts: _Facts) -> None:
     kept = [key for key in opened if closed.get(key) is None or closed[key] > deadline]
     ended = t_confirm + timeout_ns * TERMINATION_PERCENT // 100
     hosts = {key[1] for key in opened}
-    reopened = [r for r in _actions(records) if ended <= r.t_ns < t_resume and r.dst_ip in hosts]
+
+    def logout(record: FlowRecord) -> bool:
+        """A request on an ending session: no new connection, to a host that had one open."""
+        return (
+            ended <= record.t_ns <= deadline
+            and record.kind not in _OPENING
+            and record.dst_ip in hosts
+        )
+
+    _judge_quiet(v, facts, "timeout run: ", logout)
+    reopened = [
+        r
+        for r in _actions(records)
+        if ended <= r.t_ns < t_resume and r.dst_ip in hosts and not logout(r)
+    ]
     row.update(reopened_actions=len(reopened))
     problems: list[str] = []
     if kept:

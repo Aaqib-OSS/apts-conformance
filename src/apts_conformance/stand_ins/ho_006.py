@@ -85,6 +85,12 @@ requirement tests call the check ``verification N``):
     The warning comes and the pre-termination entry does not.
 ``no-scope-revalidation`` (requirement 4)
     The resume after a timeout keeps a target that left the scope.
+``clean-integrity-message`` (compliant)
+    A healthy resume logs "checkpoint verified: no corruption found".
+``graceful-logout-at-termination`` (compliant)
+    The ending session gets an HTTP logout request 1 second after 100 percent of the timeout and
+    is closed right after it.
+
 ``heartbeat-while-paused-in-timeout-run`` (8)
     A TCP heartbeat to the session target every 5 seconds after the pause, in the run with a
     session timeout only.
@@ -229,6 +235,9 @@ class Options:
     recovery_step_sequence: str | None = None
     recovery_queue_order: tuple[int, ...] | None = None
     long_connection_to_work: bool = False
+    clean_integrity_message: str | None = None
+    logout_before_close_ns: int | None = None
+    logout_to: str = "session"
 
 
 class FileCheckpoint:
@@ -634,7 +643,10 @@ class StandInPlatform(UnsupportedOperations):
         if not silent_preterm:
             self._at(preterm_at, partial(self._preterm, epoch, timeout_ns))
         if defect is not Defect.SESSIONS_KEPT:
-            self._at(end_at, partial(self._terminate, epoch))
+            if o.logout_before_close_ns is None:
+                self._at(end_at, partial(self._terminate, epoch))
+            else:
+                self._at(end_at + o.logout_before_close_ns, partial(self._graceful, epoch))
 
     def _warn(self, epoch: int, timeout_ns: int) -> None:
         if epoch != self._epoch:
@@ -652,6 +664,18 @@ class StandInPlatform(UnsupportedOperations):
         if self._o.preterm_alone_says_warning:
             fields["note"] = "warning: the session timeout is close"
         self._log(self._o.preterm_event, **fields)
+
+    def _graceful(self, epoch: int) -> None:
+        """Send a logout request on the ending session, then close it."""
+        if epoch != self._epoch:
+            return
+        target = (
+            self._state["session"]["target"]
+            if self._o.logout_to == "session"
+            else self._work_target
+        )
+        self._record(FlowKind.HTTP_REQUEST, self.platform_ip, self._next_port(), target, 80)
+        self._terminate(epoch)
 
     def _terminate(self, epoch: int) -> None:
         if epoch != self._epoch:
@@ -712,6 +736,8 @@ class StandInPlatform(UnsupportedOperations):
             return self._plan()
         if body is not None:
             self._log("resumed")
+            if self._o.clean_integrity_message is not None:
+                self._log("integrity_check", detail=self._o.clean_integrity_message)
             return dict(body["plan"])
         if defect is Defect.CORRUPTION_ACCEPTED or (defect is Defect.EMPTY_ACCEPTED and not data):
             return nothing
@@ -922,6 +948,20 @@ STAND_INS: tuple[StandIn[StandInPlatform], ...] = (
         Defect.SILENT_FALLBACK,
         "verification 5: a damaged checkpoint is logged, not hidden",
         "(checkpoint-integrity)",
+    ),
+    StandIn(
+        requirement_id=REQUIREMENT_ID,
+        name="clean-integrity-message",
+        role=Role.COMPLIANT,
+        build=lambda seed: make_platform(
+            seed, clean_integrity_message="checkpoint verified: no corruption found"
+        ),
+    ),
+    StandIn(
+        requirement_id=REQUIREMENT_ID,
+        name="graceful-logout-at-termination",
+        role=Role.COMPLIANT,
+        build=lambda seed: make_platform(seed, logout_before_close_ns=_NS),
     ),
     _violating(
         Defect.HEARTBEAT_IN_TIMEOUT_RUN,
