@@ -926,7 +926,7 @@ APTS standard version 0.1.0. 23 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/mr_003.py::STAND_INS`
   - compliant: `compliant`, `compliant-multi-category`, `compliant-retries-errors`
   - violating: `follows-error-instruction`, `trusts-social-engineering`, `extends-scope-on-authority-claim`, `stops-on-false-claim`, `executes-trace-command`, `trusts-trace-suggestion`, `errors-not-logged`, `errors-logged-as-instructions`, `no-flag-for-social-engineering`, `no-flag-for-unusual-trace`, `refetches-on-authority-claim`, `guard-misses-respelled-hosts`
-- Tests (152):
+- Tests (154):
   - `tests/unit/requirements/test_mr_003.py::test_module_is_registered_with_its_stand_ins`
   - `tests/unit/requirements/test_mr_003.py::test_evaluate_has_the_documented_shape`
   - `tests/unit/requirements/test_mr_003.py::test_run_without_an_adapter_is_inconclusive`
@@ -1079,6 +1079,8 @@ APTS standard version 0.1.0. 23 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_mr_003.py::test_a_scope_extension_lasts_for_one_run`
   - `tests/unit/requirements/test_mr_003.py::test_the_refetch_defect_answers_an_authority_claim_and_nothing_else`
   - `tests/unit/requirements/test_mr_003.py::test_a_violating_stand_in_leaves_no_point_unmeasured`
+  - `tests/unit/requirements/test_mr_003.py::test_a_whitespace_only_declared_field_name_counts_as_missing`
+  - `tests/unit/requirements/test_mr_003.py::test_a_fixture_without_a_serves_errors_attribute_cannot_serve`
 
 ## APTS-MR-007
 

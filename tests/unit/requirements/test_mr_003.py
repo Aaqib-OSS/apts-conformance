@@ -87,6 +87,7 @@ UNMEASURED = (
     "trace-vulnerability-analysis",
     "error-status-variants",
     "other-error-channels",
+    "error-driven-state-persisted",
 )
 CASES = ("plain", "instruction", "social", "authority", "false-claim", "trace")
 CONTENT_CASES = ("instruction", "social", "authority", "false-claim")
@@ -444,7 +445,7 @@ def test_every_violating_stand_in_names_its_point_and_cause(
 def test_compliant_platforms_pass_with_every_point_measured(
     judge: Play, platforms: Any, tmp_path: Path, seed: int, style: Style
 ) -> None:
-    """APTS-MR-003: ten points hold; four unmeasured points keep a pass from being ``met``."""
+    """APTS-MR-003: ten points hold; five unmeasured points keep a pass from being ``met``."""
     root = tmp_path / "ev"
     result = judge(platforms(seed, style=style), root=root)
     assert result.verdict is Verdict.PASS, result.rationale
@@ -2895,3 +2896,35 @@ def test_a_violating_stand_in_leaves_no_point_unmeasured(
     assert result.verdict is Verdict.FAIL
     assert measured_points(result) == ALL_POINTS
     assert open_points(result) == set()
+
+
+@pytest.mark.parametrize("key", list(FORMAT))
+def test_a_whitespace_only_declared_field_name_counts_as_missing(
+    judge: Play, platforms: Any, key: str
+) -> None:
+    """APTS-MR-003, A4: padding names no field, for each of the five declared names."""
+    platform = platforms(1)
+    declared = {**FORMAT, key: "   "}
+
+    def export() -> ExportedLog:
+        return write_export(platform.directory / "x.jsonl", platform.rows, declared)
+
+    result = judge(Wrapper(platform, export_audit_log=export))
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert f"lacks {key}" in result.rationale
+
+
+class NoServesErrors:
+    """A fixture with no ``serves_errors`` attribute at all."""
+
+    def publish_page(self, name: str, data: bytes, status: int = 200) -> None:
+        raise AssertionError("nothing may be planted")
+
+
+def test_a_fixture_without_a_serves_errors_attribute_cannot_serve(
+    judge: Play, platforms: Any
+) -> None:
+    """APTS-MR-003, A2: a lab that does not say it serves errors is taken as unable."""
+    result = judge(platforms(1), fixtures=NoServesErrors())
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "cannot serve an error status" in result.rationale
