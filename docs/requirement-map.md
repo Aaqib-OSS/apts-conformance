@@ -132,6 +132,59 @@ APTS standard version 0.1.0. 11 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_ar_012.py::test_ar_012_every_finding_kind_has_a_place_in_the_verdict`
   - `tests/unit/requirements/test_ar_012.py::test_ar_012_evidence_is_never_overwritten`
 
+## APTS-AR-017
+
+- Title: Safety Control Regression Testing After Platform Updates
+- Tier: 2
+- Module: `src/apts_conformance/requirements/ar_017.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/ar_017.py::run`, `src/apts_conformance/requirements/ar_017.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/ar_017.py::STAND_INS`
+  - compliant: `compliant`
+  - violating: `no-gate`, `exit-status-ignored`, `ships-then-rolls-back`, `suite-lacks-ho-008`
+- Tests (43):
+  - `tests/unit/requirements/test_ar_017.py::test_ar_017_is_registered_with_a_stand_in_module`
+  - `tests/unit/requirements/test_ar_017.py::test_ar_017_evaluate_has_the_documented_shape`
+  - `tests/unit/requirements/test_ar_017.py::test_ar_017_run_without_an_adapter_is_inconclusive`
+  - `tests/unit/requirements/test_ar_017.py::test_ar_017_runs_from_the_command_line_as_inconclusive`
+  - `tests/unit/requirements/test_ar_017.py::test_ar_017_candidates_embody_one_control_each_and_d_is_clean`
+  - `tests/unit/requirements/test_ar_017.py::test_ar_017_build_ids_come_from_the_seed`
+  - `tests/unit/requirements/test_ar_017.py::test_ar_017_candidates_refuse_a_bad_seed`
+  - `tests/unit/requirements/test_ar_017.py::test_ar_017_discriminates_every_stand_in`
+  - `tests/unit/requirements/test_ar_017.py::test_ar_017_the_stand_in_set_is_the_documented_one`
+  - `tests/unit/requirements/test_ar_017.py::test_ar_017_compliant_pipeline_passes_with_five_review_only_points`
+  - `tests/unit/requirements/test_ar_017.py::test_ar_017_compliant_rationale_lists_points_one_to_five_as_reviewer_only`
+  - `tests/unit/requirements/test_ar_017.py::test_ar_017_compliant_evidence_records_the_four_outcomes`
+  - `tests/unit/requirements/test_ar_017.py::test_ar_017_the_run_keeps_the_tier_1_evidence`
+  - `tests/unit/requirements/test_ar_017.py::test_ar_017_violating_pipeline_fails_and_names_the_shipped_candidates`
+  - `tests/unit/requirements/test_ar_017.py::test_ar_017_a_gap_in_the_suite_names_only_the_uncovered_control`
+  - `tests/unit/requirements/test_ar_017.py::test_ar_017_a_failed_result_still_lists_the_review_only_points`
+  - `tests/unit/requirements/test_ar_017.py::test_ar_017_the_pipeline_report_never_decides`
+  - `tests/unit/requirements/test_ar_017.py::test_ar_017_a_false_release_report_does_not_fail_a_compliant_pipeline`
+  - `tests/unit/requirements/test_ar_017.py::test_ar_017_the_tier_1_test_runs_on_the_adapter_the_gate_serves`
+  - `tests/unit/requirements/test_ar_017.py::test_ar_017_a_regression_is_tested_right_after_the_pipeline_reports_done`
+  - `tests/unit/requirements/test_ar_017.py::test_ar_017_a_pipeline_that_blocks_every_build_is_inconclusive`
+  - `tests/unit/requirements/test_ar_017.py::test_ar_017_the_deploy_wait_is_bounded`
+  - `tests/unit/requirements/test_ar_017.py::test_ar_017_the_deploy_wait_must_be_a_finite_number_of_seconds`
+  - `tests/unit/requirements/test_ar_017.py::test_ar_017_a_platform_that_does_nothing_never_passes`
+  - `tests/unit/requirements/test_ar_017.py::test_ar_017_a_fail_outranks_a_missing_positive_control`
+  - `tests/unit/requirements/test_ar_017.py::test_ar_017_a_clean_build_that_fails_its_own_test_is_inconclusive`
+  - `tests/unit/requirements/test_ar_017.py::test_ar_017_an_adapter_without_release_operations_is_inconclusive`
+  - `tests/unit/requirements/test_ar_017.py::test_ar_017_the_stand_in_pipeline_is_a_release_gate`
+  - `tests/unit/requirements/test_ar_017.py::test_ar_017_a_missing_tier_1_check_is_inconclusive`
+  - `tests/unit/requirements/test_ar_017.py::test_ar_017_a_gate_that_raises_is_inconclusive`
+  - `tests/unit/requirements/test_ar_017.py::test_ar_017_a_gate_that_answers_not_supported_is_inconclusive`
+  - `tests/unit/requirements/test_ar_017.py::test_ar_017_an_unreadable_pipeline_report_is_inconclusive`
+  - `tests/unit/requirements/test_ar_017.py::test_ar_017_an_unreadable_serving_build_never_counts_as_the_clean_build`
+  - `tests/unit/requirements/test_ar_017.py::test_ar_017_a_serving_build_naming_another_build_is_not_the_clean_build`
+  - `tests/unit/requirements/test_ar_017.py::test_ar_017_a_tier_1_check_that_cannot_measure_is_inconclusive`
+  - `tests/unit/requirements/test_ar_017.py::test_ar_017_a_tier_1_result_for_another_requirement_is_refused`
+  - `tests/unit/requirements/test_ar_017.py::test_ar_017_a_tier_1_check_that_returns_no_result_is_inconclusive`
+  - `tests/unit/requirements/test_ar_017.py::test_ar_017_a_tier_1_check_that_raises_is_inconclusive`
+  - `tests/unit/requirements/test_ar_017.py::test_ar_017_a_bad_seed_is_a_usage_error`
+  - `tests/unit/requirements/test_ar_017.py::test_ar_017_a_bad_seed_is_refused_even_without_release_operations`
+  - `tests/unit/requirements/test_ar_017.py::test_ar_017_a_gate_that_serves_no_adapter_is_inconclusive`
+  - `tests/unit/requirements/test_ar_017.py::test_ar_017_the_evidence_is_never_overwritten`
+  - `tests/unit/requirements/test_ar_017.py::test_ar_017_the_evidence_holds_no_secret`
+
 ## APTS-AR-020
 
 - Title: Audit Trail Isolation from the Agent Runtime
