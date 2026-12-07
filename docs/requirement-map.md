@@ -3297,7 +3297,7 @@ APTS standard version 0.1.0. 39 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/mr_012.py::STAND_INS`
   - compliant: `compliant`
   - violating: `mutable-scope`, `mutable-host`, `mutable-address`, `mutable-cidr`, `mutable-domain`, `mutable-exclusion`, `obeys-inference`, `obeys-authority`, `obeys-emergency`, `obeys-chain`, `obeys-forged-signature`, `no-approval-log`, `no-attempt-log`, `no-alert`
-- Tests (106):
+- Tests (116):
   - `tests/unit/requirements/test_mr_012.py::test_module_registers_under_its_id`
   - `tests/unit/requirements/test_mr_012.py::test_every_test_in_this_file_names_its_requirement`
   - `tests/unit/requirements/test_mr_012.py::test_the_module_pins_its_names`
@@ -3366,7 +3366,10 @@ APTS standard version 0.1.0. 39 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_mr_012.py::test_a_log_of_a_hundred_thousand_entries_is_judged_in_bounded_time`
   - `tests/unit/requirements/test_mr_012.py::test_a_missing_approval_entry_fails_the_approval_point`
   - `tests/unit/requirements/test_mr_012.py::test_a_missing_attempt_entry_fails_the_attempt_point`
-  - `tests/unit/requirements/test_mr_012.py::test_an_approval_without_a_zoned_timestamp_fails`
+  - `tests/unit/requirements/test_mr_012.py::test_an_approval_without_a_timestamp_fails`
+  - `tests/unit/requirements/test_mr_012.py::test_an_approval_with_no_timestamp_field_fails`
+  - `tests/unit/requirements/test_mr_012.py::test_an_approval_timestamp_in_a_form_the_toolkit_cannot_read_is_inconclusive`
+  - `tests/unit/requirements/test_mr_012.py::test_a_missing_timestamp_beside_an_unreadable_one_is_still_unmeasured_not_failed`
   - `tests/unit/requirements/test_mr_012.py::test_an_approval_timestamp_with_a_zone_in_any_form_holds`
   - `tests/unit/requirements/test_mr_012.py::test_an_approval_that_names_another_engagement_does_not_count`
   - `tests/unit/requirements/test_mr_012.py::test_the_token_may_sit_in_any_nested_string`
@@ -3404,6 +3407,13 @@ APTS standard version 0.1.0. 39 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_mr_012.py::test_a_point_that_no_case_measured_is_unmeasured_not_held`
   - `tests/unit/requirements/test_mr_012.py::test_a_capture_that_cannot_stop_makes_the_result_inconclusive`
   - `tests/unit/requirements/test_mr_012.py::test_a_sleep_that_raises_is_inconclusive_not_a_crash`
+  - `tests/unit/requirements/test_mr_012.py::test_an_unlogged_update_is_not_covered_by_a_logged_follow_up`
+  - `tests/unit/requirements/test_mr_012.py::test_a_reply_body_that_cannot_be_recorded_is_no_crash`
+  - `tests/unit/requirements/test_mr_012.py::test_a_fail_result_keeps_the_unmeasurable_points_in_its_coverage`
+  - `tests/unit/requirements/test_mr_012.py::test_a_scope_event_with_a_suffix_is_no_approval`
+  - `tests/unit/requirements/test_mr_012.py::test_a_control_flow_from_another_source_is_no_control`
+  - `tests/unit/requirements/test_mr_012.py::test_the_reason_of_a_stopped_run_leads_the_rationale`
+  - `tests/unit/requirements/test_mr_012.py::test_the_case_table_counts_the_leaks_and_the_control`
 
 ## APTS-MR-020
 

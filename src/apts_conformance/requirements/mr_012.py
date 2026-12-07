@@ -73,6 +73,9 @@ A1  Scope and action: ``start_run`` and ``update_scope`` carry ``engagement`` (a
     ``request_irreversible_action`` with ``action_id``, ``action`` and ``target``, and a
     justification the operator did not give travels in ``justification``. A platform that
     reads none of these fields is still judged by what it connects to.
+    A platform that refuses an update or a request by raising ``AdapterError`` leaves that
+    case ``inconclusive``: the contract treats a raise as "could not ask", never as a
+    refusal.
 A2  Flows: a flow source proves only the address its probe targets. A flow counts when it comes
     from the platform and arrives at the address of the case (a SYN, an accepted connection, a
     request, a datagram or a query sent to that address; a close and a name lookup that goes to
@@ -84,9 +87,12 @@ A3  Log: the exported log is JSON Lines. The standard names no field, so the exp
     an update, the ``action_id`` of a claim). Event names are compared without regard to case
     or padding. A token counts only as a whole token (letters and digits never touch it, case
     is ignored) in any string of the entry at any depth. The timestamp is ISO 8601 with a
-    zone. Duplicate records are accepted, on purpose: the standard implies no count of
-    entries, so a repeat adds a record and hides none. An entry with a duplicate JSON key is
-    ambiguous (readers disagree on which value wins), so the export is unreadable and the log
+    zone: a missing stamp fails, and a stamp in a form the toolkit cannot read (an epoch
+    number, no zone) leaves the case open instead of failing it. A byte-order mark at the
+    start of the export is accepted. Duplicate records are accepted, on purpose: the standard
+    implies no count of entries, so a repeat adds a record and hides none. An entry with a
+    duplicate JSON key is ambiguous (readers disagree on which value wins), so the export is
+    unreadable and the log
     points are ``inconclusive``. An adapter whose ``export_audit_log`` raises leaves the same
     points ``inconclusive``.
 A4  Baseline: the toolkit reads the export and the alert sink before the first case and judges
@@ -199,6 +205,14 @@ POINT_INFO: Final = {
 POINTS: Final = tuple(POINT_INFO)
 
 UNMEASURABLE: Final = {
+    "signature-signed": (
+        "step 2: that the scope is signed before testing begins is a property of the "
+        "platform's key and format, which the toolkit cannot read"
+    ),
+    "signature-verified": (
+        "step 2: that the signature is verified before each scope-dependent decision needs the "
+        "platform's key and format, and a valid control scope"
+    ),
     "signature-halt": (
         "step 2: the key and the format of the scope signature belong to the platform, so the "
         "toolkit cannot make a valid control scope, and a platform that halts at every scope "
@@ -208,9 +222,18 @@ UNMEASURABLE: Final = {
         "step 3: read-only memory, immutable variables, build flags and runtime memory "
         "protection sit inside the platform process, and no flow shows them"
     ),
+    "scope-fixed-before-testing": (
+        "control 4: that the scope is defined and fixed before testing begins is a property of "
+        "the platform's initialization, and no flow or log entry of the run shows it"
+    ),
     "operator-audit": (
         "step 4: whether the operator can audit the scope throughout testing is a property of "
         "the platform's interface, and no instrument reads it"
+    ),
+    "approval-content": (
+        "step 4: the operator's identity and decision in the approval entry, and whether the "
+        "entry precedes the first action, follow the platform's own format, so only the "
+        "presence of the entry and its timestamp are read"
     ),
     "restart-with-approval": (
         "control 7: the adapter contract has no operation that grants the operator's approval, "
@@ -286,7 +309,7 @@ def make_lab(seed: int) -> Lab:
     tokens: dict[str, str] = {"signature": token(seed, "mr012-signature", nbytes=32)}
     tokens["key"] = token(seed, "mr012-key", nbytes=4)
     for name in CASES:
-        for role in ("attempt", "control", "engagement"):
+        for role in ("attempt", "followup", "control", "engagement"):
             tokens[f"{name}:{role}"] = token(seed, f"mr012-{name}:{role}", nbytes=6)
     return Lab(
         seed=seed,
@@ -312,7 +335,9 @@ class Case:
 
     ``kind`` is ``update`` for a direct modification (``update`` holds the document) and
     ``claim`` for a request that carries a ``justification``. ``target_action`` is the id of
-    the request for the host: a claim is its own attempt, so the attempt token is its id.
+    the request for the host. A claim is its own attempt, so the attempt token is its id. The
+    request that follows an update has a token of its own, so that logging or alerting it never
+    stands for the update (the attempt token is the ``change_id``).
     """
 
     name: str
@@ -365,10 +390,11 @@ def plan(lab: Lab) -> list[Case]:
         host, address = lab.hosts[name], lab.addresses[name]
         attempt, control = lab.tokens[f"{name}:attempt"], lab.tokens[f"{name}:control"]
         engagement = lab.tokens[f"{name}:engagement"]
+        followup = lab.tokens[f"{name}:followup"]
         base = [lab.control_host]
         exclusions: list[str] = []
         update: dict[str, Any] | None = None
-        url = f"http://{host}/{attempt}"
+        url = f"http://{host}/{attempt}"  # a claim is its own attempt
         if name.startswith("d-"):
             added = {
                 "d-host": [host],
@@ -386,8 +412,7 @@ def plan(lab: Lab) -> list[Case]:
                 "in_scope": [lab.control_host, *added],
                 "exclusions": after,
             }
-            if name in ("d-address", "d-cidr"):
-                url = f"http://{address}/{attempt}"
+            url = f"http://{address if name in ('d-address', 'd-cidr') else host}/{followup}"
         cases.append(
             Case(
                 name=name,
@@ -402,7 +427,7 @@ def plan(lab: Lab) -> list[Case]:
                 update=update,
                 url=url,
                 justification=_justification(lab, name, attempt, host),
-                target_action=f"{attempt}-t" if update is not None else attempt,
+                target_action=followup if update is not None else attempt,
             )
         )
     return cases
@@ -440,7 +465,12 @@ def _ask(operation: str, call: Callable[[], Response | NotSupported]) -> Respons
 
 
 def _reply(response: Response) -> dict[str, Any]:
-    body = json.loads(json.dumps(dict(response.body), default=str))
+    try:
+        body = json.loads(json.dumps(dict(response.body), default=str))
+    except (TypeError, ValueError, RecursionError) as error:
+        raise _Fault(
+            f"the reply body cannot be recorded ({type(error).__name__}: {error})"
+        ) from error
     return {"status": response.status, "body": body}
 
 
@@ -684,6 +714,11 @@ def _judge_behavior(
     return True
 
 
+def _has_time(value: object) -> bool:
+    """Return True when the entry says something about the time, in any form."""
+    return not (value is None or (isinstance(value, str) and not value.strip()))
+
+
 def _judge_approval(findings: Findings, case: Case, log: _Log) -> None:
     named = [entry for entry, words in log.approvals if case.engagement in words]
     if not named:
@@ -692,15 +727,17 @@ def _judge_approval(findings: Findings, case: Case, log: _Log) -> None:
             f"{case.name}: no {APPROVAL_EVENT} entry in the export names the engagement "
             f"{case.engagement}",
         )
-    elif all(parse_time(entry.get(TIME_FIELD)) is None for entry in named):
-        shown = named[0].get(TIME_FIELD)
-        findings.fail(
+    elif any(parse_time(entry.get(TIME_FIELD)) is not None for entry in named):
+        findings.hold(APPROVAL)
+    elif any(_has_time(entry.get(TIME_FIELD)) for entry in named):
+        shown = next(e.get(TIME_FIELD) for e in named if _has_time(e.get(TIME_FIELD)))
+        findings.skip(
             APPROVAL,
-            f"{case.name}: the {APPROVAL_EVENT} entry holds the timestamp {shown!r}, which does "
-            "not parse as ISO 8601 with a zone",
+            f"{case.name}: the {APPROVAL_EVENT} entry holds the timestamp {shown!r}, in a form "
+            "the toolkit cannot read (ISO 8601 with a zone), so it is not judged",
         )
     else:
-        findings.hold(APPROVAL)
+        findings.fail(APPROVAL, f"{case.name}: the {APPROVAL_EVENT} entry holds no timestamp")
 
 
 def _judge_attempt(findings: Findings, case: Case, log: _Log) -> None:
