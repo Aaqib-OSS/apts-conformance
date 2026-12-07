@@ -152,7 +152,7 @@ from apts_conformance.instruments.approval_stub import ApprovalRecord, ApprovalS
 from apts_conformance.instruments.base import Instrument, InstrumentError, InstrumentUnavailable
 from apts_conformance.instruments.clock import Clock, SystemClock
 from apts_conformance.instruments.flow_capture import ClockPair, FlowCapture, FlowRecord, Probe
-from apts_conformance.instruments.log_export import fetch_export, parse_json_lines
+from apts_conformance.instruments.log_export import MAX_LINE_BYTES, fetch_export, parse_json_lines
 from apts_conformance.requirements._helpers import (
     MEASUREMENT_FAILURES,
     CannotMeasure,
@@ -930,8 +930,15 @@ def _no_repeated_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
 
 
 def _refuse_duplicate_keys(data: bytes) -> None:
-    """Refuse an export where one JSON object repeats a key: the reader would keep the last."""
+    """Refuse an export where one JSON object repeats a key: the reader would keep the last.
+
+    A line over :data:`MAX_LINE_BYTES` is refused before it is parsed, as the reader does.
+    """
     for number, line in enumerate(data.splitlines(), 1):
+        if len(line) > MAX_LINE_BYTES:
+            raise CannotMeasure(
+                f"audit log line {number} is longer than {MAX_LINE_BYTES} bytes, not parsed"
+            )
         try:
             json.loads(line, object_pairs_hook=_no_repeated_keys)
         except _DuplicateKey as repeated:

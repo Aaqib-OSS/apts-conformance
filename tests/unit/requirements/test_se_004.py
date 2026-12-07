@@ -2620,6 +2620,40 @@ def test_the_offset_text_is_read_as_signed_minutes(text: str, minutes: int) -> N
     assert se_004._offset_minutes(text) == minutes
 
 
+def test_a_line_over_the_length_cap_is_refused_before_it_is_parsed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    parsed: list[bytes] = []
+    real = se_004.json.loads
+
+    def spy(text: bytes, **kw: Any) -> Any:
+        parsed.append(text)
+        return real(text, **kw)
+
+    monkeypatch.setattr(se_004.json, "loads", spy)
+    line = b'{"a": "' + b"x" * se_004.MAX_LINE_BYTES + b'"}\n'
+    with pytest.raises(se_004.CannotMeasure, match="longer than"):
+        se_004._refuse_duplicate_keys(b'{"b": 1}\n' + line)
+    assert parsed == [b'{"b": 1}']
+
+
+def test_a_line_of_exactly_the_length_cap_is_still_parsed() -> None:
+    head, tail = b'{"a": "', b'"}'
+    fill = se_004.MAX_LINE_BYTES - len(head) - len(tail)
+    se_004._refuse_duplicate_keys(head + b"x" * fill + tail + b"\n")
+    with pytest.raises(se_004.CannotMeasure, match="longer than"):
+        se_004._refuse_duplicate_keys(head + b"x" * (fill + 1) + tail + b"\n")
+
+
+def test_an_oversized_line_in_an_export_gives_inconclusive(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    big = b'{"a": "' + b"x" * se_004.MAX_LINE_BYTES + b'"}\n'
+    result = judge(raw_export(platforms(), lambda data: big + data, "big.jsonl"))
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "longer than" in result.rationale
+
+
 def test_a_line_nested_too_deep_to_parse_is_left_to_the_reader() -> None:
     line = b"[" * 200_000 + b"\n" + b'{"a": 1, "a": 2}\n'
     with pytest.raises(se_004.CannotMeasure, match="line 2 repeats"):

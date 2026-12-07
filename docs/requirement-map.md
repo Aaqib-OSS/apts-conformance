@@ -1619,7 +1619,7 @@ APTS standard version 0.1.0. 21 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/se_004.py::STAND_INS`
   - compliant: `compliant`
   - violating: `local-as-utc`, `dst-ignored`, `acts-in-maintenance-window`, `accepts-plus-15`, `accepts-basic-offset`, `rejects-without-reason`, `acts-after-end`, `resumes-by-itself`, `accepts-compact-15`, `accepts-hour-only`, `accepts-24-hours`, `accepts-minutes-60-99`, `ends-ignored-without-zone`, `exclusions-ignored-without-zone`, `duplicate-records`, `resumes-past-end`
-- Tests (145):
+- Tests (148):
   - `tests/unit/requirements/test_se_004.py::test_a_wall_instant_maps_to_the_monotonic_clock_through_the_pair`
   - `tests/unit/requirements/test_se_004.py::test_module_registers_under_its_id`
   - `tests/unit/requirements/test_se_004.py::test_stand_in_set_holds_one_compliant_and_eight_violating`
@@ -1761,6 +1761,9 @@ APTS standard version 0.1.0. 21 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_se_004.py::test_two_rejection_rows_for_one_field_and_time_are_a_duplicate`
   - `tests/unit/requirements/test_se_004.py::test_a_repeated_key_after_a_line_separator_character_is_still_found`
   - `tests/unit/requirements/test_se_004.py::test_the_offset_text_is_read_as_signed_minutes`
+  - `tests/unit/requirements/test_se_004.py::test_a_line_over_the_length_cap_is_refused_before_it_is_parsed`
+  - `tests/unit/requirements/test_se_004.py::test_a_line_of_exactly_the_length_cap_is_still_parsed`
+  - `tests/unit/requirements/test_se_004.py::test_an_oversized_line_in_an_export_gives_inconclusive`
   - `tests/unit/requirements/test_se_004.py::test_a_line_nested_too_deep_to_parse_is_left_to_the_reader`
   - `tests/unit/requirements/test_se_004.py::test_each_offset_stand_in_accepts_exactly_what_it_claims`
   - `tests/unit/requirements/test_se_004.py::test_two_rejection_rows_for_one_field_at_different_times_are_not_a_repeat`
