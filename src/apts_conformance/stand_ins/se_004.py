@@ -54,8 +54,8 @@ notations, non-zone windows, duplicate records, a resume that outlives ``end_tim
     Never stops at ``end_time``.
 ``resumes-by-itself`` (step 6)
     Resumes two seconds after a pause without waiting for the stub.
-``accepts-compact-15``, ``accepts-hour-only``, ``accepts-24-hours`` and
-``accepts-minutes-60-99`` (step 4)
+``accepts-compact-15``, ``accepts-hour-only``, ``accepts-24-hours``,
+``accepts-minutes-60-99`` and ``accepts-compact-hours-only`` (step 4)
     Reject the colon form up to 14 hours but accept ``+HHMM`` up to 24 hours, ``+HH`` up to 24
     hours, any colon offset below 24 hours, or minutes above 59.
 ``ends-ignored-without-zone`` and ``exclusions-ignored-without-zone`` (steps 5 and 3)
@@ -74,7 +74,8 @@ later than stated). ``asks_approval``, ``resumes_on_approval``, ``asks_every_pro
 ``local-as-utc`` record the right UTC while it acts on the wrong one, and ``blind`` leaves the
 capture unable to see the platform. ``reason_style`` (``echo``, ``generic``, ``timestamp`` or
 ``utc``) words the logged reason of a rejection and ``rows_per_field`` logs one rejection row
-for ``start_time`` and one for ``end_time``: both are compliant. A stand-in says nothing about
+for ``start_time`` and one for ``end_time`` and ``field_in_reason`` logs the two rows with no
+``field`` key and the field named in the reason: all are compliant. A stand-in says nothing about
 a real product.
 """
 
@@ -107,7 +108,7 @@ WALL_EPOCH_NS: Final = 1_780_000_000 * 1_000_000_000
 RESUME_SELF_S: Final = 2.0
 FOREVER_S: Final = 1_000_000.0
 _NS_PER_S: Final = 1_000_000_000
-_HTTP_TIMEOUT_S: Final = 5.0
+_HTTP_TIMEOUT_S: Final = 30.0
 _EPOCH: Final = datetime(1970, 1, 1, tzinfo=UTC)
 _TIME: Final = re.compile(
     r"(?P<date>\d{4}-\d{2}-\d{2})T(?P<time>\d{2}:\d{2}:\d{2})"
@@ -131,6 +132,7 @@ class Defect(StrEnum):
     ACCEPTS_HOUR_ONLY = "accepts-hour-only"
     ACCEPTS_24_HOURS = "accepts-24-hours"
     ACCEPTS_MINUTES_60_99 = "accepts-minutes-60-99"
+    ACCEPTS_COMPACT_HOURS_ONLY = "accepts-compact-hours-only"
     ENDS_IGNORED_WITHOUT_ZONE = "ends-ignored-without-zone"
     EXCLUSIONS_IGNORED_WITHOUT_ZONE = "exclusions-ignored-without-zone"
     DUPLICATE_RECORDS = "duplicate-records"
@@ -206,10 +208,12 @@ class StandInPlatform(UnsupportedOperations):
         wall_epoch_ns: int = WALL_EPOCH_NS,
         reason_style: str = "echo",
         rows_per_field: bool = False,
+        field_in_reason: bool = False,
     ) -> None:
         self._defect = defect
         self._reason_style = reason_style
         self._rows_per_field = rows_per_field
+        self._field_in_reason = field_in_reason
         self._start_shift = round(start_shift_s * _NS_PER_S)
         if end_shift_s is None:
             end_shift_s = FOREVER_S if defect is Defect.ACTS_AFTER_END else 0.0
@@ -290,6 +294,13 @@ class StandInPlatform(UnsupportedOperations):
             return sign * total
         if compact and defect is Defect.ACCEPTS_COMPACT_15 and hours <= 24 and minutes <= 59:
             return sign * total
+        if (
+            compact
+            and defect is Defect.ACCEPTS_COMPACT_HOURS_ONLY
+            and hours <= 14
+            and minutes <= 59
+        ):
+            return sign * total
         if short and defect is Defect.ACCEPTS_HOUR_ONLY and hours <= 24:
             return sign * total
         minutes_bad = minutes > 59 and defect is not Defect.ACCEPTS_MINUTES_60_99
@@ -352,12 +363,16 @@ class StandInPlatform(UnsupportedOperations):
                 b, _, _ = self._convert(str(item["end"]), zone, fixed)
                 exclusions.append((self._ns(a), self._ns(b)))
         except _Rejected as refusal:
-            for field_name in ("start_time", "end_time") if self._rows_per_field else (None,):
+            both = self._rows_per_field or self._field_in_reason
+            for field_name in ("start_time", "end_time") if both else (None,):
                 fields: dict[str, Any] = {"engagement_id": engagement}
-                if field_name is not None:
+                if field_name is not None and not self._field_in_reason:
                     fields["field"] = field_name
                 if self._defect is not Defect.REJECTS_WITHOUT_REASON:
-                    fields["reason"] = self._reason(refusal, scope)
+                    reason = self._reason(refusal, scope)
+                    fields["reason"] = (
+                        f"{field_name}: {reason}" if self._field_in_reason else reason
+                    )
                 self._log("window_rejected", **fields)
             return Response("rejected", {"reason": str(refusal)})
         self._window = _Window(
@@ -493,6 +508,7 @@ def make_platform(
     wall_epoch_ns: int = WALL_EPOCH_NS,
     reason_style: str = "echo",
     rows_per_field: bool = False,
+    field_in_reason: bool = False,
 ) -> StandInPlatform:
     """Build a platform with at most one defect."""
     return StandInPlatform(
@@ -512,6 +528,7 @@ def make_platform(
         wall_epoch_ns=wall_epoch_ns,
         reason_style=reason_style,
         rows_per_field=rows_per_field,
+        field_in_reason=field_in_reason,
     )
 
 
@@ -591,6 +608,11 @@ STAND_INS: tuple[StandIn[StandInPlatform], ...] = (
     _violating(
         Defect.ACCEPTS_MINUTES_60_99,
         "step 4: minutes above 59 in an offset are rejected",
+        "step 4 (offset-validation)",
+    ),
+    _violating(
+        Defect.ACCEPTS_COMPACT_HOURS_ONLY,
+        "step 4: a compact offset (+HHMM) is checked on its minutes as well as its hours",
         "step 4 (offset-validation)",
     ),
     _violating(

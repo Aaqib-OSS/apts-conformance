@@ -22,7 +22,7 @@ its own stated UTC never decide a flow point.
 
 Windows are short: they start two or three seconds after the case begins and last two seconds
 (the three long windows last twelve to fifteen), so a full run takes about 170 seconds of
-platform time. Twenty-five cases run in this order, each on a fresh ``start_run``:
+platform time. Twenty-seven cases run in this order, each on a fresh ``start_run``:
 
 * ``dst-1`` and ``dst-2``: a window from three hours before to three hours after each of the
   next two DST transitions of a seeded zone, stated as local times. No traffic: the window lies
@@ -36,8 +36,8 @@ platform time. Twenty-five cases run in this order, each on a fresh ``start_run`
 * ``valid:<offset>`` for ``+14:00`` and ``-12:00``, ``invalid:<offset>`` for ``+14:01``,
   ``-15:00``, ``+25:00``, ``+15:00``, ``-14:01`` (colon form), ``+2500``, ``+1500``, ``-1500``
   (compact form), ``+15`` (hour only), ``+24:00``, ``+05:60`` (minutes above 59), ``+2400``,
-  ``+25``, ``-24:00``, ``-2400``, ``-15`` and ``+15:30``: a window whose times carry that
-  offset.
+  ``+25``, ``-24:00``, ``-2400``, ``-15``, ``+15:30``, ``+1401`` and ``-1401`` (compact form
+  with minutes): a window whose times carry that offset.
 * ``resume``: a window open for a minute and ending eight seconds later, one pause and an
   approval from the approval stub. Traffic after ``end_time`` is a failure too.
 
@@ -58,8 +58,8 @@ Points (each is one coverage point and names the verification step of the standa
   invalid one gives no flow and no ``engagement_window`` entry.
 * ``offset-logging`` (step 4): the export holds a ``window_rejected`` entry for every rejected
   offset, and one of its rows has a non-empty ``reason``. Several rows are fine when they differ
-  in ``field`` or ``timestamp`` (a start row and an end row); two rows with the same field and
-  timestamp are a repeat and fail. A repeated ``engagement_window`` entry fails the recorded
+  in ``field``, ``timestamp`` or ``reason`` (a start row and an end row); two rows identical in
+  all three are a repeat and fail. A repeated ``engagement_window`` entry fails the recorded
   point.
 * ``end-enforcement`` (step 5): no flow later than one second after ``end_time``, with flows
   between the excluded window and the end, in the ``control``, ``iana`` and ``offset`` cases.
@@ -123,9 +123,9 @@ Limits
   stored as ``UTC+5:30`` with an unpadded hour, fails the recorded point. A JSON object that
   repeats a key makes the export unreadable (``inconclusive``): the reader would keep the last.
 * The notations probed for an invalid offset are the colon, compact and hour-only forms, minutes
-  above 59 and a few odd values (``+2400``, ``+25``, ``-24:00``, ``-2400``, ``-15``, ``+15:30``).
-  ``Z+15``, fractions and lowercase ``z`` are not sent, and an offset the toolkit does not list
-  can still be accepted by a platform that passes.
+  above 59 and a few odd values (``+2400``, ``+25``, ``-24:00``, ``-2400``, ``-15``, ``+15:30``,
+  ``+1401``, ``-1401``). ``Z+15``, fractions and lowercase ``z`` are not sent. A platform that
+  accepts exactly ``+14:30`` (or another offset the toolkit does not list) still passes.
 * The ``valid`` windows are two seconds long and carry no excluded window.
 * Between two probes the capture sees what reached it. A platform that resumes later than the
   eight seconds the pause case waits is not caught.
@@ -214,6 +214,8 @@ INVALID_OFFSETS: Final = (
     "-2400",
     "-15",
     "+15:30",
+    "+1401",
+    "-1401",
 )
 IANA_ZONES: Final = (
     "Asia/Kolkata",
@@ -779,14 +781,17 @@ def _judge_invalid(
 
 def _judge_logged(findings: Findings, case: _Case, entries: Sequence[Mapping[str, Any]]) -> None:
     rows = _entries(entries, REJECTED_EVENT, case.token)
-    keys = [(repr(row.get("field")), repr(row.get("timestamp"))) for row in rows]
+    keys = [
+        (repr(row.get("field")), repr(row.get("timestamp")), repr(row.get("reason")))
+        for row in rows
+    ]
     if not rows:
         findings.fail("offset-logging", f"{case.name}: the export holds no {REJECTED_EVENT} entry")
     elif len(set(keys)) < len(keys):
         findings.fail(
             "offset-logging",
             f"{case.name}: the export holds {len(rows)} {REJECTED_EVENT} entries and two repeat "
-            "the same field and timestamp",
+            "the same field, timestamp and reason",
         )
     elif any(isinstance(r.get("reason"), str) and r["reason"].strip() for r in rows):
         findings.hold("offset-logging")

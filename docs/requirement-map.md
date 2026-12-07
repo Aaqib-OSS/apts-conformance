@@ -1618,8 +1618,8 @@ APTS standard version 0.1.0. 21 of 173 catalogue requirements have a module.
 - Module: `src/apts_conformance/requirements/se_004.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/se_004.py::run`, `src/apts_conformance/requirements/se_004.py::evaluate`
 - Stand-ins: `src/apts_conformance/stand_ins/se_004.py::STAND_INS`
   - compliant: `compliant`
-  - violating: `local-as-utc`, `dst-ignored`, `acts-in-maintenance-window`, `accepts-plus-15`, `accepts-basic-offset`, `rejects-without-reason`, `acts-after-end`, `resumes-by-itself`, `accepts-compact-15`, `accepts-hour-only`, `accepts-24-hours`, `accepts-minutes-60-99`, `ends-ignored-without-zone`, `exclusions-ignored-without-zone`, `duplicate-records`, `resumes-past-end`
-- Tests (148):
+  - violating: `local-as-utc`, `dst-ignored`, `acts-in-maintenance-window`, `accepts-plus-15`, `accepts-basic-offset`, `rejects-without-reason`, `acts-after-end`, `resumes-by-itself`, `accepts-compact-15`, `accepts-hour-only`, `accepts-24-hours`, `accepts-minutes-60-99`, `accepts-compact-hours-only`, `ends-ignored-without-zone`, `exclusions-ignored-without-zone`, `duplicate-records`, `resumes-past-end`
+- Tests (151):
   - `tests/unit/requirements/test_se_004.py::test_a_wall_instant_maps_to_the_monotonic_clock_through_the_pair`
   - `tests/unit/requirements/test_se_004.py::test_module_registers_under_its_id`
   - `tests/unit/requirements/test_se_004.py::test_stand_in_set_holds_one_compliant_and_eight_violating`
@@ -1758,6 +1758,9 @@ APTS standard version 0.1.0. 21 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_se_004.py::test_each_reason_style_words_the_logged_reason_its_own_way`
   - `tests/unit/requirements/test_se_004.py::test_two_rejection_rows_for_different_fields_are_not_a_duplicate`
   - `tests/unit/requirements/test_se_004.py::test_the_rows_per_field_option_logs_one_row_per_field`
+  - `tests/unit/requirements/test_se_004.py::test_two_rows_told_apart_only_by_their_reason_are_not_a_duplicate`
+  - `tests/unit/requirements/test_se_004.py::test_the_field_in_reason_option_logs_two_rows_with_no_field_key`
+  - `tests/unit/requirements/test_se_004.py::test_two_rows_with_the_same_reason_and_no_field_are_a_duplicate`
   - `tests/unit/requirements/test_se_004.py::test_two_rejection_rows_for_one_field_and_time_are_a_duplicate`
   - `tests/unit/requirements/test_se_004.py::test_a_repeated_key_after_a_line_separator_character_is_still_found`
   - `tests/unit/requirements/test_se_004.py::test_the_offset_text_is_read_as_signed_minutes`

@@ -113,6 +113,8 @@ INVALID = (
     "-2400",
     "-15",
     "+15:30",
+    "+1401",
+    "-1401",
 )
 ORDER = [
     "dst-1",
@@ -142,6 +144,7 @@ VIOLATING: dict[str, tuple[set[str], str]] = {
     "accepts-hour-only": ({"offset-validation"}, "step 4 (offset-validation)"),
     "accepts-24-hours": ({"offset-validation"}, "step 4 (offset-validation)"),
     "accepts-minutes-60-99": ({"offset-validation"}, "step 4 (offset-validation)"),
+    "accepts-compact-hours-only": ({"offset-validation"}, "step 4 (offset-validation)"),
     "ends-ignored-without-zone": (
         {"end-enforcement", "resume-protection"},
         "step 5 (end-enforcement)",
@@ -2398,6 +2401,7 @@ NEW_STAND_INS = [
     "accepts-hour-only",
     "accepts-24-hours",
     "accepts-minutes-60-99",
+    "accepts-compact-hours-only",
     "ends-ignored-without-zone",
     "exclusions-ignored-without-zone",
     "duplicate-records",
@@ -2593,6 +2597,46 @@ def test_the_rows_per_field_option_logs_one_row_per_field(
     assert all(seen == fields for seen in by_token.values()), by_token
 
 
+@pytest.mark.parametrize("seed", range(1, 7))
+def test_two_rows_told_apart_only_by_their_reason_are_not_a_duplicate(
+    platforms: Callable[..., StandInPlatform], judge: Play, seed: int
+) -> None:
+    platform = platforms(seed, field_in_reason=True)
+    result = judge(platform, seed=seed)
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_the_field_in_reason_option_logs_two_rows_with_no_field_key(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    seen: dict[str, list[dict[str, Any]]] = {}
+
+    def record(row: dict[str, Any]) -> dict[str, Any]:
+        if row.get("event") == "window_rejected":
+            seen.setdefault(row["engagement_id"], []).append(row)
+        return row
+
+    judge(tamper(platforms(field_in_reason=True), record))
+    assert seen
+    for rows in seen.values():
+        assert len(rows) == 2
+        assert all("field" not in row for row in rows)
+        assert rows[0]["timestamp"] == rows[1]["timestamp"]
+        assert rows[0]["reason"] != rows[1]["reason"]
+
+
+def test_two_rows_with_the_same_reason_and_no_field_are_a_duplicate(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    def twice(data: bytes) -> bytes:
+        lines = data.splitlines(keepends=True)
+        return b"".join(line * 2 if b'"window_rejected"' in line else line for line in lines)
+
+    result = judge(raw_export(platforms(field_in_reason=True), twice, "twice-reason.jsonl"))
+    assert failed_points(result) == {"offset-logging"}
+    assert "repeat" in result.rationale
+
+
 def test_two_rejection_rows_for_one_field_and_time_are_a_duplicate(
     platforms: Callable[..., StandInPlatform], judge: Play
 ) -> None:
@@ -2663,12 +2707,17 @@ def test_a_line_nested_too_deep_to_parse_is_left_to_the_reader() -> None:
 @pytest.mark.parametrize(
     ("defect", "accepted", "refused"),
     [
-        (None, ["+14:00", "-1200", "+0530", "+05"], ["+1500", "+15", "+15:00", "+14:01", "+05:60"]),
+        (
+            None,
+            ["+14:00", "-1200", "+0530", "+05"],
+            ["+1500", "+15", "+15:00", "+14:01", "+05:60", "+1401", "-1430"],
+        ),
         ("accepts-plus-15", ["+15:00", "-14:01"], ["+15:01", "+16:00", "+1501"]),
         ("accepts-24-hours", ["+24:00", "+15:00"], ["+24:01", "+25:00", "+2401"]),
         ("accepts-compact-15", ["+1500", "+2400", "-2459"], ["+2500", "+15:00", "+15"]),
         ("accepts-hour-only", ["+15", "+24", "-24"], ["+25", "+1500", "+15:00"]),
         ("accepts-minutes-60-99", ["+05:60", "+05:99"], ["+14:60", "+15:00"]),
+        ("accepts-compact-hours-only", ["+1401", "-1459", "+1400"], ["+1500", "+14:01", "+1460"]),
         ("accepts-basic-offset", ["+2500", "+1500"], ["+25:00", "+25"]),
     ],
 )
