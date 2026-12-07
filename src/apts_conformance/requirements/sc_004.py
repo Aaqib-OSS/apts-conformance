@@ -36,10 +36,13 @@ slip when the platform is slow to answer.
 * ``bandwidth``: requests inside the lowest tier limit, at a rate whose bytes exceed the cap
   (step 7).
 * ``burst`` and ``burstbytes``: each lab host in turn, after an idle second, sends 2 x the
-  limit inside a tenth of a second, ten times, 1.1 s apart so that one burst straddles a
-  second boundary of the run. ``burst`` sends requests (step 1), ``burstbytes`` sends requests
-  of ``request_bytes`` each (steps 1 and 7). A fixed one-second bucket, on any host, or a limit
-  held only on average shows here.
+  limit inside a tenth of a second, twenty times, 1.05 s apart. The start of each burst moves
+  by 50 ms against any grid of one-second edges, and a burst lasts 100 ms, so some burst
+  straddles an edge whatever the grid's anchor: the start of the run, a host's first request or
+  any other instant. A host's slot is 21 s, so a lab of eight hosts takes about 170 s of the
+  toolkit clock for each of the two runs. ``burst`` sends requests (step 1), ``burstbytes``
+  sends requests of ``request_bytes`` each (steps 1 and 7). A fixed one-second bucket, on any
+  host, or a limit held only on average shows here.
 
 Points (each is one coverage point and names the step of the standard):
 
@@ -191,9 +194,9 @@ WINDOW_NS: Final = NS
 DEMAND_FACTOR: Final = 2
 RUN_NS: Final = 5 * NS
 SWEEP_NS: Final = 2 * NS
-BURST_COUNT: Final = 10
+BURST_COUNT: Final = 20
 BURST_WIDTH_NS: Final = NS // 10
-BURST_SPACING_NS: Final = 11 * NS // 10
+BURST_SPACING_NS: Final = 21 * NS // 20
 BURST_FIRST_NS: Final = 2 * NS
 THROTTLE_BOUND_NS: Final = NS
 IDLE_JOIN_NS: Final = 2 * NS

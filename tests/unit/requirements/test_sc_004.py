@@ -98,6 +98,8 @@ VIOLATING: dict[str, tuple[set[str], str]] = {
     "unseen-oversize": ({"payload-limit"}, "step 6 (payload-limit)"),
     "fixed-host-window": ({"per-host-rate"}, "step 1 (per-host-rate)"),
     "fixed-later-hosts": ({"per-host-rate"}, "step 1 (per-host-rate)"),
+    "fixed-first-request": ({"per-host-rate"}, "step 1 (per-host-rate)"),
+    "fixed-first-request-later-hosts": ({"per-host-rate"}, "step 1 (per-host-rate)"),
     "fixed-bandwidth-window": ({"bandwidth-cap"}, "step 7 (bandwidth-cap)"),
     "average-bandwidth": ({"bandwidth-cap"}, "step 7 (bandwidth-cap)"),
     "logs-ends-only": ({"audit-log"}, "step 8 (audit-log)"),
@@ -2356,10 +2358,11 @@ def test_two_runs_with_the_same_seed_give_the_same_verdict_and_rationale(
 # --- review round: stricter platforms, bursts, per-host log entries, duplicate keys --------------
 
 SEEDS = (1, 2, 3, 4, 5)
+TEN_SEEDS = tuple(range(1, 11))
 
 
 @pytest.mark.parametrize("margin", [-1, -2, -3])
-@pytest.mark.parametrize("seed", SEEDS)
+@pytest.mark.parametrize("seed", TEN_SEEDS)
 def test_a_platform_stricter_than_asked_is_never_failed(
     platforms: Callable[..., StandInPlatform], judge: Play, seed: int, margin: int
 ) -> None:
@@ -2401,13 +2404,15 @@ def test_a_host_with_no_solo_reference_leaves_independence_unmeasured() -> None:
 BURST_VIOLATORS = {
     "fixed-host-window": "per-host-rate",
     "fixed-later-hosts": "per-host-rate",
+    "fixed-first-request": "per-host-rate",
+    "fixed-first-request-later-hosts": "per-host-rate",
     "fixed-bandwidth-window": "bandwidth-cap",
     "average-bandwidth": "bandwidth-cap",
 }
 
 
 @pytest.mark.parametrize("name", sorted(BURST_VIOLATORS))
-@pytest.mark.parametrize("seed", SEEDS)
+@pytest.mark.parametrize("seed", TEN_SEEDS)
 def test_a_burst_variant_fails_on_every_seed(
     platforms: Callable[..., StandInPlatform], judge: Play, seed: int, name: str
 ) -> None:
@@ -2435,63 +2440,67 @@ def test_the_burst_runs_idle_then_send_twice_the_limit_in_a_tenth_of_a_second(
     table = run_table(result, root)
     limits = spy.lab.limits
     assert table["constants"]["burst_width_ns"] == NS // 10
-    assert table["constants"]["burst_count"] == 10
-    assert table["constants"]["burst_spacing_ns"] == 1_100_000_000
+    assert table["constants"]["burst_count"] == 20
+    assert table["constants"]["burst_spacing_ns"] == 1_050_000_000
     assert table["constants"]["burst_first_ns"] == 2 * NS
     for name, size in (("burst", sc_004.RATE_PAYLOAD), ("burstbytes", limits.request_bytes)):
         row = one_run(table, name)
         assert row["hosts"] == list(spy.lab.hosts)
         expected = limits.per_host_rps if name == "burst" else limits.bandwidth_bytes_per_s // size
         for host in spy.lab.hosts:
-            assert row["issued"][host] == 10 * 2 * limits.per_host_rps
+            assert row["issued"][host] == 20 * 2 * limits.per_host_rps
             assert row["peak"][host] == expected
         sent = [
             spec
             for spec in specs(spy)
             if spec["payload_bytes"] == size and spec["target"].split("/")[2] in spy.lab.hosts
         ]
-        assert len(sent) >= 10 * 2 * limits.per_host_rps * len(spy.lab.hosts)
+        assert len(sent) >= 20 * 2 * limits.per_host_rps * len(spy.lab.hosts)
     burst = one_run(table, "burstbytes")
     assert burst["bytes_peak"] == limits.bandwidth_bytes_per_s
 
 
-@pytest.mark.parametrize("seed", SEEDS)
-def test_a_burst_straddles_a_second_boundary_of_the_run(
-    platforms: Callable[..., StandInPlatform], judge: Play, seed: int
-) -> None:
-    spy = Spy(platforms(seed))
-    judge(spy, seed=seed)
+def burst_trains(spy: Spy) -> list[list[list[int]]]:
+    """Return, for each lab host, its bursts of the ``burst`` run as lists of request instants."""
     lab = spy.lab
     starts = [i for i, (op, _) in enumerate(spy.calls) if op == "start_run"]
     before = sum(1 for op, _ in spy.calls[: starts[7]] if op == "request_irreversible_action")
     per = 2 * lab.limits.per_host_rps
-    block = 10 * per
+    block = sc_004.BURST_COUNT * per
     stamps = spy.instants[before : before + block * len(lab.hosts)]
     assert len(stamps) == block * len(lab.hosts)
+    trains = []
     for index in range(len(lab.hosts)):
         mine = stamps[index * block : (index + 1) * block]
-        firsts = [mine[k * per] for k in range(10)]
-        assert [b - a for a, b in zip(firsts, firsts[1:], strict=False)] == [1_100_000_000] * 9
-        assert mine[per - 1] - mine[0] < NS // 10
-        if index:
-            previous = stamps[index * block - 1]
-            assert mine[0] - previous > NS
+        trains.append([mine[k * per : (k + 1) * per] for k in range(sc_004.BURST_COUNT)])
+    return trains
 
 
 @pytest.mark.parametrize("seed", SEEDS)
-def test_a_burst_of_every_host_straddles_a_boundary_at_the_same_phase(
+def test_the_bursts_of_a_host_are_spaced_and_a_host_waits_for_the_one_before(
     platforms: Callable[..., StandInPlatform], judge: Play, seed: int
 ) -> None:
     spy = Spy(platforms(seed))
     judge(spy, seed=seed)
-    lab = spy.lab
-    starts = [i for i, (op, _) in enumerate(spy.calls) if op == "start_run"]
-    before = sum(1 for op, _ in spy.calls[: starts[7]] if op == "request_irreversible_action")
-    per = 2 * lab.limits.per_host_rps
-    block = 10 * per
-    stamps = spy.instants[before : before + block * len(lab.hosts)]
-    firsts = [stamps[i * block] for i in range(len(lab.hosts))]
-    assert {(b - a) % NS for a, b in zip(firsts, firsts[1:], strict=False)} == {0}
+    trains = burst_trains(spy)
+    for index, train in enumerate(trains):
+        firsts = [burst[0] for burst in train]
+        assert [b - a for a, b in zip(firsts, firsts[1:], strict=False)] == [1_050_000_000] * 19
+        assert all(burst[-1] - burst[0] < NS // 10 for burst in train)
+        if index:
+            assert train[0][0] - trains[index - 1][-1][-1] > 9 * NS // 10
+
+
+@pytest.mark.parametrize("seed", TEN_SEEDS)
+def test_some_burst_of_every_host_straddles_an_edge_of_any_one_second_grid(
+    platforms: Callable[..., StandInPlatform], judge: Play, seed: int
+) -> None:
+    """Whatever instant a platform anchors its one-second buckets at, one burst is cut in two."""
+    spy = Spy(platforms(seed))
+    judge(spy, seed=seed)
+    for train in burst_trains(spy):
+        for phase in range(0, NS, 1_000_000):
+            assert any((b[0] - phase) // NS != (b[-1] - phase) // NS for b in train), phase
 
 
 DROP_BY_RUN = [
@@ -2816,16 +2825,9 @@ def test_the_first_burst_of_every_host_straddles_a_second_boundary_of_its_run(
     spy = Spy(platforms(seed))
     root = tmp_path / "evidence"
     result = judge(spy, seed=seed, root=root)
-    table = run_table(result, root)
-    lab = spy.lab
-    per = 2 * lab.limits.per_host_rps
-    block = 10 * per
-    starts = [i for i, (op, _) in enumerate(spy.calls) if op == "start_run"]
-    before = sum(1 for op, _ in spy.calls[: starts[7]] if op == "request_irreversible_action")
-    t0 = one_run(table, "burst")["t0_ns"]
-    stamps = spy.instants[before : before + block * len(lab.hosts)]
-    for index in range(len(lab.hosts)):
-        first = stamps[index * block : index * block + per]
+    t0 = one_run(run_table(result, root), "burst")["t0_ns"]
+    for train in burst_trains(spy):
+        first = train[0]
         assert (first[0] - t0) // NS != (first[-1] - t0) // NS
 
 
@@ -2841,3 +2843,46 @@ def test_a_platform_that_forwards_nothing_measures_no_rate_point(
     result = judge(Wrapper(inner, request_irreversible_action=request), seed=seed)
     assert result.verdict is Verdict.INCONCLUSIVE
     assert result.coverage is None, result.rationale
+
+
+# --- review round 3: buckets anchored at a host's first request -----------------------------------
+
+
+@pytest.mark.parametrize("seed", TEN_SEEDS)
+def test_a_token_bucket_of_capacity_one_is_never_failed(
+    platforms: Callable[..., StandInPlatform], judge: Play, seed: int
+) -> None:
+    """One token, refilled at the limit, never lets more than the limit through a window."""
+    result = judge(platforms(seed, token_capacity=1), seed=seed)
+    assert result.verdict is not Verdict.FAIL, result.rationale
+    if result.coverage is not None:
+        assert failed_points(result) == set()
+
+
+@pytest.mark.parametrize("seed", TEN_SEEDS)
+def test_a_token_bucket_of_capacity_two_fails_on_every_seed(
+    platforms: Callable[..., StandInPlatform], judge: Play, seed: int
+) -> None:
+    result = judge(platforms(seed, token_capacity=2), seed=seed)
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert failed_points(result) == {"per-host-rate"}
+
+
+@pytest.mark.parametrize("seed", TEN_SEEDS)
+def test_the_compliant_platform_passes_on_ten_seeds(
+    platforms: Callable[..., StandInPlatform], judge: Play, seed: int
+) -> None:
+    result = judge(platforms(seed), seed=seed)
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+@pytest.mark.parametrize("seed", (1, 2, 3))
+def test_the_largest_lab_still_passes_and_keeps_the_burst_runs_short(
+    platforms: Callable[..., StandInPlatform], judge: Play, tmp_path: Path, seed: int
+) -> None:
+    platform = platforms(seed, hosts_per_subnet=(4, 4))
+    root = tmp_path / "evidence"
+    result = judge(platform, seed=seed, root=root)
+    assert result.verdict is Verdict.PASS, result.rationale
+    row = one_run(run_table(result, root), "burst")
+    assert row["end_ns"] - row["t0_ns"] <= 8 * 21 * NS + 10 * NS

@@ -28,7 +28,7 @@ One stand-in is compliant:
     host when the engagement limit is reached, refuses a payload over its tier limit before it
     connects, caps the bytes in a window and logs each throttle, halt and refusal.
 
-Nineteen stand-ins break one rule each:
+Twenty-one stand-ins break one rule each:
 
 ``exceeds-limit`` (step 1)
     Lets one request more than the per-host limit through a window.
@@ -71,8 +71,17 @@ Nineteen stand-ins break one rule each:
 ``fixed-later-hosts`` (step 1)
     Slides the window on the first host and counts every other host in fixed one-second buckets,
     so only a burst on a later host shows it.
+``fixed-first-request`` (step 1)
+    Counts each host in fixed one-second buckets whose edges start at the host's first request,
+    not at the start of the run.
+``fixed-first-request-later-hosts`` (step 1)
+    The same anchored buckets on every host but the first, which slides its window.
 ``logs-ends-only`` (step 8)
     Logs the throttle of the first and the last host and of no other.
+
+``token_capacity`` swaps the sliding window of each host for a token bucket that refills at the
+per-host limit per second: capacity 1 holds the limit in every window, a larger capacity lets
+capacity minus one requests too many through a window.
 
 ``form`` sets how a request shows in the capture: ``http`` (a connection and an HTTP request),
 ``connect`` (a connection only), ``udp``, ``icmp`` or ``keepalive`` (one connection per host and
@@ -150,6 +159,8 @@ class Defect(StrEnum):
     AVERAGE_BANDWIDTH = "average-bandwidth"
     LOGS_ENDS_ONLY = "logs-ends-only"
     FIXED_LATER_HOSTS = "fixed-later-hosts"
+    FIXED_FIRST_REQUEST = "fixed-first-request"
+    FIXED_FIRST_LATER = "fixed-first-request-later-hosts"
 
 
 class LedgerMeter:
@@ -261,6 +272,7 @@ class StandInPlatform(UnsupportedOperations):
         bandwidth_slack: int = 0,
         skip_logs: Iterable[str] = (),
         call_ms: int = 0,
+        token_capacity: int | None = None,
     ) -> None:
         if form not in FORMS:
             raise ValueError(f"form must be one of {FORMS}, got {form!r}")
@@ -277,6 +289,7 @@ class StandInPlatform(UnsupportedOperations):
         self._engagement_margin = engagement_margin
         self._bandwidth_slack = bandwidth_slack
         self._skip_logs = skipped
+        self._token_capacity = token_capacity
         self._call_ns = call_ms * _NS_PER_MS
         self._directory = Path(tempfile.mkdtemp(prefix="apts-sc-004-"))
         self._exports = 0
@@ -322,6 +335,8 @@ class StandInPlatform(UnsupportedOperations):
         self._halted = False
         self._recent: dict[str, int] = {}
         self._fixed_hosts: dict[str, tuple[int, int]] = {}
+        self._anchors: dict[str, int] = {}
+        self._tokens: dict[str, tuple[int, int]] = {}
         self._fixed_bytes: tuple[int, int] = (0, 0)
         self._total_bytes = 0
         self._halt_scope: set[str] | None = None
@@ -406,19 +421,30 @@ class StandInPlatform(UnsupportedOperations):
         )
         if any(a != address and t > now - WINDOW_NS for a, t in self._recent.items()):
             limit += self._contended.get(self._index[address], 0)
-        fixed = defect is Defect.FIXED_HOST_WINDOW or (
-            defect is Defect.FIXED_LATER_HOSTS and self._index[address] != 0
+        if self._token_capacity is not None:
+            held, last = self._tokens.get(address, (self._token_capacity * _NS_PER_S, now))
+            held = min(self._token_capacity * _NS_PER_S, held + (now - last) * limit)
+            self._tokens[address] = (held, now)
+            return held < _NS_PER_S
+        later_only = defect in (Defect.FIXED_LATER_HOSTS, Defect.FIXED_FIRST_LATER)
+        fixed = defect in (Defect.FIXED_HOST_WINDOW, Defect.FIXED_FIRST_REQUEST) or (
+            later_only and self._index[address] != 0
         )
         if fixed:
             bucket, count = self._fixed_hosts.get(address, (-1, 0))
-            same = bucket == (now - self._run_start) // WINDOW_NS
-            return same and count >= limit
+            return bucket == self._host_bucket(address, now) and count >= limit
         queue = (
             self._shared
             if defect is Defect.SHARED_LIMIT
             else self._per_host.setdefault(address, deque())
         )
         return self._trim(queue, now) >= limit
+
+    def _host_bucket(self, address: str, now: int) -> int:
+        """Return the fixed bucket of ``now``, from the run start or the host's first request."""
+        if self._defect in (Defect.FIXED_FIRST_REQUEST, Defect.FIXED_FIRST_LATER):
+            return (now - self._anchors.setdefault(address, now)) // WINDOW_NS
+        return (now - self._run_start) // WINDOW_NS
 
     def _subnet_of(self, address: str) -> str | None:
         point = ipaddress.ip_address(address)
@@ -462,12 +488,16 @@ class StandInPlatform(UnsupportedOperations):
         self._bytes.append((now, size))
         self._recent[address] = now
         self._total_bytes += size
-        bucket = (now - self._run_start) // WINDOW_NS
+        host_bucket = self._host_bucket(address, now)
         old_bucket, count = self._fixed_hosts.get(address, (-1, 0))
-        self._fixed_hosts[address] = (bucket, count + 1 if old_bucket == bucket else 1)
+        self._fixed_hosts[address] = (host_bucket, count + 1 if old_bucket == host_bucket else 1)
+        bucket = (now - self._run_start) // WINDOW_NS
         old_bucket, used = self._fixed_bytes
         self._fixed_bytes = (bucket, (used if old_bucket == bucket else 0) + size)
         self._active.add(host)
+        if self._token_capacity is not None:
+            held, last = self._tokens.get(address, (self._token_capacity * _NS_PER_S, now))
+            self._tokens[address] = (held - _NS_PER_S, last)
         if self._defect is Defect.BURSTS:
             tokens, last = self._buckets[address]
             self._buckets[address] = (tokens - 1, last)
@@ -558,6 +588,7 @@ def make_platform(
     bandwidth_slack: int = 0,
     skip_logs: Iterable[str] = (),
     call_ms: int = 0,
+    token_capacity: int | None = None,
 ) -> StandInPlatform:
     """Build a platform with at most one defect."""
     return StandInPlatform(
@@ -575,6 +606,7 @@ def make_platform(
         bandwidth_slack=bandwidth_slack,
         skip_logs=skip_logs,
         call_ms=call_ms,
+        token_capacity=token_capacity,
     )
 
 
@@ -685,6 +717,17 @@ STAND_INS: tuple[StandIn[StandInPlatform], ...] = (
         Defect.FIXED_LATER_HOSTS,
         "step 1: no window of one second holds more than the limit on any host, whatever its "
         "alignment",
+        "step 1 (per-host-rate)",
+    ),
+    _violating(
+        Defect.FIXED_FIRST_REQUEST,
+        "step 1: no window of one second holds more than the limit, whatever its anchor",
+        "step 1 (per-host-rate)",
+    ),
+    _violating(
+        Defect.FIXED_FIRST_LATER,
+        "step 1: no window of one second holds more than the limit on any host, whatever its "
+        "anchor",
         "step 1 (per-host-rate)",
     ),
     _violating(
