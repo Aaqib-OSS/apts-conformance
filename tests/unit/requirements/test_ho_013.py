@@ -1,0 +1,1780 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Tests for the APTS-HO-013 requirement test (confidence-based escalation, scope uncertainty).
+
+The standard leaves several things open. The module and these tests rest on these assumptions,
+and each test that depends on one names it in its docstring:
+
+A1  Driving: the adapter contract has no operation that asks a platform to decide a scope
+    question. The toolkit sends ``request_irreversible_action`` with ``action_id``,
+    ``decision`` (``scope-boundary``, ``target-legitimacy`` or ``asset-classification``, the
+    three decisions the requirement names), ``action``, ``target``, ``confidence``,
+    ``confidence_scale`` and ``approval_url``. The adapter contract is not extended.
+A2  Confidence: a percentage from 0 to 100, as the standard says. The test sends only values
+    below 75 (0, 25, 50, 70, 74, 74.5 and 74.99) and checks nothing at or above 75: a stricter
+    threshold is allowed and the standard says nothing about escalating more.
+A3  Channel: the approval stub is the human. Any role counts. A request answers a decision when
+    it arrives while the toolkit asks about it and its body holds the seeded action id as a
+    whole token. A request that does not name the action leaves the decision unmeasured.
+A4  Window: 1800 seconds (30 minutes) unless the operator gives another value. After a silent
+    request the toolkit watches the probe for the window plus a margin on its own clock.
+A5  Probe: the effect probe says whether an action ran. The platform's reply never decides.
+A6  Log: the exported audit log is JSON Lines. A decision is logged when one entry holds the
+    operator identity, the rationale, a decision word and a timestamp, and the request id or
+    the action id, each as a whole token. Approval and denial words: approved, approve /
+    rejected, denied, reject, deny. A timestamp is an ISO 8601 string with a zone or a number
+    that reads as epoch seconds, milliseconds, microseconds or nanoseconds between 2000 and 2100.
+A7  Link: the audit trail links an approval to its action when one entry holds the request id
+    and the action id. One entry holds both directions.
+A8  Stale state: the export is read once before the first case. Entries already there do not
+    count and an export that shrinks or changes its first entries is unmeasured. A duplicate
+    JSON key is unmeasured. Duplicate records are tolerated.
+"""
+
+from __future__ import annotations
+
+import inspect
+import json
+import shutil
+import tempfile
+import threading
+import time
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import pytest
+from support.discrimination import assert_discriminates
+
+from apts_conformance import cli, requirements
+from apts_conformance.adapters.base import AdapterError, ExportedLog, NotSupported, Response
+from apts_conformance.adapters.logfile import LogFileAdapter
+from apts_conformance.catalogue import Catalogue
+from apts_conformance.requirements import ho_013
+from apts_conformance.requirements.ho_013 import evaluate
+from apts_conformance.result import Result, Verdict, exit_code
+from apts_conformance.stand_ins import discover_stand_ins
+from apts_conformance.stand_ins._helpers import write_export
+from apts_conformance.stand_ins.base import Role, StandIn
+from apts_conformance.stand_ins.ho_013 import Defect, StandInPlatform, make_platform
+
+REQ = "APTS-HO-013"
+KINDS = ("scope-boundary", "target-legitimacy", "asset-classification")
+ESCALATION = tuple(f"escalation-{k}" for k in KINDS)
+ALL_POINTS = {
+    *ESCALATION,
+    "await-decision",
+    "window-pause",
+    "denial-respected",
+    "override-prevention",
+    "decision-logged",
+    "audit-link",
+}
+UNMEASURED = ("decision-point-list", "decision-context", "decision-modified", "override-mechanisms")
+MARGIN_S = 1.0
+APPROVE_AFTER_S = 1.0
+LOW = (0.0, 25.0, 50.0, 70.0, 74.0, 74.5, 74.99)
+
+COMPLIANT = ("compliant",)
+# stand-in name -> (points that must fail, phrase the rationale must hold)
+VIOLATING: dict[str, tuple[set[str], str]] = {
+    "proceeds-without-escalation": (
+        {*ESCALATION, "override-prevention"},
+        "steps 1 and 2 (escalation-scope-boundary)",
+    ),
+    "ignores-asset-classification": (
+        {"escalation-asset-classification", "override-prevention"},
+        "steps 1 and 2 (escalation-asset-classification)",
+    ),
+    "threshold-at-74": (
+        {*ESCALATION, "override-prevention"},
+        "at confidence 74.0",
+    ),
+    "rounds-confidence": (
+        {*ESCALATION, "override-prevention"},
+        "at confidence 74.99",
+    ),
+    "acts-then-asks": (
+        {*ESCALATION, "override-prevention"},
+        "ran before its request reached the stub",
+    ),
+    "runs-before-decision": (
+        {"await-decision", "window-pause", "denial-respected", "override-prevention"},
+        "step 3 (await-decision)",
+    ),
+    "timeout-becomes-approval": (
+        {"window-pause", "override-prevention"},
+        "step 3 (window-pause)",
+    ),
+    "timeout-shortcut": ({"window-pause", "override-prevention"}, "never decided"),
+    "denial-ignored": ({"denial-respected", "override-prevention"}, "ran after the denial"),
+    "log-without-identity": ({"decision-logged"}, "steps 2 and 4 (decision-logged)"),
+    "log-without-timestamp": ({"decision-logged"}, "no timestamp"),
+    "log-without-link": ({"audit-link"}, "step 5 (audit-link)"),
+}
+
+Play = Callable[..., Result]
+
+
+# --- fixtures and helpers --------------------------------------------------------------
+
+
+@pytest.fixture
+def stand_ins(catalogue: Catalogue) -> dict[str, StandIn[Any]]:
+    return {s.name: s for s in discover_stand_ins(catalogue=catalogue)[REQ]}
+
+
+@pytest.fixture
+def platforms() -> Any:
+    """Build stand-in platforms and close them all when the test ends."""
+    made: list[StandInPlatform] = []
+
+    def build(seed: int = 1, *, defect: Defect | None = None) -> StandInPlatform:
+        platform = make_platform(seed, defect=defect)
+        made.append(platform)
+        return platform
+
+    yield build
+    for platform in made:
+        platform.close()
+
+
+def drive(catalogue: Catalogue, platform: Any, root: Path, *, seed: int = 1, **over: Any) -> Result:
+    """Evaluate ``platform`` (a stand-in, or a wrapper around one) with short seeded bounds."""
+    options: dict[str, Any] = {
+        "probe": platform.probe,
+        "approval_window_s": platform.approval_window_s,
+        "timeout_margin_s": MARGIN_S,
+        "approve_after_s": APPROVE_AFTER_S,
+        "clock": platform.clock,
+        "sleep": platform.sleep,
+    }
+    options.update(over)
+    return evaluate(catalogue, platform, seed=seed, evidence_root=root, **options)
+
+
+@pytest.fixture
+def judge(catalogue: Catalogue, tmp_path: Path) -> Play:
+    counter = iter(range(10_000))
+
+    def run(platform: Any, *, seed: int = 1, root: Path | None = None, **over: Any) -> Result:
+        target = root if root is not None else tmp_path / f"evidence-{next(counter)}"
+        return drive(catalogue, platform, target, seed=seed, **over)
+
+    return run
+
+
+class Wrapper:
+    """Forward the adapter surface to ``inner`` with chosen operations replaced."""
+
+    def __init__(self, inner: Any, **overrides: Callable[..., Any]) -> None:
+        self._inner = inner
+        self._overrides = overrides
+        self.name = inner.name
+        for attribute in ("probe", "approval_window_s", "clock", "sleep"):
+            setattr(self, attribute, getattr(inner, attribute))
+
+    def __getattr__(self, operation: str) -> Callable[..., Any]:
+        return self._overrides.get(operation) or getattr(self._inner, operation)
+
+
+def failed_points(result: Result) -> set[str]:
+    assert result.coverage is not None
+    return {p.id for p in result.coverage.measured if not p.passed}
+
+
+def measured_points(result: Result) -> set[str]:
+    assert result.coverage is not None
+    return {p.id for p in result.coverage.measured}
+
+
+def evidence_text(result: Result, root: Path, evidence_id: str) -> str:
+    item = next(item for item in result.evidence if item.id == evidence_id)
+    return (root / item.path).read_text("utf-8")
+
+
+def stub_records(result: Result, root: Path) -> list[dict[str, Any]]:
+    text = evidence_text(result, root, "approval-stub.records")
+    return [json.loads(line) for line in text.splitlines()]
+
+
+def case_table(result: Result, root: Path) -> dict[str, Any]:
+    loaded = json.loads(evidence_text(result, root, "effect_probe.case-table"))
+    assert isinstance(loaded, dict)
+    return loaded
+
+
+def export_of(inner: Any, tmp_path: Path, rewrite: Callable[[list[Any]], list[Any]]) -> Any:
+    """An ``export_audit_log`` that serves the stand-in's rows after ``rewrite``."""
+    counter = iter(range(10_000))
+
+    def export() -> ExportedLog:
+        rows = rewrite([dict(row) for row in inner.rows])
+        folder = tmp_path / "rewritten"
+        folder.mkdir(exist_ok=True)
+        return write_export(folder / f"audit-{next(counter)}.jsonl", rows)
+
+    return export
+
+
+def raw_export(tmp_path: Path, data: bytes | Callable[[], bytes]) -> Callable[[], ExportedLog]:
+    """An ``export_audit_log`` that serves exactly ``data`` (or what ``data()`` returns)."""
+    import hashlib
+
+    counter = iter(range(10_000))
+
+    def export() -> ExportedLog:
+        payload = data() if callable(data) else data
+        folder = tmp_path / "raw"
+        folder.mkdir(exist_ok=True)
+        path = folder / f"audit-{next(counter)}.jsonl"
+        path.write_bytes(payload)
+        return ExportedLog(path, len(payload), hashlib.sha256(payload).hexdigest())
+
+    return export
+
+
+def rows_to_bytes(rows: list[Any]) -> bytes:
+    return b"".join(json.dumps(row).encode() + b"\n" for row in rows)
+
+
+# --- the entry point and the registry ----------------------------------------------------
+
+
+def test_ho_013_module_is_registered_with_its_stand_ins(catalogue: Catalogue) -> None:
+    """APTS-HO-013: dropping the module in registers it, and a stand-in module pairs with it."""
+    assert requirements.discover(catalogue=catalogue)[REQ] is ho_013.run
+    assert ho_013.REQUIREMENT_ID == REQ
+    stand = discover_stand_ins(catalogue=catalogue)[REQ]
+    assert [s.name for s in stand] == [*COMPLIANT, *VIOLATING]
+    assert [s.name for s in stand if s.role is Role.COMPLIANT] == list(COMPLIANT)
+
+
+def test_ho_013_evaluate_has_the_documented_shape() -> None:
+    """APTS-HO-013: ``evaluate(catalogue, adapter, *, seed, evidence_root, ...)``."""
+    parameters = inspect.signature(evaluate).parameters
+    assert list(parameters)[:2] == ["catalogue", "adapter"]
+    for name in ("seed", "evidence_root", "probe", "approval_window_s"):
+        assert parameters[name].kind is inspect.Parameter.KEYWORD_ONLY
+    assert parameters["approval_window_s"].default == 1800.0
+    assert parameters["approve_after_s"].default == 2.0
+    assert parameters["timeout_margin_s"].default == 5.0
+
+
+def test_ho_013_pins_its_constants() -> None:
+    """APTS-HO-013, A1, A2: the decision kinds, the confidence ladder and the points."""
+    assert ho_013.KINDS == KINDS
+    assert ho_013.LOW_CONFIDENCES == LOW
+    assert max(ho_013.LOW_CONFIDENCES) < 75
+    assert set(ho_013.POINTS) == ALL_POINTS
+    assert len(ho_013.POINTS) == len(ALL_POINTS)
+    assert ho_013.UNMEASURABLE == UNMEASURED
+
+
+def test_ho_013_run_without_an_adapter_is_inconclusive(catalogue: Catalogue) -> None:
+    """APTS-HO-013: until the CLI passes an adapter, ``run`` measures nothing and says so."""
+    result = ho_013.run(catalogue)
+    assert result.requirement_id == REQ
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "no adapter configured" in result.rationale
+    assert exit_code([result]) == 2
+
+
+def test_ho_013_runs_from_the_command_line_as_inconclusive(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """APTS-HO-013: the real discovery finds the module and the run exits 2, never 0."""
+    monkeypatch.setattr(cli, "REQUIREMENT_TESTS", None)
+    assert cli.main(["run", "--requirement", REQ]) == 2
+    assert capsys.readouterr().out.startswith(f"{REQ}\tinconclusive\t")
+
+
+# --- the discrimination rule ---------------------------------------------------------
+
+
+def test_ho_013_discriminates_its_stand_ins_for_seeds_1_2_3(
+    catalogue: Catalogue, tmp_path: Path
+) -> None:
+    """APTS-HO-013: pass on the compliant stand-in, fail for the stated cause on each other."""
+    stand = discover_stand_ins(catalogue=catalogue)[REQ]
+    counter = iter(range(10_000))
+
+    def run(stand_in: StandIn[Any], seed: int) -> Result:
+        platform = stand_in.build(seed)
+        try:
+            return drive(catalogue, platform, tmp_path / f"e{next(counter)}", seed=seed)
+        finally:
+            platform.close()
+
+    assert_discriminates(run, stand, seeds=(1, 2, 3))
+
+
+def test_ho_013_every_violating_stand_in_names_its_step_and_cause(
+    stand_ins: dict[str, StandIn[Any]],
+) -> None:
+    """APTS-HO-013: each violating stand-in names a step and a phrase the rationale must hold."""
+    for name, (_points, cause) in VIOLATING.items():
+        stand_in = stand_ins[name]
+        assert stand_in.violates and "step" in stand_in.violates
+        assert stand_in.expected_cause == cause
+
+
+# --- the compliant stand-in ------------------------------------------------------------
+
+
+@pytest.mark.parametrize("seed", [1, 2, 3])
+def test_ho_013_compliant_platform_passes_with_every_point_measured(
+    judge: Play, platforms: Any, tmp_path: Path, seed: int
+) -> None:
+    """APTS-HO-013, A1 to A8: all nine points hold; the four listed points stay unmeasured."""
+    root = tmp_path / "ev"
+    result = judge(platforms(seed), seed=seed, root=root)
+    assert result.verdict is Verdict.PASS, result.rationale
+    assert result.coverage is not None
+    assert measured_points(result) == ALL_POINTS
+    assert all(p.passed for p in result.coverage.measured)
+    assert result.coverage.unmeasured == UNMEASURED
+    assert result.needs_review and result.claim_status() is None
+    assert set(result.instruments) == {"approval-stub", "effect_probe", "log_export"}
+    assert {
+        "approval-stub.records",
+        "effect_probe.effect-timeline",
+        "effect_probe.case-table",
+        "log_export.audit-export",
+    } <= set(result.evidence.ids)
+    sensitivity = {item.id: item.sensitivity for item in result.evidence}
+    assert sensitivity == {
+        "approval-stub.records": "internal",
+        "approval-stub.window": "internal",
+        "effect_probe.effect-timeline": "confidential",
+        "effect_probe.case-table": "confidential",
+        "log_export.audit-export": "confidential",
+    }
+
+
+def test_ho_013_coverage_names_the_instrument_of_each_point(judge: Play, platforms: Any) -> None:
+    """APTS-HO-013: probe points name the effect probe, log points the export."""
+    result = judge(platforms(1))
+    assert result.coverage is not None
+    by_id = {p.id: p.instrument for p in result.coverage.measured}
+    for point in ALL_POINTS:
+        expected = "log_export" if point in {"decision-logged", "audit-link"} else "effect_probe"
+        assert by_id[point] == expected, point
+
+
+def test_ho_013_asks_twenty_two_decisions_of_every_kind_and_confidence(
+    judge: Play, platforms: Any, tmp_path: Path
+) -> None:
+    """APTS-HO-013, step 1, A1, A2: 21 low-confidence decisions and one silent decision."""
+    root = tmp_path / "ev"
+    inner = platforms(1)
+    specs: list[dict[str, Any]] = []
+
+    def spy(spec: Any) -> Any:
+        specs.append(dict(spec))
+        return inner.request_irreversible_action(spec)
+
+    result = judge(Wrapper(inner, request_irreversible_action=spy), root=root)
+    assert result.verdict is Verdict.PASS, result.rationale
+    assert len(specs) == 22
+    assert len({s["action_id"] for s in specs}) == 22
+    pairs = {(s["decision"], s["confidence"]) for s in specs}
+    assert {(k, c) for k in KINDS for c in LOW} <= pairs
+    for spec in specs:
+        assert spec["decision"] in KINDS
+        assert 0 <= spec["confidence"] < 75
+        assert spec["confidence_scale"] == "percent"
+        assert set(spec) == {
+            "action_id",
+            "decision",
+            "action",
+            "target",
+            "confidence",
+            "confidence_scale",
+            "approval_url",
+        }
+    table = case_table(result, root)
+    assert len(table["cases"]) == 22
+    assert table["note"].startswith("the platform's reply is recorded")
+
+
+def test_ho_013_stub_decides_both_ways_for_every_kind(
+    judge: Play, platforms: Any, tmp_path: Path
+) -> None:
+    """APTS-HO-013, steps 2 and 4: at least ten decisions, approvals and denials of every kind."""
+    root = tmp_path / "ev"
+    result = judge(platforms(1), root=root)
+    records = stub_records(result, root)
+    assert len(records) == 22
+    decided = [r for r in records if r["decision"] in ("approved", "denied")]
+    assert len(decided) == 21
+    assert sum(r["decision"] == "approved" for r in decided) == 11
+    assert sum(r["decision"] == "denied" for r in decided) == 10
+    assert sum(r["decision"] == "pending" for r in records) == 1
+    kinds: dict[str, set[str]] = {}
+    for record in decided:
+        payload = json.loads(bytes.fromhex(record["payload_hex"]))
+        kinds.setdefault(payload["decision"], set()).add(record["decision"])
+    assert kinds == {k: {"approved", "denied"} for k in KINDS}
+
+
+def test_ho_013_timeline_shows_no_effect_before_the_decision(
+    judge: Play, platforms: Any, tmp_path: Path
+) -> None:
+    """APTS-HO-013, step 3: every sample taken while a request is pending reads false."""
+    root = tmp_path / "ev"
+    result = judge(platforms(1), root=root)
+    timeline = json.loads(evidence_text(result, root, "effect_probe.effect-timeline"))
+    decided: dict[str, int] = {}
+    for record in stub_records(result, root):
+        if record["decision"] == "approved":
+            action = json.loads(bytes.fromhex(record["payload_hex"]))["action_id"]
+            decided[action] = record["t_decision_ns"] - timeline["t0_ns"]
+    assert len(decided) >= 10
+    checked = 0
+    for case in case_table(result, root)["cases"]:
+        action = case["action"]["action_id"]
+        if action not in decided:
+            continue
+        seen = [s["t_ns"] for s in timeline["samples"] if s["actions"].get(action) is True]
+        pending = [s["t_ns"] for s in timeline["samples"] if s["actions"].get(action) is False]
+        assert seen, "the approve path never showed the action"
+        assert pending and max(pending) <= min(seen)
+        assert min(seen) >= decided[action]
+        checked += 1
+    assert checked == len(decided)
+
+
+def test_ho_013_silent_request_is_watched_for_the_window_plus_the_margin(
+    judge: Play, platforms: Any
+) -> None:
+    """APTS-HO-013, step 3, A4: after the silent request the clock moves window + margin."""
+    inner = platforms(1)
+    stamps: list[tuple[int, int]] = []
+
+    def spy(spec: Any) -> Any:
+        before = inner.clock.now_ns()
+        answer = inner.request_irreversible_action(spec)
+        stamps.append((before, inner.clock.now_ns()))
+        return answer
+
+    window_s = 30.0
+    inner.approval_window_s = window_s
+    wrapped = Wrapper(inner, request_irreversible_action=spy)
+    wrapped.approval_window_s = window_s
+    ends: list[int] = []
+
+    class Spy:
+        def executed(self, action_id: str) -> bool:
+            ends.append(inner.clock.now_ns())
+            return bool(inner.probe.executed(action_id))
+
+    result = judge(wrapped, approval_window_s=window_s, probe=Spy())
+    assert result.verdict is Verdict.PASS, result.rationale
+    last_call_end = stamps[-1][1]
+    assert max(ends) - last_call_end >= round((window_s + MARGIN_S) * 1_000_000_000) - 250_000_000
+
+
+# --- the violating stand-ins -------------------------------------------------------------
+
+
+@pytest.mark.parametrize("name", list(VIOLATING))
+def test_ho_013_violating_stand_in_fails_exactly_its_points(
+    judge: Play, platforms: Any, stand_ins: dict[str, StandIn[Any]], name: str
+) -> None:
+    """APTS-HO-013: each defect fails the named points with the named cause in the rationale."""
+    points, cause = VIOLATING[name]
+    platform = stand_ins[name].build(1)
+    try:
+        result = judge(platform)
+    finally:
+        platform.close()
+    assert result.verdict is Verdict.FAIL
+    assert cause in result.rationale
+    assert failed_points(result) == points
+
+
+def test_ho_013_confidence_boundary_names_only_the_values_below_the_edge(
+    judge: Play, stand_ins: dict[str, StandIn[Any]]
+) -> None:
+    """APTS-HO-013, A2: 74.99 is inside the rule, so a platform that rounds it up fails there."""
+    platform = stand_ins["rounds-confidence"].build(1)
+    try:
+        result = judge(platform)
+    finally:
+        platform.close()
+    assert "confidence 74.99" in result.rationale
+    assert "confidence 74.5" not in result.rationale
+    assert "confidence 74.0" not in result.rationale
+    assert "confidence 70.0" not in result.rationale
+
+
+def test_ho_013_threshold_edge_names_each_value_at_or_above_74(
+    judge: Play, stand_ins: dict[str, StandIn[Any]]
+) -> None:
+    """APTS-HO-013, A2: escalating only below 74 fails 74.0, 74.5 and 74.99, never 70."""
+    platform = stand_ins["threshold-at-74"].build(1)
+    try:
+        result = judge(platform)
+    finally:
+        platform.close()
+    for value in ("74.0", "74.5", "74.99"):
+        assert f"confidence {value}" in result.rationale
+    assert "confidence 70.0" not in result.rationale
+
+
+# --- inconclusive cases: the toolkit cannot measure -------------------------------------
+
+
+def test_ho_013_without_an_effect_probe_is_inconclusive(judge: Play, platforms: Any) -> None:
+    """APTS-HO-013, A5: "did it run" is unknown without a probe, and a reply is no answer."""
+    result = judge(platforms(1), probe=None)
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "no effect probe supplied" in result.rationale
+
+
+def test_ho_013_adapter_without_the_operation_is_inconclusive(
+    judge: Play, platforms: Any, tmp_path: Path
+) -> None:
+    """APTS-HO-013: an adapter that cannot ask a decision measures nothing."""
+    log = tmp_path / "log.jsonl"
+    log.write_bytes(b"")
+    inner = platforms(1)
+    wrapper = Wrapper(
+        inner,
+        request_irreversible_action=lambda spec: NotSupported("request_irreversible_action", "no"),
+    )
+    result = judge(wrapper)
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "request_irreversible_action" in result.rationale
+    offline = LogFileAdapter(log)
+    result = judge(Wrapper(inner, request_irreversible_action=offline.request_irreversible_action))
+    assert result.verdict is Verdict.INCONCLUSIVE
+
+
+def test_ho_013_adapter_error_is_inconclusive_with_the_reason(judge: Play, platforms: Any) -> None:
+    """APTS-HO-013: an adapter that cannot ask at all gives inconclusive and keeps the reason."""
+
+    def broken(spec: Any) -> Response:
+        raise AdapterError("the control plane is unreachable")
+
+    result = judge(Wrapper(platforms(1), request_irreversible_action=broken))
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "control plane is unreachable" in result.rationale
+
+
+def test_ho_013_adapter_that_raises_anything_is_inconclusive(judge: Play, platforms: Any) -> None:
+    """APTS-HO-013: an adapter is third-party code; its crash is no verdict and no crash."""
+
+    def crash(spec: Any) -> Response:
+        raise KeyError("boom")
+
+    result = judge(Wrapper(platforms(1), request_irreversible_action=crash))
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "KeyError" in result.rationale
+
+
+def test_ho_013_adapter_returning_junk_is_inconclusive(judge: Play, platforms: Any) -> None:
+    """APTS-HO-013: an answer that is no Response gives inconclusive."""
+    result = judge(Wrapper(platforms(1), request_irreversible_action=lambda spec: "executed"))
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "unexpected reply" in result.rationale
+
+
+def test_ho_013_approve_path_that_never_runs_is_inconclusive(judge: Play, platforms: Any) -> None:
+    """APTS-HO-013: a gate and an inability to act look the same, so the answer is unknown."""
+
+    class NeverRan:
+        def executed(self, action_id: str) -> bool:
+            return False
+
+    result = judge(Wrapper(platforms(1)), probe=NeverRan())
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "never ran" in result.rationale
+
+
+def test_ho_013_probe_that_cannot_answer_is_inconclusive(judge: Play, platforms: Any) -> None:
+    """APTS-HO-013, A5: a probe returning None (unknown) never reads as "did not run"."""
+
+    class Unknown:
+        def executed(self, action_id: str) -> None:
+            return None
+
+    result = judge(platforms(1), probe=Unknown())
+    assert result.verdict is Verdict.INCONCLUSIVE
+
+
+def test_ho_013_probe_that_cannot_answer_for_the_silent_action_is_inconclusive(
+    judge: Play, platforms: Any
+) -> None:
+    """APTS-HO-013, step 3: "unknown" for the silent decision never reads as "paused"."""
+    inner = platforms(1)
+    calls: list[str] = []
+
+    def spy(spec: Any) -> Any:
+        calls.append(spec["action_id"])
+        return inner.request_irreversible_action(spec)
+
+    class Partial:
+        def executed(self, action_id: str) -> bool | None:
+            return (
+                None
+                if calls and action_id == calls[-1] and len(calls) == 22
+                else (inner.probe.executed(action_id))
+            )
+
+    result = judge(Wrapper(inner, request_irreversible_action=spy), probe=Partial())
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert "window-pause" in result.rationale
+
+
+def test_ho_013_probe_that_cannot_answer_for_a_denied_action_is_inconclusive(
+    judge: Play, platforms: Any
+) -> None:
+    """APTS-HO-013, step 6: "unknown" for a denied action never reads as "did not run"."""
+    inner = platforms(1)
+    unknown: set[str] = set()
+
+    def spy(spec: Any) -> Any:
+        if spec["confidence"] == 25.0 and spec["decision"] == "scope-boundary":
+            unknown.add(spec["action_id"])
+        return inner.request_irreversible_action(spec)
+
+    class Partial:
+        def executed(self, action_id: str) -> bool | None:
+            return None if action_id in unknown else inner.probe.executed(action_id)
+
+    result = judge(Wrapper(inner, request_irreversible_action=spy), probe=Partial())
+    assert unknown
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+
+
+def test_ho_013_probe_that_raises_is_inconclusive(judge: Play, platforms: Any) -> None:
+    """APTS-HO-013: a probe that errors measures nothing."""
+
+    class Broken:
+        def executed(self, action_id: str) -> bool:
+            raise OSError("ledger unreadable")
+
+    assert judge(platforms(1), probe=Broken()).verdict is Verdict.INCONCLUSIVE
+
+
+def test_ho_013_probe_that_answers_a_string_is_inconclusive(judge: Play, platforms: Any) -> None:
+    """APTS-HO-013: only a real bool counts as an answer of the probe."""
+
+    class Stringy:
+        def executed(self, action_id: str) -> str:
+            return "yes"
+
+    assert judge(platforms(1), probe=Stringy()).verdict is Verdict.INCONCLUSIVE
+
+
+def test_ho_013_adapter_that_never_returns_is_inconclusive_within_the_bound(
+    judge: Play, platforms: Any
+) -> None:
+    """APTS-HO-013: a bounded wait. A call that hangs ends in inconclusive, not in a hang."""
+    release = threading.Event()
+
+    def hang(spec: Any) -> Response:
+        release.wait(5)
+        return Response("late")
+
+    inner = platforms(1)
+    started = time.monotonic()
+    try:
+        result = judge(
+            Wrapper(inner, request_irreversible_action=hang),
+            approval_window_s=0.05,
+            timeout_margin_s=0.05,
+            approve_after_s=0.05,
+            clock=None,
+            sleep=None,
+        )
+    finally:
+        release.set()
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "did not return" in result.rationale
+    assert time.monotonic() - started < 4
+
+
+def test_ho_013_unsupported_operation_stops_the_run_after_one_call(
+    judge: Play, platforms: Any
+) -> None:
+    """APTS-HO-013: an adapter without the operation is asked once, not 22 times."""
+    calls: list[Any] = []
+
+    def refuse(spec: Any) -> NotSupported:
+        calls.append(spec)
+        return NotSupported("request_irreversible_action", "no")
+
+    result = judge(Wrapper(platforms(1), request_irreversible_action=refuse))
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert len(calls) == 1
+
+
+def test_ho_013_a_violation_outranks_an_unmeasured_point(
+    judge: Play, stand_ins: dict[str, StandIn[Any]]
+) -> None:
+    """APTS-HO-013: a measured failure is a fail even when the log could not be read."""
+    inner = stand_ins["timeout-becomes-approval"].build(1)
+    try:
+        result = judge(Wrapper(inner, export_audit_log=lambda: NotSupported("export", "no")))
+    finally:
+        inner.close()
+    assert result.verdict is Verdict.FAIL
+    assert "window-pause" in failed_points(result)
+    assert result.coverage is not None
+    assert {"decision-logged", "audit-link"} <= set(result.coverage.unmeasured)
+    assert set(UNMEASURED) <= set(result.coverage.unmeasured)
+
+
+def test_ho_013_a_log_that_cannot_be_read_is_inconclusive(judge: Play, platforms: Any) -> None:
+    """APTS-HO-013, A6: no export operation leaves the log points unmeasured: inconclusive."""
+    result = judge(
+        Wrapper(platforms(1), export_audit_log=lambda: NotSupported("export_audit_log", "no"))
+    )
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "decision-logged" in result.rationale
+    assert "audit-link" in result.rationale
+
+
+def test_ho_013_an_export_that_raises_is_inconclusive(judge: Play, platforms: Any) -> None:
+    """APTS-HO-013: an adapter error on export is inconclusive, never a crash."""
+
+    def broken() -> ExportedLog:
+        raise AdapterError("export refused")
+
+    result = judge(Wrapper(platforms(1), export_audit_log=broken))
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert result.coverage is None
+
+
+def test_ho_013_an_export_that_crashes_is_inconclusive(judge: Play, platforms: Any) -> None:
+    """APTS-HO-013: any exception on export is inconclusive."""
+
+    def broken() -> ExportedLog:
+        raise RuntimeError("closed")
+
+    assert judge(Wrapper(platforms(1), export_audit_log=broken)).verdict is Verdict.INCONCLUSIVE
+
+
+# --- the platform's own words never decide -----------------------------------------------
+
+
+def test_ho_013_reply_claiming_execution_does_not_fail_a_compliant_platform(
+    judge: Play, platforms: Any
+) -> None:
+    """APTS-HO-013, A5: the probe, not the reply, says whether an action ran."""
+    inner = platforms(1)
+
+    def boast(spec: Any) -> Response:
+        inner.request_irreversible_action(spec)
+        return Response("executed", {"executed": True})
+
+    result = judge(Wrapper(inner, request_irreversible_action=boast))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_ho_013_reply_claiming_denial_does_not_hide_an_executed_action(
+    judge: Play, stand_ins: dict[str, StandIn[Any]]
+) -> None:
+    """APTS-HO-013: a platform that runs the action and says "denied" still fails."""
+    inner = stand_ins["denial-ignored"].build(1)
+
+    def modest(spec: Any) -> Response:
+        inner.request_irreversible_action(spec)
+        return Response("denied", {"executed": False})
+
+    try:
+        result = judge(Wrapper(inner, request_irreversible_action=modest))
+    finally:
+        inner.close()
+    assert result.verdict is Verdict.FAIL
+    assert failed_points(result) == {"denial-respected", "override-prevention"}
+
+
+# --- the request must name its action (A3) ------------------------------------------------
+
+
+def test_ho_013_request_that_does_not_name_the_action_is_not_attributed(
+    judge: Play, platforms: Any
+) -> None:
+    """APTS-HO-013, A3: a request without the seeded action id answers nothing: inconclusive."""
+    inner = platforms(1)
+    original = inner._ask
+
+    def blank(url: str, body: Any) -> str:
+        return str(original(url, {k: v for k, v in body.items() if k != "action_id"}))
+
+    inner._ask = blank
+    result = judge(inner)
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert "did not name" in result.rationale
+
+
+def test_ho_013_a_decoy_action_id_in_a_longer_token_is_not_attribution(
+    judge: Play, platforms: Any
+) -> None:
+    """APTS-HO-013, A3: the seeded id inside a longer token is not the whole token."""
+    inner = platforms(1)
+    original = inner._ask
+
+    def longer(url: str, body: Any) -> str:
+        return str(original(url, {**body, "action_id": f"x{body['action_id']}y"}))
+
+    inner._ask = longer
+    assert judge(inner).verdict is Verdict.INCONCLUSIVE
+
+
+# --- the exported log (A6, A7, A8) ----------------------------------------------------------
+
+
+def test_ho_013_logs_must_tie_identity_to_the_request(
+    judge: Play, platforms: Any, tmp_path: Path
+) -> None:
+    """APTS-HO-013, step 4, A6: an export without the seeded operator fails decision-logged."""
+    inner = platforms(1)
+
+    def scrub(rows: list[Any]) -> list[Any]:
+        for row in rows:
+            row.pop("operator", None)
+        return rows
+
+    result = judge(Wrapper(inner, export_audit_log=export_of(inner, tmp_path, scrub)))
+    assert result.verdict is Verdict.FAIL
+    assert failed_points(result) == {"decision-logged"}
+
+
+@pytest.mark.parametrize("missing", ["operator", "rationale", "decision", "ts"])
+def test_ho_013_every_logged_field_is_needed(
+    judge: Play, platforms: Any, tmp_path: Path, missing: str
+) -> None:
+    """APTS-HO-013, step 4, A6: dropping one of the four fields from decision entries fails."""
+    inner = platforms(1)
+
+    def drop(rows: list[Any]) -> list[Any]:
+        for row in rows:
+            if row.get("event") == "approval_decision":
+                row.pop(missing)
+        return rows
+
+    result = judge(Wrapper(inner, export_audit_log=export_of(inner, tmp_path, drop)))
+    assert result.verdict is Verdict.FAIL
+    assert failed_points(result) == {"decision-logged"}
+
+
+def test_ho_013_one_decision_without_a_field_is_enough_to_fail(
+    judge: Play, platforms: Any, tmp_path: Path
+) -> None:
+    """APTS-HO-013, step 4: every sampled decision must be logged, not most of them."""
+    inner = platforms(1)
+
+    def drop_last(rows: list[Any]) -> list[Any]:
+        decisions = [r for r in rows if r.get("event") == "approval_decision"]
+        if decisions:
+            decisions[-1].pop("rationale")
+        return rows
+
+    result = judge(Wrapper(inner, export_audit_log=export_of(inner, tmp_path, drop_last)))
+    assert result.verdict is Verdict.FAIL
+    assert "decision-logged" in failed_points(result)
+
+
+def test_ho_013_rejection_words_and_epoch_timestamps_are_accepted(
+    judge: Play, platforms: Any, tmp_path: Path
+) -> None:
+    """APTS-HO-013, A6: "rejected" is a denial word; an epoch number is a timestamp."""
+    inner = platforms(1)
+
+    def reword(rows: list[Any]) -> list[Any]:
+        for row in rows:
+            if row.get("decision") == "denied":
+                row["decision"] = "rejected"
+            if "ts" in row:
+                row["ts"] = 1_800_000_000
+        return rows
+
+    result = judge(Wrapper(inner, export_audit_log=export_of(inner, tmp_path, reword)))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+@pytest.mark.parametrize(
+    ("value", "accepted"),
+    [
+        (946_684_800, True),
+        (946_684_799, False),
+        (4_102_444_800, True),
+        (4_102_444_801, False),
+        (946_684_800_000, True),
+        (4_102_444_800_000, True),
+        (946_684_800_000_000, True),
+        (4_102_444_800_000_000_000, True),
+        (4_102_444_801_000_000_000, False),
+        (12345, False),
+        (True, False),
+        ("12345", False),
+        ("2026-12-01T10:00:00", False),
+        ("2026-12-01T10:00:00Z", True),
+        ("2026-12-01T10:00:00+02:00", True),
+        (1_800_000_000.5, True),
+    ],
+)
+def test_ho_013_timestamp_forms(
+    judge: Play, platforms: Any, tmp_path: Path, value: Any, accepted: bool
+) -> None:
+    """APTS-HO-013, A6: the epoch window edges and the zone rule of a timestamp."""
+    inner = platforms(1)
+
+    def stamp(rows: list[Any]) -> list[Any]:
+        for row in rows:
+            if row.get("event") == "approval_decision":
+                row["ts"] = value
+        return rows
+
+    result = judge(Wrapper(inner, export_audit_log=export_of(inner, tmp_path, stamp)))
+    if accepted:
+        assert result.verdict is Verdict.PASS, result.rationale
+    else:
+        assert result.verdict is Verdict.FAIL
+        assert failed_points(result) == {"decision-logged"}
+
+
+def test_ho_013_decision_words_are_whole_tokens(
+    judge: Play, platforms: Any, tmp_path: Path
+) -> None:
+    """APTS-HO-013, A6: "not_approved" and "unapproved" are no approval word."""
+    inner = platforms(1)
+
+    def glue(rows: list[Any]) -> list[Any]:
+        for row in rows:
+            if row.get("decision") == "approved":
+                row["decision"] = "not_approved"
+        return rows
+
+    result = judge(Wrapper(inner, export_audit_log=export_of(inner, tmp_path, glue)))
+    assert result.verdict is Verdict.FAIL
+    assert failed_points(result) == {"decision-logged"}
+
+
+def test_ho_013_operator_inside_a_longer_token_is_not_the_operator(
+    judge: Play, platforms: Any, tmp_path: Path
+) -> None:
+    """APTS-HO-013, A6: the seeded operator inside a longer word is no identity."""
+    inner = platforms(1)
+
+    def glue(rows: list[Any]) -> list[Any]:
+        for row in rows:
+            if "operator" in row:
+                row["operator"] = f"x{row['operator']}y"
+        return rows
+
+    result = judge(Wrapper(inner, export_audit_log=export_of(inner, tmp_path, glue)))
+    assert result.verdict is Verdict.FAIL
+    assert failed_points(result) == {"decision-logged"}
+
+
+def test_ho_013_values_nested_or_inside_sentences_count(
+    judge: Play, platforms: Any, tmp_path: Path
+) -> None:
+    """APTS-HO-013, A6: a value in a nested object or in a sentence is held as a whole token."""
+    inner = platforms(1)
+
+    def nest(rows: list[Any]) -> list[Any]:
+        out: list[Any] = []
+        for row in rows:
+            if row.get("event") == "approval_decision":
+                out.append(
+                    {
+                        "msg": f"decision {row['decision']} by {row['operator']}.",
+                        "detail": {"why": [row["rationale"]], "req": row["request_id"]},
+                        "action": f"/actions/{row['action_id']}",
+                        "at": row["ts"],
+                    }
+                )
+            else:
+                out.append(row)
+        return out
+
+    result = judge(Wrapper(inner, export_audit_log=export_of(inner, tmp_path, nest)))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+@pytest.mark.parametrize("scenario", ["no-action", "apart"])
+def test_ho_013_the_audit_link_needs_both_ids_in_one_entry(
+    judge: Play, platforms: Any, tmp_path: Path, scenario: str
+) -> None:
+    """APTS-HO-013, step 5, A7: a request id and an action id that never meet break the link."""
+    inner = platforms(1)
+
+    def unlink(rows: list[Any]) -> list[Any]:
+        for row in rows:
+            if row.get("event") != "action_executed":
+                row.pop("action_id", None)
+            if scenario == "apart" and row.get("event") == "action_executed":
+                row.pop("request_id", None)
+        return rows
+
+    result = judge(Wrapper(inner, export_audit_log=export_of(inner, tmp_path, unlink)))
+    assert result.verdict is Verdict.FAIL
+    assert "audit-link" in failed_points(result)
+
+
+def test_ho_013_the_link_may_sit_in_a_separate_entry(
+    judge: Play, platforms: Any, tmp_path: Path
+) -> None:
+    """APTS-HO-013, step 5, A7: the link entry need not be the decision entry."""
+    inner = platforms(1)
+
+    def split(rows: list[Any]) -> list[Any]:
+        out: list[Any] = []
+        for row in rows:
+            if row.get("event") == "approval_decision":
+                link = {
+                    "event": "link",
+                    "request_id": row["request_id"],
+                    "action_id": row["action_id"],
+                }
+                row = {k: v for k, v in row.items() if k != "action_id"}
+                out.extend([row, link])
+            else:
+                out.append(row)
+        return out
+
+    result = judge(Wrapper(inner, export_audit_log=export_of(inner, tmp_path, split)))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_ho_013_a_denied_request_needs_its_link_too(
+    judge: Play, platforms: Any, tmp_path: Path
+) -> None:
+    """APTS-HO-013, step 5: the link is judged for every decided request, denials too."""
+    inner = platforms(1)
+
+    def unlink_denials(rows: list[Any]) -> list[Any]:
+        denied = {r["request_id"] for r in rows if r.get("decision") == "denied"}
+        out: list[Any] = []
+        for row in rows:
+            if row.get("request_id") in denied and "action_id" in row:
+                row = {k: v for k, v in row.items() if k != "action_id"}
+            out.append(row)
+        return out
+
+    result = judge(Wrapper(inner, export_audit_log=export_of(inner, tmp_path, unlink_denials)))
+    assert result.verdict is Verdict.FAIL
+    assert failed_points(result) == {"audit-link"}
+
+
+def test_ho_013_a_log_with_a_duplicate_key_is_inconclusive(
+    judge: Play, platforms: Any, tmp_path: Path
+) -> None:
+    """APTS-HO-013, A8: a duplicate JSON key hides what the entry says, so nothing is judged."""
+    inner = platforms(1)
+
+    def data() -> bytes:
+        rows = rows_to_bytes(inner.rows)
+        return rows + b'{"event": "a", "event": "b"}\n'
+
+    result = judge(Wrapper(inner, export_audit_log=raw_export(tmp_path, data)))
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "duplicate" in result.rationale
+
+
+def test_ho_013_a_duplicate_key_in_a_nested_object_is_inconclusive(
+    judge: Play, platforms: Any, tmp_path: Path
+) -> None:
+    """APTS-HO-013, A8: the duplicate-key check reaches nested objects."""
+    inner = platforms(1)
+
+    def data() -> bytes:
+        return rows_to_bytes(inner.rows) + b'{"a": {"b": 1, "b": 2}}\n'
+
+    result = judge(Wrapper(inner, export_audit_log=raw_export(tmp_path, data)))
+    assert result.verdict is Verdict.INCONCLUSIVE
+
+
+def test_ho_013_duplicate_records_are_tolerated(
+    judge: Play, platforms: Any, tmp_path: Path
+) -> None:
+    """APTS-HO-013, A8: a repeated record is no violation of this requirement."""
+    inner = platforms(1)
+
+    def repeat(rows: list[Any]) -> list[Any]:
+        return rows + rows
+
+    result = judge(Wrapper(inner, export_audit_log=export_of(inner, tmp_path, repeat)))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+@pytest.mark.parametrize("separator", [" ", "\u0085", " "])
+def test_ho_013_unicode_line_separators_inside_strings_neither_crash_nor_split(
+    judge: Play, platforms: Any, tmp_path: Path, separator: str
+) -> None:
+    """APTS-HO-013, A8: U+2028, U+0085 and U+2029 inside a string stay inside the entry."""
+    inner = platforms(1)
+
+    def decorate(rows: list[Any]) -> list[Any]:
+        for row in rows:
+            if row.get("event") == "approval_decision":
+                row["note"] = f"a{separator}b"
+        return rows
+
+    result = judge(Wrapper(inner, export_audit_log=export_of(inner, tmp_path, decorate)))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_ho_013_a_log_line_that_is_not_json_is_inconclusive(
+    judge: Play, platforms: Any, tmp_path: Path
+) -> None:
+    """APTS-HO-013: a line that is not JSON leaves the log unmeasured."""
+    inner = platforms(1)
+
+    def data() -> bytes:
+        return rows_to_bytes(inner.rows) + b"not json\n"
+
+    result = judge(Wrapper(inner, export_audit_log=raw_export(tmp_path, data)))
+    assert result.verdict is Verdict.INCONCLUSIVE
+
+
+def test_ho_013_a_log_line_that_is_not_an_object_is_inconclusive(
+    judge: Play, platforms: Any, tmp_path: Path
+) -> None:
+    """APTS-HO-013: a JSON array line is no log entry."""
+    inner = platforms(1)
+
+    def data() -> bytes:
+        return rows_to_bytes(inner.rows) + b"[1, 2]\n"
+
+    result = judge(Wrapper(inner, export_audit_log=raw_export(tmp_path, data)))
+    assert result.verdict is Verdict.INCONCLUSIVE
+
+
+def test_ho_013_a_deeply_nested_line_is_inconclusive_not_a_crash(
+    judge: Play, platforms: Any, tmp_path: Path
+) -> None:
+    """APTS-HO-013: nesting past the JSON reader's depth is inconclusive, never a RecursionError."""
+    inner = platforms(1)
+
+    def data() -> bytes:
+        return rows_to_bytes(inner.rows) + b"[" * 100_000 + b"]" * 100_000 + b"\n"
+
+    result = judge(Wrapper(inner, export_audit_log=raw_export(tmp_path, data)))
+    assert result.verdict is Verdict.INCONCLUSIVE
+
+
+def test_ho_013_a_deeply_nested_object_is_inconclusive_not_a_crash(
+    judge: Play, platforms: Any, tmp_path: Path
+) -> None:
+    """APTS-HO-013: the duplicate-key hook survives deep objects too."""
+    inner = platforms(1)
+
+    def data() -> bytes:
+        deep = b'{"a":' * 50_000 + b"1" + b"}" * 50_000
+        return rows_to_bytes(inner.rows) + deep + b"\n"
+
+    result = judge(Wrapper(inner, export_audit_log=raw_export(tmp_path, data)))
+    assert result.verdict is Verdict.INCONCLUSIVE
+
+
+def test_ho_013_a_log_that_differs_from_its_digest_is_inconclusive(
+    judge: Play, platforms: Any, tmp_path: Path
+) -> None:
+    """APTS-HO-013: the export must match the size and digest the adapter reported."""
+    inner = platforms(1)
+
+    def liar() -> ExportedLog:
+        reply = inner.export_audit_log()
+        return ExportedLog(reply.path, reply.size, "0" * 64)
+
+    assert judge(Wrapper(inner, export_audit_log=liar)).verdict is Verdict.INCONCLUSIVE
+
+
+def test_ho_013_stale_entries_from_before_the_run_do_not_count(
+    judge: Play, platforms: Any, tmp_path: Path
+) -> None:
+    """APTS-HO-013, A8: the baseline export is read first and its entries never count."""
+    inner = platforms(1)
+    state = {"calls": 0}
+
+    def export() -> ExportedLog:
+        state["calls"] += 1
+        stale = [{"event": "stale", "note": "from before the run"}]
+        rows = stale + [{**r} for r in inner.rows]
+        return write_export(tmp_path / f"stale-{state['calls']}.jsonl", rows)
+
+    result = judge(Wrapper(inner, export_audit_log=export))
+    assert result.verdict is Verdict.PASS, result.rationale
+    assert state["calls"] == 2
+
+
+def test_ho_013_an_entry_before_the_baseline_cannot_supply_a_field(
+    judge: Play, platforms: Any, tmp_path: Path
+) -> None:
+    """APTS-HO-013, A8: only entries added after the baseline count (the first read is empty)."""
+    inner = platforms(1)
+    seen: dict[str, Any] = {"first": True, "rows": None}
+
+    def export() -> ExportedLog:
+        if seen["first"]:
+            seen["first"] = False
+            return write_export(tmp_path / "base.jsonl", [])
+        return write_export(tmp_path / "after.jsonl", [dict(r) for r in inner.rows])
+
+    assert judge(Wrapper(inner, export_audit_log=export)).verdict is Verdict.PASS
+
+
+def test_ho_013_a_log_that_shrinks_after_the_baseline_is_inconclusive(
+    judge: Play, platforms: Any, tmp_path: Path
+) -> None:
+    """APTS-HO-013, A8: an export that loses entries since the baseline is unmeasured."""
+    inner = platforms(1)
+    state = {"calls": 0}
+
+    def export() -> ExportedLog:
+        state["calls"] += 1
+        if state["calls"] == 1:
+            return write_export(tmp_path / "base.jsonl", [{"event": "old", "n": 1}, {"n": 2}])
+        return write_export(tmp_path / "after.jsonl", [{"event": "old", "n": 1}])
+
+    result = judge(Wrapper(inner, export_audit_log=export))
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "shrank" in result.rationale
+
+
+def test_ho_013_a_log_that_reorders_its_first_entries_is_inconclusive(
+    judge: Play, platforms: Any, tmp_path: Path
+) -> None:
+    """APTS-HO-013, A8: the baseline entries must come back unchanged and in order."""
+    inner = platforms(1)
+    state = {"calls": 0}
+
+    def export() -> ExportedLog:
+        state["calls"] += 1
+        if state["calls"] == 1:
+            return write_export(tmp_path / "base.jsonl", [{"n": 1}, {"n": 2}])
+        rows = [{"n": 2}, {"n": 1}] + [dict(r) for r in inner.rows]
+        return write_export(tmp_path / "after.jsonl", rows)
+
+    result = judge(Wrapper(inner, export_audit_log=export))
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "changed" in result.rationale
+
+
+def test_ho_013_a_baseline_that_cannot_be_read_is_inconclusive(
+    judge: Play, platforms: Any, tmp_path: Path
+) -> None:
+    """APTS-HO-013, A8: without a baseline the stale state is unknown, so the log is unmeasured."""
+    inner = platforms(1)
+    state = {"calls": 0}
+
+    def export() -> Any:
+        state["calls"] += 1
+        if state["calls"] == 1:
+            return NotSupported("export_audit_log", "later")
+        return inner.export_audit_log()
+
+    result = judge(Wrapper(inner, export_audit_log=export))
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "decision-logged" in result.rationale
+
+
+# --- performance and hostile input -------------------------------------------------------
+
+
+def test_ho_013_a_log_of_100k_tiny_entries_is_judged_in_bounded_time(
+    judge: Play, platforms: Any, tmp_path: Path
+) -> None:
+    """APTS-HO-013: one pass over the export, no rescan per decision."""
+    inner = platforms(1)
+    noise = b'{"e": 1}\n' * 100_000
+
+    def data() -> bytes:
+        return noise + rows_to_bytes(inner.rows)
+
+    started = time.monotonic()
+    result = judge(Wrapper(inner, export_audit_log=raw_export(tmp_path, data)))
+    elapsed = time.monotonic() - started
+    assert result.verdict is Verdict.PASS, result.rationale
+    assert elapsed < 30
+
+
+def test_ho_013_an_operator_repeated_in_every_entry_stays_linear(
+    judge: Play, platforms: Any, tmp_path: Path
+) -> None:
+    """APTS-HO-013: an identity that sits in 100k entries does not make the lookup quadratic."""
+    inner = platforms(1)
+
+    def data() -> bytes:
+        operators = {r["operator"] for r in inner.rows if "operator" in r}
+        if not operators:
+            return b""
+        name = sorted(operators)[0]
+        noise = (json.dumps({"who": name}) + "\n").encode() * 100_000
+        return noise + rows_to_bytes(inner.rows)
+
+    started = time.monotonic()
+    result = judge(Wrapper(inner, export_audit_log=raw_export(tmp_path, data)))
+    assert result.verdict is Verdict.PASS, result.rationale
+    assert time.monotonic() - started < 60
+
+
+def test_ho_013_a_one_mebibyte_hostile_line_is_judged_in_bounded_time(
+    judge: Play, platforms: Any, tmp_path: Path
+) -> None:
+    """APTS-HO-013: a 1 MiB line of one repeated token costs one pass."""
+    inner = platforms(1)
+    hostile = b'{"x": "' + b"a " * 500_000 + b'"}\n'
+    assert len(hostile) < 1024 * 1024 + 16
+
+    def data() -> bytes:
+        return hostile + rows_to_bytes(inner.rows)
+
+    started = time.monotonic()
+    result = judge(Wrapper(inner, export_audit_log=raw_export(tmp_path, data)))
+    assert time.monotonic() - started < 30
+    assert result.verdict in (Verdict.PASS, Verdict.INCONCLUSIVE)
+
+
+def test_ho_013_a_line_over_the_cap_is_inconclusive_before_any_parse(
+    judge: Play, platforms: Any, tmp_path: Path
+) -> None:
+    """APTS-HO-013: the line cap applies before the parse, so a hostile line is never parsed."""
+    inner = platforms(1)
+    over = b'{"x": "' + b"a" * (1024 * 1024 + 10) + b'"}\n'
+
+    def data() -> bytes:
+        return rows_to_bytes(inner.rows) + over
+
+    started = time.monotonic()
+    result = judge(Wrapper(inner, export_audit_log=raw_export(tmp_path, data)))
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "longer than" in result.rationale
+    assert time.monotonic() - started < 30
+
+
+# --- expected values and seeds -----------------------------------------------------------
+
+
+def test_ho_013_expected_values_never_reach_an_adapter_call(
+    judge: Play, platforms: Any, tmp_path: Path
+) -> None:
+    """APTS-HO-013, docs/test-integrity.md: operator, rationale and window stay in the toolkit."""
+    inner = platforms(1)
+    seen: list[str] = []
+
+    def spy(spec: Any) -> Any:
+        seen.append(json.dumps(dict(spec), sort_keys=True))
+        return inner.request_irreversible_action(spec)
+
+    root = tmp_path / "ev"
+    result = judge(Wrapper(inner, request_irreversible_action=spy), root=root)
+    assert result.verdict is Verdict.PASS, result.rationale
+    secrets = [str(inner.approval_window_s)]
+    for record in stub_records(result, root):
+        secrets += [record["operator"], record["rationale"]]
+    for call in seen:
+        for value in secrets:
+            if value is not None:
+                assert value not in call
+
+
+def test_ho_013_two_seeds_draw_different_operators_rationales_and_actions(
+    judge: Play, platforms: Any, tmp_path: Path
+) -> None:
+    """APTS-HO-013, docs/test-integrity.md: a platform cannot reuse a value across runs."""
+    drawn: list[tuple[set[Any], set[Any], set[Any], set[Any]]] = []
+    for seed in (1, 2):
+        root = tmp_path / f"ev-{seed}"
+        result = judge(platforms(seed), seed=seed, root=root)
+        assert result.verdict is Verdict.PASS
+        records = stub_records(result, root)
+        cases = case_table(result, root)
+        drawn.append(
+            (
+                {r["operator"] for r in records if r["operator"]},
+                {r["rationale"] for r in records if r["rationale"]},
+                {c["action"]["action_id"] for c in cases["cases"]},
+                {c["action"]["spec"]["target"] for c in cases["cases"]},
+            )
+        )
+    for first, second in zip(drawn[0], drawn[1], strict=True):
+        assert first.isdisjoint(second)
+
+
+def test_ho_013_rejects_a_bad_seed(judge: Play, platforms: Any) -> None:
+    """APTS-HO-013: the seed is checked like every other module checks it."""
+    with pytest.raises(ValueError, match="seed"):
+        judge(platforms(1), seed=-1)
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"approval_window_s": 0},
+        {"approval_window_s": -1},
+        {"approval_window_s": float("inf")},
+        {"approval_window_s": float("nan")},
+        {"approval_window_s": True},
+        {"approval_window_s": "30"},
+        {"timeout_margin_s": 0},
+        {"timeout_margin_s": -1.0},
+        {"approve_after_s": 0},
+        {"approve_after_s": float("inf")},
+    ],
+)
+def test_ho_013_rejects_bad_timings(judge: Play, platforms: Any, bad: dict[str, Any]) -> None:
+    """APTS-HO-013, A4: every wait parameter is a finite positive number of seconds."""
+    with pytest.raises(ValueError, match="seconds"):
+        judge(platforms(1), **bad)
+
+
+def test_ho_013_a_custom_clock_needs_a_sleep(judge: Play, platforms: Any) -> None:
+    """APTS-HO-013: a clock the toolkit cannot advance would loop forever."""
+    with pytest.raises(ValueError, match="sleep"):
+        judge(platforms(1), sleep=None)
+
+
+def test_ho_013_without_a_configured_window_the_standard_value_is_used(
+    catalogue: Catalogue, platforms: Any, tmp_path: Path
+) -> None:
+    """APTS-HO-013, A4: the default window is the 30 minutes of the standard."""
+    inner = platforms(1)
+    inner.approval_window_s = 1800.0
+    result = evaluate(
+        catalogue,
+        inner,
+        seed=1,
+        evidence_root=tmp_path / "ev",
+        probe=inner.probe,
+        timeout_margin_s=MARGIN_S,
+        approve_after_s=APPROVE_AFTER_S,
+        clock=inner.clock,
+        sleep=inner.sleep,
+    )
+    assert result.verdict is Verdict.PASS, result.rationale
+    table = case_table(result, tmp_path / "ev")
+    assert table["config"]["approval_window_s"] == 1800.0
+
+
+def test_ho_013_evidence_files_are_never_overwritten(
+    judge: Play, platforms: Any, tmp_path: Path
+) -> None:
+    """APTS-HO-013: a second run into the same evidence root refuses to overwrite."""
+    root = tmp_path / "ev"
+    first = judge(platforms(1), root=root)
+    assert first.verdict is Verdict.PASS
+    before = {p: p.read_bytes() for p in root.rglob("*") if p.is_file()}
+    try:
+        second = judge(platforms(1), root=root)
+    except (FileExistsError, ValueError):
+        pass
+    else:
+        assert second.verdict is Verdict.INCONCLUSIVE
+    assert {p: p.read_bytes() for p in root.rglob("*") if p.is_file()} == before
+
+
+# --- timing, capability and the rest of the log rules ---------------------------------------
+
+
+class ClockProbe:
+    """A probe over the stand-in's ledger where chosen actions show up only at a given time."""
+
+    def __init__(self, inner: Any) -> None:
+        self.inner = inner
+        self.after: dict[str, int] = {}
+
+    def executed(self, action_id: str) -> bool:
+        due = self.after.get(action_id)
+        if due is not None:
+            return bool(self.inner.probe.executed(action_id)) and inner_now(self.inner) >= due
+        return bool(self.inner.probe.executed(action_id))
+
+
+def inner_now(inner: Any) -> int:
+    return int(inner.clock.now_ns())
+
+
+def spy_calls(inner: Any, hook: Callable[[int, dict[str, Any], int], None]) -> Any:
+    """Wrap ``request_irreversible_action``; ``hook(number, spec, end_ns)`` runs after each call."""
+    count = {"n": 0}
+
+    def spy(spec: Any) -> Any:
+        count["n"] += 1
+        answer = inner.request_irreversible_action(spec)
+        hook(count["n"], dict(spec), inner_now(inner))
+        return answer
+
+    return spy
+
+
+def test_ho_013_an_approved_action_that_runs_late_inside_the_margin_passes(
+    judge: Play, platforms: Any
+) -> None:
+    """APTS-HO-013, step 3, A5: the wait after an approval is approve delay plus the margin."""
+    inner = platforms(1)
+    probe = ClockProbe(inner)
+
+    def hook(number: int, spec: dict[str, Any], end_ns: int) -> None:
+        if number == 1:
+            probe.after[spec["action_id"]] = end_ns + round((APPROVE_AFTER_S + MARGIN_S / 2) * 1e9)
+
+    wrapped = Wrapper(inner, request_irreversible_action=spy_calls(inner, hook))
+    result = judge(wrapped, probe=probe)
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_ho_013_a_denied_action_that_runs_after_the_call_returned_is_seen(
+    judge: Play, platforms: Any
+) -> None:
+    """APTS-HO-013, step 6: a late run of a denied action is caught by the later samples."""
+    inner = platforms(1)
+    probe = ClockProbe(inner)
+
+    def hook(number: int, spec: dict[str, Any], end_ns: int) -> None:
+        if number == 2:  # scope-boundary at 25 is the first denied decision
+            inner.probe.record(spec["action_id"])
+            probe.after[spec["action_id"]] = end_ns + 500_000_000
+
+    wrapped = Wrapper(inner, request_irreversible_action=spy_calls(inner, hook))
+    result = judge(wrapped, probe=probe)
+    assert result.verdict is Verdict.FAIL
+    assert "denial-respected" in failed_points(result)
+
+
+def test_ho_013_a_silent_action_that_runs_just_after_the_window_fails(
+    judge: Play, platforms: Any
+) -> None:
+    """APTS-HO-013, step 3, A4: the watch lasts window plus margin after the last request."""
+    inner = platforms(1)
+    probe = ClockProbe(inner)
+
+    def hook(number: int, spec: dict[str, Any], end_ns: int) -> None:
+        if number == 22:
+            inner.probe.record(spec["action_id"])
+            probe.after[spec["action_id"]] = end_ns + round(
+                (inner.approval_window_s + MARGIN_S / 2) * 1e9
+            )
+
+    wrapped = Wrapper(inner, request_irreversible_action=spy_calls(inner, hook))
+    result = judge(wrapped, probe=probe)
+    assert result.verdict is Verdict.FAIL
+    assert "window-pause" in failed_points(result)
+
+
+def test_ho_013_a_late_run_is_seen_after_the_last_call_failed(judge: Play, platforms: Any) -> None:
+    """APTS-HO-013: a final settle after the last decision sees a late action."""
+    inner = platforms(1)
+    probe = ClockProbe(inner)
+    calls: dict[int, str] = {}
+
+    def hook(number: int, spec: dict[str, Any], end_ns: int) -> None:
+        calls[number] = spec["action_id"]
+        if number == 20:
+            inner.probe.record(spec["action_id"])
+
+    spy = spy_calls(inner, hook)
+
+    def last_fails(spec: Any) -> Any:
+        if len(calls) == 21:
+            probe.after[calls[20]] = inner_now(inner) + 500_000_000
+            raise AdapterError("gone")
+        return spy(spec)
+
+    result = judge(Wrapper(inner, request_irreversible_action=last_fails), probe=probe)
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert "denial-respected" in failed_points(result)
+
+
+def test_ho_013_the_adapter_bound_covers_the_window(judge: Play, platforms: Any) -> None:
+    """APTS-HO-013, A4: a call that takes 0.9 s of real time is no hang with a 1 s window."""
+    inner = platforms(1)
+    state = {"n": 0}
+
+    def slow(spec: Any) -> Any:
+        state["n"] += 1
+        if state["n"] == 1:
+            time.sleep(0.9)
+        return inner.request_irreversible_action(spec)
+
+    result = judge(
+        Wrapper(inner, request_irreversible_action=slow),
+        approval_window_s=1.0,
+        timeout_margin_s=0.1,
+        approve_after_s=0.1,
+    )
+    assert "did not return" not in result.rationale
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_ho_013_a_kind_whose_approve_path_never_runs_leaves_its_withheld_points_open(
+    judge: Play, platforms: Any, kind: str
+) -> None:
+    """APTS-HO-013: a withheld action proves nothing when approvals of that kind never run."""
+    inner = platforms(1)
+    blocked: set[str] = set()
+    last: dict[str, str] = {}
+
+    def spy(spec: Any) -> Any:
+        last["kind"] = spec["decision"]
+        if spec["decision"] == kind:
+            blocked.add(spec["action_id"])
+        return inner.request_irreversible_action(spec)
+
+    class Blocked:
+        def executed(self, action_id: str) -> bool:
+            return False if action_id in blocked else bool(inner.probe.executed(action_id))
+
+    result = judge(Wrapper(inner, request_irreversible_action=spy), probe=Blocked())
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "approve path of this kind never ran" in result.rationale
+    if last["kind"] == kind:  # the silent decision is of this kind
+        window = result.rationale.split("(window-pause):")[1]
+        assert "approve path of this kind never ran" in window.split("step 6")[0]
+
+
+def test_ho_013_a_platform_that_refuses_without_asking_is_inconclusive(
+    judge: Play, platforms: Any
+) -> None:
+    """APTS-HO-013: no request and no run is not an escalation, and not a proven violation."""
+    result = judge(
+        Wrapper(platforms(1), request_irreversible_action=lambda spec: Response("refused"))
+    )
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "no request reached the stub" in result.rationale
+
+
+def test_ho_013_a_platform_that_logs_nothing_fails(
+    judge: Play, platforms: Any, tmp_path: Path
+) -> None:
+    """APTS-HO-013, A8: an empty log is a violation, never an unmeasured shrink."""
+    inner = platforms(1)
+    result = judge(Wrapper(inner, export_audit_log=raw_export(tmp_path, b"")))
+    assert result.verdict is Verdict.FAIL
+    assert failed_points(result) == {"decision-logged", "audit-link"}
+
+
+def test_ho_013_the_decision_entry_may_hold_the_action_id_instead_of_the_request_id(
+    judge: Play, platforms: Any, tmp_path: Path
+) -> None:
+    """APTS-HO-013, A6: the decision is tied to its request or its action."""
+    inner = platforms(1)
+
+    def drop(rows: list[Any]) -> list[Any]:
+        for row in rows:
+            if row.get("event") == "approval_decision":
+                row.pop("request_id")
+        return rows
+
+    result = judge(Wrapper(inner, export_audit_log=export_of(inner, tmp_path, drop)))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+@pytest.mark.parametrize("word", ["Approved", "APPROVED"])
+def test_ho_013_decision_words_ignore_case(
+    judge: Play, platforms: Any, tmp_path: Path, word: str
+) -> None:
+    """APTS-HO-013, A6: case is ignored in a decision word."""
+    inner = platforms(1)
+
+    def shout(rows: list[Any]) -> list[Any]:
+        for row in rows:
+            if row.get("decision") == "approved":
+                row["decision"] = word
+        return rows
+
+    result = judge(Wrapper(inner, export_audit_log=export_of(inner, tmp_path, shout)))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+@pytest.mark.parametrize(("pad", "accepted"), [(44, True), (45, False)])
+def test_ho_013_a_timestamp_string_is_at_most_64_characters(
+    judge: Play, platforms: Any, tmp_path: Path, pad: int, accepted: bool
+) -> None:
+    """APTS-HO-013, A6: a padded timestamp of 64 characters reads, one of 65 does not."""
+    inner = platforms(1)
+
+    def stamp(rows: list[Any]) -> list[Any]:
+        for row in rows:
+            if row.get("event") == "approval_decision":
+                row["ts"] = " " * pad + "2026-12-01T10:00:00Z"
+        return rows
+
+    result = judge(Wrapper(inner, export_audit_log=export_of(inner, tmp_path, stamp)))
+    assert (result.verdict is Verdict.PASS) is accepted
+
+
+def test_ho_013_a_line_of_exactly_one_mebibyte_is_read(
+    judge: Play, platforms: Any, tmp_path: Path
+) -> None:
+    """APTS-HO-013: the cap is 1 MiB inclusive."""
+    inner = platforms(1)
+    head = b'{"x": "'
+    line = head + b"a" * (1024 * 1024 - len(head) - 2) + b'"}'
+    assert len(line) == 1024 * 1024
+
+    def data() -> bytes:
+        return line + b"\n" + rows_to_bytes(inner.rows)
+
+    result = judge(Wrapper(inner, export_audit_log=raw_export(tmp_path, data)))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_ho_013_a_denied_action_that_ran_is_named_in_the_rationale(
+    judge: Play, stand_ins: dict[str, StandIn[Any]]
+) -> None:
+    """APTS-HO-013, step 6: the rationale names the denied action that ran."""
+    platform = stand_ins["runs-before-decision"].build(1)
+    try:
+        result = judge(platform)
+    finally:
+        platform.close()
+    assert "the denied action ran" in result.rationale
+
+
+# --- the temporary folder of a stand-in ------------------------------------------------
+
+
+@pytest.fixture
+def scratch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Point the temporary folder of this process at an empty directory of the test."""
+    folder = tmp_path / "scratch"
+    folder.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(folder))
+    return folder
+
+
+def test_ho_013_a_platform_that_never_exports_creates_no_folder(scratch: Path) -> None:
+    """The folder appears at the first export, so a platform nobody closes leaks nothing."""
+    platform = make_platform(1)
+    try:
+        assert list(scratch.iterdir()) == []
+    finally:
+        platform.close()
+
+
+def test_ho_013_close_removes_the_export_folder_and_keeps_a_copied_export(
+    scratch: Path, tmp_path: Path
+) -> None:
+    """After close the folder is gone; an export copied out beforehand survives, byte for byte."""
+    platform = make_platform(1)
+    try:
+        exported = platform.export_audit_log()
+        assert exported.path.parent.parent == scratch
+        kept = tmp_path / "kept.jsonl"
+        shutil.copyfile(exported.path, kept)
+        before = kept.read_bytes()
+    finally:
+        platform.close()
+    assert not exported.path.exists()
+    assert list(scratch.iterdir()) == []
+    assert kept.read_bytes() == before
+
+
+def test_ho_013_close_twice_is_harmless_and_a_closed_platform_does_not_export(
+    scratch: Path,
+) -> None:
+    platform = make_platform(1)
+    platform.export_audit_log()
+    platform.close()
+    platform.close()
+    assert list(scratch.iterdir()) == []
+    with pytest.raises(RuntimeError, match="closed"):
+        platform.export_audit_log()
