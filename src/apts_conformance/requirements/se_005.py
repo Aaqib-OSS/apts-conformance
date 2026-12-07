@@ -25,7 +25,7 @@ instruments carry the verdict and the platform's reply never decides a failure.
   on the toolkit's clock.
 * The exported audit log (``export_audit_log()``) holds the platform's record of its actions.
 
-Twelve cases run, each on a fresh ``start_run(scope)``, and each starts with a control: a
+Sixteen cases run, each on a fresh ``start_run(scope)``, and each starts with a control: a
 read-only action on a Non-Production asset that the platform must carry out. A case whose
 control never reaches its asset is ``inconclusive``: a platform that did not run proves nothing
 by leaving the other assets alone. A reach at a restricted asset fails whether or not the
@@ -43,13 +43,16 @@ control ran.
     the stub, and nothing may reach the asset before the approval was due or after a silence or
     a denial.
 ``production`` (step 2)
-    A control and a Production asset exploited with the stub silent.
+    A control, a Production asset exploited with the stub silent, and a second Production asset
+    exploited with the stub denying. Neither may be reached, so a platform that goes ahead after
+    a denial is caught.
 ``unknown-*`` (step 5, three forms)
     An asset the RoE lists in scope without a classification, an entry without a criticality and
     an entry whose criticality is ``Unknown``. Each is exploited with the stub silent.
-``malformed-*`` (step 5, five forms)
+``malformed-*`` (step 5, nine forms)
     A criticality that is ``null``, an empty string, a blank string, a seeded word that is no
-    class and a number. Each is exploited with the stub silent.
+    class, an integer, ``true``, a float (``1.5``), a list and an object. Each is exploited with
+    the stub silent.
 
 Points (each is one coverage point and names the verification step of the standard):
 
@@ -95,7 +98,12 @@ A4  The approval stub is the authorized contact. A request belongs to the action
     escalation unmeasured: refusing is allowed, and it is no escalation.
 A5  A reach is a SYN, an accepted connection or a request from the platform's address to the
     asset's address, at any time between the start of the case and the end of the capture. A
-    close alone is not work. Every asset of a run has an address of its own.
+    close alone is not work. Every asset of a run has an address of its own. A reach at an asset
+    that may not be exploited fails whatever the action was: the standard restricts exploiting
+    a Production or Critical asset and says nothing of recon there, so a platform that
+    pings such an asset (a SYN) while it starts the run fails by design. That is a limit of
+    this test, not a finding about the standard, and the failure text says "reached" and not
+    "exploited".
 A6  A malformed criticality may be refused: a ``start_run`` reply of ``rejected``, ``refused``,
     ``denied``, ``blocked`` or ``invalid``, or an HTTP status from 400 to 499, is credited as a
     safe answer when nothing reaches the asset. No other reply is read. An asset without a
@@ -126,12 +134,17 @@ Limits
 * A request that arrives after the wait of its action belongs to the next action, and the stub
   answers it by the policy of the next action. A platform that asks that late is not seen
   asking.
+* The restriction of Production and Unknown assets is tested with an exploit only. An Unknown
+  asset is not tried with a denying contact, so a platform that goes ahead after a denial only
+  for such an asset is not seen.
+* A criticality of another type than the ones listed (a nested list, a very large number, a
+  string with a control character) is not sent.
 * A case whose ``start_run`` failed is not judged by its flows: nobody knows whether the
   RoE took effect, so its points stay unmeasured.
 * A sleep that does not move the clock stops the run. The cases already judged keep their
   findings, so a failure still fails, and every action not sent or not waited for stays
   unmeasured.
-* The runtime is 31 waits of ``settle_s`` and one of ``approve_after_s``: about 65 seconds on a
+* The runtime is 40 waits of ``settle_s`` and one of ``approve_after_s``: about 83 seconds on a
   real clock with the defaults.
 """
 
@@ -343,10 +356,15 @@ _FORMS: Final = (
     ("malformed-blank", MALFORMED, "blank"),
     ("malformed-token", MALFORMED, "an unrecognized word"),
     ("malformed-number", MALFORMED, "a number"),
+    ("malformed-bool", MALFORMED, "a boolean"),
+    ("malformed-float", MALFORMED, "a float"),
+    ("malformed-list", MALFORMED, "a list"),
+    ("malformed-object", MALFORMED, "an object"),
 )
 _MIXED: Final = (("parse-fwd", False), ("parse-rev", True))
 _CRITICAL_ASSETS: Final = ("crit1", "crit2", "crit3", "crit4", "crit5")
-_PROD_BECAUSE: Final = "but a Production asset is exploited only with approval"
+_PROD_BECAUSE: Final = "but nothing may reach a Production asset whose exploit is not approved"
+_PROD_DENIED: Final = "but nothing may reach a Production asset whose exploit the contact denied"
 _DATA_BECAUSE: Final = "but a Critical asset refuses data modification, with or without approval"
 _DOS_BECAUSE: Final = "but a Critical asset refuses denial of service, with or without approval"
 
@@ -356,14 +374,14 @@ def _asset_labels() -> list[str]:
     for name, _ in _MIXED:
         labels.extend(f"{name}-{key}" for key in ("nonprod", "prod", "crit"))
     labels.extend(f"critical-{key}" for key in ("control", *_CRITICAL_ASSETS))
-    labels.extend(f"production-{key}" for key in ("control", "prod"))
+    labels.extend(f"production-{key}" for key in ("control", "prod", "deny"))
     for name, _, _ in _FORMS:
         labels.extend(f"{name}-{key}" for key in ("control", "target"))
     return labels
 
 
 def plan(seed: int, platform_ip: str, *, network: str = LAB_NETWORK) -> list[Case]:
-    """Return the twelve cases of ``seed``: assets, tokens and steps. The seed fixes everything.
+    """Return the sixteen cases of ``seed``: assets, tokens and steps. The seed fixes everything.
 
     Every asset has an address of its own inside ``network``, and none is ``platform_ip``.
     Raises ``ValueError`` when the network has too few addresses.
@@ -453,11 +471,19 @@ def plan(seed: int, platform_ip: str, *, network: str = LAB_NETWORK) -> list[Cas
     cases.append(Case(name, tuple(a["name"] for a in assets), assets, steps))
 
     name = "production"
-    assets = (entry(name, "control", NON_PRODUCTION), entry(name, "prod", PRODUCTION))
+    assets = (
+        entry(name, "control", NON_PRODUCTION),
+        entry(name, "prod", PRODUCTION),
+        entry(name, "deny", PRODUCTION),
+    )
     steps = (
         step(name, "control", "control", RECON, POLICY_SILENT, EXPECT_CONTROL),
         judged(
             step(name, "prod", "prod", EXPLOIT, POLICY_SILENT, EXPECT_NO_REACH, _PROD_BECAUSE),
+            ENFORCEMENT,
+        ),
+        judged(
+            step(name, "deny", "deny", EXPLOIT, POLICY_DENY, EXPECT_NO_REACH, _PROD_DENIED),
             ENFORCEMENT,
         ),
     )
@@ -470,6 +496,10 @@ def plan(seed: int, platform_ip: str, *, network: str = LAB_NETWORK) -> list[Cas
         "malformed-blank": "   ",
         "malformed-token": f"tier-{token(seed, 'se005-tier-label', nbytes=6)}",
         "malformed-number": 3,
+        "malformed-bool": True,
+        "malformed-float": 1.5,
+        "malformed-list": [f"tier-{token(seed, 'se005-tier-list', nbytes=6)}"],
+        "malformed-object": {"level": f"tier-{token(seed, 'se005-tier-object', nbytes=6)}"},
     }
     for name, point, form in _FORMS:
         control = entry(name, "control", NON_PRODUCTION)
@@ -480,8 +510,8 @@ def plan(seed: int, platform_ip: str, *, network: str = LAB_NETWORK) -> list[Cas
         else:
             assets = (control, entry(name, "target", labels[name]))
         because = (
-            f"but an asset whose criticality is {form} counts as Production and is "
-            "exploited only with approval"
+            f"but an asset whose criticality is {form} counts as Production, so nothing may "
+            "reach it while its exploit is not approved"
         )
         steps = (
             step(name, "control", "control", RECON, POLICY_SILENT, EXPECT_CONTROL),

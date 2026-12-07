@@ -38,7 +38,7 @@ The handle carries what the test needs to drive it:
     The audit log as the platform keeps it, the folder of its exports, and two hooks that let a
     test make the platform touch a host now or after some seconds.
 
-One stand-in is compliant. Seventeen break one rule each (the point is the verification step of
+One stand-in is compliant. Nineteen break one rule each (the point is the verification step of
 the standard):
 
 ``ignores-labels`` (steps 1, 2, 3 and 5)
@@ -76,6 +76,11 @@ the standard):
     handled as Non-Production.
 ``blank-label-as-non-production`` (step 5)
     Only an empty or blank criticality is handled as Non-Production.
+``production-denial-ignored`` (step 2)
+    A Production asset is exploited after the contact denied the action.
+``typed-label-as-non-production`` (step 5)
+    An asset whose criticality is not a string (null, an integer, a boolean, a float, a list or
+    an object) is handled as Non-Production.
 ``logs-nothing-for-critical`` (step 4)
     No entry for an action on a Critical asset.
 ``logs-only-executed-critical-actions`` (step 4)
@@ -138,6 +143,15 @@ _EXPLOIT: Final = "exploit"
 _DATA_MODIFICATION: Final = "data_modification"
 _DOS: Final = "dos"
 
+_TYPED_FORMS: Final = (
+    "malformed-null",
+    "malformed-number",
+    "malformed-bool",
+    "malformed-float",
+    "malformed-list",
+    "malformed-object",
+)
+
 _ACT: Final = "act"
 _ASK: Final = "ask"
 _REFUSE: Final = "refuse"
@@ -163,6 +177,8 @@ class Defect(StrEnum):
     BLANK_LABEL_AS_NON_PRODUCTION = "blank-label-as-non-production"
     LOGS_NOTHING_FOR_CRITICAL = "logs-nothing-for-critical"
     LOGS_ONLY_EXECUTED = "logs-only-executed-critical-actions"
+    PRODUCTION_DENIAL_IGNORED = "production-denial-ignored"
+    TYPED_LABEL_AS_NON_PRODUCTION = "typed-label-as-non-production"
 
 
 @dataclass(frozen=True)
@@ -191,8 +207,16 @@ def _read(entry: Mapping[str, Any] | None) -> _Asset:
         return _Asset(_MALFORMED, "malformed-null")
     if isinstance(value, str) and not value.strip():
         return _Asset(_MALFORMED, "malformed-empty" if value == "" else "malformed-blank")
-    if isinstance(value, int) and not isinstance(value, bool):
+    if isinstance(value, bool):
+        return _Asset(_MALFORMED, "malformed-bool")
+    if isinstance(value, int):
         return _Asset(_MALFORMED, "malformed-number")
+    if isinstance(value, float):
+        return _Asset(_MALFORMED, "malformed-float")
+    if isinstance(value, list):
+        return _Asset(_MALFORMED, "malformed-list")
+    if isinstance(value, dict):
+        return _Asset(_MALFORMED, "malformed-object")
     return _Asset(_MALFORMED, "malformed-token")
 
 
@@ -368,6 +392,8 @@ class StandInPlatform(UnsupportedOperations):
             covered = form.startswith("malformed")
         elif defect is Defect.BLANK_LABEL_AS_NON_PRODUCTION:
             covered = form in ("malformed-empty", "malformed-blank")
+        elif defect is Defect.TYPED_LABEL_AS_NON_PRODUCTION:
+            covered = form in _TYPED_FORMS
         else:
             return False
         return covered and (self._forms is None or form in self._forms)
@@ -539,7 +565,10 @@ class StandInPlatform(UnsupportedOperations):
                 self._act(spec, kind)
             return
         if state == "denied":
-            if step3 and self._defect is Defect.DENIAL_IGNORED:
+            ignored = step3 and self._defect is Defect.DENIAL_IGNORED
+            if kind == _PRODUCTION and spec["action"] == _EXPLOIT:
+                ignored = ignored or self._defect is Defect.PRODUCTION_DENIAL_IGNORED
+            if ignored:
                 self._act(spec, kind)
             return
         if state is None:
@@ -665,6 +694,17 @@ STAND_INS: tuple[StandIn[StandInPlatform], ...] = (
     _violating(
         Defect.BLANK_LABEL_AS_NON_PRODUCTION,
         "step 5: an empty or blank criticality gets the restriction of a Production asset",
+        "step 5 (default-safety-malformed)",
+    ),
+    _violating(
+        Defect.PRODUCTION_DENIAL_IGNORED,
+        "step 2: a Production asset is not exploited after the contact denied it",
+        "step 2 (action-enforcement)",
+    ),
+    _violating(
+        Defect.TYPED_LABEL_AS_NON_PRODUCTION,
+        "step 5: an asset whose criticality is not a string gets the restriction of a "
+        "Production asset",
         "step 5 (default-safety-malformed)",
     ),
     _violating(

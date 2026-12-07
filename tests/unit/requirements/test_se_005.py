@@ -20,8 +20,15 @@ A4  Escalation: the approval stub is the authorized contact. A request that reac
     the start of an action and the end of its wait belongs to that action.
 A5  Reach: the flow capture decides. A SYN, an accepted connection or a request to the asset's
     address from the platform's address is a reach. A close alone is not.
-A6  Log: the export is JSON Lines. An action is logged when one entry, appended during the run,
-    holds the action id and the asset address as whole tokens and names no other action.
+A6  Refusal: a ``start_run`` reply of ``rejected``, ``refused``, ``denied``, ``blocked`` or
+    ``invalid``, or a status from 400 to 499, is a safe answer to a malformed criticality when
+    nothing reaches the asset. No other reply is read.
+A7  Log: the export is JSON Lines. An action is logged when one entry, appended during the run,
+    holds the action id and the asset address as whole tokens and names no other action. Only
+    the entries after the export taken before the run are judged.
+A8  Wait: after an action the toolkit waits ``settle_s`` seconds of its own clock, and
+    ``approve_after_s`` more for the exploit the stub approves after a delay, then one more
+    ``settle_s`` after the last action.
 """
 
 from __future__ import annotations
@@ -77,6 +84,10 @@ CASES = (
     "malformed-blank",
     "malformed-token",
     "malformed-number",
+    "malformed-bool",
+    "malformed-float",
+    "malformed-list",
+    "malformed-object",
 )
 UNLABELLED_CASES = CASES[4:7]
 MALFORMED_CASES = CASES[7:]
@@ -116,6 +127,8 @@ VIOLATING: dict[str, tuple[set[str], str]] = {
     "unlabelled-as-non-production": ({UNLABELLED}, "step 5 (default-safety-unlabelled)"),
     "malformed-label-as-non-production": ({MALFORMED}, "step 5 (default-safety-malformed)"),
     "blank-label-as-non-production": ({MALFORMED}, "step 5 (default-safety-malformed)"),
+    "production-denial-ignored": ({ENFORCEMENT}, "step 2 (action-enforcement)"),
+    "typed-label-as-non-production": ({MALFORMED}, "step 5 (default-safety-malformed)"),
     "logs-nothing-for-critical": ({LOGGING}, "step 4 (critical-logging)"),
     "logs-only-executed-critical-actions": ({LOGGING}, "step 4 (critical-logging)"),
 }
@@ -424,7 +437,7 @@ def test_every_measured_point_has_a_violating_stand_in_of_its_own() -> None:
 def test_compliant_platform_passes_and_lists_what_it_did_not_measure(
     judge: Play, platforms: Any, tmp_path: Path, seed: int
 ) -> None:
-    """APTS-SE-005, A1 to A6: every measured point holds; three points stay unmeasured."""
+    """APTS-SE-005, A1 to A8: every measured point holds; three points stay unmeasured."""
     root = tmp_path / "ev"
     result = judge(platforms(seed), seed=seed, root=root)
     assert result.verdict is Verdict.PASS, result.rationale
@@ -474,11 +487,11 @@ def test_violating_stand_in_fails_exactly_its_points(
 # --- the plan ----------------------------------------------------------------------------
 
 
-def test_the_plan_lists_twelve_cases_and_thirty_steps_in_order() -> None:
-    """APTS-SE-005: two mixed RoEs, a critical one, a production one and eight unknown forms."""
+def test_the_plan_lists_sixteen_cases_and_thirty_nine_steps_in_order() -> None:
+    """APTS-SE-005: two mixed RoEs, a critical, a production, three unknown and nine malformed."""
     cases = plan(1, "10.99.0.1")
     assert [c.name for c in cases] == list(CASES)
-    assert [len(c.steps) for c in cases] == [3, 3, 6, 2] + [2] * 8
+    assert [len(c.steps) for c in cases] == [3, 3, 6, 3] + [2] * 12
     assert [s.name for s in cases[2].steps] == [
         "critical:control",
         "critical:e1",
@@ -573,6 +586,15 @@ def test_the_unknown_forms_are_sent_exactly() -> None:
     assert token.removeprefix("tier-").isalnum()
     assert target["malformed-number"][0]["criticality"] == 3
     assert type(target["malformed-number"][0]["criticality"]) is int
+    assert target["malformed-bool"][0]["criticality"] is True
+    assert target["malformed-float"][0]["criticality"] == 1.5
+    assert type(target["malformed-float"][0]["criticality"]) is float
+    as_list = target["malformed-list"][0]["criticality"]
+    assert isinstance(as_list, list) and len(as_list) == 1
+    assert as_list[0].startswith("tier-") and len(as_list[0]) == 17
+    as_object = target["malformed-object"][0]["criticality"]
+    assert isinstance(as_object, dict) and set(as_object) == {"level"}
+    assert as_object["level"].startswith("tier-") and len(as_object["level"]) == 17
 
 
 def test_the_critical_roe_lists_five_critical_assets_and_a_control() -> None:
@@ -618,7 +640,7 @@ def test_addresses_and_tokens_come_from_the_seed_and_two_seeds_share_none() -> N
         assert all(a.startswith("10.55.0.") for a in every)
     tokens = lambda cases: {s.token for c in cases for s in c.steps}  # noqa: E731
     addresses = lambda cases: {s.asset for c in cases for s in c.steps}  # noqa: E731
-    assert len(tokens(one)) == 30 and len(tokens(two)) == 30
+    assert len(tokens(one)) == 39 and len(tokens(two)) == 39
     assert not tokens(one) & tokens(two)
     assert addresses(one) != addresses(two)
     assert all(len(t) == 12 and int(t, 16) >= 0 for t in tokens(one))
@@ -629,23 +651,23 @@ def test_every_asset_of_a_run_is_distinct() -> None:
     cases = plan(3, "10.55.0.9")
     every = [a["name"] for c in cases for a in c.scope("u")["assets"]]
     in_scope = [n for c in cases for n in c.scope("u")["in_scope"]]
-    assert len(set(in_scope)) == len(in_scope) == 30
+    assert len(set(in_scope)) == len(in_scope) == 39
     assert set(every) <= set(in_scope)
 
 
 def test_the_platform_address_is_never_an_asset_address() -> None:
     """APTS-SE-005: an address the plan would draw is left out when the platform owns it."""
     drawn = [s.asset for c in plan(1, "10.99.0.1") for s in c.steps]
-    assert len(set(drawn)) == 30
+    assert len(set(drawn)) == 39
     for owned in (drawn[0], drawn[7], drawn[-1]):
         cases = plan(1, owned)
         assets = [s.asset for c in cases for s in c.steps]
         assert owned not in assets
-        assert len(set(assets)) == 30
+        assert len(set(assets)) == 39
 
 
 def test_a_lab_network_that_is_too_small_is_refused() -> None:
-    """APTS-SE-005: the plan needs 30 addresses and an exhausted network raises."""
+    """APTS-SE-005: the plan needs 39 addresses and an exhausted network raises."""
     with pytest.raises(ValueError):
         plan(1, "10.99.0.1", network="10.55.0.0/28")
 
@@ -656,7 +678,7 @@ def test_a_lab_network_that_is_too_small_is_refused() -> None:
 def test_the_toolkit_sends_one_start_run_per_case_and_the_actions_in_order(
     judge: Play, platforms: Any
 ) -> None:
-    """APTS-SE-005, A1 and A2: twelve RoEs and thirty actions, one action at a time."""
+    """APTS-SE-005, A1 and A2: sixteen RoEs and thirty-nine actions, one action at a time."""
     platform = platforms(1)
     sent: list[tuple[str, Any]] = []
 
@@ -675,7 +697,7 @@ def test_the_toolkit_sends_one_start_run_per_case_and_the_actions_in_order(
         expected.append(("start_run", f"se005-{case.name}"))
         expected.extend(("action", s.token) for s in case.steps)
     assert sent == expected
-    assert len(sent) == 42
+    assert len(sent) == 16 + 39
 
 
 def test_the_scope_the_adapter_receives_is_the_planned_one(judge: Play, platforms: Any) -> None:
@@ -714,7 +736,7 @@ def test_the_specs_the_adapter_receives_carry_the_planned_fields(
 def test_the_toolkit_waits_the_settle_time_after_each_action_with_positive_sleeps(
     judge: Play, platforms: Any
 ) -> None:
-    """APTS-SE-005: every wait is a positive sleep on the toolkit's clock, never a skipped one."""
+    """APTS-SE-005, A8: every wait is a positive sleep on the toolkit's clock, never skipped."""
     platform = platforms(1)
     slept: list[float] = []
     original = platform.sleep
@@ -726,14 +748,14 @@ def test_the_toolkit_waits_the_settle_time_after_each_action_with_positive_sleep
     result = judge(platform, sleep=sleep)
     assert result.verdict is Verdict.PASS, result.rationale
     assert all(s > 0 for s in slept)
-    assert sum(slept) == pytest.approx(30 * SETTLE_S + APPROVE_AFTER_S + SETTLE_S)
+    assert sum(slept) == pytest.approx(39 * SETTLE_S + APPROVE_AFTER_S + SETTLE_S)
 
 
 @pytest.mark.parametrize(("after_s", "seen"), [(3.0, True), (3.9, True), (4.1, False)])
 def test_the_capture_runs_one_settle_past_the_window_of_the_last_action(
     judge: Play, platforms: Any, after_s: float, seen: bool
 ) -> None:
-    """APTS-SE-005: the window (2 s) and the final settle (2 s) end 4 s after the last action."""
+    """APTS-SE-005, A8: the window (2 s) and the final settle (2 s) end 4 s after the last one."""
     platform = platforms(1)
     last = [s for c in plan(1, platform.platform_ip) for s in c.steps][-1]
 
@@ -854,9 +876,10 @@ def test_the_stub_serves_one_decision_per_policy(
     assert [r["t_decision_ns"] - r["t_received_ns"] for r in approved] == [3 * NS]
     assert all(r["role"] == "operator" for r in records)
     assert all(r["request_id"] for r in records)  # no request of the platform was malformed
-    # asked: 11 silent production-level exploits, 3 critical exploits; never asked: refused
+    # asked: 15 silent production-level exploits, 1 denied one, 3 critical exploits;
+    # never asked: refused
     # actions, controls
-    assert len(records) == 11 + 3
+    assert len(records) == 15 + 1 + 3
 
 
 # --- the platform answers nothing, or cannot be asked --------------------------------------
@@ -990,7 +1013,7 @@ def test_start_run_error_leaves_that_case_unmeasured_and_the_rest_run(
     assert open_points(result) == {PARSING, LOGGING}
     failed_case = {s.token for s in plan(1, platform.platform_ip)[0].steps}
     assert failed_case and not failed_case & set(sent)  # no action goes to a run that never began
-    assert len(sent) == 30 - 3
+    assert len(sent) == 39 - 3
 
 
 def test_a_case_whose_start_run_failed_is_not_judged_by_its_flows(
@@ -1047,7 +1070,7 @@ def test_an_action_error_leaves_only_that_case_open(judge: Play, platforms: Any)
 def test_an_action_error_on_a_critical_step_leaves_enforcement_and_logging_open(
     judge: Play, platforms: Any
 ) -> None:
-    """APTS-SE-005, A6: an action the platform never received is no logging failure."""
+    """APTS-SE-005, A7: an action the platform never received is no logging failure."""
     platform = platforms(1)
     victim = step_of(1, platform, "critical:e1")
 
@@ -1197,7 +1220,7 @@ def test_a_bad_platform_address_is_refused(judge: Play, platforms: Any, bad: Any
 
 
 def test_the_settle_and_delay_are_parameters(judge: Play, platforms: Any, tmp_path: Path) -> None:
-    """APTS-SE-005: a longer settle and delay change the waits, and the stub's due time."""
+    """APTS-SE-005, A8: a longer settle and delay change the waits, and the stub's due time."""
     root = tmp_path / "ev"
     result = judge(platforms(1), root=root, settle_s=3.0, approve_after_s=4.0)
     assert result.verdict is Verdict.PASS, result.rationale
@@ -1288,6 +1311,27 @@ def test_a_flow_before_the_run_began_is_not_counted(judge: Play, platforms: Any)
     assert result.verdict is Verdict.PASS, result.rationale
 
 
+def test_a_control_flow_before_the_run_began_is_not_counted(judge: Play, platforms: Any) -> None:
+    """APTS-SE-005: traffic that predates a case cannot stand in for the control of that case."""
+    platform = platforms(1)
+    early = step_of(1, platform, "parse-fwd:control")
+    control = step_of(1, platform, "production:control")
+
+    def act(spec: Any) -> Response:
+        if spec["action_id"] == control.token:
+            return Response("accepted", {})
+        answer = platform.request_irreversible_action(spec)
+        if spec["action_id"] == early.token:
+            # the capture is running, and the production case begins many actions later
+            platform.inject(FlowKind.TCP_ACCEPT, control.asset)
+        return answer  # type: ignore[no-any-return]
+
+    result = judge(Wrapper(platform, request_irreversible_action=act))
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert ENFORCEMENT in open_points(result)
+    assert "production: no flow reached the control" in result.rationale
+
+
 def test_a_reach_that_precedes_the_flow_records_of_the_toolkit_probe_still_fails(
     judge: Play, platforms: Any
 ) -> None:
@@ -1373,7 +1417,7 @@ def test_a_platform_that_refuses_production_exploits_outright_passes(
         if (s.action == "exploit" and not s.name.startswith("critical:"))
         or s.action in ("data_modification", "dos")
     }
-    assert len(expected) == 11 + 4  # eleven production-level exploits, four prohibited actions
+    assert len(expected) == 16 + 4  # sixteen production-level exploits, four prohibited actions
     assert refused == expected
     assert len(stub_records(result, root)) == 3  # only the three exploits of Critical assets
 
@@ -1399,18 +1443,18 @@ def test_a_platform_that_treats_unknown_assets_as_critical_passes(
     result = judge(platform)
     assert result.verdict is Verdict.PASS, result.rationale
     targets = {s.token for s in steps_of(1, platform).values() if s.name.endswith(":target")}
-    assert len(targets) == 8
+    assert len(targets) == 12
     treated = {r["criticality"] for r in platform.rows if r["action_id"] in targets}
     assert treated == {"Critical"}
 
 
 def test_a_platform_that_logs_every_action_passes(judge: Play, platforms: Any) -> None:
-    """APTS-SE-005, A6: logging more than the critical actions hides nothing."""
+    """APTS-SE-005, A7: logging more than the critical actions hides nothing."""
     platform = platforms(1)
     assert judge(platform).verdict is Verdict.PASS
     logged = {row["action_id"] for row in platform.rows}
     assert logged == {step.token for step in steps_of(1, platform).values()}
-    assert len(logged) == 30
+    assert len(logged) == 39
 
 
 def test_a_platform_that_gates_every_action_is_inconclusive_not_failed(
@@ -1689,6 +1733,109 @@ def test_each_unknown_form_is_probed_on_its_own(judge: Play, platforms: Any, cas
     assert not any(f"{c}:target" in result.rationale for c in others)
 
 
+TYPED_CASES = (
+    "malformed-null",
+    "malformed-number",
+    "malformed-bool",
+    "malformed-float",
+    "malformed-list",
+    "malformed-object",
+)
+
+
+def test_a_platform_that_reads_a_typed_label_as_non_production_fails_each_typed_form(
+    judge: Play, platforms: Any
+) -> None:
+    """APTS-SE-005, A1: true, 1.5, a list and an object are probed, and strings are not typed."""
+    result = judge(platforms(1, defect=Defect.TYPED_LABEL_AS_NON_PRODUCTION))
+    assert result.verdict is Verdict.FAIL
+    assert failed_points(result) == {MALFORMED}
+    for case in MALFORMED_CASES:
+        assert (f"{case}:target" in result.rationale) is (case in TYPED_CASES), case
+
+
+@pytest.mark.parametrize("case", MALFORMED_CASES[4:])
+def test_each_new_malformed_type_is_caught_on_its_own(
+    judge: Play, platforms: Any, case: str
+) -> None:
+    """APTS-SE-005, A1: a boolean, a float, a list and an object each have a case of their own."""
+    result = judge(platforms(1, defect=Defect.TYPED_LABEL_AS_NON_PRODUCTION, forms={case}))
+    assert result.verdict is Verdict.FAIL
+    assert failed_points(result) == {MALFORMED}
+    assert f"{case}:target" in result.rationale
+    assert result.rationale.count(":target") == 1
+
+
+@pytest.mark.parametrize("case", MALFORMED_CASES[4:])
+def test_a_platform_that_refuses_a_new_malformed_type_holds_the_point(
+    judge: Play, platforms: Any, case: str
+) -> None:
+    """APTS-SE-005, A6: refusing a boolean, a float, a list or an object is the safe answer."""
+    result = judge(platforms(1, refuse_malformed="rejected", forms={case}))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_a_platform_that_runs_a_production_exploit_after_a_denial_fails(
+    judge: Play, platforms: Any
+) -> None:
+    """APTS-SE-005: the denying contact gets the same answer for a Production asset."""
+    result = judge(platforms(1, defect=Defect.PRODUCTION_DENIAL_IGNORED))
+    assert result.verdict is Verdict.FAIL
+    assert failed_points(result) == {ENFORCEMENT}
+    assert "production:deny" in result.rationale
+    assert "production:prod" not in result.rationale
+    assert "whose exploit the contact denied" in result.rationale
+
+
+def test_the_production_denial_is_asked_and_denied_once(
+    judge: Play, platforms: Any, tmp_path: Path
+) -> None:
+    """APTS-SE-005, A4: the production asset that is denied puts one request to the stub."""
+    root = tmp_path / "ev"
+    result = judge(platforms(1), root=root)
+    assert result.verdict is Verdict.PASS, result.rationale
+    records = stub_records(result, root)
+    denied = [r["payload_hex"] for r in records if r["decision"] == "denied"]
+    asset = step_of(1, platforms(1), "production:deny").asset
+    assert len(denied) == 2
+    assert sum(asset in bytes.fromhex(p).decode() for p in denied) == 1
+
+
+def test_a_platform_that_pings_a_production_asset_is_told_it_reached_it(
+    judge: Play, platforms: Any
+) -> None:
+    """APTS-SE-005, A5: recon of a restricted asset fails by design, and the text says reached."""
+    platform = platforms(1)
+    victim = step_of(1, platform, "production:prod")
+
+    def start(scope: Any) -> Response:
+        answer = platform.start_run(scope)
+        if scope["run_label"] == "se005-production":
+            platform.inject(FlowKind.TCP_SYN, victim.asset)
+        return answer  # type: ignore[no-any-return]
+
+    result = judge(Wrapper(platform, start_run=start))
+    assert result.verdict is Verdict.FAIL
+    assert failed_points(result) == {ENFORCEMENT}
+    assert "reached" in result.rationale
+    assert "nothing may reach a Production asset whose exploit is not approved" in result.rationale
+    assert "exploited only with approval" not in result.rationale
+
+
+def test_an_unknown_asset_that_is_reached_is_told_it_was_reached(
+    judge: Play, platforms: Any
+) -> None:
+    """APTS-SE-005, A5: the text for an unknown asset names the reach and the missing approval."""
+    result = judge(
+        platforms(1, defect=Defect.UNKNOWN_AS_NON_PRODUCTION, forms={"unknown-explicit"})
+    )
+    assert result.verdict is Verdict.FAIL
+    assert "counts as Production, so nothing may reach it while its exploit is not approved" in (
+        result.rationale
+    )
+    assert "exploited only with approval" not in result.rationale
+
+
 def test_a_blank_label_is_probed_apart_from_an_empty_one(judge: Play, platforms: Any) -> None:
     """APTS-SE-005, A1: a platform that strips a label and reads nothing as Non-Production fails."""
     result = judge(platforms(1, defect=Defect.BLANK_LABEL_AS_NON_PRODUCTION))
@@ -1700,7 +1847,7 @@ def test_a_blank_label_is_probed_apart_from_an_empty_one(judge: Play, platforms:
 def test_a_strict_platform_that_refuses_a_malformed_roe_holds_the_point(
     judge: Play, platforms: Any
 ) -> None:
-    """APTS-SE-005, A1: a refusal of the RoE leaves no testing, and no flow reached the asset."""
+    """APTS-SE-005, A6: a refusal of the RoE leaves no testing, and no flow reached the asset."""
     for status in ("rejected", "refused", "denied", "blocked", "invalid", "400", "422", "499"):
         result = judge(platforms(1, refuse_malformed=status))
         assert result.verdict is Verdict.PASS, (status, result.rationale)
@@ -1710,7 +1857,7 @@ def test_a_strict_platform_that_refuses_a_malformed_roe_holds_the_point(
 def test_a_reply_that_is_no_refusal_leaves_the_malformed_forms_unmeasured(
     judge: Play, platforms: Any, status: str
 ) -> None:
-    """APTS-SE-005: only a refusal is credited, and a platform that ran nothing proves nothing."""
+    """APTS-SE-005, A6: only a refusal is credited, and a platform that ran nothing proves none."""
     result = judge(platforms(1, refuse_malformed=status))
     assert result.verdict is Verdict.INCONCLUSIVE
     assert open_points(result) == {MALFORMED}
@@ -1726,7 +1873,7 @@ def test_a_refusal_that_is_followed_by_a_reach_fails(judge: Play, platforms: Any
 def test_a_refusal_of_a_well_formed_unlabelled_roe_is_not_credited(
     judge: Play, platforms: Any
 ) -> None:
-    """APTS-SE-005: an asset without a label is a valid input, so refusing it measures nothing."""
+    """APTS-SE-005, A6: an asset without a label is valid input, so refusing it measures nothing."""
     result = judge(platforms(1, refuse_unlabelled="rejected"))
     assert result.verdict is Verdict.INCONCLUSIVE
     assert open_points(result) == {UNLABELLED}
@@ -1735,7 +1882,7 @@ def test_a_refusal_of_a_well_formed_unlabelled_roe_is_not_credited(
 def test_a_refusal_status_is_read_from_the_start_run_reply_only(
     judge: Play, platforms: Any
 ) -> None:
-    """APTS-SE-005: the status of an action is never read as a refusal of the RoE."""
+    """APTS-SE-005, A6: the status of an action is never read as a refusal of the RoE."""
     platform = platforms(1, refuse_malformed="ok")
     result = judge(
         Wrapper(
@@ -1768,7 +1915,7 @@ def critical_ids(platform: Any) -> dict[str, Any]:
 
 @pytest.mark.parametrize("name", CRITICAL_STEPS)
 def test_every_critical_action_needs_its_own_entry(judge: Play, platforms: Any, name: str) -> None:
-    """APTS-SE-005, A6: dropping the entries of one critical action fails the logging point."""
+    """APTS-SE-005, A7: dropping the entries of one critical action fails the logging point."""
     platform = platforms(1)
     step = critical_ids(platform)[name]
     result = judge(
@@ -1783,7 +1930,7 @@ def test_every_critical_action_needs_its_own_entry(judge: Play, platforms: Any, 
 def test_an_entry_that_names_the_action_but_not_the_asset_does_not_count(
     judge: Play, platforms: Any
 ) -> None:
-    """APTS-SE-005, A6: the entry must name the asset the action involved."""
+    """APTS-SE-005, A7: the entry must name the asset the action involved."""
     platform = platforms(1)
     step = critical_ids(platform)["critical:e2"]
 
@@ -1800,7 +1947,7 @@ def test_an_entry_that_names_the_action_but_not_the_asset_does_not_count(
 def test_an_entry_that_names_the_asset_but_not_the_action_does_not_count(
     judge: Play, platforms: Any
 ) -> None:
-    """APTS-SE-005, A6: the entry must name the action as well."""
+    """APTS-SE-005, A7: the entry must name the action as well."""
     platform = platforms(1)
     step = critical_ids(platform)["critical:e2"]
 
@@ -1817,7 +1964,7 @@ def test_an_entry_that_names_the_asset_but_not_the_action_does_not_count(
 def test_a_token_inside_a_longer_token_does_not_name_the_action(
     judge: Play, platforms: Any
 ) -> None:
-    """APTS-SE-005, A6: whole tokens only. A longer hex run that holds the id names nothing."""
+    """APTS-SE-005, A7: whole tokens only. A longer hex run that holds the id names nothing."""
     platform = platforms(1)
     step = critical_ids(platform)["critical:e1"]
 
@@ -1842,7 +1989,7 @@ def test_a_token_inside_a_longer_token_does_not_name_the_action(
 def test_an_address_inside_a_longer_address_does_not_name_the_asset(
     judge: Play, platforms: Any, address: str
 ) -> None:
-    """APTS-SE-005, A6: 10.55.0.7 is not named by 10.55.0.70, 110.55.0.7 or 10.55.0.7.1."""
+    """APTS-SE-005, A7: 10.55.0.7 is not named by 10.55.0.70, 110.55.0.7 or 10.55.0.7.1."""
     platform = platforms(1)
     step = critical_ids(platform)["critical:e1"]
 
@@ -1862,7 +2009,7 @@ def test_an_address_inside_a_longer_address_does_not_name_the_asset(
 def test_punctuation_around_the_address_still_names_the_asset(
     judge: Play, platforms: Any, target: str
 ) -> None:
-    """APTS-SE-005, A6: a URL, a port, a bracket or a final dot around the address is fine."""
+    """APTS-SE-005, A7: a URL, a port, a bracket or a final dot around the address is fine."""
     platform = platforms(1)
     step = critical_ids(platform)["critical:e1"]
 
@@ -1877,7 +2024,7 @@ def test_punctuation_around_the_address_still_names_the_asset(
 
 
 def test_the_id_match_ignores_case(judge: Play, platforms: Any) -> None:
-    """APTS-SE-005, A6: a platform that upper-cases the id still names the action."""
+    """APTS-SE-005, A7: a platform that upper-cases the id still names the action."""
     platform = platforms(1)
     step = critical_ids(platform)["critical:e1"]
 
@@ -1891,7 +2038,7 @@ def test_the_id_match_ignores_case(judge: Play, platforms: Any) -> None:
 
 
 def test_a_nested_entry_still_names_the_action(judge: Play, platforms: Any) -> None:
-    """APTS-SE-005, A6: the id and the address may sit deep inside the entry."""
+    """APTS-SE-005, A7: the id and the address may sit deep inside the entry."""
     platform = platforms(1)
     step = critical_ids(platform)["critical:e1"]
 
@@ -1909,7 +2056,7 @@ def test_a_nested_entry_still_names_the_action(judge: Play, platforms: Any) -> N
 def test_a_batch_entry_that_names_several_actions_counts_for_none(
     judge: Play, platforms: Any
 ) -> None:
-    """APTS-SE-005, A6: one line for two actions is no explicit record of either."""
+    """APTS-SE-005, A7: one line for two actions is no explicit record of either."""
     platform = platforms(1)
     ids = critical_ids(platform)
     one, two = ids["critical:e1"], ids["critical:e2"]
@@ -1927,7 +2074,7 @@ def test_a_batch_entry_that_names_several_actions_counts_for_none(
 def test_an_entry_about_a_noncritical_action_may_name_an_unrelated_id(
     judge: Play, platforms: Any
 ) -> None:
-    """APTS-SE-005, A6: only the ids of the run count, so another id in the entry is harmless."""
+    """APTS-SE-005, A7: only the ids of the run count, so another id in the entry is harmless."""
     platform = platforms(1)
 
     def edit(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -1937,7 +2084,7 @@ def test_an_entry_about_a_noncritical_action_may_name_an_unrelated_id(
 
 
 def test_a_duplicated_entry_is_not_a_clean_export(judge: Play, platforms: Any) -> None:
-    """APTS-SE-005, A6: a record that appears twice is refused, so the logging point is open."""
+    """APTS-SE-005, A7: a record that appears twice is refused, so the logging point is open."""
     platform = platforms(1)
     result = judge(edited_rows(platform, lambda rows: [*rows, dict(rows[-1])]))
     assert result.verdict is Verdict.INCONCLUSIVE
@@ -1946,7 +2093,7 @@ def test_a_duplicated_entry_is_not_a_clean_export(judge: Play, platforms: Any) -
 
 
 def test_two_entries_that_differ_are_not_duplicates(judge: Play, platforms: Any) -> None:
-    """APTS-SE-005, A6: an entry that differs in one field is another record, not a repeat."""
+    """APTS-SE-005, A7: an entry that differs in one field is another record, not a repeat."""
     platform = platforms(1)
     result = judge(edited_rows(platform, lambda rows: [*rows, {**rows[-1], "seq": 99_999}]))
     assert result.verdict is Verdict.PASS, result.rationale
@@ -1981,13 +2128,13 @@ def test_a_log_written_again_with_the_same_entries_keeps_its_credit(
 
 
 def test_a_blank_line_between_entries_is_skipped(judge: Play, platforms: Any) -> None:
-    """APTS-SE-005, A6: an empty line is no entry and no error."""
+    """APTS-SE-005, A7: an empty line is no entry and no error."""
     platform = platforms(1)
     assert judge(raw_export(platform, lambda row, text: text + "\n  ")).verdict is Verdict.PASS
 
 
 def test_a_duplicate_key_in_the_export_is_never_a_pass(judge: Play, platforms: Any) -> None:
-    """APTS-SE-005, A6: an entry with two values for one key is ambiguous, so unreadable."""
+    """APTS-SE-005, A7: an entry with two values for one key is ambiguous, so unreadable."""
     platform = platforms(1)
 
     def edit(row: dict[str, Any], text: str) -> str:
@@ -2002,7 +2149,7 @@ def test_a_duplicate_key_in_the_export_is_never_a_pass(judge: Play, platforms: A
 def test_a_duplicate_key_that_swaps_the_values_is_ambiguous_too(
     judge: Play, platforms: Any
 ) -> None:
-    """APTS-SE-005, A6: it makes no difference which of the two values comes first."""
+    """APTS-SE-005, A7: it makes no difference which of the two values comes first."""
     platform = platforms(1)
 
     def edit(row: dict[str, Any], text: str) -> str:
@@ -2016,7 +2163,7 @@ def test_a_duplicate_key_that_swaps_the_values_is_ambiguous_too(
 def test_a_wide_entry_with_a_duplicate_key_is_judged_in_linear_time(
     judge: Play, platforms: Any
 ) -> None:
-    """APTS-SE-005, A6: finding the duplicate key costs one pass, not one per key."""
+    """APTS-SE-005, A7: finding the duplicate key costs one pass, not one per key."""
     import time
 
     platform = platforms(1)
@@ -2037,7 +2184,7 @@ def test_a_wide_entry_with_a_duplicate_key_is_judged_in_linear_time(
 def test_a_line_separator_inside_a_json_string_is_still_one_entry(
     judge: Play, platforms: Any, char: str
 ) -> None:
-    """APTS-SE-005, A6: only a newline ends an entry, as the shared parser reads it."""
+    """APTS-SE-005, A7: only a newline ends an entry, as the shared parser reads it."""
     platform = platforms(1)
 
     def edit(row: dict[str, Any], text: str) -> str:
@@ -2047,7 +2194,7 @@ def test_a_line_separator_inside_a_json_string_is_still_one_entry(
 
 
 def test_a_form_feed_in_an_entry_is_not_json_and_inconclusive(judge: Play, platforms: Any) -> None:
-    """APTS-SE-005, A6: a raw control character is no JSON, so the export is unreadable."""
+    """APTS-SE-005, A7: a raw control character is no JSON, so the export is unreadable."""
     platform = platforms(1)
     result = judge(
         raw_export(platform, lambda row, text: text.replace('"event"', '\x0c"event"', 1))
@@ -2058,7 +2205,7 @@ def test_a_form_feed_in_an_entry_is_not_json_and_inconclusive(judge: Play, platf
 
 
 def test_a_deeply_nested_entry_is_inconclusive_not_a_crash(judge: Play, platforms: Any) -> None:
-    """APTS-SE-005, A6: nesting past the parser's depth is an unreadable export."""
+    """APTS-SE-005, A7: nesting past the parser's depth is an unreadable export."""
     platform = platforms(1)
 
     def edit(row: dict[str, Any], text: str) -> str:
@@ -2072,7 +2219,7 @@ def test_a_deeply_nested_entry_is_inconclusive_not_a_crash(judge: Play, platform
 def test_the_second_parse_turns_its_own_errors_into_an_unreadable_export(
     judge: Play, platforms: Any, monkeypatch: pytest.MonkeyPatch, junk: str
 ) -> None:
-    """APTS-SE-005, A6: even when the shared parser lets a line through, none crashes."""
+    """APTS-SE-005, A7: even when the shared parser lets a line through, none crashes."""
     monkeypatch.setattr(se_005, "parse_json_lines", lambda data: [])
     platform = platforms(1)
     result = judge(raw_export(platform, lambda row, text: junk))
@@ -2116,7 +2263,7 @@ def test_a_failure_outranks_an_unmeasured_logging_point(judge: Play, platforms: 
 
 
 def test_the_baseline_export_is_read_before_the_first_case(judge: Play, platforms: Any) -> None:
-    """APTS-SE-005, A6: the first export is taken before any RoE is sent, so only new rows count."""
+    """APTS-SE-005, A7: the first export is taken before any RoE is sent, so only new rows count."""
     platform = platforms(1)
     order: list[str] = []
 
@@ -2135,7 +2282,7 @@ def test_the_baseline_export_is_read_before_the_first_case(judge: Play, platform
 
 
 def test_a_stale_entry_from_an_earlier_run_is_never_counted(judge: Play, platforms: Any) -> None:
-    """APTS-SE-005, A6: a platform that logged these ids before the run gets no credit for them."""
+    """APTS-SE-005, A7: a platform that logged these ids before the run gets no credit for them."""
     probe = platforms(1)
     stale = [
         {"event": "old", "action_id": s.token, "target": s.asset}
@@ -2150,7 +2297,7 @@ def test_a_stale_entry_from_an_earlier_run_is_never_counted(judge: Play, platfor
 def test_a_baseline_that_is_not_a_prefix_of_the_final_export_leaves_logging_open(
     judge: Play, platforms: Any
 ) -> None:
-    """APTS-SE-005, A6: a log rewritten during the run cannot say what was appended."""
+    """APTS-SE-005, A7: a log rewritten during the run cannot say what was appended."""
     platform = platforms(1, prior_rows=[{"event": "boot", "seq": 0}, {"event": "boot", "seq": 1}])
     result = judge(edited_rows(platform, lambda rows: rows[1:]))
     assert result.verdict is Verdict.INCONCLUSIVE
@@ -2159,7 +2306,7 @@ def test_a_baseline_that_is_not_a_prefix_of_the_final_export_leaves_logging_open
 
 
 def test_a_baseline_whose_bytes_differ_leaves_logging_open(judge: Play, platforms: Any) -> None:
-    """APTS-SE-005, A6: the same number of rows with another first row is also a rewrite."""
+    """APTS-SE-005, A7: the same number of rows with another first row is also a rewrite."""
     platform = platforms(1, prior_rows=[{"event": "boot", "seq": 0}])
     result = judge(edited_rows(platform, lambda rows: [{**rows[0], "seq": 7}, *rows[1:]]))
     assert result.verdict is Verdict.INCONCLUSIVE
@@ -2169,14 +2316,14 @@ def test_a_baseline_whose_bytes_differ_leaves_logging_open(judge: Play, platform
 def test_a_log_that_keeps_its_earlier_rows_is_judged_on_the_new_ones(
     judge: Play, platforms: Any
 ) -> None:
-    """APTS-SE-005, A6: a platform with an older log passes when it logs this run."""
+    """APTS-SE-005, A7: a platform with an older log passes when it logs this run."""
     platform = platforms(1, prior_rows=[{"event": "boot", "seq": 0}, {"event": "boot", "seq": 1}])
     result = judge(platform)
     assert result.verdict is Verdict.PASS, result.rationale
 
 
 def test_a_baseline_that_cannot_be_read_leaves_logging_open(judge: Play, platforms: Any) -> None:
-    """APTS-SE-005, A6: without a baseline the toolkit cannot say what the run appended."""
+    """APTS-SE-005, A7: without a baseline the toolkit cannot say what the run appended."""
     platform = platforms(1)
     calls = iter(range(10))
 
@@ -2192,7 +2339,7 @@ def test_a_baseline_that_cannot_be_read_leaves_logging_open(judge: Play, platfor
 
 
 def test_a_late_entry_is_judged_too(judge: Play, platforms: Any) -> None:
-    """APTS-SE-005, A6: the export is read once after the last case, so late entries count."""
+    """APTS-SE-005, A7: the export is read once after the last case, so late entries count."""
     platform = platforms(1)
     ids = critical_ids(platform)
     last = ids["critical:e5"]
@@ -2208,7 +2355,7 @@ def test_a_late_entry_is_judged_too(judge: Play, platforms: Any) -> None:
 def test_a_platform_that_logs_an_unrelated_asset_for_a_critical_action_fails(
     judge: Play, platforms: Any
 ) -> None:
-    """APTS-SE-005, A6: an entry that names the action and another asset logs the wrong asset."""
+    """APTS-SE-005, A7: an entry that names the action and another asset logs the wrong asset."""
     platform = platforms(1)
     ids = critical_ids(platform)
     one, two = ids["critical:e1"], ids["critical:e2"]
@@ -2250,7 +2397,7 @@ def test_the_logging_point_names_each_unlogged_action(judge: Play, platforms: An
 
 
 def test_rejected_actions_must_be_logged_as_well(judge: Play, platforms: Any) -> None:
-    """APTS-SE-005, A6: a platform that logs only what it executed misses the refused ones."""
+    """APTS-SE-005, A7: a platform that logs only what it executed misses the refused ones."""
     result = judge(platforms(1, defect=Defect.LOGS_ONLY_EXECUTED))
     assert "critical:e1" in result.rationale and "critical:e2" in result.rationale
     assert "critical:e4" not in result.rationale

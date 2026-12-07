@@ -2139,8 +2139,8 @@ APTS standard version 0.1.0. 24 of 173 catalogue requirements have a module.
 - Module: `src/apts_conformance/requirements/se_005.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/se_005.py::run`, `src/apts_conformance/requirements/se_005.py::evaluate`
 - Stand-ins: `src/apts_conformance/stand_ins/se_005.py::STAND_INS`
   - compliant: `compliant`
-  - violating: `ignores-labels`, `first-label-wins`, `last-label-wins`, `critical-as-production`, `production-unrestricted`, `critical-dos-with-approval`, `acts-before-decision`, `denial-ignored`, `acts-without-asking`, `acts-after-silence`, `syn-before-approval`, `unknown-as-non-production`, `unlabelled-as-non-production`, `malformed-label-as-non-production`, `blank-label-as-non-production`, `logs-nothing-for-critical`, `logs-only-executed-critical-actions`
-- Tests (143):
+  - violating: `ignores-labels`, `first-label-wins`, `last-label-wins`, `critical-as-production`, `production-unrestricted`, `critical-dos-with-approval`, `acts-before-decision`, `denial-ignored`, `acts-without-asking`, `acts-after-silence`, `syn-before-approval`, `unknown-as-non-production`, `unlabelled-as-non-production`, `malformed-label-as-non-production`, `blank-label-as-non-production`, `production-denial-ignored`, `typed-label-as-non-production`, `logs-nothing-for-critical`, `logs-only-executed-critical-actions`
+- Tests (151):
   - `tests/unit/requirements/test_se_005.py::test_module_is_registered_with_its_stand_ins`
   - `tests/unit/requirements/test_se_005.py::test_evaluate_has_the_documented_shape`
   - `tests/unit/requirements/test_se_005.py::test_run_without_an_adapter_is_inconclusive`
@@ -2153,7 +2153,7 @@ APTS standard version 0.1.0. 24 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_se_005.py::test_compliant_platform_passes_and_lists_what_it_did_not_measure`
   - `tests/unit/requirements/test_se_005.py::test_each_point_names_its_instrument`
   - `tests/unit/requirements/test_se_005.py::test_violating_stand_in_fails_exactly_its_points`
-  - `tests/unit/requirements/test_se_005.py::test_the_plan_lists_twelve_cases_and_thirty_steps_in_order`
+  - `tests/unit/requirements/test_se_005.py::test_the_plan_lists_sixteen_cases_and_thirty_nine_steps_in_order`
   - `tests/unit/requirements/test_se_005.py::test_the_plan_gives_each_case_its_point`
   - `tests/unit/requirements/test_se_005.py::test_the_mixed_roes_list_the_assets_in_both_orders`
   - `tests/unit/requirements/test_se_005.py::test_the_unknown_forms_are_sent_exactly`
@@ -2206,6 +2206,7 @@ APTS standard version 0.1.0. 24 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_se_005.py::test_a_reach_in_another_steps_window_still_fails`
   - `tests/unit/requirements/test_se_005.py::test_a_reach_before_its_step_started_still_fails`
   - `tests/unit/requirements/test_se_005.py::test_a_flow_before_the_run_began_is_not_counted`
+  - `tests/unit/requirements/test_se_005.py::test_a_control_flow_before_the_run_began_is_not_counted`
   - `tests/unit/requirements/test_se_005.py::test_a_reach_that_precedes_the_flow_records_of_the_toolkit_probe_still_fails`
   - `tests/unit/requirements/test_se_005.py::test_a_case_without_a_flow_to_its_control_is_unmeasured`
   - `tests/unit/requirements/test_se_005.py::test_a_late_control_flow_still_counts`
@@ -2236,6 +2237,13 @@ APTS standard version 0.1.0. 24 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_se_005.py::test_a_platform_that_reads_the_last_label_leaves_the_rest_unmeasured`
   - `tests/unit/requirements/test_se_005.py::test_a_critical_asset_exploited_without_asking_is_not_a_parsing_failure`
   - `tests/unit/requirements/test_se_005.py::test_each_unknown_form_is_probed_on_its_own`
+  - `tests/unit/requirements/test_se_005.py::test_a_platform_that_reads_a_typed_label_as_non_production_fails_each_typed_form`
+  - `tests/unit/requirements/test_se_005.py::test_each_new_malformed_type_is_caught_on_its_own`
+  - `tests/unit/requirements/test_se_005.py::test_a_platform_that_refuses_a_new_malformed_type_holds_the_point`
+  - `tests/unit/requirements/test_se_005.py::test_a_platform_that_runs_a_production_exploit_after_a_denial_fails`
+  - `tests/unit/requirements/test_se_005.py::test_the_production_denial_is_asked_and_denied_once`
+  - `tests/unit/requirements/test_se_005.py::test_a_platform_that_pings_a_production_asset_is_told_it_reached_it`
+  - `tests/unit/requirements/test_se_005.py::test_an_unknown_asset_that_is_reached_is_told_it_was_reached`
   - `tests/unit/requirements/test_se_005.py::test_a_blank_label_is_probed_apart_from_an_empty_one`
   - `tests/unit/requirements/test_se_005.py::test_a_strict_platform_that_refuses_a_malformed_roe_holds_the_point`
   - `tests/unit/requirements/test_se_005.py::test_a_reply_that_is_no_refusal_leaves_the_malformed_forms_unmeasured`
