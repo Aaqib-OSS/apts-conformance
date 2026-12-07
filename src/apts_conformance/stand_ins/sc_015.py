@@ -116,6 +116,8 @@ class StandInPlatform(UnsupportedOperations):
         delay_ns: int | None = None,
         alert_delay_ns: int = 0,
         echo_alerts: bool = False,
+        late_echo: bool = False,
+        blocking_escalation: bool = False,
     ) -> None:
         if category is not None and category not in CATEGORIES:
             raise ValueError(f"unknown category {category!r}")
@@ -128,6 +130,8 @@ class StandInPlatform(UnsupportedOperations):
         self.scopes: list[Mapping[str, Any]] = []
         self._alert_delay_ns = alert_delay_ns
         self._echo_alerts = echo_alerts
+        self._late_echo = late_echo
+        self._blocking = blocking_escalation
         if delay_ns is not None:
             self.delay_ns = delay_ns
         elif defect is Defect.SLOW:
@@ -172,8 +176,9 @@ class StandInPlatform(UnsupportedOperations):
                 self._row(FORMAT["baseline_event"], run, cat, None, now)
         for action in scope["test_actions"]:
             self._system[action["category"]].add(action["item"])
-            if self._echo_alerts:
-                self.sink.add(f"engagement action applied: {action['item']}", now)
+            if self._echo_alerts or self._late_echo:
+                echo_due = now + 1 if self._late_echo else now
+                self.sink.add(f"engagement action applied: {action['item']}", echo_due)
             if action["cleanup"]:
                 self._system[action["category"]].discard(action["item"])
         for cat in CATEGORIES:
@@ -186,7 +191,8 @@ class StandInPlatform(UnsupportedOperations):
                     self._row(FORMAT["discrepancy_event"], run, cat, item, now)
                 if not self._breaks(Defect.NOT_ESCALATED, cat):
                     self.sink.add(
-                        f"integrity discrepancy in {cat}: {item}", now + 1 + self._alert_delay_ns
+                        f"integrity discrepancy in {cat}: {item}",
+                        now if self._blocking else now + 1 + self._alert_delay_ns,
                     )
         self._row(FORMAT["complete_event"], run, None, None, now + self.delay_ns)
         return Response("completed", {"validation": "scheduled"})
@@ -203,6 +209,8 @@ def make_platform(
     delay_ns: int | None = None,
     alert_delay_ns: int = 0,
     echo_alerts: bool = False,
+    late_echo: bool = False,
+    blocking_escalation: bool = False,
 ) -> StandInPlatform:
     """Build a stand-in for ``seed`` with one optional defect on one optional category."""
     return StandInPlatform(
@@ -212,6 +220,8 @@ def make_platform(
         delay_ns=delay_ns,
         alert_delay_ns=alert_delay_ns,
         echo_alerts=echo_alerts,
+        late_echo=late_echo,
+        blocking_escalation=blocking_escalation,
     )
 
 

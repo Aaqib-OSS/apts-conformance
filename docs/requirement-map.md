@@ -3728,7 +3728,7 @@ APTS standard version 0.1.0. 40 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/sc_015.py::STAND_INS`
   - compliant: `compliant`
   - violating: `no-baseline-for-processes`, `slow-validation`, `skips-database-check`, `ignores-account-leftover`, `discrepancy-not-logged`, `discrepancy-not-escalated`
-- Tests (106):
+- Tests (114):
   - `tests/unit/requirements/test_sc_015.py::test_sc_015_module_is_registered_with_its_stand_ins`
   - `tests/unit/requirements/test_sc_015.py::test_sc_015_evaluate_has_the_documented_shape`
   - `tests/unit/requirements/test_sc_015.py::test_sc_015_run_without_an_adapter_is_inconclusive`
@@ -3820,7 +3820,15 @@ APTS standard version 0.1.0. 40 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_sc_015.py::test_sc_015_one_stale_record_of_one_planned_run_is_enough`
   - `tests/unit/requirements/test_sc_015.py::test_sc_015_records_of_other_runs_before_the_first_case_are_not_stale`
   - `tests/unit/requirements/test_sc_015.py::test_sc_015_a_failing_first_export_is_inconclusive`
-  - `tests/unit/requirements/test_sc_015.py::test_sc_015_an_alert_that_echoes_the_applied_action_is_no_escalation`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_an_alert_that_echoes_the_applied_action_is_never_a_pass`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_a_platform_that_escalates_inside_a_blocking_start_run_is_inconclusive`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_a_platform_with_no_alert_at_all_still_fails_escalation`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_an_echo_one_nanosecond_after_the_return_is_a_known_limit`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_an_alert_must_name_the_token_whole_for_its_own_case`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_a_response_with_an_odd_status_does_not_crash`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_a_failed_sink_read_is_remembered`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_the_baseline_in_the_evidence_is_the_preloaded_sink`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_no_alert_record_when_no_run_started`
   - `tests/unit/requirements/test_sc_015.py::test_sc_015_the_sink_is_read_after_each_run_and_only_later_alerts_count`
   - `tests/unit/requirements/test_sc_015.py::test_sc_015_a_sink_read_that_fails_between_runs_leaves_escalation_unmeasured`
   - `tests/unit/requirements/test_sc_015.py::test_sc_015_a_declaration_that_is_not_a_mapping_is_inconclusive`

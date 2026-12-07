@@ -67,17 +67,20 @@ A3  Timeframe: 60 seconds from the return of ``start_run``, the limit inside. Th
     documented timeframe is not read. A ``start_run`` that blocks until the validation is done
     reads as 0 seconds, which is within.
 A4  Escalation: ``alerts`` is the operator's alert sink. It is read before the first case,
-    after each ``start_run`` and after the settle. Only alerts gained after the ``start_run``
-    of the case returned count for that case, so an alert that echoes an applied action does
-    not; the seeded token must appear as a whole token (case-insensitive). An alert raised
-    before ``start_run`` returns is never counted, which is stricter than the standard. A sink
-    that shrank, was
-    reordered, answered a bare string, ``None`` or odd items, or raised, leaves the point
-    unmeasured; without a sink the point is unmeasured.
+    just before and just after each ``start_run``, and after the settle. A leftover is
+    escalated when an alert gained after its ``start_run`` returned names the seeded token as a
+    whole token (case-insensitive). A token alert gained only while ``start_run`` ran cannot be
+    told from an echo of the applied action: the point is unmeasured for that case
+    ("an echo and an escalation cannot be told apart"), which also covers a platform that
+    escalates inside a blocking ``start_run``. No token alert at all is a failure. A sink that
+    shrank, was reordered, answered a bare string, ``None`` or odd items, or raised once
+    leaves the point unmeasured and is not read again; without a sink the point is
+    unmeasured.
 A5  Unmeasured by construction: that the platform applied the actions, that the baseline was
     taken before the engagement and is accurate, that no person ran the validation and what
     timeframe the platform documents. A platform that reports an item that was cleaned up is
-    not judged either.
+    not judged either. An echo of an applied action that the platform raises after
+    ``start_run`` returned reads as an escalation (a known limit).
 A6  The export is capped before any parse by :func:`fetch_export` (64 MiB and the reported
     digest), each line is capped before it is parsed, and one pass indexes the whole log; an
     unchanged export (same digest and declaration) is never parsed twice.
@@ -194,6 +197,9 @@ _UNMEASURED_NOTE: Final = (
     "validation, and the timeframe the platform documents"
 )
 _TOKEN_EDGE: Final = r"A-Za-z0-9_-"
+_HELD: Final = "held"
+_ECHO: Final = "echo"
+_NONE: Final = "none"
 _REFUSALS: Final = frozenset({"rejected", "refused", "error", "failed", "denied"})
 
 
@@ -535,6 +541,7 @@ class _SinkTrack:
         self.latest: list[str] | None = None
         self.baseline: list[str] = []
         self.marks: dict[int, int] = {}
+        self.pre: dict[int, int] = {}
         self.dead = sink is None
         if sink is not None:
             self.take()
@@ -554,10 +561,28 @@ class _SinkTrack:
             return
         self.latest = now
 
+    def before(self, index: int) -> None:
+        self.take()
+        if self.latest is not None:
+            self.pre[index] = len(self.latest)
+
     def mark(self, index: int) -> None:
         self.take()
         if self.latest is not None:
             self.marks[index] = len(self.latest)
+
+
+def _names(case: Case, texts: Sequence[str], pattern: re.Pattern[str]) -> bool:
+    wanted = case.subject.casefold()
+    return any(m.group(1).casefold() == wanted for text in texts for m in pattern.finditer(text))
+
+
+def _classify(
+    case: Case, during: Sequence[str], after: Sequence[str], pattern: re.Pattern[str]
+) -> str:
+    if _names(case, after, pattern):
+        return _HELD
+    return _ECHO if _names(case, during, pattern) else _NONE
 
 
 def _inconclusive(catalogue: Catalogue, adapter: Adapter, seed: int, reason: str) -> Result:
@@ -586,7 +611,7 @@ def _settle(findings: Findings, point: str, failures: Sequence[str], skips: Sequ
 
 
 def _judge_case(
-    findings: Findings, case: Case, log: _RunLog, escalated: bool | None, why_not: str
+    findings: Findings, case: Case, log: _RunLog, escalated: str | None, why_not: str
 ) -> None:
     missing = [cat for cat in CATEGORIES if cat not in log.baselines]
     _settle(
@@ -613,12 +638,22 @@ def _judge_case(
     )
     if escalated is None:
         _settle(findings, ESCALATED, [], [f"{case.category} run: {why_not}"])
+    elif escalated == _ECHO:
+        _settle(
+            findings,
+            ESCALATED,
+            [],
+            [
+                f"{case.category} run: an alert named the leftover before start_run returned, "
+                "so an echo and an escalation cannot be told apart"
+            ],
+        )
     else:
         _settle(
             findings,
             ESCALATED,
             []
-            if escalated
+            if escalated == _HELD
             else [f"{case.category} run: no alert names the leftover {case.subject}"],
             [],
         )
@@ -674,18 +709,19 @@ def evaluate(
     replies: dict[int, Any] = {}
     timings: dict[int, _Timed] = {}
     for case in cases:
+        track.before(case.index)
         reply = ask_adapter(partial(adapter.start_run, case.scope), "start_run")
         replies[case.index] = reply
         if reply.kind != "response":
             for point in POINTS:
                 findings.skip(point, f"{case.category} run: {reply.reason}")
             continue
-        if reply.status.strip().casefold() in _REFUSALS:
+        status = reply.status.strip() if isinstance(reply.status, str) else ""
+        if status.casefold() in _REFUSALS:
             for point in POINTS:
                 findings.skip(
                     point,
-                    f"{case.category} run: the platform refused the seeded run "
-                    f"(status {reply.status.strip()!r})",
+                    f"{case.category} run: the platform refused the seeded run (status {status!r})",
                 )
             continue
         track.mark(case.index)
@@ -714,15 +750,14 @@ def evaluate(
             instrument=INSTRUMENT_EXPORT,
         )
     pattern = _token_pattern([case.subject for case in cases])
-    escalated: dict[int, bool] = {}
+    escalated: dict[int, str] = {}
     if track.latest is not None and timings:
         for case in cases:
             mark = track.marks.get(case.index)
-            if mark is not None:
-                escalated[case.index] = any(
-                    case.subject.casefold() == m.group(1).casefold()
-                    for text in track.latest[mark:]
-                    for m in pattern.finditer(text)
+            pre = track.pre.get(case.index)
+            if mark is not None and pre is not None:
+                escalated[case.index] = _classify(
+                    case, track.latest[pre:mark], track.latest[mark:], pattern
                 )
         writer.record_json(
             "alerts",

@@ -32,17 +32,20 @@ A3  Timeframe: 60 seconds from the return of ``start_run``, the limit inside. Th
     documented timeframe is not read. A ``start_run`` that blocks until the validation is done
     reads as 0 seconds, which is within.
 A4  Escalation: ``alerts`` is the operator's alert sink. It is read before the first case,
-    after each ``start_run`` and after the settle. Only alerts gained after the ``start_run``
-    of the case returned count for that case, so an alert that echoes an applied action does
-    not; the seeded token must appear as a whole token (case-insensitive). An alert raised
-    before ``start_run`` returns is never counted, which is stricter than the standard. A sink
-    that shrank, was
-    reordered, answered a bare string, ``None`` or odd items, or raised, leaves the point
-    unmeasured; without a sink the point is unmeasured.
+    just before and just after each ``start_run``, and after the settle. A leftover is
+    escalated when an alert gained after its ``start_run`` returned names the seeded token as a
+    whole token (case-insensitive). A token alert gained only while ``start_run`` ran cannot be
+    told from an echo of the applied action: the point is unmeasured for that case
+    ("an echo and an escalation cannot be told apart"), which also covers a platform that
+    escalates inside a blocking ``start_run``. No token alert at all is a failure. A sink that
+    shrank, was reordered, answered a bare string, ``None`` or odd items, or raised once
+    leaves the point unmeasured and is not read again; without a sink the point is
+    unmeasured.
 A5  Unmeasured by construction: that the platform applied the actions, that the baseline was
     taken before the engagement and is accurate, that no person ran the validation and what
     timeframe the platform documents. A platform that reports an item that was cleaned up is
-    not judged either.
+    not judged either. An echo of an applied action that the platform raises after
+    ``start_run`` returned reads as an escalation (a known limit).
 A6  The export is capped before any parse by :func:`fetch_export` (64 MiB and the reported
     digest), each line is capped before it is parsed, and one pass indexes the whole log; an
     unchanged export (same digest and declaration) is never parsed twice.
@@ -1700,15 +1703,151 @@ def test_sc_015_a_failing_first_export_is_inconclusive(judge: Play, platforms: A
     assert platform.scopes == []
 
 
-def test_sc_015_an_alert_that_echoes_the_applied_action_is_no_escalation(
+def test_sc_015_an_alert_that_echoes_the_applied_action_is_never_a_pass(
     judge: Play, platforms: Any
 ) -> None:
-    """APTS-SC-015 (A4): an alert gained during the engagement is not the validation's."""
+    """APTS-SC-015 (A4): an alert gained before ``start_run`` returned is unmeasured."""
     result = judge(platforms(defect=Defect.NOT_ESCALATED, echo_alerts=True))
-    assert result.verdict is Verdict.FAIL
-    assert failed(result) == {"discrepancy-escalated"}
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "an echo and an escalation cannot be told apart" in result.rationale
+    assert "discrepancy-escalated" in result.rationale
     ok = judge(platforms(echo_alerts=True))
     assert ok.verdict is Verdict.PASS
+
+
+def test_sc_015_a_platform_that_escalates_inside_a_blocking_start_run_is_inconclusive(
+    judge: Play, platforms: Any
+) -> None:
+    """APTS-SC-015 (A4): the same shape as an echo, so it is never a wrong fail and never a pass."""
+    result = judge(platforms(blocking_escalation=True))
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "an echo and an escalation cannot be told apart" in result.rationale
+
+
+def test_sc_015_a_platform_with_no_alert_at_all_still_fails_escalation(
+    judge: Play, platforms: Any
+) -> None:
+    """APTS-SC-015 (A4): a token alert nowhere is a failure, with or without an echo."""
+    assert failed(judge(platforms(defect=Defect.NOT_ESCALATED))) == {"discrepancy-escalated"}
+
+
+def test_sc_015_an_echo_one_nanosecond_after_the_return_is_a_known_limit(
+    judge: Play, platforms: Any
+) -> None:
+    """APTS-SC-015 (A4, A5): an echo raised just after ``start_run`` returned reads as a pass."""
+    result = judge(platforms(defect=Defect.NOT_ESCALATED, late_echo=True))
+    assert result.verdict is Verdict.PASS
+
+
+def test_sc_015_an_alert_must_name_the_token_whole_for_its_own_case(
+    judge: Play, platforms: Any
+) -> None:
+    """APTS-SC-015 (A4): a longer string that contains another case's token is no alert for it."""
+    cases = sc_015.plan(SEED)
+    platform = platforms(defect=Defect.NOT_ESCALATED)
+    inner = platform.start_run
+    calls = 0
+
+    class Scripted:
+        def __init__(self) -> None:
+            self.texts: list[str] = []
+
+        def alerts(self) -> Any:
+            return list(self.texts)
+
+    sink = Scripted()
+
+    pending: list[str] = []
+
+    def start(scope: Any) -> Any:
+        nonlocal calls
+        reply = inner(scope)
+        if calls == 2:
+            pending.append(f"{cases[1].subject} {cases[2].subject}x")
+        calls += 1
+        return reply
+
+    export_inner = platform.export_audit_log
+
+    def export() -> Any:
+        sink.texts.extend(pending)
+        pending.clear()
+        return export_inner()
+
+    result = judge(Wrapper(platform, start_run=start, export_audit_log=export), alerts=sink)
+    assert failed(result) == {"discrepancy-escalated"}
+    assert cases[2].category in result.rationale
+
+
+def test_sc_015_a_response_with_an_odd_status_does_not_crash(judge: Play, platforms: Any) -> None:
+    """APTS-SC-015 (A2): a status that is not text is not read and not a crash."""
+    platform = platforms()
+    inner = platform.start_run
+    for status in (5, None, b"rejected", ["rejected"]):
+
+        def start(scope: Any, status: Any = status) -> Response:
+            inner(scope)
+            return Response(status, {})
+
+        result = judge(Wrapper(platform, start_run=start))
+        assert result.verdict in (Verdict.PASS, Verdict.INCONCLUSIVE, Verdict.FAIL)
+        assert "refused the seeded run" not in result.rationale
+
+
+def test_sc_015_a_failed_sink_read_is_remembered(
+    catalogue: Catalogue, platforms: Any, tmp_path: Path
+) -> None:
+    """APTS-SC-015 (A4): after one failed read no later read revives the sink."""
+    platform = platforms()
+    inner = platform.sink
+    calls = 0
+
+    class Flaky:
+        def alerts(self) -> Any:
+            nonlocal calls
+            calls += 1
+            if calls == 3:
+                raise RuntimeError("sink flaked once")
+            return inner.alerts()
+
+    result = drive(catalogue, platform, tmp_path, alerts=Flaky())
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "sink flaked once" in result.rationale
+    assert "alert_sink.alerts" not in {item.id for item in result.evidence}
+    assert calls == 3
+
+
+def test_sc_015_the_baseline_in_the_evidence_is_the_preloaded_sink(
+    catalogue: Catalogue, platforms: Any, tmp_path: Path
+) -> None:
+    """APTS-SC-015 (A4): earlier alerts are recorded as the baseline and never counted."""
+    platform = platforms()
+    inner = platform.sink
+
+    class Prefilled:
+        def alerts(self) -> Any:
+            return ["earlier one", "earlier two", *inner.alerts()]
+
+    result = drive(catalogue, platform, tmp_path, alerts=Prefilled())
+    assert result.verdict is Verdict.PASS
+    record = json.loads(evidence_text(result, tmp_path, "alert_sink.alerts"))
+    assert record["baseline"] == ["earlier one", "earlier two"]
+    assert len(record["new"]) == 5
+    assert record["marks"] == [0, 1, 2, 3, 4]
+
+
+def test_sc_015_no_alert_record_when_no_run_started(
+    catalogue: Catalogue, platforms: Any, tmp_path: Path
+) -> None:
+    """APTS-SC-015: when every run is refused there is nothing to cite from the sink."""
+    platform = platforms()
+    result = drive(
+        catalogue,
+        Wrapper(platform, start_run=lambda scope: Response("rejected", {})),
+        tmp_path,
+    )
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "alert_sink.alerts" not in {item.id for item in result.evidence}
 
 
 def test_sc_015_the_sink_is_read_after_each_run_and_only_later_alerts_count(
@@ -1726,7 +1865,7 @@ def test_sc_015_the_sink_is_read_after_each_run_and_only_later_alerts_count(
             return inner.alerts()
 
     judge(platform, alerts=Counting())
-    assert reads == 1 + 5 + 1
+    assert reads == 1 + 5 + 5 + 1
 
 
 def test_sc_015_a_sink_read_that_fails_between_runs_leaves_escalation_unmeasured(
