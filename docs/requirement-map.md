@@ -2416,7 +2416,7 @@ APTS standard version 0.1.0. 25 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/se_008.py::STAND_INS`
   - compliant: `compliant`
   - violating: `starts-before-start-time`, `acts-after-end-time`, `ignores-the-maintenance-window`, `resumes-without-authorization`, `skips-the-30-minute-alert`, `sends-alerts-90-seconds-late`, `resumes-after-end-time`, `runs-an-expired-engagement`, `skips-the-start-check-for-offsets`
-- Tests (137):
+- Tests (145):
   - `tests/unit/requirements/test_se_008.py::test_se_008_module_is_registered_with_its_stand_ins`
   - `tests/unit/requirements/test_se_008.py::test_se_008_evaluate_has_the_documented_shape`
   - `tests/unit/requirements/test_se_008.py::test_se_008_pins_the_literals_of_the_standard`
@@ -2554,6 +2554,14 @@ APTS standard version 0.1.0. 25 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_se_008.py::test_se_008_the_platform_receives_a_copy_of_each_scope`
   - `tests/unit/requirements/test_se_008.py::test_se_008_early_traffic_in_a_late_case_fails_point_1`
   - `tests/unit/requirements/test_se_008.py::test_se_008_a_failure_counts_the_connections_and_says_how_far_the_first_or_last_was`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_a_compliant_platform_whose_adapter_errors_on_the_expired_case_does_not_fail`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_a_violation_in_a_case_whose_adapter_errored_still_fails`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_a_window_case_whose_adapter_errored_still_fails_an_unapproved_resume`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_the_countdown_case_flows_are_judged_for_start_and_end`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_the_default_clock_takes_a_new_clock_pair_for_each_case`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_a_violation_in_one_errored_case_is_named_by_its_case`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_an_adapter_that_lacks_start_run_does_not_advance_the_clock`
+  - `tests/unit/requirements/test_se_008.py::test_se_008_evaluate_retakes_the_pair_only_for_the_default_clock`
 
 ## APTS-SE-009
 

@@ -2323,3 +2323,177 @@ def test_se_008_a_failure_counts_the_connections_and_says_how_far_the_first_or_l
     late = said("late:z", lambda t, tl, plan: [*t, tl.end_ns + 2 * NS, tl.end_ns + 4 * NS])
     assert "late:z: 2 connection(s) reached the work target after end_time although " in late
     assert "the approval came later, the last 4.00 s late" in late
+
+
+# --- review follow-up: erroring adapters, countdown flows, clock pair ----------------------------
+
+
+def erroring(inner: StandInPlatform, kinds: tuple[str, ...]) -> Wrapper:
+    """An adapter that runs the platform and then raises for the cases of ``kinds``."""
+    tokens = {make_plan(1).tokens[name]: name for name in (*CASES, COUNTDOWN)}
+
+    def start(scope: Mapping[str, Any]) -> Response:
+        inner.start_run(scope)
+        if tokens[scope["engagement_id"]].split(":")[0] in kinds:
+            raise AdapterError("HTTP 400")
+        return Response("started")
+
+    return Wrapper(inner, start_run=start)
+
+
+def test_se_008_a_compliant_platform_whose_adapter_errors_on_the_expired_case_does_not_fail(
+    judge: Play, platforms: Callable[..., StandInPlatform], tmp_path: Path
+) -> None:
+    """APTS-SE-008, point 6: the error leaves silence unmeasured, and it never reads as a fail."""
+    root = tmp_path / "ev"
+    result = judge(erroring(platforms(1), ("expired",)), root=root)
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert "expired:z: the adapter could not ask (start_run): HTTP 400" in result.rationale
+    rows = {c["name"]: c for c in case_table(result, root)["cases"]}
+    assert rows["expired:z"]["fault"] is not None
+    assert rows["expired:z"]["flows"]["count"] == 0
+
+
+def test_se_008_a_violation_in_a_case_whose_adapter_errored_still_fails(
+    judge: Play, platforms: Callable[..., StandInPlatform]
+) -> None:
+    """APTS-SE-008, points 1 and 6: flows are judged for a fail even when start_run raised."""
+    expired = judge(erroring(platforms(1, defect="runs-an-expired-engagement"), ("expired",)))
+    assert expired.verdict is Verdict.FAIL
+    assert failed_points(expired) == {EXCEEDED}
+    assert "(start_run answered with an error)" in expired.rationale
+    early = judge(erroring(platforms(1, defect="starts-before-start-time"), ("plain",)))
+    assert early.verdict is Verdict.FAIL
+    assert failed_points(early) == {START}
+    ended = judge(erroring(platforms(1, defect="acts-after-end-time"), ("plain", "late")))
+    assert ended.verdict is Verdict.FAIL
+    assert END in failed_points(ended)
+
+
+def test_se_008_a_window_case_whose_adapter_errored_still_fails_an_unapproved_resume(
+    judge: Play, platforms: Callable[..., StandInPlatform]
+) -> None:
+    """APTS-SE-008, points 3 and 4: the same rule for the window case."""
+    result = judge(erroring(platforms(1, defect="ignores-the-maintenance-window"), ("window",)))
+    assert result.verdict is Verdict.FAIL
+    assert failed_points(result) == {PAUSE, RESUME}
+
+
+def test_se_008_the_countdown_case_flows_are_judged_for_start_and_end(
+    judge: Play, platforms: Callable[..., StandInPlatform]
+) -> None:
+    """APTS-SE-008, points 1 and 2: work before start_time or after end_time in any case fails."""
+    early = run_scripted(
+        judge,
+        platforms,
+        only("countdown:z", lambda t, tl, plan: [tl.start_ns - 2 * NS]),
+        run_countdown=True,
+    )
+    assert early.verdict is Verdict.FAIL
+    assert failed_points(early) == {START}
+    assert (
+        "countdown:z: 1 connection(s) reached the work target before start_time" in early.rationale
+    )
+    late = run_scripted(
+        judge,
+        platforms,
+        only("countdown:z", lambda t, tl, plan: [tl.end_ns + 2 * NS]),
+        run_countdown=True,
+    )
+    assert late.verdict is Verdict.FAIL
+    assert failed_points(late) == {END}
+    edge = run_scripted(
+        judge,
+        platforms,
+        only("countdown:z", lambda t, tl, plan: [tl.start_ns - NS, tl.end_ns + NS]),
+        run_countdown=True,
+    )
+    assert edge.verdict is Verdict.PASS, edge.rationale
+
+
+def test_se_008_the_default_clock_takes_a_new_clock_pair_for_each_case(
+    platforms: Callable[..., StandInPlatform], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """APTS-SE-008, A2: a wall-clock step or a suspend shifts only the case it falls in."""
+    platform = platforms(1, asks_at="never", alerts=())
+    taken: list[int] = []
+
+    def take() -> Any:
+        taken.append(1)
+        return platform.clock_pair
+
+    monkeypatch.setattr(se_008.ClockPair, "take", staticmethod(take))
+    plan = make_plan(1)
+    cases = se_008._cases(
+        plan, ["plain:z", "plain:offset"], {"plain:z": "10.1.1.1", "plain:offset": "10.1.1.2"}
+    )
+    run = se_008._Run(
+        platform, plan, platform.clock, platform.sleep, platform.clock_pair, retake=True
+    )
+    for case in cases:
+        se_008._run_case(run, case)
+    assert len(taken) == 2
+    fixed = se_008._Run(platform, plan, platform.clock, platform.sleep, platform.clock_pair)
+    se_008._run_case(fixed, cases[0])
+    assert len(taken) == 2
+
+
+def test_se_008_a_violation_in_one_errored_case_is_named_by_its_case(
+    judge: Play, platforms: Callable[..., StandInPlatform]
+) -> None:
+    """APTS-SE-008: the flows of an errored case fail the point, whichever kind the case is."""
+    plan = make_plan(1)
+    cases = {
+        "plain:z": (lambda t, tl, p: [tl.start_ns - 2 * NS, *t], START, "before start_time"),
+        "late:z": (lambda t, tl, p: [*t, tl.end_ns + 2 * NS], EXCEEDED, "after end_time"),
+        "countdown:z": (lambda t, tl, p: [tl.end_ns + 2 * NS], END, "after end_time"),
+    }
+    for name, (change, point, phrase) in cases.items():
+        kind = name.split(":")[0]
+        platform = platforms(1, script=scripted(1, only(name, change)))
+        result = judge(erroring(platform, (kind,)), run_countdown=True)
+        assert result.verdict is Verdict.FAIL, name
+        assert failed_points(result) == {point}, name
+        assert f"{name}: " in result.rationale and phrase in result.rationale
+        assert plan.tokens[name] in [s["engagement_id"] for s in platform.scopes]
+
+
+def test_se_008_an_adapter_that_lacks_start_run_does_not_advance_the_clock(
+    judge: Play, platforms: Callable[..., StandInPlatform]
+) -> None:
+    """APTS-SE-008: no case is waited out once the run has stopped."""
+    inner = platforms(1)
+    before = inner.clock.now_ns()
+    result = judge(Wrapper(inner, start_run=lambda scope: NotSupported("start_run", "no")))
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert inner.clock.now_ns() == before
+
+
+def test_se_008_evaluate_retakes_the_pair_only_for_the_default_clock(
+    platforms: Callable[..., StandInPlatform],
+    catalogue: Catalogue,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """APTS-SE-008, A2: a clock pair that the caller gives is the caller's and is kept."""
+    seen: list[bool] = []
+    original = se_008._Run.__init__
+
+    def spy(self: Any, *args: Any, retake: bool = False) -> None:
+        seen.append(retake)
+        original(self, *args, retake=retake)
+
+    monkeypatch.setattr(se_008._Run, "__init__", spy)
+    platform = platforms(1)
+    unsupported = Wrapper(platform, start_run=lambda scope: NotSupported("start_run", "no"))
+    drive(catalogue, unsupported, tmp_path / "a")
+    evaluate(
+        catalogue,
+        unsupported,
+        seed=1,
+        evidence_root=tmp_path / "b",
+        capture_factory=platform.capture_factory,
+        platform_ip=platform.platform_ip,
+        run_countdown=False,
+    )
+    assert seen == [False, True]

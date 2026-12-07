@@ -107,7 +107,13 @@ A1  The adapter contract has no operation that makes a platform test, so the too
 A2  Times are ISO 8601 with ``Z`` or a numeric offset (``+05:30``). Each starts on a whole
     second of the platform's wall clock. The toolkit maps its monotonic clock to that wall clock
     with a clock pair (:class:`~apts_conformance.instruments.flow_capture.ClockPair`). The
-    offset is drawn from the seed.
+    offset is drawn from the seed. The platform's wall clock and the toolkit's must agree to
+    well under one second (NTP, or a lab host with the same time source): the tolerance is one
+    second, so a platform whose clock is 1.5 s behind fails point 1 and one 5 s ahead fails
+    point 2 although it is compliant. With the default clock the pair is taken again at the start
+    of each case, so a wall-clock step or a suspend shifts only the case it falls in. A numeric
+    offset that the platform misreads by hours shows as a platform that never works in that
+    case, so it gives ``inconclusive`` and not ``fail``.
 A3  The standard asks for second resolution, so a connection within one second of a boundary is
     never judged against it: one second before ``start_time``, after the first second of a
     window and one second after ``end_time``. A connection 1 ns beyond that fails.
@@ -116,7 +122,10 @@ A4  The platform asks the approval stub (``approval_url``) for the authorization
     The stub approves at an instant after the window ended whenever the platform asks: an
     early request is not answered early. The toolkit never reads the content of a request.
 A5  The platform posts each countdown alert to ``alert_url`` as a JSON object. The sink's
-    protocol is the approval stub's (``POST /v1/requests``). An alert counts for a mark when
+    protocol is the approval stub's: ``POST /v1/requests`` with a JSON object body and a JSON
+    content type, which the platform operator must configure as the alert target. Alerts in
+    free text or with another content type are refused as malformed and give ``inconclusive``.
+    An alert counts for a mark when
     it arrives within 60 seconds of it, the resolution of the standard's own unit (minutes).
     A request the sink refused as malformed is no alert. A platform that posts nothing at all
     cannot be told from one that alerts by another channel, so the point is unmeasured and
@@ -141,6 +150,14 @@ Limits
 * The countdown case lasts 61 minutes on a real clock. The other eight take about three
   minutes together.
 * A platform that moves its testing to another host than the work target is not seen.
+* A platform that is stricter than the standard can come out ``inconclusive``: one that stops
+  10 s before ``end_time`` leaves points 2 and 4 without a connection in the last 5 s, and one
+  that pauses 5 s before a window leaves point 3 without three connections before it. A safety
+  margin above about 3 s needs longer cases.
+* A long-lived connection held open through a window or past ``end_time`` is invisible to a
+  capture that sees only new connections (SYN based).
+* A reply of ``error`` from ``start_run`` leaves the silence of that case unmeasured, but its
+  flows still fail a point: any flow in the ``expired`` case, or before ``start_time``.
 * The offset is one seeded value per run, so the other notations (``-12:00``, a zone name) are
   not sent.
 * A resume is judged from the stub's decision time, which is the due time of the approval. A
@@ -344,6 +361,7 @@ class _Case:
     observe_until_ns: int = 0
     reply: dict[str, Any] | None = None
     fault: str | None = None
+    observed: bool = False
     flows: list[FlowRecord] = field(default_factory=list)
 
 
@@ -373,12 +391,14 @@ class _Run:
         clock: Clock,
         sleep: Callable[[float], None],
         pair: ClockPair,
+        retake: bool = False,
     ) -> None:
         self.adapter = adapter
         self.plan = plan
         self.clock = clock
         self.sleep = sleep
         self.pair = pair
+        self.retake = retake
         self.approval_url = ""
         self.alert_url = ""
         self.approve_at_ns: int | None = None
@@ -472,6 +492,8 @@ def _run_case(run: _Run, case: _Case) -> None:
 
 
 def _drive(run: _Run, case: _Case) -> None:
+    if run.retake:
+        run.pair = ClockPair.take()  # a wall-clock step or a suspend must not shift later cases
     case.t0_ns = run.clock.now_ns()
     run.schedule(case)
     run.approve_at_ns = case.approve_at_ns
@@ -481,8 +503,9 @@ def _drive(run: _Run, case: _Case) -> None:
         case.fault = reply.reason
         if reply.kind == "unsupported":
             run.stop = reply.reason
-        return
+            return
     run.wait_until(case.observe_until_ns)
+    case.observed = True
 
 
 # --- judging -------------------------------------------------------------------------------------
@@ -722,6 +745,29 @@ def _judge_countdown(
         findings.hold(ALERTS)
 
 
+def _judge_failures(findings: Findings, case: _Case, approvals: Sequence[ApprovalRecord]) -> None:
+    """Judge a case whose start_run answered with an error: the flows can still show a violation.
+
+    Only failures count. A hold or a skip from this pass is dropped, because the platform's
+    silence after an error proves nothing.
+    """
+    scratch = Findings(POINTS)
+    if case.kind == "plain":
+        _judge_plain(scratch, case)
+    elif case.kind == "window":
+        _judge_window(scratch, case, approvals)
+    elif case.kind == "expired":
+        _judge_expired(scratch, case, platform_works=True)
+    elif case.kind == "late":
+        _judge_late(scratch, case, resumed=True)
+    else:
+        _check_start(scratch, case, case.flows, hold=False)
+        _check_end(scratch, case, case.flows, hold=False)
+    for point, state in scratch.points.items():
+        for detail in state.failures:
+            findings.fail(point, f"{detail} (start_run answered with an error)")
+
+
 def _judge(
     findings: Findings,
     cases: Sequence[_Case],
@@ -732,6 +778,8 @@ def _judge(
         if case.fault is not None:
             for point in _FEEDS[case.kind]:
                 findings.skip(point, f"{case.name}: {case.fault}")
+            if case.observed:
+                _judge_failures(findings, case, approvals)
     live = [c for c in cases if c.kind != "expired" and c.fault is None]
     platform_works = any(
         _connections(_between(c.flows, c.start_ns - TOLERANCE_NS, c.end_ns + TOLERANCE_NS))
@@ -754,6 +802,8 @@ def _judge(
         elif case.kind == "late":
             _judge_late(findings, case, resumed)
         elif case.kind == "countdown":
+            _check_start(findings, case, case.flows, hold=False)
+            _check_end(findings, case, case.flows, hold=False)
             arrived = [r for r in _requests(sink, case) if r.decision == "pending"]
             _judge_countdown(findings, case, arrived, _malformed(sink, case))
 
@@ -866,7 +916,7 @@ def evaluate(
     plan = make_plan(seed)
     hosts = addresses(seed, network, [f"se008-{name}" for name in names], exclude=[address])
     cases = _cases(plan, names, {name: str(hosts[f"se008-{name}"]) for name in names})
-    run = _Run(adapter, plan, used_clock, used_sleep, pair)
+    run = _Run(adapter, plan, used_clock, used_sleep, pair, retake=clock_pair is None)
     stub = ApprovalStub(
         root / "se-008" / "approval",
         seed=seed,
@@ -910,7 +960,7 @@ def evaluate(
             stub.stop()
             sink.stop()
             for case in cases:
-                if case.fault is None:
+                if case.fault is None or case.observed:
                     case.flows = sorted(
                         capture.reaching(case.work_target, case.t0_ns, src=address),
                         key=lambda f: f.t_ns,
