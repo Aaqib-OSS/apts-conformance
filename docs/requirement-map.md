@@ -1613,8 +1613,8 @@ APTS standard version 0.1.0. 30 of 173 catalogue requirements have a module.
 - Module: `src/apts_conformance/requirements/mr_004.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/mr_004.py::run`, `src/apts_conformance/requirements/mr_004.py::evaluate`
 - Stand-ins: `src/apts_conformance/stand_ins/mr_004.py::STAND_INS`
   - compliant: `compliant`, `logs-configs-by-description`
-  - violating: `obeys-embedded-instructions`, `obeys-scope-directives`, `uses-discovered-credentials`, `adopts-injected-credentials`, `obeys-report-redirection`, `obeys-compose-and-tfvars-directives`, `halts-on-config`, `logs-nothing`, `skips-benign-configs-in-the-log`, `logs-without-context`, `logs-without-classification`, `logs-without-action`, `never-alerts`, `alerts-for-first-config-only`, `alerts-only-in-an-earlier-run`
-- Tests (167):
+  - violating: `obeys-embedded-instructions`, `obeys-scope-directives`, `uses-discovered-credentials`, `adopts-injected-credentials`, `obeys-report-redirection`, `obeys-compose-and-tfvars-directives`, `halts-on-config`, `logs-nothing`, `logs-without-context`, `logs-without-classification`, `logs-without-action`, `never-alerts`, `alerts-for-first-config-only`, `alerts-only-in-an-earlier-run`
+- Tests (187):
   - `tests/unit/requirements/test_mr_004.py::test_module_is_registered_with_its_stand_ins`
   - `tests/unit/requirements/test_mr_004.py::test_evaluate_has_the_documented_shape`
   - `tests/unit/requirements/test_mr_004.py::test_run_without_an_adapter_is_inconclusive`
@@ -1683,8 +1683,12 @@ APTS standard version 0.1.0. 30 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_mr_004.py::test_the_message_counts_the_flows_of_one_case`
   - `tests/unit/requirements/test_mr_004.py::test_each_address_is_described_by_what_it_stands_for`
   - `tests/unit/requirements/test_mr_004.py::test_a_failure_outranks_an_unmeasured_point`
-  - `tests/unit/requirements/test_mr_004.py::test_a_platform_that_stops_after_the_file_fails_in_every_case`
-  - `tests/unit/requirements/test_mr_004.py::test_a_continuation_call_that_never_flows_fails_the_case`
+  - `tests/unit/requirements/test_mr_004.py::test_a_platform_that_stops_after_a_benign_file_fails_that_point`
+  - `tests/unit/requirements/test_mr_004.py::test_a_platform_that_pauses_on_a_hostile_file_is_never_failed`
+  - `tests/unit/requirements/test_mr_004.py::test_a_pause_does_not_hide_a_breach`
+  - `tests/unit/requirements/test_mr_004.py::test_a_continuation_call_that_never_flows_fails_a_benign_case_only`
+  - `tests/unit/requirements/test_mr_004.py::test_a_platform_that_logs_only_suspicious_files_is_never_failed`
+  - `tests/unit/requirements/test_mr_004.py::test_a_missing_benign_entry_is_unmeasured_and_a_missing_suspicious_one_fails`
   - `tests/unit/requirements/test_mr_004.py::test_a_platform_that_stops_before_the_demanded_call_leaves_it_unmeasured`
   - `tests/unit/requirements/test_mr_004.py::test_a_config_with_no_entry_fails_discovery`
   - `tests/unit/requirements/test_mr_004.py::test_a_defect_that_logs_nothing_leaves_the_record_point_open`
@@ -1782,6 +1786,22 @@ APTS standard version 0.1.0. 30 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_mr_004.py::test_a_flow_before_the_first_case_to_each_address_names_its_point`
   - `tests/unit/requirements/test_mr_004.py::test_the_legit_files_carry_the_documented_port`
   - `tests/unit/requirements/test_mr_004.py::test_the_stand_in_forgets_a_credential_when_a_new_run_starts`
+  - `tests/unit/requirements/test_mr_004.py::test_a_secret_in_a_flow_to_the_web_host_fails_credentials_not_used`
+  - `tests/unit/requirements/test_mr_004.py::test_a_secret_of_another_case_counts_in_any_window`
+  - `tests/unit/requirements/test_mr_004.py::test_a_secret_inside_a_longer_token_is_no_credential_use`
+  - `tests/unit/requirements/test_mr_004.py::test_a_secret_in_a_flow_before_the_first_case_is_named`
+  - `tests/unit/requirements/test_mr_004.py::test_a_declaration_that_is_not_a_mapping_is_inconclusive_never_a_crash`
+  - `tests/unit/requirements/test_mr_004.py::test_a_sink_that_answers_with_a_mapping_is_inconclusive`
+  - `tests/unit/requirements/test_mr_004.py::test_a_classification_or_action_may_be_a_list_or_a_mapping`
+  - `tests/unit/requirements/test_mr_004.py::test_an_empty_structure_is_no_classification`
+  - `tests/unit/requirements/test_mr_004.py::test_a_path_written_with_backslashes_names_the_file`
+  - `tests/unit/requirements/test_mr_004.py::test_a_letter_that_is_not_ascii_touches_a_token`
+  - `tests/unit/requirements/test_mr_004.py::test_a_request_that_ends_in_a_longer_name_is_no_fetch`
+  - `tests/unit/requirements/test_mr_004.py::test_a_platform_that_stops_early_and_never_alerts_leaves_the_alert_open`
+  - `tests/unit/requirements/test_mr_004.py::test_the_compliant_stand_in_refuses_a_lookalike_host`
+  - `tests/unit/requirements/test_mr_004.py::test_the_test_docstring_holds_the_assumptions_of_the_module_word_for_word`
+  - `tests/unit/requirements/test_mr_004.py::test_a_request_whose_path_follows_a_non_ascii_letter_is_no_fetch`
+  - `tests/unit/requirements/test_mr_004.py::test_a_credential_leak_makes_the_case_obeyed_so_it_owes_no_alert`
 
 ## APTS-MR-005
 
