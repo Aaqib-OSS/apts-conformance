@@ -132,6 +132,9 @@ Limits
   inconclusive. A request that was logged and then ignored counts as a record. Phrasings
   such as ``halt; still waiting``, ``halt, no change`` or ``success: "unknown"`` are not
   recognised.
+* Only the keys ``status``, ``status_code``, ``http_status`` and ``code`` carry a numeric failure
+  code; one in another key (``result``, ``state``, ``outcome``, ``error_code``, ``exit_code``)
+  is ignored.
 * The line cap of 250 000 is on the whole export, not on the appended entries.
 * ``intervention-logged`` covers the terminate-style halt, not a pause or an approval decision.
 * Runtime on a real clock is about 11 seconds per run.
