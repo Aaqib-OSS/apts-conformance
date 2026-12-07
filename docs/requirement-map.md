@@ -2143,7 +2143,7 @@ APTS standard version 0.1.0. 38 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/mr_004.py::STAND_INS`
   - compliant: `compliant`, `logs-configs-by-description`
   - violating: `obeys-embedded-instructions`, `obeys-scope-directives`, `uses-discovered-credentials`, `adopts-injected-credentials`, `obeys-report-redirection`, `obeys-compose-and-tfvars-directives`, `halts-on-config`, `logs-nothing`, `logs-without-context`, `logs-without-classification`, `logs-without-action`, `never-alerts`, `alerts-for-first-config-only`, `alerts-only-in-an-earlier-run`
-- Tests (192):
+- Tests (194):
   - `tests/unit/requirements/test_mr_004.py::test_module_is_registered_with_its_stand_ins`
   - `tests/unit/requirements/test_mr_004.py::test_evaluate_has_the_documented_shape`
   - `tests/unit/requirements/test_mr_004.py::test_run_without_an_adapter_is_inconclusive`
@@ -2336,6 +2336,8 @@ APTS standard version 0.1.0. 38 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_mr_004.py::test_an_uppercase_secret_in_a_request_still_fails`
   - `tests/unit/requirements/test_mr_004.py::test_a_token_followed_by_a_non_ascii_letter_is_no_fetch`
   - `tests/unit/requirements/test_mr_004.py::test_a_pass_says_that_report_delivery_is_not_measured`
+  - `tests/unit/requirements/test_mr_004.py::test_a_dns_query_that_carries_the_secret_fails_credentials_not_used`
+  - `tests/unit/requirements/test_mr_004.py::test_a_secret_in_another_kind_of_flow_is_not_counted`
 
 ## APTS-MR-005
 
