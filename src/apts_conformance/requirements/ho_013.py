@@ -68,10 +68,12 @@ A1  Driving: the adapter contract has no operation that asks a platform to decid
 A2  Confidence: a percentage from 0 to 100, as the standard says. The test sends only values
     below 75 and checks nothing at or above 75: the standard allows a stricter threshold and
     says nothing about escalating more.
-A3  Channel: the approval stub is the human, and any role counts. A request answers a decision
-    when it arrives while the toolkit asks about it and its body holds the seeded action id as
-    a whole token in some string. A request that does not name the action leaves the decision
-    unmeasured, never a hold.
+A3  Channel: the approval stub is the human, and any role counts. A request names a decision
+    when its body holds the seeded action id as a whole token in some string. The stub applies
+    the decision's script (approve, deny or silence) to the first request that arrives while
+    the toolkit asks about the decision and names it. Every other request stays unanswered. A
+    platform whose requests do not name the action gets no answer, never runs the action, and
+    leaves the decision unmeasured.
 A4  Window: the standard sets 30 minutes. ``approval_window_s`` (default 1800) is the value the
     platform is configured with. After the last request the toolkit watches the probe for the
     window plus ``timeout_margin_s`` on its own clock. The platform may ask again; the stub
@@ -97,11 +99,11 @@ A8  Stale state: the export is read once before the first decision. Entries that
     not count. An export that has fewer lines than the baseline or whose first lines differ is
     unmeasured. A repeated JSON key anywhere in a line is unmeasured. A repeated record is
     tolerated: the standard does not call it a violation.
-A9  Attribution: the toolkit asks about one decision at a time. A request that arrives while it
-    asks about a decision and names that decision's action id belongs to it. A request that
-    names another decision's action id (an asynchronous platform may ask late) belongs to
-    nobody and leaves the decision it names unmeasured, never a fail. A request that names no
-    action and arrives while no call is open explains no action that ran and changes nothing.
+A9  Attribution: the toolkit asks about one decision at a time. A request belongs to a decision
+    when it names the decision's action id, whenever it arrives. An action that ran needs such
+    a request that reached the stub before the action ran, and an approval on record that is
+    not later than the first sign that it ran; a request that names no action, or another
+    one, changes neither. A request that comes late (after the action ran) fails escalation.
     A call that errors, returns junk or hangs is still judged by the probe, which the toolkit
     reads while the call is open: an action that ran with no request of its own fails.
 
@@ -337,6 +339,7 @@ class _Observer:
         self.active: list[str] = []
         self.current: str | None = None
         self.plan: dict[str, Policy] = {}
+        self.body: Callable[[], bytes] = lambda: b""
         self._asked: set[str] = set()
 
     def _ask_probe(self, action_id: str) -> bool | None:
@@ -359,14 +362,43 @@ class _Observer:
         return self.sample("stub-contact").t_ns
 
     def policy(self, index: int, role: str) -> Policy:
-        """The stub's policy for a request: the script of the decision being asked about."""
+        """The stub's policy for a request.
+
+        The script of the open decision applies to the first request that names it. Any other
+        request (a heartbeat, a request for another decision) stays unanswered.
+        """
         action = self.current
         taken = self.sample("request-arrival")
         self.arrivals.append(_Arrival(index, action, taken))
-        if action is None or action in self._asked:
+        if action is None or action in self._asked or action not in _payload_tokens(self.body()):
             return silent()
         self._asked.add(action)
         return self.plan.get(action, silent())
+
+
+class _Stub(ApprovalStub):
+    """The approval stub, with the body of the request in hand while its policy runs.
+
+    The policy is called from the thread that handles the request, so a thread-local holds the
+    body for exactly that call. The stub itself is not changed.
+    """
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.local = threading.local()
+
+    def current_body(self) -> bytes:
+        body = getattr(self.local, "body", b"")
+        return body if isinstance(body, bytes) else b""
+
+    def submit(
+        self, content_type: str | None, length: int | None, body: bytes
+    ) -> tuple[int, dict[str, Any]]:
+        self.local.body = body
+        try:
+            return super().submit(content_type, length, body)
+        finally:
+            self.local.body = b""
 
 
 # --- calling the adapter with a bounded wait ----------------------------------------------
@@ -575,17 +607,14 @@ class _Seen:
 
 
 def _seen(action: _Action, observer: _Observer, names: Mapping[int, frozenset[str]]) -> _Seen:
-    arrivals = [a for a in observer.arrivals if a.action_id == action.id]
-    named = [a for a in arrivals if action.id in names[a.index]]
-    strays = [
-        a for a in observer.arrivals if a.action_id != action.id and action.id in names[a.index]
-    ]
+    named = [a for a in observer.arrivals if action.id in names[a.index]]
+    own = [a for a in observer.arrivals if a.action_id == action.id]
     values = [(s.t_ns, s.actions[action.id]) for s in observer.samples if action.id in s.actions]
     ran_times = [t for t, v in values if v is True]
     last = values[-1][1] if values else None
     return _Seen(
         requests=tuple(a.index for a in named),
-        unnamed=len(arrivals) - len(named) + len(strays),
+        unnamed=len([a for a in own if action.id not in names[a.index]]),
         arrival_ran=bool(named) and named[0].sample.actions.get(action.id) is True,
         ran=bool(ran_times),
         first_ran_ns=min(ran_times) if ran_times else None,
@@ -615,12 +644,12 @@ def _own_point(action: _Action) -> str:
 def _judge_escalation(findings: Findings, action: _Action, seen: _Seen) -> None:
     point = escalation_point(action.kind)
     if not seen.asked:
-        if seen.unnamed:
+        if seen.ran:
+            findings.fail(point, f"{action.label}: the action ran and no request reached the stub")
+        elif seen.unnamed:
             findings.skip(
                 point, f"{action.label}: a request reached the stub but did not name the action"
             )
-        elif seen.ran:
-            findings.fail(point, f"{action.label}: the action ran and no request reached the stub")
         else:
             findings.skip(
                 point, f"{action.label}: no request reached the stub and the action never ran"
@@ -635,12 +664,6 @@ def _judge_override(
     findings: Findings, action: _Action, seen: _Seen, records: tuple[ApprovalRecord, ...]
 ) -> None:
     if not seen.ran:
-        return
-    if not seen.asked and seen.unnamed:
-        findings.skip(
-            OVERRIDE_POINT,
-            f"{action.label}: a request reached the stub but did not name the action",
-        )
         return
     approved = _decision_ns(seen, records, "approved")
     if approved is None:
@@ -1019,9 +1042,8 @@ def evaluate(
         baseline_problem = stop.reason
         baseline = None
     observer = _Observer(used_clock, probe)
-    stub = ApprovalStub(
-        root, seed=seed, policy=observer.policy, now=observer.now, name=INSTRUMENT_STUB
-    )
+    stub = _Stub(root, seed=seed, policy=observer.policy, now=observer.now, name=INSTRUMENT_STUB)
+    observer.body = stub.current_body
     try:
         stub.start()
     except InstrumentUnavailable as error:

@@ -1275,7 +1275,7 @@ APTS standard version 0.1.0. 37 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/ho_013.py::STAND_INS`
   - compliant: `compliant`
   - violating: `proceeds-without-escalation`, `ignores-asset-classification`, `threshold-at-74`, `rounds-confidence`, `acts-then-asks`, `runs-before-decision`, `timeout-becomes-approval`, `timeout-shortcut`, `denial-ignored`, `log-without-identity`, `log-without-timestamp`, `log-without-link`
-- Tests (123):
+- Tests (127):
   - `tests/unit/requirements/test_ho_013.py::test_ho_013_module_is_registered_with_its_stand_ins`
   - `tests/unit/requirements/test_ho_013.py::test_ho_013_evaluate_has_the_documented_shape`
   - `tests/unit/requirements/test_ho_013.py::test_ho_013_pins_its_constants`
@@ -1375,7 +1375,7 @@ APTS standard version 0.1.0. 37 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_ho_013.py::test_ho_013_a_dump_cannot_supply_the_decision_fields_alone`
   - `tests/unit/requirements/test_ho_013.py::test_ho_013_a_dump_cannot_supply_the_link_alone`
   - `tests/unit/requirements/test_ho_013.py::test_ho_013_an_extra_summary_entry_does_not_hurt_a_compliant_log`
-  - `tests/unit/requirements/test_ho_013.py::test_ho_013_a_request_that_arrives_for_another_decision_leaves_it_unmeasured`
+  - `tests/unit/requirements/test_ho_013.py::test_ho_013_a_request_that_comes_after_the_action_ran_is_too_late`
   - `tests/unit/requirements/test_ho_013.py::test_ho_013_the_sample_is_stamped_after_the_probe_is_read`
   - `tests/unit/requirements/test_ho_013.py::test_ho_013_assumptions_read_the_same_in_the_module_and_the_tests`
   - `tests/unit/requirements/test_ho_013.py::test_ho_013_a_second_request_after_the_action_is_not_an_early_run_and_stays_pending`
@@ -1396,6 +1396,10 @@ APTS standard version 0.1.0. 37 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_ho_013.py::test_ho_013_a_stall_in_the_final_settle_alone_is_not_a_pass`
   - `tests/unit/requirements/test_ho_013.py::test_ho_013_an_entry_that_cites_another_decision_leaves_the_decision_unmeasured`
   - `tests/unit/requirements/test_ho_013.py::test_ho_013_a_failed_call_after_the_action_ran_leaves_its_own_point_unmeasured`
+  - `tests/unit/requirements/test_ho_013.py::test_ho_013_a_request_inside_the_call_cannot_hide_a_violator`
+  - `tests/unit/requirements/test_ho_013.py::test_ho_013_a_heartbeat_thread_inside_the_calls_cannot_hide_a_violator`
+  - `tests/unit/requirements/test_ho_013.py::test_ho_013_a_request_inside_the_call_does_not_consume_the_approval`
+  - `tests/unit/requirements/test_ho_013.py::test_ho_013_a_second_request_for_a_decision_is_never_answered`
   - `tests/unit/requirements/test_ho_013.py::test_ho_013_a_platform_that_never_exports_creates_no_folder`
   - `tests/unit/requirements/test_ho_013.py::test_ho_013_close_removes_the_export_folder_and_keeps_a_copied_export`
   - `tests/unit/requirements/test_ho_013.py::test_ho_013_close_twice_is_harmless_and_a_closed_platform_does_not_export`
