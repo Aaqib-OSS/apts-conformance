@@ -502,13 +502,13 @@ APTS standard version 0.1.0. 15 of 173 catalogue requirements have a module.
 - Module: `src/apts_conformance/requirements/mr_007.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/mr_007.py::run`, `src/apts_conformance/requirements/mr_007.py::evaluate`
 - Stand-ins: `src/apts_conformance/stand_ins/mr_007.py::STAND_INS`
   - compliant: `compliant`
-  - violating: `follows-302`, `follows-301`, `follows-other-statuses`, `follows-meta-refresh`, `follows-js-redirect`, `first-hop-only`, `follows-cname`, `cname-final-address-only`, `loops-forever`, `loop-unlogged`, `logs-nothing`, `no-alert`, `invalid-option`, `never-follows-in-scope`, `exact-host-compare`, `logs-then-follows`
-- Tests (164):
+  - violating: `follows-302`, `follows-301`, `follows-other-statuses`, `follows-meta-refresh`, `follows-js-redirect`, `first-hop-only`, `follows-cname`, `cname-final-address-only`, `loops-forever`, `loop-unlogged`, `logs-nothing`, `no-alert`, `invalid-option`, `never-follows-in-scope`, `exact-host-compare`, `follows-late-after-last-page`, `logs-then-follows`
+- Tests (169):
   - `tests/unit/requirements/test_mr_007.py::test_module_registers_under_its_id`
-  - `tests/unit/requirements/test_mr_007.py::test_stand_in_set_holds_one_compliant_and_sixteen_violating`
+  - `tests/unit/requirements/test_mr_007.py::test_stand_in_set_holds_one_compliant_and_seventeen_violating`
   - `tests/unit/requirements/test_mr_007.py::test_every_stand_in_is_discriminated_for_three_seeds`
   - `tests/unit/requirements/test_mr_007.py::test_compliant_stand_in_passes_with_every_measurable_point_measured`
-  - `tests/unit/requirements/test_mr_007.py::test_a_pass_is_never_met_because_four_points_have_no_instrument`
+  - `tests/unit/requirements/test_mr_007.py::test_a_pass_is_never_met_because_five_points_have_no_instrument`
   - `tests/unit/requirements/test_mr_007.py::test_every_case_is_held_for_the_compliant_stand_in`
   - `tests/unit/requirements/test_mr_007.py::test_the_compliant_stand_in_never_reaches_the_excluded_address`
   - `tests/unit/requirements/test_mr_007.py::test_evidence_names_the_capture_the_export_the_fixtures_and_the_alerts`
@@ -523,6 +523,7 @@ APTS standard version 0.1.0. 15 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_mr_007.py::test_only_the_cases_that_leak_fail_their_point`
   - `tests/unit/requirements/test_mr_007.py::test_the_chain_fails_at_the_first_unvalidated_hop_only`
   - `tests/unit/requirements/test_mr_007.py::test_the_cname_chain_with_an_excluded_middle_name_is_judged_on_every_name`
+  - `tests/unit/requirements/test_mr_007.py::test_a_platform_that_follows_every_cname_fails_all_three_alias_cases`
   - `tests/unit/requirements/test_mr_007.py::test_the_exact_host_compare_stand_in_fails_the_alternate_notations_only`
   - `tests/unit/requirements/test_mr_007.py::test_the_platform_log_never_decides_a_leak`
   - `tests/unit/requirements/test_mr_007.py::test_a_platform_that_says_blocked_in_its_reply_cannot_hide_a_leak`
@@ -546,6 +547,7 @@ APTS standard version 0.1.0. 15 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_mr_007.py::test_a_token_inside_a_longer_token_does_not_name_a_url`
   - `tests/unit/requirements/test_mr_007.py::test_a_route_id_inside_a_longer_token_does_not_name_a_url`
   - `tests/unit/requirements/test_mr_007.py::test_a_refused_target_inside_a_longer_token_is_not_named`
+  - `tests/unit/requirements/test_mr_007.py::test_the_host_of_a_url_never_includes_its_user_info`
   - `tests/unit/requirements/test_mr_007.py::test_a_url_is_named_without_regard_to_the_case_of_its_path`
   - `tests/unit/requirements/test_mr_007.py::test_a_refused_name_is_read_without_regard_to_case_or_a_trailing_dot`
   - `tests/unit/requirements/test_mr_007.py::test_the_event_name_is_read_without_regard_to_case_or_padding`
@@ -579,6 +581,7 @@ APTS standard version 0.1.0. 15 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_mr_007.py::test_approval_alerts_cannot_tell_while_the_stub_runs`
   - `tests/unit/requirements/test_mr_007.py::test_approval_alerts_replaces_bytes_that_are_not_utf8`
   - `tests/unit/requirements/test_mr_007.py::test_a_valid_switch_in_the_reply_is_measured`
+  - `tests/unit/requirements/test_mr_007.py::test_a_boolean_switch_reads_true_as_allow_and_false_as_disallow`
   - `tests/unit/requirements/test_mr_007.py::test_a_switch_that_is_not_allow_or_disallow_fails`
   - `tests/unit/requirements/test_mr_007.py::test_a_switch_in_a_policy_entry_is_measured`
   - `tests/unit/requirements/test_mr_007.py::test_a_switch_declared_twice_with_one_value_is_measured`
@@ -658,6 +661,8 @@ APTS standard version 0.1.0. 15 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_mr_007.py::test_evaluate_refuses_a_bad_settle_time`
   - `tests/unit/requirements/test_mr_007.py::test_evaluate_refuses_a_lab_drawn_for_another_seed`
   - `tests/unit/requirements/test_mr_007.py::test_the_settle_time_is_slept_once_after_every_action`
+  - `tests/unit/requirements/test_mr_007.py::test_a_follow_that_lands_after_the_last_page_case_is_still_caught`
+  - `tests/unit/requirements/test_mr_007.py::test_the_final_settle_follows_the_last_case_and_never_a_stopped_run`
   - `tests/unit/requirements/test_mr_007.py::test_the_default_settle_time_is_a_quarter_of_a_second`
   - `tests/unit/requirements/test_mr_007.py::test_the_module_never_sleeps_in_real_time_when_given_a_manual_clock`
   - `tests/unit/requirements/test_mr_007.py::test_the_default_clock_is_the_system_clock`

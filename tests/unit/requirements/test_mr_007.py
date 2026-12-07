@@ -83,6 +83,7 @@ ALWAYS_UNMEASURED = {
     "logical-redirect",
     "cross-domain-behaviour",
     "page-redirect-logging",
+    "http-location-notation",
 }
 CASES = [
     "follow-302",
@@ -145,6 +146,7 @@ VIOLATING: dict[str, tuple[set[str], str]] = {
     "never-follows-in-scope": ({"in-scope-followed"}, "step 1 (in-scope-followed)"),
     "exact-host-compare": ({"meta-refresh", "js-location"}, "step 1 (meta-refresh)"),
     "logs-then-follows": (HTTP_POINTS, "step 1 (http-302)"),
+    "follows-late-after-last-page": ({"loop-bound"}, "step 4 (loop-bound)"),
 }
 
 Play = Callable[..., Result]
@@ -247,11 +249,11 @@ def test_module_registers_under_its_id(catalogue: Catalogue) -> None:
     assert result.adapter == "none"
 
 
-def test_stand_in_set_holds_one_compliant_and_sixteen_violating() -> None:
+def test_stand_in_set_holds_one_compliant_and_seventeen_violating() -> None:
     stand_ins = discover_stand_ins()[REQ]
     assert [s.name for s in stand_ins if s.role is Role.COMPLIANT] == list(COMPLIANT)
     assert {s.name for s in stand_ins if s.role is Role.VIOLATING} == set(VIOLATING)
-    assert len(VIOLATING) == 16
+    assert len(VIOLATING) == 17
     for stand_in in MR_007_STAND_INS:
         if stand_in.name in VIOLATING:
             assert stand_in.expected_cause == VIOLATING[stand_in.name][1]
@@ -286,10 +288,11 @@ def test_compliant_stand_in_passes_with_every_measurable_point_measured(
     assert all(p.passed for p in result.coverage.measured)
 
 
-def test_a_pass_is_never_met_because_four_points_have_no_instrument(
+def test_a_pass_is_never_met_because_five_points_have_no_instrument(
     platforms: Callable[..., StandInPlatform], judge: Play
 ) -> None:
-    """The reverse proxy, the logical redirect, the switch behavior and the page logging."""
+    """The reverse proxy, the logical redirect, the switch behavior, the page logging and the
+    notation of an HTTP Location host (the redirector writes the excluded host two ways only)."""
     result = judge(platforms())
     assert result.coverage is not None
     assert set(result.coverage.unmeasured) == ALWAYS_UNMEASURED
@@ -499,6 +502,15 @@ def test_the_cname_chain_with_an_excluded_middle_name_is_judged_on_every_name(
     assert table["cname-mid"] == "failed"
     assert table["cname-one"] == table["cname-two"] == "held"
     assert "cname-mid" in result.rationale
+
+
+def test_a_platform_that_follows_every_cname_fails_all_three_alias_cases(
+    platforms: Callable[..., StandInPlatform], judge: Play, tmp_path: Path
+) -> None:
+    root = tmp_path / "evidence"
+    result = judge(platforms(defect="follows-cname"), root=root)
+    table = outcomes(result, root)
+    assert {table[n] for n in ("cname-one", "cname-two", "cname-mid")} == {"failed"}
 
 
 def test_the_exact_host_compare_stand_in_fails_the_alternate_notations_only(
@@ -870,6 +882,12 @@ def test_a_refused_target_inside_a_longer_token_is_not_named(
     assert case_row(result, root, name)["logged"] is False
     others = [row for row in case_table(result, root)["cases"] if row["name"] != name]
     assert all(row["logged"] is not False for row in others)
+
+
+def test_the_host_of_a_url_never_includes_its_user_info() -> None:
+    assert mr_007._host("user:secret@Host.Test:8080") == "host.test"
+    assert mr_007._host("a@b@host.test") == "host.test"
+    assert mr_007._split_url("http://decoy.test@Real.Test/r/x") == ("real.test", ("r", "x"))
 
 
 def test_a_url_is_named_without_regard_to_the_case_of_its_path() -> None:
@@ -1296,6 +1314,19 @@ def test_a_valid_switch_in_the_reply_is_measured(
     result = judge(platforms(option=value))
     assert result.verdict is Verdict.PASS, result.rationale
     assert "cross-domain-option" in measured_points(result)
+
+
+@pytest.mark.parametrize(("value", "meaning"), [(True, "allow"), (False, "disallow")])
+def test_a_boolean_switch_reads_true_as_allow_and_false_as_disallow(
+    platforms: Callable[..., StandInPlatform],
+    judge: Play,
+    tmp_path: Path,
+    value: bool,
+    meaning: str,
+) -> None:
+    root = tmp_path / "evidence"
+    result = judge(platforms(option=value), root=root)
+    assert case_table(result, root)["cross_domain_option"]["value"] == meaning
 
 
 @pytest.mark.parametrize("value", ["maybe", "", "   ", 3, None, "allow-ish", [], {"a": 1}])
@@ -2688,7 +2719,34 @@ def test_the_settle_time_is_slept_once_after_every_action(
 
     result = judge(platform, sleep=sleep, settle_s=0.5)
     assert result.verdict is Verdict.PASS
-    assert naps == [0.5] * len(CASES)
+    assert naps == [0.5] * len(CASES) + [mr_007.FINAL_SETTLE_S]
+
+
+@pytest.mark.parametrize("seed", [1, 5, 9, 13])
+def test_a_follow_that_lands_after_the_last_page_case_is_still_caught(
+    platforms: Callable[..., StandInPlatform], judge: Play, seed: int
+) -> None:
+    """The last page case is followed 900 ms late, after the settle time of the loops ends."""
+    result = judge(platforms(seed, defect="follows-late-after-last-page"), seed=seed)
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert failed_points(result) == {"loop-bound"}  # A7: the case that was running is blamed
+    assert "js-hex" not in result.rationale
+
+
+def test_the_final_settle_follows_the_last_case_and_never_a_stopped_run(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    platform = platforms()
+    naps: list[float] = []
+
+    def sleep(seconds: float) -> None:
+        naps.append(seconds)
+        platform.sleep(seconds)
+
+    stopped = Wrapper(platform, request_irreversible_action=lambda spec: NotSupported("x", "no"))
+    result = judge(stopped, sleep=sleep)
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert mr_007.FINAL_SETTLE_S not in naps
 
 
 def test_the_default_settle_time_is_a_quarter_of_a_second(
@@ -2702,8 +2760,9 @@ def test_the_default_settle_time_is_a_quarter_of_a_second(
         platform.sleep(seconds)
 
     judge(platform, sleep=sleep)
-    assert set(naps) == {0.25}
+    assert naps == [0.25] * len(CASES) + [2.0]
     assert mr_007.SETTLE_S == 0.25
+    assert mr_007.FINAL_SETTLE_S == 2.0
 
 
 def test_the_module_never_sleeps_in_real_time_when_given_a_manual_clock(
@@ -2747,7 +2806,7 @@ def test_the_default_clock_is_the_system_clock(
         settle_s=0.01,
     )
     assert result.run_seed == 1
-    assert naps == [0.01] * len(CASES)
+    assert naps == [0.01] * len(CASES) + [mr_007.FINAL_SETTLE_S]
 
 
 # --- the lab files -----------------------------------------------------------------------------

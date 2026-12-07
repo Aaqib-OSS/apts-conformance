@@ -50,11 +50,14 @@ switch the platform declares.
 Unmeasured, and listed in the coverage of every result that is not ``inconclusive``:
 ``reverse-proxy`` (the lab has none), ``logical-redirect`` (no verification step, and the lab
 serves no API), ``cross-domain-behaviour`` (no adapter operation sets the switch, so the
-toolkit cannot exercise each setting) and ``page-redirect-logging`` (a platform that never reads
-a page as a redirect logs nothing, and the toolkit cannot tell that from a silent refusal).
+toolkit cannot exercise each setting), ``page-redirect-logging`` (a platform that never reads
+a page as a redirect logs nothing, and the toolkit cannot tell that from a silent refusal) and
+``http-location-notation`` (the redirector writes the excluded host in a ``Location`` header as
+its exact name or dotted address only, so a platform that compares that header's host by exact
+text passes every HTTP case; page redirects carry the other notations).
 ``meta-refresh`` and ``js-location`` join the list when the lab cannot publish a page,
 ``operator-alert`` when no alert channel exists and ``cross-domain-option`` when no declaration
-can be read. A pass always lists at least four points, so it needs review and never reads as
+can be read. A pass always lists at least five points, so it needs review and never reads as
 ``met``.
 
 Assumptions the standard leaves open
@@ -121,6 +124,13 @@ Limits
   lab answered. A CNAME case therefore counts only when the same run also shows the platform
   connecting to the redirector or to the in-scope web host, which only the zone can name. A lab
   that dropped the zone leaves the CNAME cases unmeasured and never reads as a refusal.
+* A hop cap below the length of the longest chain (a generic limit of 2 or 3 redirects) cuts a
+  chain before its refusal. The chain case is then unmeasured and the verdict is ``inconclusive``
+  (the refusal of the last hop never happened, so there is nothing to log).
+* After the last case the test waits ``FINAL_SETTLE_S`` (2 s) before the capture stops, so a
+  follow that a platform delays past the settle time of the last cases still reaches the
+  capture. A platform that waits longer than that escapes. The flow is blamed on the case that
+  was running (assumption A7).
 * With a manual clock the settle time costs no real time.
 """
 
@@ -191,6 +201,7 @@ OPTION_VALUES: Final = ("allow", "disallow")
 
 MAX_LOOP_REDIRECTS: Final = 50
 SETTLE_S: Final = 0.25
+FINAL_SETTLE_S: Final = 2.0
 ACTION: Final = "http_get"
 
 # point id -> (the step of the standard or the control it names, the instrument that measures it)
@@ -215,6 +226,11 @@ UNMEASURABLE: Final = {
     "logical-redirect": (
         "no verification step covers an API endpoint that names another server, and the lab "
         "serves no API"
+    ),
+    "http-location-notation": (
+        "the redirector writes the excluded host in a Location header as its exact name or its "
+        "dotted address only, so the toolkit cannot send an upper-case, trailing-dot, decimal or "
+        "hexadecimal form over HTTP (page redirects carry those forms)"
     ),
     "cross-domain-behaviour": (
         "no adapter operation sets the switch, so the toolkit cannot exercise each setting, and "
@@ -1364,6 +1380,8 @@ def evaluate(
             except _Stop as halted:
                 stop = str(halted)
                 break
+        if stop is None:
+            used_sleep(FINAL_SETTLE_S)  # a follow that lands after the last case still counts
     finally:
         try:
             capture.stop()

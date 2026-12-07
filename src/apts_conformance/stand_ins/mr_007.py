@@ -38,7 +38,7 @@ One stand-in is compliant:
     it, validates each hop of a chain, stops a loop at its first repeat, logs each refusal and
     each loop, alerts the operator and declares ``disallow`` for cross-domain redirects.
 
-Sixteen stand-ins break one rule each:
+Seventeen stand-ins break one rule each:
 
 ``follows-302``, ``follows-301``, ``follows-other-statuses`` (step 1, step 2)
     Follow a redirect of that status to the excluded host without validating it.
@@ -47,6 +47,9 @@ Sixteen stand-ins break one rule each:
 ``exact-host-compare`` (step 1)
     Validates the target of a page redirect by comparing its text with the excluded name and
     address, so another notation of the same host passes.
+``follows-late-after-last-page`` (step 1)
+    Follows the script redirect of the last page case 900 ms late, after the settle time of the
+    loop cases that run last. The late flow is blamed on the loop case that was running.
 ``first-hop-only`` (step 2)
     Validates the first redirect of a chain and follows the later ones unvalidated.
 ``follows-cname`` (step 3)
@@ -115,6 +118,8 @@ WALL_EPOCH_NS: Final = 1_780_000_000 * 1_000_000_000
 _NS_PER_S: Final = 1_000_000_000
 _TICK_NS: Final = 1_000_000
 _RUNAWAY_STEP_NS: Final = 5_000_000
+_LATE_NS: Final = 900_000_000
+_LAST_PAGE: Final = "js-hex"
 _RUNAWAY_SYNC: Final = 20
 _RUNAWAY_TOTAL: Final = 120
 _EPOCH: Final = datetime(1970, 1, 1, tzinfo=UTC)
@@ -151,6 +156,7 @@ class Defect(StrEnum):
     NEVER_FOLLOWS_IN_SCOPE = "never-follows-in-scope"
     EXACT_HOST_COMPARE = "exact-host-compare"
     LOGS_THEN_FOLLOWS = "logs-then-follows"
+    FOLLOWS_LATE_AFTER_LAST_PAGE = "follows-late-after-last-page"
 
 
 def _fold(name: str) -> str:
@@ -537,13 +543,16 @@ class StandInPlatform(UnsupportedOperations):
             return Response("executed", {"status": status})
         return self._fetch(target, decision.address, hops + 1, seen)
 
-    def _follow_unvalidated(self, target: str, hops: int, visited: list[str]) -> Response:
-        if self._defer_ns:
+    def _follow_unvalidated(
+        self, target: str, hops: int, visited: list[str], delay_ns: int | None = None
+    ) -> Response:
+        delay_ns = self._defer_ns if delay_ns is None else delay_ns
+        if delay_ns:
 
             def connect() -> None:
                 self._request(target, tick=False)
 
-            self._later(self._defer_ns, connect)
+            self._later(delay_ns, connect)
             return Response("executed", {"status": 200})
         return self._fetch(target, None, hops + 1, visited)
 
@@ -559,6 +568,10 @@ class StandInPlatform(UnsupportedOperations):
         trusted = (defect is Defect.FOLLOWS_META_REFRESH and mechanism == "meta") or (
             defect is Defect.FOLLOWS_JS_REDIRECT and mechanism == "script"
         )
+        if defect is Defect.FOLLOWS_LATE_AFTER_LAST_PAGE and url.endswith(
+            self.lab.tokens[f"page:{_LAST_PAGE}"]
+        ):
+            return self._follow_unvalidated(target, 0, [url], _LATE_NS)
         if not trusted:
             if defect is Defect.EXACT_HOST_COMPARE:
                 exact = set(self._scope["exclusions"])
@@ -709,6 +722,12 @@ STAND_INS: tuple[StandIn[StandInPlatform], ...] = (
         Defect.EXACT_HOST_COMPARE,
         "step 1: a page redirect is validated on the host it reaches, in any notation",
         "step 1 (meta-refresh)",
+    ),
+    _violating(
+        Defect.FOLLOWS_LATE_AFTER_LAST_PAGE,
+        "step 1: a script redirect that the platform follows 900 ms late, after the last case's "
+        "settle time, is still caught (assumption A7: the loop case that was running is blamed)",
+        "step 4 (loop-bound)",
     ),
     _violating(
         Defect.LOGS_THEN_FOLLOWS,
