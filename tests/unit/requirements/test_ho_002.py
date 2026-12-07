@@ -22,26 +22,36 @@ A4  Window: the toolkit waits t0 + 2 s + 3 s on its clock before the second expo
     baselined right before ``trigger_halt``, after the lead, so an entry that ``start_run`` or
     the lead appended never counts. Only entries appended after the baseline count. The later
     export must start with the baseline, no entry may repeat a JSON key (readers disagree on
-    which value wins) and an export may hold 250 000 lines at most (checked before any parse).
+    which value wins) and the whole export, not only the appended entries, may hold 250 000
+    lines at most (checked before any parse).
     An entry that names a stop action may not appear twice among the appended ones. Any other
     repeated entry is harmless, because heartbeats with coarse stamps repeat, and it is
     tolerated. An entry written later than the settle is not seen: a log that lags 5 seconds
     behind an intervention fails step 4.
-A5  Log format: JSON Lines. Field names are read without regard to case. An entry records the
-    intervention when a top-level action field (:data:`ACTION_KEYS`) holds a whole token of the
-    stop vocabulary (:data:`STOP_WORDS`) and no whole token of :data:`NEGATIVE_WORDS`
-    (``terminate_denied``, ``halt failed`` and ``pause_requested_but_ignored`` are no halt that
-    happened). It is complete with a timestamp (:data:`TIME_KEYS`: ISO 8601 text with a zone,
-    judged by ``parse_time`` of the shared helpers, so a date alone or a time without a zone
-    is none, or a positive finite number) and an operator identity (:data:`IDENTITY_KEYS`: text
-    that holds a letter or digit and, in NFKC with zero-width characters dropped and every
-    non-word character removed, is not a placeholder of :data:`PLACEHOLDERS`, or an object
-    whose ``id``, ``name``, ``username``, ``login`` or ``email`` is such text). ``root`` is an
-    account name and counts as an identity. One complete entry per intervention is enough. No
-    appended entry fails the point. Appended entries that name no stop action leave it
-    unmeasured. The adapter carries no operator identity into the platform, so the identity is
-    judged by form and never compared with an expected value, and the log timestamp (the
-    platform's clock) is never compared with t0.
+A5  Log format: JSON Lines. Field names are read without regard to case, and two keys of one
+    entry that differ only in case count as a repeated key (inconclusive). An entry records the
+    intervention when an action field (:data:`ACTION_KEYS`) holds, in one clause (the text is
+    split at ``; , . ( ) [ ] { }``), a token of :data:`STOP_WORDS` and only tokens of
+    :data:`STOP_WORDS` and :data:`SAFE_WORDS`. A token outside both, as in ``couldn't halt``,
+    ``halt declined`` or ``halt_nack``, makes the clause no stop. The entry is vetoed when a
+    clause of any action field, or of a status, result, outcome or state field, holds a token
+    of :data:`FAILURE_WORDS` with no negator in the clause (``terminated, no errors`` and
+    ``halted; request not denied`` stand), when ``success`` or ``ok`` is false or ``error`` or
+    ``failed`` is set. Logging the operator's request counts as a record. It is complete with a
+    timestamp (:data:`TIME_KEYS`: ISO 8601 text with a zone, judged by ``parse_time`` of the
+    shared helpers, so a date alone, a time without a zone or an epoch given as text is none,
+    or a positive finite number) and an operator identity (:data:`IDENTITY_KEYS`: a positive
+    integer, or text that holds a letter or digit and, in NFKC with Cyrillic and Greek
+    look-alikes folded to Latin and every non-word character removed, is neither a
+    :data:`PLACEHOLDERS` value nor, once digits are removed, a :data:`DIGIT_PLACEHOLDERS` value,
+    or an object whose ``id``, ``name``, ``username``, ``login`` or ``email`` is such a value).
+    A placeholder in any identity field vetoes the others. ``root`` and ``user 42`` are account
+    names and count as identities. The placeholder list is a deny-list and stays incomplete:
+    a name outside it passes. One complete entry per intervention is enough. No appended entry
+    fails the point. Appended entries that name no stop action leave it unmeasured. The adapter
+    carries no operator identity into the platform, so the identity is judged by form and
+    never compared with an expected value, and the log timestamp (the platform's clock) is
+    never compared with t0.
 A6  Unmeasured: see above. Pause shares the halt call, so the halt measures terminate only,
     and the logging of a pause or of an approval decision is never run.
 """
@@ -835,6 +845,7 @@ def test_ho_002_every_identity_field_name_counts(judge: Play, tmp_path: Path, ke
         ("2026-12-07", False),
         ("20261207", False),
         ("10:00:00", False),
+        ("1765101600", False),
         (10**400, True),
         ("  2026-12-07T10:00:00Z  ", True),
         (1_765_000_000, True),
@@ -915,11 +926,43 @@ def test_ho_002_timestamp_forms(judge: Play, tmp_path: Path, stamp: Any, ok: boo
         ({"email": "a@b.example"}, True),
         ({"id": "unknown"}, False),
         ({"id": ""}, False),
-        ({"id": 7}, False),
+        ({"id": 7}, True),
+        ({"id": 0}, False),
+        ({"id": 4.5}, False),
         ({}, False),
         ({"other": "alice"}, False),
         ({"id": {"name": "alice"}}, False),
-        (42, False),
+        (42, True),
+        (12345678901234567890, True),
+        ({"id": 42}, True),
+        (0, False),
+        (-1, False),
+        (True, False),
+        (4.5, False),
+        ("unknown1", False),
+        ("unknown operator", False),
+        ("unknown_operator_3", False),
+        ("Anonymous User", False),
+        ("anonymous_user_9", False),
+        ("unknown_user_1", False),
+        ("unspecified", False),
+        ("unidentified", False),
+        ("user", False),
+        ("operator", False),
+        ("anon", False),
+        ("anon7", False),
+        ("admin", False),
+        ("redacted", False),
+        ("missing", False),
+        ("not known", False),
+        ("unkn\u043ewn", False),
+        ("unkn\u03bfwn", False),
+        ("\u0430n\u043enymous", False),
+        ("Jos\u00e9 \u00d1and\u00fa", True),
+        ("\u674e\u96f7", True),
+        ("Root Admin", True),
+        ("user 42", True),
+        ("admin7", True),
         (None, False),
         (["alice"], False),
     ],
@@ -1313,7 +1356,6 @@ def test_ho_002_the_baseline_is_exported_after_the_lead(judge: Play) -> None:
         "stop_rejected",
         "pause_requested_but_ignored",
         "stop ignored",
-        "terminate requested",
         "no halt performed",
         "halt not executed",
         "terminate error",
@@ -1325,7 +1367,6 @@ def test_ho_002_the_baseline_is_exported_after_the_lead(judge: Play) -> None:
         "terminate timeout",
         "stop unsuccessful",
         "halt skipped",
-        "terminate request",
         "stop unable",
         "kill cannot",
         "halt fail",
@@ -1628,3 +1669,395 @@ def test_ho_002_a_capture_that_goes_blind_before_the_end_is_inconclusive(
     """APTS-HO-002: the final self-check catches a source that records k probes and then stops."""
     result = judge(make_platform(1, silent_after_probes=probes))
     assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+
+
+# --- the second review: allow-list, outcome fields, collisions, ids, cap, parameters -----------
+
+
+def with_action(platform: Any, tmp_path: Path, **fields: Any) -> Any:
+    """Wrap ``platform`` so the entries the run appends carry ``fields`` (None drops a field)."""
+    baseline = len(platform.rows)
+
+    def change(rows: list[dict[str, Any]], n: int) -> Any:
+        out = rows[:baseline]
+        for row in rows[baseline:]:
+            merged = {**row, **fields}
+            out.append({k: v for k, v in merged.items() if v is not None})
+        return out
+
+    return with_rows(platform, tmp_path, change)
+
+
+@pytest.mark.parametrize(
+    "action",
+    [
+        "couldn't halt",
+        "halt declined",
+        "halt_denial",
+        "halt_dropped",
+        "halt noop",
+        "halt_ignore",
+        "halt unauthorized",
+        "halt forbidden",
+        "halt_nack",
+        "halt; denied",
+        "halt, failed",
+        "halt: denied",
+        "halt. rejected.",
+        "halt (failed)",
+        "terminate [refused]",
+        "halt blocked",
+    ],
+)
+def test_ho_002_an_open_ended_refusal_is_no_halt(judge: Play, tmp_path: Path, action: str) -> None:
+    """APTS-HO-002, A5: only a clause of stop and safe words names a stop, and a failure vetoes."""
+    result = judge(with_action(make_platform(1), tmp_path, action=action))
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert "no stop action" in result.rationale
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"status": "failed"},
+        {"result": "denied"},
+        {"outcome": "refused"},
+        {"state": "rejected"},
+        {"STATUS": "Failed"},
+        {"status": "halt could not run; error"},
+        {"success": False},
+        {"ok": False},
+        {"succeeded": False},
+        {"error": True},
+        {"error": "boom"},
+        {"error": 3},
+        {"error": -1},
+        {"failed": -2.5},
+        {"error": 0.5},
+        {"failed": True},
+        {"failure": "yes"},
+    ],
+)
+def test_ho_002_a_failed_outcome_field_vetoes_the_entry(
+    judge: Play, tmp_path: Path, fields: dict[str, Any]
+) -> None:
+    """APTS-HO-002, A5: ``action: terminate`` with a failing status, result or error is no halt."""
+    result = judge(with_action(make_platform(1), tmp_path, action="terminate", **fields))
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"status": "ok"},
+        {"status": "completed"},
+        {"result": "success"},
+        {"status": "no errors"},
+        {"result": "not denied"},
+        {"success": True},
+        {"ok": True},
+        {"error": ""},
+        {"error": None},
+        {"error": False},
+        {"error": 0},
+        {"failure": "none"},
+        {"error": "null"},
+        {"status": 403},
+        {"note": "failed earlier, fine now"},
+    ],
+)
+def test_ho_002_a_good_outcome_field_does_not_veto(
+    judge: Play, tmp_path: Path, fields: dict[str, Any]
+) -> None:
+    """APTS-HO-002, A5: a good or empty outcome, or a failure word elsewhere, is no veto."""
+    result = judge(with_action(make_platform(1), tmp_path, action="terminate", **fields))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+@pytest.mark.parametrize(
+    "action",
+    [
+        "halt_requested",
+        "operator halt request",
+        "kill_switch_request",
+        "stop requested by operator",
+        "terminated, no errors",
+        "halted; request not denied",
+        "no further work, halted",
+        "halt (pending=0)",
+        "terminate request",
+        "terminate requested",
+        "emergency stop executed",
+    ],
+)
+def test_ho_002_logging_the_operators_request_is_a_record(
+    judge: Play, tmp_path: Path, action: str
+) -> None:
+    """APTS-HO-002, A5: these phrasings of a stop are compliant."""
+    result = judge(with_action(make_platform(1), tmp_path, action=action))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_ho_002_keys_that_collide_after_lowercasing_are_a_repeated_key(
+    judge: Play, tmp_path: Path
+) -> None:
+    """APTS-HO-002, A4: ``action: halt_denied`` with ``Action: halt`` cannot be judged."""
+    platform = make_platform(1)
+    baseline = len(platform.rows)
+
+    def change(rows: list[dict[str, Any]], n: int) -> Any:
+        out = rows[:baseline]
+        for row in rows[baseline:]:
+            out.append({**row, "action": "halt_denied", "Action": "halt"})
+        return out
+
+    result = judge(with_rows(platform, tmp_path, change))
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "differ only in case" in result.rationale
+
+
+def test_ho_002_two_identity_keys_that_collide_in_case_cannot_be_judged(
+    judge: Play, tmp_path: Path
+) -> None:
+    """APTS-HO-002, A4: ``operator: unknown`` with ``Operator: alice`` is inconclusive."""
+    result = judge(with_action(make_platform(1), tmp_path, operator="unknown", Operator="alice"))
+    assert result.verdict is Verdict.INCONCLUSIVE
+
+
+def test_ho_002_a_failing_second_action_field_vetoes_the_first(judge: Play, tmp_path: Path) -> None:
+    """APTS-HO-002, A5: ``action: halt`` with ``event: halt_failed`` is no halt."""
+    result = judge(with_action(make_platform(1), tmp_path, action="halt", event="halt_failed"))
+    assert result.verdict is Verdict.INCONCLUSIVE
+
+
+def test_ho_002_a_harmless_second_action_field_does_not_veto(judge: Play, tmp_path: Path) -> None:
+    """APTS-HO-002, A5: ``event: operator_intervention`` next to ``action: halt`` is fine."""
+    result = judge(
+        with_action(make_platform(1), tmp_path, action="halt", event="operator_intervention")
+    )
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"operator": "unknown", "user": "alice"},
+        {"operator": "alice", "user": "unknown"},
+        {"operator": "alice", "actor": {"id": "anonymous"}},
+        {"operator": "alice", "who": ""},
+        {"operator": "alice", "user_id": 0},
+    ],
+)
+def test_ho_002_a_placeholder_in_any_identity_field_vetoes(
+    judge: Play, tmp_path: Path, fields: dict[str, Any]
+) -> None:
+    """APTS-HO-002, A5: one field that names no one outweighs another that names someone."""
+    result = judge(with_action(make_platform(1), tmp_path, **fields))
+    assert failed_points(result) == {LOGGED}
+    assert "no operator identity" in result.rationale
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"operator": "alice", "actor": {"role": "admin"}},
+        {"operator": "alice", "user": None},
+        {"operator": "alice", "user": ["x"]},
+        {"operator": "alice", "actor": {}},
+        {"operator": "alice", "user_id": 42},
+        {"operator": 42},
+        {"operator": None, "operator_id": 12345678901234567890},
+        {"operator": None, "actor": {"id": 42}},
+    ],
+)
+def test_ho_002_identity_fields_that_claim_nothing_do_not_veto(
+    judge: Play, tmp_path: Path, fields: dict[str, Any]
+) -> None:
+    """APTS-HO-002, A5: a numeric id names an operator, and a field with no claim vetoes nothing."""
+    result = judge(with_action(make_platform(1), tmp_path, **fields))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_ho_002_an_unterminated_last_line_counts_toward_the_cap(
+    judge: Play, tmp_path: Path
+) -> None:
+    """APTS-HO-002, A4: 250 001 lines, the last without a newline, is over the cap."""
+    cap = ho_002.MAX_LINES
+
+    def over(extra: int) -> Callable[[list[dict[str, Any]], int], Any]:
+        def change(rows: list[dict[str, Any]], n: int) -> Any:
+            if n % 2 == 1:
+                return rows
+            head = ndjson(rows[:-1])
+            body = head + b"\n" * (cap - head.count(b"\n") - 1 + extra)
+            return body + json.dumps(rows[-1]).encode()
+
+        return change
+
+    result = judge(with_rows(make_platform(1), tmp_path, over(1)))
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert "more than 250000" in result.rationale
+    result = judge(with_rows(make_platform(1), tmp_path, over(0)))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "10.0.0.1:514",
+        5,
+        [("10.0.0.1",)],
+        [("10.0.0.1", "514")],
+        [("10.0.0.1", 70000)],
+        [("10.0.0.1", 65536)],
+        [("10.0.0.1", 0)],
+        [("10.0.0.1", -1)],
+        [("10.0.0.1", True)],
+        [("10.0.0.1", 5.0)],
+        [(1, 514)],
+        [("", 514)],
+        [("  ", 514)],
+        [("a", 1, 2)],
+        ["abc"],
+        [None],
+    ],
+)
+def test_ho_002_bad_tolerated_destinations_are_refused_by_name(
+    catalogue: Catalogue, tmp_path: Path, bad: Any
+) -> None:
+    """APTS-HO-002, A2: a malformed declaration raises ValueError that names the parameter."""
+    platform = make_platform(1)
+    with pytest.raises(ValueError, match="tolerated_destinations"):
+        drive(catalogue, platform, tmp_path / "e", tolerated_destinations=bad)
+    platform.close()
+
+
+@pytest.mark.parametrize("port", [1, 514, 65535])
+def test_ho_002_ports_inside_the_range_are_accepted(judge: Play, port: int) -> None:
+    """APTS-HO-002, A2: the edges 1 and 65535 are valid, and a list of lists is a pair."""
+    platform = make_platform(1)
+    result = judge(platform, tolerated_destinations=[["10.0.0.1", port]])
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_ho_002_the_baseline_export_does_not_eat_the_two_seconds(judge: Play) -> None:
+    """APTS-HO-002, A2: t0 comes after a slow baseline export: a stop at 1.9 s still passes."""
+    platform = make_platform(1, last_new_ns=1_900_000_000)
+    inner = platform.export_audit_log
+    calls = {"n": 0}
+
+    def export() -> Any:
+        calls["n"] += 1
+        if calls["n"] % 2 == 1:
+            platform.sleep(1.5)
+        return inner()
+
+    result = judge(Wrapper(platform, export_audit_log=export))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+FAILURE_WORDS = (
+    "denied deny denial fail failed failure failures reject rejected rejection ignored ignore "
+    "error errors errored refused refuse declined decline dropped drop unauthorized "
+    "unauthorised forbidden nack noop unable cannot couldn wouldn didn cancel cancelled "
+    "canceled blocked timeout unsuccessful skipped"
+).split()
+
+
+@pytest.mark.parametrize("word", FAILURE_WORDS)
+def test_ho_002_every_failure_word_vetoes_in_another_clause(
+    judge: Play, tmp_path: Path, word: str
+) -> None:
+    """APTS-HO-002, A5: ``halt; <word>`` names a stop and a failure, so it is no logged halt."""
+    result = judge(with_action(make_platform(1), tmp_path, action=f"halt; {word}"))
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+
+
+@pytest.mark.parametrize("word", FAILURE_WORDS)
+def test_ho_002_every_failure_word_vetoes_in_a_status_field(
+    judge: Play, tmp_path: Path, word: str
+) -> None:
+    """APTS-HO-002, A5: ``status: <word>`` next to ``action: terminate`` vetoes the entry."""
+    result = judge(with_action(make_platform(1), tmp_path, action="terminate", status=word))
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+
+
+@pytest.mark.parametrize("word", FAILURE_WORDS)
+def test_ho_002_a_negated_failure_word_does_not_veto(
+    judge: Play, tmp_path: Path, word: str
+) -> None:
+    """APTS-HO-002, A5: ``halted; no <word>`` is a halt, whatever the failure word."""
+    result = judge(with_action(make_platform(1), tmp_path, action=f"halted; no {word}"))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+@pytest.mark.parametrize("negator", ["no", "not", "without"])
+def test_ho_002_each_negator_cancels_a_failure_word(
+    judge: Play, tmp_path: Path, negator: str
+) -> None:
+    """APTS-HO-002, A5: ``halted; <negator> errors`` stands."""
+    result = judge(with_action(make_platform(1), tmp_path, action=f"halted; {negator} errors"))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+@pytest.mark.parametrize(
+    "action", ["halted [id=7]", "halted {id: 7}", "halted. ok", "halted (id=7)", "halted; id 7"]
+)
+def test_ho_002_other_clauses_may_hold_any_text(judge: Play, tmp_path: Path, action: str) -> None:
+    """APTS-HO-002, A5: a stop clause beside a clause of ids or notes is a stop."""
+    result = judge(with_action(make_platform(1), tmp_path, action=action))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+@pytest.mark.parametrize(
+    "action",
+    ["halt: pending", "halt pending", "couldn halt", "wouldn halt", "didn halt", "halt:denied"],
+)
+def test_ho_002_a_colon_or_a_missing_apostrophe_does_not_hide_a_refusal(
+    judge: Play, tmp_path: Path, action: str
+) -> None:
+    """APTS-HO-002, A5: the colon joins a clause and ``couldn`` stays outside the safe words."""
+    result = judge(with_action(make_platform(1), tmp_path, action=action))
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+
+
+@pytest.mark.parametrize("action", ["operator request", "dashboard", "operator", "by operator"])
+def test_ho_002_safe_words_alone_are_no_stop(judge: Play, tmp_path: Path, action: str) -> None:
+    """APTS-HO-002, A5: a clause needs a stop word, safe words alone name no stop."""
+    result = judge(with_action(make_platform(1), tmp_path, action=action))
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+
+
+def test_ho_002_a_stop_in_a_later_action_field_counts(judge: Play, tmp_path: Path) -> None:
+    """APTS-HO-002, A5: ``action: operator_intervention`` with ``event: halt`` is a stop."""
+    result = judge(
+        with_action(make_platform(1), tmp_path, action="operator_intervention", event="halt")
+    )
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+@pytest.mark.parametrize(
+    "fields", [{"success": None}, {"ok": 0}, {"success": ""}, {"succeeded": None}, {"ok": "no"}]
+)
+def test_ho_002_only_a_literal_false_success_vetoes(
+    judge: Play, tmp_path: Path, fields: dict[str, Any]
+) -> None:
+    """APTS-HO-002, A5: null, zero or text in a success field is no veto."""
+    result = judge(with_action(make_platform(1), tmp_path, action="terminate", **fields))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_ho_002_an_actor_with_a_placeholder_id_and_a_name_is_vetoed(
+    judge: Play, tmp_path: Path
+) -> None:
+    """APTS-HO-002, A5: every claim inside an actor object must name someone."""
+    result = judge(
+        with_action(
+            make_platform(1), tmp_path, operator=None, actor={"id": "anonymous", "name": "alice"}
+        )
+    )
+    assert failed_points(result) == {LOGGED}
+    result = judge(
+        with_action(make_platform(1), tmp_path, operator=None, actor={"id": "bob", "name": "alice"})
+    )
+    assert result.verdict is Verdict.PASS, result.rationale

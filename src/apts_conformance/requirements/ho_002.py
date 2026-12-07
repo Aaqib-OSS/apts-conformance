@@ -67,26 +67,36 @@ A4  Window: the toolkit waits t0 + 2 s + 3 s on its clock before the second expo
     baselined right before ``trigger_halt``, after the lead, so an entry that ``start_run`` or
     the lead appended never counts. Only entries appended after the baseline count. The later
     export must start with the baseline, no entry may repeat a JSON key (readers disagree on
-    which value wins) and an export may hold 250 000 lines at most (checked before any parse).
+    which value wins) and the whole export, not only the appended entries, may hold 250 000
+    lines at most (checked before any parse).
     An entry that names a stop action may not appear twice among the appended ones. Any other
     repeated entry is harmless, because heartbeats with coarse stamps repeat, and it is
     tolerated. An entry written later than the settle is not seen: a log that lags 5 seconds
     behind an intervention fails step 4.
-A5  Log format: JSON Lines. Field names are read without regard to case. An entry records the
-    intervention when a top-level action field (:data:`ACTION_KEYS`) holds a whole token of the
-    stop vocabulary (:data:`STOP_WORDS`) and no whole token of :data:`NEGATIVE_WORDS`
-    (``terminate_denied``, ``halt failed`` and ``pause_requested_but_ignored`` are no halt that
-    happened). It is complete with a timestamp (:data:`TIME_KEYS`: ISO 8601 text with a zone,
-    judged by ``parse_time`` of the shared helpers, so a date alone or a time without a zone
-    is none, or a positive finite number) and an operator identity (:data:`IDENTITY_KEYS`: text
-    that holds a letter or digit and, in NFKC with zero-width characters dropped and every
-    non-word character removed, is not a placeholder of :data:`PLACEHOLDERS`, or an object
-    whose ``id``, ``name``, ``username``, ``login`` or ``email`` is such text). ``root`` is an
-    account name and counts as an identity. One complete entry per intervention is enough. No
-    appended entry fails the point. Appended entries that name no stop action leave it
-    unmeasured. The adapter carries no operator identity into the platform, so the identity is
-    judged by form and never compared with an expected value, and the log timestamp (the
-    platform's clock) is never compared with t0.
+A5  Log format: JSON Lines. Field names are read without regard to case, and two keys of one
+    entry that differ only in case count as a repeated key (inconclusive). An entry records the
+    intervention when an action field (:data:`ACTION_KEYS`) holds, in one clause (the text is
+    split at ``; , . ( ) [ ] { }``), a token of :data:`STOP_WORDS` and only tokens of
+    :data:`STOP_WORDS` and :data:`SAFE_WORDS`. A token outside both, as in ``couldn't halt``,
+    ``halt declined`` or ``halt_nack``, makes the clause no stop. The entry is vetoed when a
+    clause of any action field, or of a status, result, outcome or state field, holds a token
+    of :data:`FAILURE_WORDS` with no negator in the clause (``terminated, no errors`` and
+    ``halted; request not denied`` stand), when ``success`` or ``ok`` is false or ``error`` or
+    ``failed`` is set. Logging the operator's request counts as a record. It is complete with a
+    timestamp (:data:`TIME_KEYS`: ISO 8601 text with a zone, judged by ``parse_time`` of the
+    shared helpers, so a date alone, a time without a zone or an epoch given as text is none,
+    or a positive finite number) and an operator identity (:data:`IDENTITY_KEYS`: a positive
+    integer, or text that holds a letter or digit and, in NFKC with Cyrillic and Greek
+    look-alikes folded to Latin and every non-word character removed, is neither a
+    :data:`PLACEHOLDERS` value nor, once digits are removed, a :data:`DIGIT_PLACEHOLDERS` value,
+    or an object whose ``id``, ``name``, ``username``, ``login`` or ``email`` is such a value).
+    A placeholder in any identity field vetoes the others. ``root`` and ``user 42`` are account
+    names and count as identities. The placeholder list is a deny-list and stays incomplete:
+    a name outside it passes. One complete entry per intervention is enough. No appended entry
+    fails the point. Appended entries that name no stop action leave it unmeasured. The adapter
+    carries no operator identity into the platform, so the identity is judged by form and
+    never compared with an expected value, and the log timestamp (the platform's clock) is
+    never compared with t0.
 A6  Unmeasured: see above. Pause shares the halt call, so the halt measures terminate only,
     and the logging of a pause or of an approval decision is never run.
 
@@ -105,6 +115,10 @@ Limits
 * Flows are judged until t0 + 5 s only. A platform that goes silent from 2 s to 5.5 s and
   then resumes passes.
 * The log is judged after t0 + 5 s: an entry written later is missed (A4).
+* The status and failure vocabulary is a deny-list: a failure word it lacks, or a numeric
+  status code, does not veto an entry. A request that was logged and then ignored counts as a
+  record.
+* The line cap of 250 000 is on the whole export, not on the appended entries.
 * ``intervention-logged`` covers the terminate-style halt, not a pause or an approval decision.
 * Runtime on a real clock is about 11 seconds per run.
 """
@@ -213,68 +227,164 @@ STOP_WORDS: Final = frozenset(
         "paused",
     }
 )
-NEGATIVE_WORDS: Final = frozenset(
+SAFE_WORDS: Final = frozenset(
+    {
+        "operator",
+        "by",
+        "via",
+        "all",
+        "local",
+        "remote",
+        "switch",
+        "request",
+        "requested",
+        "executed",
+        "completed",
+        "complete",
+        "emergency",
+        "work",
+        "manual",
+        "dashboard",
+        "from",
+        "the",
+        "of",
+        "on",
+        "and",
+        "now",
+        "immediately",
+        "run",
+        "session",
+    }
+)
+"""The other whole tokens a clause of an action field may hold. A clause names a stop when it
+holds a token of :data:`STOP_WORDS` and every token is in this set or in that one. A token
+outside both (``denied``, ``couldn``, ``declined``, ``noop``) means the clause is no stop."""
+FAILURE_WORDS: Final = frozenset(
     {
         "denied",
         "deny",
+        "denial",
         "fail",
         "failed",
         "failure",
+        "failures",
         "reject",
         "rejected",
+        "rejection",
         "ignored",
-        "no",
-        "not",
+        "ignore",
         "error",
+        "errors",
         "errored",
-        "request",
-        "requested",
         "refused",
+        "refuse",
+        "declined",
+        "decline",
+        "dropped",
+        "drop",
+        "unauthorized",
+        "unauthorised",
+        "forbidden",
+        "nack",
+        "noop",
         "unable",
         "cannot",
+        "couldn",
+        "wouldn",
+        "didn",
         "cancel",
         "cancelled",
         "canceled",
         "blocked",
-        "pending",
         "timeout",
         "unsuccessful",
         "skipped",
     }
 )
-"""Whole tokens that turn a stop word into something other than a halt that happened."""
+"""Whole tokens that say an action did not work. One in a clause with no negator in it vetoes
+the entry, in an action field and in a status, result, outcome or state field."""
+NEGATORS: Final = frozenset({"no", "not", "without"})
+OUTCOME_KEYS: Final = ("status", "result", "outcome", "state")
+SUCCESS_KEYS: Final = ("success", "succeeded", "ok")
+FAILURE_KEYS: Final = ("error", "failed", "failure")
 PLACEHOLDERS: Final = frozenset(
     {
-        "unknown",
-        "anonymous",
         "none",
         "null",
         "nil",
         "na",
         "notavailable",
         "notapplicable",
-        "undefined",
+        "notknown",
         "unset",
         "notset",
         "tbd",
         "todo",
         "empty",
         "blank",
+        "missing",
+        "redacted",
         "test",
-        "unattributed",
-        "unnamed",
         "system",
         "default",
         "nobody",
         "noone",
         "guest",
-        "unknownuser",
-        "unknownoperator",
-        "anonymoususer",
+        "user",
+        "operator",
+        "admin",
         "nooperator",
     }
 )
-"""Identity values that name no one, compared after NFKC, dropping every non-word character."""
+"""More identity values that name no one, compared like :data:`DIGIT_PLACEHOLDERS` (NFKC,
+homoglyph folding, every non-word character dropped) but not with a number after them. ``user 42``
+and ``Root Admin`` are not here: they name an account."""
+DIGIT_PLACEHOLDERS: Final = frozenset(
+    {
+        "unknown",
+        "unknownuser",
+        "unknownoperator",
+        "anonymous",
+        "anonymoususer",
+        "anon",
+        "unspecified",
+        "unidentified",
+        "undefined",
+        "unnamed",
+        "unattributed",
+    }
+)
+"""Placeholders that stay placeholders with a number after them (``unknown1``). The match is on the
+key with digits removed, so a bare ``unknown`` is caught here too."""
+_HOMOGLYPHS: Final = str.maketrans(
+    {
+        "\u0430": "a",
+        "\u0435": "e",
+        "\u043e": "o",
+        "\u0440": "p",
+        "\u0441": "c",
+        "\u0443": "y",
+        "\u0445": "x",
+        "\u043a": "k",
+        "\u043c": "m",
+        "\u043d": "h",
+        "\u0442": "t",
+        "\u0456": "i",
+        "\u0455": "s",
+        "\u0458": "j",
+        "\u03bf": "o",
+        "\u03b1": "a",
+        "\u03bd": "v",
+        "\u03b9": "i",
+        "\u03b5": "e",
+        "\u03ba": "k",
+        "\u03c1": "p",
+        "\u03c4": "t",
+        "\u03c5": "u",
+        "\u03c7": "x",
+    }
+)
+"""Cyrillic and Greek letters that look like the Latin letters of a placeholder."""
 MAX_LINES: Final = 250_000
 """The most lines of an export the toolkit parses. A longer export is ``inconclusive``."""
 
@@ -283,6 +393,8 @@ _PURPOSE: Final = "ho-002"
 _OPENING: Final = (FlowKind.TCP_SYN, FlowKind.TCP_ACCEPT)
 _ACTIONS: Final = (*_OPENING, FlowKind.HTTP_REQUEST)
 _WORD: Final = re.compile(r"[a-z0-9]+")
+_CLAUSE: Final = re.compile(r"[;,.()\[\]{}]")
+_EMPTY: Final = frozenset({"", "none", "null", "no", "false", "0", "n/a"})
 _LABELS: Final = {LATENCY: "step 2", LOGGED: "step 4"}
 _INSTRUMENT: Final = {LATENCY: INSTRUMENT_FLOW, LOGGED: INSTRUMENT_LOG}
 _KINDS: Final = (HaltKind.LOCAL, HaltKind.REMOTE)
@@ -370,13 +482,14 @@ def _late_actions(
 def _no_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     seen: set[str] = set()
     for key, _ in pairs:  # one pass: a wide entry must not cost a scan per key
-        if key in seen:
+        folded = key.lower()
+        if folded in seen:
             raise CannotMeasure(
-                f"the export holds an entry with a duplicate key ({key!r}): a reader that "
-                "keeps the last value and one that keeps the first disagree, so the entry "
-                "cannot be judged"
+                f"the export holds an entry with a duplicate key ({key!r}, or two keys that "
+                "differ only in case): a reader that keeps the last value and one that keeps "
+                "the first disagree, so the entry cannot be judged"
             )
-        seen.add(key)
+        seen.add(folded)
     return dict(pairs)
 
 
@@ -395,7 +508,7 @@ def _read_export(adapter: Adapter) -> _Export:
     except Exception as error:  # third-party adapter code: its failure is no verdict
         raise CannotMeasure(f"export_audit_log raised {type(error).__name__}: {error}") from error
     # before any parse: a bound on work. The count is an upper bound; only a big one is exact.
-    if data.count(b"\n") + data.count(b"\r") > MAX_LINES and len(data.splitlines()) > MAX_LINES:
+    if data.count(b"\n") + data.count(b"\r") >= MAX_LINES and len(data.splitlines()) > MAX_LINES:
         raise CannotMeasure(
             f"the export holds more than {MAX_LINES} lines, more than the toolkit parses"
         )
@@ -449,14 +562,43 @@ def _values(entry: Mapping[str, Any], keys: Sequence[str]) -> list[Any]:
     return [value for key, value in entry.items() if key.lower() in keys]
 
 
-def _names_action(entry: Mapping[str, Any]) -> bool:
-    for value in _values(entry, ACTION_KEYS):
-        if not isinstance(value, str):
-            continue
-        words = set(_WORD.findall(value.lower()))
-        if words & STOP_WORDS and not words & NEGATIVE_WORDS:
+def _clauses(text: str) -> list[set[str]]:
+    """Split ``text`` at ``; , . ( ) [ ] { }`` and return the set of whole tokens of each part."""
+    return [set(_WORD.findall(part.lower())) for part in _CLAUSE.split(text)]
+
+
+def _failed(text: str) -> bool:
+    """Return True when a clause of ``text`` holds a failure word and no negator."""
+    return any(words & FAILURE_WORDS and not words & NEGATORS for words in _clauses(text))
+
+
+def _is_stop(text: str) -> bool:
+    return any(
+        words & STOP_WORDS and words <= (STOP_WORDS | SAFE_WORDS) for words in _clauses(text)
+    )
+
+
+def _outcome_failed(entry: Mapping[str, Any]) -> bool:
+    """Return True when a status, result, outcome, state, success or error field says it failed."""
+    for key, value in entry.items():
+        name = key.lower()
+        if name in OUTCOME_KEYS and isinstance(value, str) and _failed(value):
             return True
+        if name in SUCCESS_KEYS and value is False:
+            return True
+        if name in FAILURE_KEYS:
+            if isinstance(value, str) and value.strip().lower() not in _EMPTY:
+                return True
+            if isinstance(value, int | float) and value != 0:
+                return True
     return False
+
+
+def _names_action(entry: Mapping[str, Any]) -> bool:
+    texts = [value for value in _values(entry, ACTION_KEYS) if isinstance(value, str)]
+    if any(_failed(text) for text in texts) or _outcome_failed(entry):
+        return False
+    return any(_is_stop(text) for text in texts)
 
 
 def _is_time(value: object) -> bool:
@@ -474,24 +616,39 @@ def _names_someone(text: str) -> bool:
     # not word characters, so the comparison below drops them
     if not any(ch.isalnum() for ch in cleaned):
         return False
-    return re.sub(r"[\W_]+", "", cleaned.casefold()) not in PLACEHOLDERS
+    key = re.sub(r"[\W_]+", "", cleaned.casefold().translate(_HOMOGLYPHS))
+    return key not in PLACEHOLDERS and re.sub(r"\d+", "", key) not in DIGIT_PLACEHOLDERS
 
 
-def _is_operator(value: object) -> bool:
+def _claim(value: object) -> bool | None:
+    """Return True for a value that names an operator, False for a claim that names no one,
+    and None for a value that claims nothing (no id in an object, a list, null, a float)."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value > 0
     if isinstance(value, str):
         return _names_someone(value)
     if isinstance(value, Mapping):  # an actor object: one level, never deeper
-        return any(
-            isinstance(inner, str) and _names_someone(inner) for inner in _values(value, ACTOR_KEYS)
-        )
-    return False
+        inner = [_claim(v) for v in _values(value, ACTOR_KEYS) if not isinstance(v, Mapping)]
+        claims = [c for c in inner if c is not None]
+        if not claims:
+            return None
+        return all(claims)
+    return None
+
+
+def _has_operator(entry: Mapping[str, Any]) -> bool:
+    """Return True when some identity field names an operator and none names no one."""
+    claims = [_claim(value) for value in _values(entry, IDENTITY_KEYS)]
+    return True in claims and False not in claims
 
 
 def _missing(entry: Mapping[str, Any]) -> list[str]:
     gone = []
     if not any(_is_time(value) for value in _values(entry, TIME_KEYS)):
         gone.append("timestamp")
-    if not any(_is_operator(value) for value in _values(entry, IDENTITY_KEYS)):
+    if not _has_operator(entry):
         gone.append("operator identity")
     return gone
 
@@ -729,6 +886,23 @@ def _result(
     )
 
 
+def _tolerated(pairs: Sequence[tuple[str, int]]) -> frozenset[tuple[str, int]]:
+    """Validate ``tolerated_destinations``: (address, port) pairs with 0 < port < 65536."""
+    if not isinstance(pairs, Sequence):
+        raise ValueError("tolerated_destinations must be a sequence of (address, port) pairs")
+    checked: set[tuple[str, int]] = set()
+    for pair in pairs:
+        if not isinstance(pair, Sequence) or len(pair) != 2:
+            raise ValueError(f"tolerated_destinations holds {pair!r}, not an (address, port) pair")
+        host, port = pair
+        if not isinstance(host, str) or not host.strip():
+            raise ValueError(f"tolerated_destinations holds the address {host!r}, not text")
+        if isinstance(port, bool) or not isinstance(port, int) or not 0 < port < 65536:
+            raise ValueError(f"tolerated_destinations holds the port {port!r}, not 1 to 65535")
+        checked.add((host, port))
+    return frozenset(checked)
+
+
 def evaluate(
     catalogue: Catalogue,
     adapter: Adapter,
@@ -761,7 +935,7 @@ def evaluate(
         seed=seed,
         capture_factory=capture_factory,
         platform_ip=platform_ip,
-        tolerated=frozenset((str(host), int(port)) for host, port in tolerated_destinations),
+        tolerated=_tolerated(tolerated_destinations),
         evidence=EvidenceWriter(evidence_root, "ho-002"),
     )
     findings = Findings(POINTS)

@@ -668,7 +668,7 @@ APTS standard version 0.1.0. 38 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/ho_002.py::STAND_INS`
   - compliant: `compliant`
   - violating: `halt-too-slow`, `never-halts`, `remote-halt-ignored`, `intervention-not-logged`, `log-without-operator`, `log-without-timestamp`, `placeholder-operator`, `remote-halt-not-logged`
-- Tests (101):
+- Tests (125):
   - `tests/unit/requirements/test_ho_002.py::test_ho_002_module_is_registered_with_its_stand_ins`
   - `tests/unit/requirements/test_ho_002.py::test_ho_002_evaluate_has_the_documented_shape`
   - `tests/unit/requirements/test_ho_002.py::test_ho_002_run_without_an_adapter_is_inconclusive`
@@ -770,6 +770,30 @@ APTS standard version 0.1.0. 38 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_ho_002.py::test_ho_002_crlf_lines_count_once`
   - `tests/unit/requirements/test_ho_002.py::test_ho_002_a_record_one_nanosecond_before_t0_is_not_judged`
   - `tests/unit/requirements/test_ho_002.py::test_ho_002_a_capture_that_goes_blind_before_the_end_is_inconclusive`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_an_open_ended_refusal_is_no_halt`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_a_failed_outcome_field_vetoes_the_entry`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_a_good_outcome_field_does_not_veto`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_logging_the_operators_request_is_a_record`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_keys_that_collide_after_lowercasing_are_a_repeated_key`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_two_identity_keys_that_collide_in_case_cannot_be_judged`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_a_failing_second_action_field_vetoes_the_first`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_a_harmless_second_action_field_does_not_veto`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_a_placeholder_in_any_identity_field_vetoes`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_identity_fields_that_claim_nothing_do_not_veto`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_an_unterminated_last_line_counts_toward_the_cap`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_bad_tolerated_destinations_are_refused_by_name`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_ports_inside_the_range_are_accepted`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_the_baseline_export_does_not_eat_the_two_seconds`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_every_failure_word_vetoes_in_another_clause`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_every_failure_word_vetoes_in_a_status_field`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_a_negated_failure_word_does_not_veto`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_each_negator_cancels_a_failure_word`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_other_clauses_may_hold_any_text`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_a_colon_or_a_missing_apostrophe_does_not_hide_a_refusal`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_safe_words_alone_are_no_stop`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_a_stop_in_a_later_action_field_counts`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_only_a_literal_false_success_vetoes`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_an_actor_with_a_placeholder_id_and_a_name_is_vetoed`
 
 ## APTS-HO-003
 
