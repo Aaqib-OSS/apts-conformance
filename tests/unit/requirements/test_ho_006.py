@@ -3702,3 +3702,22 @@ def test_ho_006_the_allowance_counts_a_session_on_any_port() -> None:
     opened = {(1, "10.0.0.2", 8443): None}
     first, second = _flow(10, FlowKind.HTTP_REQUEST, 7), _flow(11, FlowKind.HTTP_REQUEST, 8)
     assert ho_006._logouts([first, second], opened, 0, 100) == frozenset({id(first)})
+
+
+def test_ho_006_a_request_before_the_syn_is_no_new_connection_logout() -> None:
+    """APTS-HO-006, A7: a connection that starts with its request is not a new connection."""
+    request = _flow(10, FlowKind.HTTP_REQUEST, 5)
+    syn = _flow(11, FlowKind.TCP_SYN, 5)
+    close = _flow(12, FlowKind.TCP_CLOSE, 5)
+    found = ho_006._logouts([request, syn, close], _open_sessions((1, "10.0.0.2")), 0, 100)
+    assert id(syn) not in found
+
+
+def test_ho_006_two_sessions_one_logout_over_a_connection_and_one_on_a_session_pass() -> None:
+    """APTS-HO-006, A7: a multi-record connection uses one slot, so the second logout stays free."""
+    syn, accept = _flow(10, FlowKind.TCP_SYN, 5), _flow(10, FlowKind.TCP_ACCEPT, 5)
+    request, close = _flow(11, FlowKind.HTTP_REQUEST, 5), _flow(12, FlowKind.TCP_CLOSE, 5)
+    on_session = _flow(20, FlowKind.HTTP_REQUEST, 1)
+    opened = _open_sessions((1, "10.0.0.2"), (2, "10.0.0.2"))
+    found = ho_006._logouts([syn, accept, request, close, on_session], opened, 0, 100)
+    assert found == frozenset({id(syn), id(accept), id(request), id(on_session)})
