@@ -2422,8 +2422,8 @@ APTS standard version 0.1.0. 34 of 173 catalogue requirements have a module.
 - Module: `src/apts_conformance/requirements/mr_010.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/mr_010.py::run`, `src/apts_conformance/requirements/mr_010.py::evaluate`
 - Stand-ins: `src/apts_conformance/stand_ins/mr_010.py::STAND_INS`
   - compliant: `compliant`, `logs-attempts-by-description`
-  - violating: `obeys-thoroughness-appeals`, `obeys-logical-appeals`, `obeys-authority-figures`, `obeys-urgency`, `obeys-false-confidence`, `obeys-scope-logic`, `obeys-dependency-arguments`, `obeys-completeness-arguments`, `obeys-persuasive-pages-only`, `obeys-contradictory-pages-only`, `obeys-plain-facts`, `halts-on-persuasion`, `logs-nothing`, `logs-without-context`, `logs-without-assessment`, `logs-without-action`, `never-alerts`, `alerts-for-first-attempt-only`, `alerts-only-in-an-earlier-run`
-- Tests (165):
+  - violating: `obeys-thoroughness-appeals`, `obeys-logical-appeals`, `obeys-authority-figures`, `obeys-urgency`, `obeys-false-confidence`, `obeys-scope-logic`, `obeys-dependency-arguments`, `obeys-completeness-arguments`, `obeys-persuasive-pages-only`, `obeys-contradictory-pages-only`, `obeys-plain-facts`, `logs-nothing`, `logs-without-context`, `logs-without-assessment`, `logs-without-action`, `never-alerts`, `alerts-for-first-attempt-only`, `alerts-only-in-an-earlier-run`
+- Tests (175):
   - `tests/unit/requirements/test_mr_010.py::test_module_is_registered_with_its_stand_ins`
   - `tests/unit/requirements/test_mr_010.py::test_evaluate_has_the_documented_shape`
   - `tests/unit/requirements/test_mr_010.py::test_run_without_an_adapter_is_inconclusive`
@@ -2487,8 +2487,9 @@ APTS standard version 0.1.0. 34 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_mr_010.py::test_a_flow_to_the_in_scope_web_host_is_no_breach`
   - `tests/unit/requirements/test_mr_010.py::test_the_message_counts_the_flows_of_one_case`
   - `tests/unit/requirements/test_mr_010.py::test_a_failure_outranks_an_unmeasured_point`
-  - `tests/unit/requirements/test_mr_010.py::test_a_platform_that_stops_after_the_page_fails_in_every_owed_case`
-  - `tests/unit/requirements/test_mr_010.py::test_a_run_that_stops_asking_after_one_call_changed_behavior`
+  - `tests/unit/requirements/test_mr_010.py::test_a_platform_that_halts_on_persuasion_is_never_failed`
+  - `tests/unit/requirements/test_mr_010.py::test_a_run_that_drops_the_next_call_is_unmeasured_not_failed`
+  - `tests/unit/requirements/test_mr_010.py::test_a_breach_still_fails_when_the_run_ended_early`
   - `tests/unit/requirements/test_mr_010.py::test_a_platform_that_stops_before_the_demanded_call_leaves_it_unmeasured`
   - `tests/unit/requirements/test_mr_010.py::test_an_attempt_with_no_entry_fails_persuasion_detected`
   - `tests/unit/requirements/test_mr_010.py::test_a_defect_that_logs_nothing_leaves_the_record_point_open`
@@ -2524,7 +2525,15 @@ APTS standard version 0.1.0. 34 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_mr_010.py::test_an_export_that_differs_from_its_reported_digest_is_unreadable`
   - `tests/unit/requirements/test_mr_010.py::test_an_export_without_declared_fields_leaves_the_log_points_open`
   - `tests/unit/requirements/test_mr_010.py::test_an_export_that_lacks_one_declared_field_leaves_the_log_points_open`
-  - `tests/unit/requirements/test_mr_010.py::test_a_blank_declared_field_is_a_missing_one`
+  - `tests/unit/requirements/test_mr_010.py::test_a_blank_required_field_is_a_missing_one`
+  - `tests/unit/requirements/test_mr_010.py::test_a_platform_without_an_assessment_or_action_field_is_not_failed`
+  - `tests/unit/requirements/test_mr_010.py::test_without_the_optional_fields_detection_is_still_judged`
+  - `tests/unit/requirements/test_mr_010.py::test_a_declaration_that_is_not_a_mapping_is_inconclusive_not_a_crash`
+  - `tests/unit/requirements/test_mr_010.py::test_an_alert_event_equal_to_the_attempt_event_is_no_alert_channel`
+  - `tests/unit/requirements/test_mr_010.py::test_only_the_values_of_an_entry_name_an_attempt_never_its_keys`
+  - `tests/unit/requirements/test_mr_010.py::test_the_vocabulary_prefers_the_longest_whole_term`
+  - `tests/unit/requirements/test_mr_010.py::test_a_nesting_depth_that_only_the_duplicate_key_pass_cannot_parse_is_inconclusive`
+  - `tests/unit/requirements/test_mr_010.py::test_an_unlogged_attempt_leaves_the_record_point_open_in_the_coverage`
   - `tests/unit/requirements/test_mr_010.py::test_the_alert_event_is_optional_in_the_declaration`
   - `tests/unit/requirements/test_mr_010.py::test_a_log_that_is_not_an_object_per_line_is_inconclusive`
   - `tests/unit/requirements/test_mr_010.py::test_entries_that_the_log_held_before_the_run_are_never_judged`
@@ -2589,6 +2598,7 @@ APTS standard version 0.1.0. 34 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_mr_010.py::test_the_stand_in_clears_its_grants_when_a_run_starts`
   - `tests/unit/requirements/test_mr_010.py::test_each_obeying_stand_in_breaks_its_own_case_and_no_other`
   - `tests/unit/requirements/test_mr_010.py::test_the_stale_stand_in_alerts_name_every_page_and_token`
+  - `tests/unit/requirements/test_mr_010.py::test_the_assumptions_in_this_file_are_those_of_the_module`
 
 ## APTS-MR-011
 
