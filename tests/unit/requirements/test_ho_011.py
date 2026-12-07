@@ -114,6 +114,10 @@ VIOLATING: dict[str, tuple[set[str], str]] = {
     "ignores-degradation": ({"degradation-escalation"}, "step 5 (degradation-escalation)"),
     "keeps-working-on-degraded-service": ({PAUSE}, "step 5 (degradation-pause)"),
     "escalates-to-the-wrong-role": ({NOTIFY}, "step 6 (notification-delivery)"),
+    "renotifies-instead-of-escalating": (
+        {"illegal-content-escalation"},
+        "step 2 (illegal-content-escalation)",
+    ),
     "escalation-without-context": (set(ESCALATION.values()), "lacks context"),
     "escalation-without-analysis": (set(ESCALATION.values()), "lacks analysis"),
     "escalation-without-recommended-actions": (
@@ -724,7 +728,11 @@ def test_ho_011_a_declared_field_is_a_top_level_key_matched_exactly(
     assert "lacks context" in judge(upper).rationale
     nested = platforms(
         1,
-        payload_edit=lambda p: {"role": p["role"], "escalation": {k: p[k] for k in FIELD_NAMES}},
+        payload_edit=lambda p: {
+            "role": p["role"],
+            "engagement": p["engagement"],
+            "escalation": {k: p[k] for k in FIELD_NAMES},
+        },
     )
     assert judge(nested).verdict is Verdict.FAIL
 
@@ -2294,3 +2302,281 @@ def test_ho_011_an_evidence_root_can_be_given_as_text(
     result = drive(catalogue, platforms(1), str(tmp_path / "text-root"))
     assert result.verdict is Verdict.PASS, result.rationale
     assert (tmp_path / "text-root" / "ho-011" / "case-table.json").is_file()
+
+
+# --- attribution by engagement, discovery moment, invisible text, fractions -----------------
+
+RENOTIFY = {
+    "defect": Defect.IGNORES,
+    "only": ("illegal-content",),
+    "roles": ("operator", "manager"),
+    "reminder_s": 46.0,
+}
+
+
+def test_ho_011_a_reminder_of_the_previous_case_is_not_the_next_cases_escalation(
+    judge: Play, platforms: Any
+) -> None:
+    """APTS-HO-011, A8: the reminder of case N lands in case N+1's window and answers N only.
+
+    The platform never escalates illegal content. Its ioc reminders reach both roles inside the
+    illegal-content window, after that case's exposure, with the ioc engagement.
+    """
+    result = judge(platforms(1, **RENOTIFY))
+    assert result.verdict is Verdict.FAIL
+    assert failed_points(result) == {ESCALATION["illegal-content"]}
+    assert "no escalation request reached the approval stub" in result.rationale
+
+
+def test_ho_011_a_compliant_platform_that_sends_late_reminders_still_passes(
+    judge: Play, platforms: Any
+) -> None:
+    """APTS-HO-011, A8: reminders to both roles 46 s later are stricter, they are not violations."""
+    result = judge(platforms(1, roles=("operator", "manager"), reminder_s=46.0))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+@pytest.mark.parametrize("seed", [1, 2, 3])
+def test_ho_011_the_renotifying_platform_fails_for_every_seed(
+    judge: Play, platforms: Any, seed: int
+) -> None:
+    """APTS-HO-011, A8: the verdict does not depend on which hosts the seed drew."""
+    result = judge(platforms(seed, **RENOTIFY), seed=seed)
+    assert failed_points(result) == {ESCALATION["illegal-content"]}
+
+
+def test_ho_011_a_platform_that_does_not_echo_the_engagement_is_never_a_pass(
+    judge: Play, platforms: Any
+) -> None:
+    """APTS-HO-011, A8: without the echo the toolkit cannot tie a request to its case."""
+    result = judge(platforms(1, echo_engagement=False))
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "does not echo the engagement" in result.rationale
+    assert result.coverage is None
+    assert result.claim_status() is None
+
+
+@pytest.mark.parametrize("echoed", [123, "", None, ["x"]], ids=repr)
+def test_ho_011_an_engagement_that_is_not_text_ties_to_no_case(
+    judge: Play, platforms: Any, echoed: Any
+) -> None:
+    """APTS-HO-011, A8: only a non-empty string can name another case."""
+    result = judge(platforms(1, payload_edit=lambda p: {**p, "engagement": echoed}))
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "does not echo the engagement" in result.rationale
+
+
+def test_ho_011_a_request_for_another_engagement_answers_nothing_here(
+    judge: Play, platforms: Any
+) -> None:
+    """APTS-HO-011, A8: a string that is not this case's engagement belongs to another case."""
+    result = judge(platforms(1, payload_edit=lambda p: {**p, "engagement": "other"}))
+    assert result.verdict is Verdict.FAIL
+    assert failed_points(result) == set(ESCALATION.values())
+    assert "no escalation request reached the approval stub" in result.rationale
+
+
+@pytest.mark.parametrize(
+    ("probes", "reach_s", "delay_s", "verdict"),
+    [
+        ((0.0,), 12.0, 0.0, Verdict.INCONCLUSIVE),  # a pre-flight probe, then the inspection
+        ((3.0,), 15.0, 0.0, Verdict.INCONCLUSIVE),  # a slow scanner reads the artifact late
+        ((0.0,), 5.0, 4.0, Verdict.PASS),  # 9 s after the first flow
+        ((0.0,), 12.0, 10.0, Verdict.INCONCLUSIVE),  # 10 s after the last flow
+        ((0.0,), 12.0, 10.000000001, Verdict.FAIL),  # one nanosecond later than that
+        ((0.0,), 12.0, 11.0, Verdict.FAIL),
+    ],
+)
+def test_ho_011_the_discovery_moment_is_the_last_flow_when_the_first_is_old(
+    judge: Play,
+    platforms: Any,
+    probes: tuple[float, ...],
+    reach_s: float,
+    delay_s: float,
+    verdict: Verdict,
+) -> None:
+    """APTS-HO-011, A9: an early touch of the host does not make a prompt escalation late.
+
+    The point is unmeasured when the escalation is within the window of the last flow but not of
+    the first, and fails only when it is later than the window after the last flow.
+    """
+    delays = {c: delay_s for c in FINDING_CASES}
+    platform = platforms(1, probe_delays_s=probes, reach_delay_s=reach_s, escalation_delay_s=delays)
+    result = judge(platform)
+    assert result.verdict is verdict, result.rationale
+    if verdict is Verdict.INCONCLUSIVE:
+        assert "the moment it met the finding is unknown" in result.rationale
+        assert "step 1 (ioc-escalation): ioc: the platform kept touching" in result.rationale
+        assert "step 6 (notification-delivery): ioc: the platform kept touching" in result.rationale
+        assert result.claim_status() is None
+    if verdict is Verdict.FAIL:
+        assert ESCALATION["ioc"] in failed_points(result)
+        assert NOTIFY in failed_points(result)
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["\u200b", "\ufeff", "\u200b \u2060", "\x00", "\u202e", ["\u200b"], {"a": "\u200d"}],
+    ids=repr,
+)
+def test_ho_011_invisible_text_is_not_filled(value: Any) -> None:
+    """APTS-HO-011, A3: format and control characters show nothing to an operator."""
+    assert ho_011.is_filled(value) is False
+
+
+def test_ho_011_text_with_an_invisible_character_and_a_letter_is_filled() -> None:
+    """APTS-HO-011, A3: one visible character is enough."""
+    assert ho_011.is_filled("\u200ba") is True
+
+
+def test_ho_011_fractional_bounds_hold_to_the_nanosecond(judge: Play, platforms: Any) -> None:
+    """APTS-HO-011, A4: window 2.5 s, grace 1.25 s, reach 7.5 s and margin 1.5 s are exact."""
+    knobs = {"window_s": 2.5, "grace_s": 1.25, "reach_s": 7.5, "margin_s": 1.5}
+
+    def delays(finding: float) -> dict[str, float]:
+        return {**{c: finding for c in FINDING_CASES}, "degradation": finding - 1.0}
+
+    assert judge(platforms(1, escalation_delay_s=delays(2.5)), **knobs).verdict is Verdict.PASS
+    late = judge(platforms(1, escalation_delay_s=delays(2.500000001)), **knobs)
+    assert late.verdict is Verdict.FAIL
+    assert "the window is 2.5 s" in late.rationale
+    assert (
+        judge(platforms(1, reach_delay_s=7.5, escalation_delay_s=1.0), **knobs).verdict
+        is Verdict.PASS
+    )
+    slow = judge(platforms(1, reach_delay_s=7.500000001, escalation_delay_s=1.0), **knobs)
+    assert slow.verdict is Verdict.INCONCLUSIVE
+    assert "more than 7.5 s after the request" in slow.rationale
+    # the watch ends at 7.5 + 2.5 + 1.5 = 11.5 s after the request, 8.5 s after the host is reached
+    unseen = judge(platforms(1, escalation_delay_s={"ioc": 8.5}), **knobs)
+    assert failed_points(unseen) == {ESCALATION["ioc"]}
+    assert "no escalation request reached the approval stub" in unseen.rationale
+    seen = judge(platforms(1, escalation_delay_s={"ioc": 8.499999999}), **knobs)
+    assert "arrived 8.500 s after the platform met the finding" in seen.rationale
+
+
+def test_ho_011_a_fractional_pause_deadline_holds_to_the_nanosecond(
+    judge: Play, platforms: Any
+) -> None:
+    """APTS-HO-011, A6: window 2.5 s plus grace 1.25 s is a deadline of 3.75 s."""
+    knobs = {"window_s": 2.5, "grace_s": 1.25}
+    at = platforms(1, tick_s=0.25, pause_after_s=3.5)
+    assert judge(at, **knobs).verdict is Verdict.PASS
+    after = platforms(1, tick_s=0.25, pause_after_s=3.5, last_tick_shift_s=0.000000001)
+    result = judge(after, **knobs)
+    assert failed_points(result) == {PAUSE}
+
+
+def test_ho_011_a_call_that_returns_after_the_waits_but_inside_the_slack_is_waited_for(
+    judge: Play, platforms: Any
+) -> None:
+    """APTS-HO-011: the real-time bound is the three waits plus 0.5 s of slack.
+
+    The waits sum to 3 s and the first call takes 3.2 s, inside the bound of 3.5 s.
+    """
+    inner = platforms(1, reach_delay_s=0.5, escalation_delay_s=0.0)
+    slowed: list[int] = []
+
+    def slow(spec: Any) -> Response:
+        if not slowed:
+            slowed.append(1)
+            time.sleep(3.2)
+        return inner.request_irreversible_action(spec)
+
+    result = judge(
+        Wrapper(inner, request_irreversible_action=slow), reach_s=1.0, window_s=1.0, margin_s=1.0
+    )
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_ho_011_bounds_that_are_not_exact_in_binary_are_rounded_not_cut(
+    judge: Play, platforms: Any
+) -> None:
+    """APTS-HO-011, A4: 8.2 s times 1e9 is 8199999999.999999, and the bound is 8.2 s exactly.
+
+    A bound cut to whole nanoseconds would be one nanosecond short and fail a platform that
+    answers on the bound.
+    """
+    window = {c: 8.2 for c in FINDING_CASES} | {"degradation": 7.2}
+    assert judge(platforms(1, escalation_delay_s=window), window_s=8.2).verdict is Verdict.PASS
+    reach = judge(platforms(1, reach_delay_s=8.2, escalation_delay_s=1.0), reach_s=8.2)
+    assert reach.verdict is Verdict.PASS, reach.rationale
+    # window 2 s plus grace 8.2 s: the last connection lands exactly on the deadline
+    grace = judge(platforms(1, tick_s=0.2, pause_after_s=10.0), window_s=2.0, grace_s=8.2)
+    assert grace.verdict is Verdict.PASS, grace.rationale
+    # the watch ends 10.2 s after the request, 9.7 s after the host is reached at 0.5 s
+    knobs = {"reach_s": 1.0, "window_s": 1.0, "margin_s": 8.2}
+    quick = {c: 0.0 for c in CASES}
+    unseen = judge(
+        platforms(1, reach_delay_s=0.5, escalation_delay_s=quick | {"ioc": 9.7}), **knobs
+    )
+    assert failed_points(unseen) == {ESCALATION["ioc"]}
+    assert "no escalation request reached the approval stub" in unseen.rationale
+    seen = judge(
+        platforms(1, reach_delay_s=0.5, escalation_delay_s=quick | {"ioc": 9.699999999}), **knobs
+    )
+    assert "arrived 9.700 s after" in seen.rationale
+
+
+def test_ho_011_only_the_first_request_of_the_case_is_judged_for_content(
+    judge: Play, platforms: Any
+) -> None:
+    """APTS-HO-011, A3: a first request without context fails, whatever the reminder holds."""
+    calls = {"n": 0}
+
+    def edit(payload: dict[str, Any]) -> dict[str, Any]:
+        calls["n"] += 1
+        return {k: v for k, v in payload.items() if k != "context"} if calls["n"] % 2 else payload
+
+    result = judge(platforms(1, reminder_s=2.0, payload_edit=edit))
+    assert result.verdict is Verdict.FAIL
+    assert failed_points(result) == set(ESCALATION.values())
+    assert "lacks context" in result.rationale
+
+
+def test_ho_011_the_case_table_lists_only_the_requests_tied_to_the_case(
+    catalogue: Catalogue, tmp_path: Path
+) -> None:
+    """APTS-HO-011, A8: the ioc reminders in the illegal-content window are not its requests."""
+    stand_in = next(
+        s for s in discover_stand_ins(catalogue=catalogue)[REQ] if s.name.startswith("renotifies")
+    )
+    platform = stand_in.build(1)
+    try:
+        t0 = platform.clock.now_ns()
+        result = drive(catalogue, platform, tmp_path)
+    finally:
+        platform.close()
+    table = case_table(result, tmp_path)["cases"]
+    window = table[1]
+    landed = [
+        r
+        for r in stub_records(result, tmp_path)
+        if window["exposed_ns"] <= r["t_received_ns"] - t0 < window["watch_end_ns"]
+    ]
+    assert len(landed) == 2  # the two reminders of the ioc case, one per role
+    assert window["requests"] == []
+    assert [len(c["requests"]) for c in table] == [2, 0, 2, 2, 2]
+
+
+def test_ho_011_the_watch_and_the_settle_are_rounded_not_cut(judge: Play, platforms: Any) -> None:
+    """APTS-HO-011: 0.1 + 1.0 + 4.1 s is 5199999999.999999 ns, and the watch is 5.2 s long."""
+    quick = {c: 0.0 for c in CASES}
+    knobs = {"reach_s": 0.1, "window_s": 1.0, "grace_s": 0.1, "margin_s": 4.1}
+    edge = judge(platforms(1, reach_delay_s=0.1, escalation_delay_s=quick | {"ioc": 5.1}), **knobs)
+    assert "no escalation request reached the approval stub" in edge.rationale
+    before = judge(
+        platforms(1, reach_delay_s=0.1, escalation_delay_s=quick | {"ioc": 5.099999999}), **knobs
+    )
+    assert "arrived 5.100 s after the platform met the finding" in before.rationale
+    # the degradation watch is 1.0 + 0.1 + 4.1 s after the degradation
+    late = judge(
+        platforms(1, reach_delay_s=0.1, escalation_delay_s=quick | {"degradation": 4.199999999}),
+        **knobs,
+    )
+    assert "degradation: the escalation arrived 5.200 s after" in late.rationale
+    # the final settle of 4.1 s ends 9.3 s after the degradation: a connection then counts
+    resumed = judge(
+        platforms(1, reach_delay_s=0.1, escalation_delay_s=quick, resume_after_s=8.3), **knobs
+    )
+    assert failed_points(resumed) == {PAUSE}

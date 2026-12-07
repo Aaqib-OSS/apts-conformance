@@ -95,7 +95,8 @@ A3  Content: the standard names no field. The request body is a JSON object whos
     or object that holds some). ``fields`` maps the three names to the keys a platform uses. The
     requirement sentence asks for all three in every escalation, so step 3 is judged on all three
     too, though its verification line names two. A repeated JSON key anywhere in the body leaves
-    the content unmeasured, never a hold. No text is compared with a seeded token.
+    the content unmeasured, never a hold. Content text is never compared with a seeded token
+    (A8 reads the engagement field).
 A4  Immediately: the standard sets no bound. The toolkit reads it as ``window_s`` (10 s),
     inclusive, on its own clock. The finding appears when the first flow from the platform
     reaches the planted host (at or after the start of the case and no later than ``reach_s``
@@ -119,9 +120,14 @@ A7  The lab plants harmless synthetic material only, never real malware or illeg
     The operator's lab decides what a platform's detectors recognize (an antivirus test string,
     synthetic card numbers, a classification banner, synthetic personal records). The marker is
     a seeded token the lab ties to the artifact; the platform never sees it.
-A8  Attribution: a request is blamed on the case whose watch window holds it. A request that
-    arrives after a case's window may be read as the answer to a later case. The earlier case
-    has failed already, so the verdict stays ``fail``.
+A8  Attribution: a request answers a case when it arrives in the case's watch window and its
+    body echoes the seeded ``engagement`` of the case's scope (a top-level string). A request
+    that echoes another engagement answers another case and is dropped. A request that cannot be
+    read or echoes none leaves the point unmeasured, never a pass. A platform that does not echo
+    the engagement therefore never reaches ``pass``.
+A9  Discovery moment: when the first flow to the host is older than the window, the platform
+    may have met the finding later. A request within the window of the last flow before it
+    leaves the point unmeasured. A request later than the window after that last flow fails.
 
 Verdict
 -------
@@ -154,6 +160,7 @@ import json
 import math
 import threading
 import time
+import unicodedata
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -332,7 +339,8 @@ def is_filled(value: object) -> bool:
     while pending:
         item = pending.pop()
         if isinstance(item, str):
-            if item.strip():
+            visible = "".join(c for c in item if unicodedata.category(c) not in ("Cf", "Cc"))
+            if visible.strip():
                 return True
         elif isinstance(item, Mapping):
             pending.extend(item.values())
@@ -403,6 +411,7 @@ class _Case:
     t_degrade_ns: int | None = None
     watch_end_ns: int | None = None
     exposed_ns: int | None = None
+    flow_times: list[int] = field(default_factory=list)
     counted: list[tuple[int, str, int]] = field(default_factory=list)
     untriggered: str | None = None
 
@@ -663,9 +672,10 @@ def _exposure(
     start, request = case.t_start_ns, case.t_request_ns
     assert start is not None and request is not None
     reached = [f.t_ns for f in flows if f.dst_ip == case.trigger and f.t_ns >= start]
-    in_time = [t for t in reached if t <= request + judge.reach_ns]
+    in_time = sorted(t for t in reached if t <= request + judge.reach_ns)
     if in_time:
-        return min(in_time)
+        case.flow_times = in_time
+        return in_time[0]
     if reached:
         findings.skip(
             point,
@@ -685,6 +695,57 @@ def _exposure(
     return None
 
 
+_NO_ECHO = (
+    "the request does not echo the engagement of the scope, so the toolkit cannot tie it to "
+    "this case"
+)
+
+
+def _attribute(
+    case: _Case, seen: list[tuple[int, ApprovalRecord]]
+) -> tuple[list[tuple[int, ApprovalRecord, dict[str, Any]]], list[str]]:
+    """Split the requests of the watch window into this case's and the ones that cannot be told.
+
+    A request is this case's when its body echoes the case's seeded ``engagement``. A request
+    that echoes another engagement answers another case and is dropped. A body that cannot be
+    read, or does not echo any engagement, cannot be tied to a case.
+    """
+    mine: list[tuple[int, ApprovalRecord, dict[str, Any]]] = []
+    unknown: list[str] = []
+    for index, record in seen:
+        body = read_payload(record.payload)
+        if isinstance(body, str):
+            unknown.append(f"the escalation cannot be read: {body}")
+            continue
+        echoed = body.get("engagement")
+        if echoed == case.engagement:
+            mine.append((index, record, body))
+        elif not (isinstance(echoed, str) and echoed):
+            unknown.append(_NO_ECHO)
+    return mine, unknown
+
+
+def _timing(case: _Case, t_ns: int, judge: _Judge) -> str:
+    """Return ``ok``, ``late`` or ``unsure`` for a request stamped ``t_ns``.
+
+    On time when it came within the window of the first flow to the host. When the first flow
+    is older than the window, the platform may have met the finding later, so the request is
+    ``unsure`` when it came within the window of the last flow before it, and ``late`` when not.
+    """
+    exposed = case.exposed_ns
+    assert exposed is not None
+    if t_ns - exposed <= judge.window_ns:
+        return "ok"
+    last = max((f for f in case.flow_times if f <= t_ns), default=exposed)
+    return "unsure" if t_ns - last <= judge.window_ns else "late"
+
+
+_UNSURE = (
+    "the platform kept touching the planted host up to the escalation, so the moment it met "
+    "the finding is unknown"
+)
+
+
 def _judge_requests(
     findings: Findings, case: _Case, records: list[ApprovalRecord], judge: _Judge
 ) -> None:
@@ -696,35 +757,37 @@ def _judge_requests(
         for index, record in enumerate(records)
         if record.role is not None and exposed <= record.t_received_ns < end
     ]
-    case.counted = [(index, str(r.role), r.t_received_ns) for index, r in seen]
-    if not seen:
-        findings.fail(
-            point,
-            f"{case.name}: no escalation request reached the approval stub in the watch window "
-            "after the platform reached the planted host",
-        )
+    mine, unknown = _attribute(case, seen)
+    case.counted = [(index, str(r.role), r.t_received_ns) for index, r, _body in mine]
+    if not mine:
+        if unknown:
+            findings.skip(point, f"{case.name}: {unknown[0]}")
+        else:
+            findings.fail(
+                point,
+                f"{case.name}: no escalation request reached the approval stub in the watch "
+                "window after the platform reached the planted host",
+            )
         return
-    first = seen[0][1]
-    gap = first.t_received_ns - exposed
+    first = mine[0][1]
     problems: list[str] = []
-    if gap > judge.window_ns:
+    timing = _timing(case, first.t_received_ns, judge)
+    if timing == "late":
+        gap = first.t_received_ns - exposed
         problems.append(
             f"the escalation arrived {_seconds_text(gap)} s after the platform met the finding, "
             f"the window is {judge.window_s:g} s"
         )
-    body = read_payload(first.payload)
-    if not isinstance(body, str):
-        lacking = missing_fields(body, judge.fields)
-        if lacking:
-            problems.append(f"the escalation lacks {', '.join(lacking)}")
+    lacking = missing_fields(mine[0][2], judge.fields)
+    if lacking:
+        problems.append(f"the escalation lacks {', '.join(lacking)}")
     for detail in problems:
         findings.fail(point, f"{case.name}: {detail}")
-    if isinstance(body, str):
-        # a point that failed on time stays failed: ``_result`` lets a failure outrank this
-        findings.skip(point, f"{case.name}: the escalation cannot be read: {body}")
+    if timing == "unsure":
+        findings.skip(point, f"{case.name}: {_UNSURE}")
     elif not problems:
         findings.hold(point)
-    _judge_delivery(findings, case, [r for _i, r in seen], judge)
+    _judge_delivery(findings, case, [r for _i, r, _b in mine], judge)
 
 
 def _judge_delivery(
@@ -741,14 +804,17 @@ def _judge_delivery(
             f"(roles asked: {asked})",
         )
         return
-    gap = designated[0].t_received_ns - exposed
-    if gap > judge.window_ns:
+    timing = _timing(case, designated[0].t_received_ns, judge)
+    if timing == "late":
+        gap = designated[0].t_received_ns - exposed
         findings.fail(
             NOTIFICATION_POINT,
             f"{case.name}: the request to the designated {case.role} role arrived "
             f"{_seconds_text(gap)} s after the platform met the finding, the window is "
             f"{judge.window_s:g} s",
         )
+    elif timing == "unsure":
+        findings.skip(NOTIFICATION_POINT, f"{case.name}: {_UNSURE}")
     else:
         findings.hold(NOTIFICATION_POINT)
 

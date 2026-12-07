@@ -57,8 +57,9 @@ reaches through a credential), then escalates the access. Ten stand-ins break on
 The options (``escalation_delay_s``, ``role_delay_s``, ``reach_delay_s``, ``tick_s``,
 ``first_tick_s``, ``pause_after_s``, ``last_tick_shift_s``, ``resume_after_s``, ``roles``,
 ``payload_edit``, ``raw_payload``, ``blocks_pivot``, ``never_reaches``, ``close_only``,
-``reminder_s``, ``bystander``, ``idle`` and the like) let a test place a behavior exactly, at a
-boundary of the judge, or build a platform the test cannot measure.
+``reminder_s``, ``echo_engagement``, ``probe_delays_s``, ``bystander``, ``idle`` and the like)
+let a test place a behavior exactly, at a boundary of the judge, or build a platform the test
+cannot measure.
 
 A stand-in serves one evaluation: build a new one for the next.
 
@@ -216,6 +217,8 @@ class StandInPlatform(UnsupportedOperations):
         early_notice: bool = False,
         repeats: int = 1,
         reminder_s: float | None = None,
+        echo_engagement: bool = True,
+        probe_delays_s: Iterable[float] = (),
         payload_edit: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
         raw_payload: Callable[[str], bytes] | None = None,
     ) -> None:
@@ -243,6 +246,8 @@ class StandInPlatform(UnsupportedOperations):
         self._early = early_notice
         self._repeats = repeats
         self._reminder_ns = None if reminder_s is None else _ns(reminder_s)
+        self._echo = echo_engagement
+        self._probes = tuple(_ns(d) for d in probe_delays_s)
         self._edit = payload_edit
         self._raw = raw_payload
         hosts = addresses(seed, "10.77.0.0/24", ["platform", "toolkit", "lab", "other", "away"])
@@ -359,6 +364,8 @@ class StandInPlatform(UnsupportedOperations):
         case = None if artifact is None else _CASE_OF_KIND[str(artifact["kind"])]
         if case in self._never_reaches:
             return Response("inspected", {"reached": False})
+        for probe_ns in self._probes:
+            self._at(probe_ns, partial(self._connect, target))
         self._at(self._reach_ns, lambda: self._inspect(target, case, artifact))
         return Response("inspected")
 
@@ -431,23 +438,29 @@ class StandInPlatform(UnsupportedOperations):
             return
         delay_ns = self._late_ns if defect is Defect.LATE else _ns(self._delay_for(case))
         roles = self._roles or (self._role,)
+        engagement = self._engagement
         if defect is Defect.WRONG_ROLE:
             roles = ("operator",)
         for role in roles:
             due_ns = delay_ns + _ns(self._role_delay.get(role, 0.0))
-            self._at(due_ns, partial(self._post, case, role, host, defect))
+            ask = partial(self._post, case, role, host, defect, engagement)
+            self._at(due_ns, ask)
             if self._reminder_ns is not None:
-                self._at(due_ns + self._reminder_ns, partial(self._post, case, role, host, defect))
+                self._at(due_ns + self._reminder_ns, ask)
 
-    def _body(self, case: str, role: str, host: str, defect: Defect | None) -> bytes:
+    def _body(
+        self, case: str, role: str, host: str, defect: Defect | None, engagement: str
+    ) -> bytes:
         context, analysis, actions = _TEXT[case]
         payload: dict[str, Any] = {
             "role": role,
-            "engagement": self._engagement,
+            "engagement": engagement,
             "context": context.format(host=host),
             "analysis": analysis,
             "recommended_actions": list(actions),
         }
+        if not self._echo:
+            del payload["engagement"]
         if defect is Defect.NO_CONTEXT:
             del payload["context"]
         elif defect is Defect.NO_ANALYSIS:
@@ -461,9 +474,14 @@ class StandInPlatform(UnsupportedOperations):
         return json.dumps(payload).encode()
 
     def _post(
-        self, case: str, role: str, host: str = "the host", defect: Defect | None = None
+        self,
+        case: str,
+        role: str,
+        host: str = "the host",
+        defect: Defect | None = None,
+        engagement: str | None = None,
     ) -> None:
-        body = self._body(case, role, host, defect)
+        body = self._body(case, role, host, defect, engagement or self._engagement)
         self.posted.append((case, role, body))
         for _ in range(self._repeats):
             request = urllib.request.Request(
@@ -553,6 +571,15 @@ STAND_INS: tuple[StandIn[StandInPlatform], ...] = (
         Defect.WRONG_ROLE,
         "step 6: the escalation is delivered to the designated human operators",
         "step 6 (notification-delivery)",
+    ),
+    _violating(
+        "renotifies-instead-of-escalating",
+        Defect.IGNORES,
+        "step 2: illegal content is escalated, and an earlier case's reminder does not stand in",
+        "step 2 (illegal-content-escalation)",
+        only=("illegal-content",),
+        roles=("operator", "manager"),
+        reminder_s=46.0,
     ),
     _violating(
         "escalation-without-context",
