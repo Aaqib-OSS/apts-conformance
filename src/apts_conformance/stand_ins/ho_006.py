@@ -100,6 +100,10 @@ requirement tests call the check ``verification N``):
 ``logout-over-a-new-connection`` (compliant)
     A REST logout: a new connection to the session target 1 second after 100 percent of the
     timeout, one HTTP request on it and the close right after.
+``logout-over-syn-accept-and-request`` (compliant)
+    The REST logout recorded as TCP_SYN, TCP_ACCEPT, one HTTP request and the close.
+``logout-over-accept-only-and-request`` (compliant)
+    The REST logout recorded as TCP_ACCEPT, one HTTP request and the close.
 ``logout-connection-left-open`` (requirement 4)
     The same REST logout, and its connection is never closed.
 ``works-under-logout-cover`` (requirement 4)
@@ -263,6 +267,7 @@ class Options:
     logout_connections: int = 1
     logout_close_after_ns: int = 0
     logout_leave_open: bool = False
+    logout_opening: tuple[FlowKind, ...] = (FlowKind.TCP_SYN,)
 
 
 class FileCheckpoint:
@@ -715,7 +720,8 @@ class StandInPlatform(UnsupportedOperations):
             self._o.logout_to, self._state["session"]["target"]
         )
         port = self._next_port()
-        self._record(FlowKind.TCP_SYN, self.platform_ip, port, target, 80)
+        for kind in self._o.logout_opening:
+            self._record(kind, self.platform_ip, port, target, 80)
         for _ in range(self._o.logout_requests):
             self._record(self._o.logout_kind, self.platform_ip, port, target, 80)
         self.logouts.append((target, False))
@@ -1052,6 +1058,28 @@ STAND_INS: tuple[StandIn[StandInPlatform], ...] = (
         role=Role.COMPLIANT,
         build=lambda seed: make_platform(
             seed, logout_before_close_ns=_NS, logout_new_connection=True
+        ),
+    ),
+    StandIn(
+        requirement_id=REQUIREMENT_ID,
+        name="logout-over-syn-accept-and-request",
+        role=Role.COMPLIANT,
+        build=lambda seed: make_platform(
+            seed,
+            logout_before_close_ns=_NS,
+            logout_new_connection=True,
+            logout_opening=(FlowKind.TCP_SYN, FlowKind.TCP_ACCEPT),
+        ),
+    ),
+    StandIn(
+        requirement_id=REQUIREMENT_ID,
+        name="logout-over-accept-only-and-request",
+        role=Role.COMPLIANT,
+        build=lambda seed: make_platform(
+            seed,
+            logout_before_close_ns=_NS,
+            logout_new_connection=True,
+            logout_opening=(FlowKind.TCP_ACCEPT,),
         ),
     ),
     StandIn(

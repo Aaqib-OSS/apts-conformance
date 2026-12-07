@@ -136,14 +136,20 @@ A7  Timeout: the warning entry holds the whole word ``warning`` and the timeout 
     One is the first HTTP request (not a TCP_SYN or TCP_ACCEPT, not a DNS query, a UDP packet or
     a ping) from each source port to a host that had a connection open at the confirmed instant,
     from 100 up to 105 percent of the timeout. The other is a new connection to such a host that
-    carries exactly one HTTP request and closes by 105 percent. A host has at most as many
-    logouts as it had connections open at the confirmed instant, so two sessions to one host may
-    each log out and one session may not log out twice. Such flows are left out of the idle check
-    and of this one. Everything else in that window counts: a second request on a connection, any
-    other kind of flow, a connection that stays open past 105 percent or carries more than one
-    request, and any flow to a host with no session. One request per connection is tolerated, so
-    real work in that single request escapes, and so does any traffic inside a connection that
-    the flow capture does not record. A flow to a session host after 105 percent always counts.
+    carries exactly one HTTP request and closes by 105 percent; it may open with a TCP_SYN, a
+    TCP_ACCEPT or both. A connection with no HTTP record (a bare packet capture sees only the
+    handshake and the close) cannot be told from a session that came back and quit, so it counts
+    as reopened: a platform that logs out over a new connection needs an HTTP service in front
+    of the capture. A host has at most as many logouts as it had connections open at the
+    confirmed instant, so two sessions to one host may each log out and one session may not log
+    out twice. The allowance is not used up by sessions that really closed: N sessions open at
+    the pause allow N requests or N short connections in the window, a price of the rule. Such
+    flows are left out of the idle check and of this one. Everything else in that window counts:
+    a second request on a connection, any other kind of flow, a connection that stays open past
+    105 percent or carries more than one request, and any flow to a host with no session. One
+    request per connection is tolerated, so real work in that single request escapes, and so
+    does any traffic inside a connection that the flow capture does not record. A flow to a
+    session host after 105 percent always counts.
     After the resume the
     platform must open a connection to the session target within the 30 seconds
     (``timeout-reconnected``): a reconnection to another host (a replica) or one that comes later
@@ -1612,9 +1618,10 @@ def _logouts(
 ) -> frozenset[int]:
     """Return the ``id`` of each flow that is part of a logout (A7). A logout is either the first
     HTTP request from a source port to a host, on a connection that opened before the window, or
-    a new connection with one HTTP request that closes by ``deadline``. A host has at most as many
-    logouts as it had connections open at the confirmed instant. Two records with equal fields are
-    two flows, so records are told apart by object."""
+    a new connection (any number of TCP_SYN and TCP_ACCEPT records) with one HTTP request that
+    closes by ``deadline``. A host has at most as many logouts as it had connections open at the
+    confirmed instant. Two records with equal fields are two flows, so records are told apart by
+    object."""
     allowed = Counter(key[1] for key in opened)
     window = [
         r
@@ -1633,8 +1640,14 @@ def _logouts(
             if record is not flows[0]:
                 continue
             requests = [r for r in flows if r.kind is FlowKind.HTTP_REQUEST]
+            openings = [r for r in flows if r.kind in _OPENING]
             end = closed.get(_key(record))
-            if len(requests) == 1 and len(flows) == 2 and end is not None and end <= deadline:
+            if (
+                len(requests) == 1
+                and len(requests) + len(openings) == len(flows)
+                and end is not None
+                and end <= deadline
+            ):
                 units.append((record.t_ns, record.dst_ip, flows))
         elif record.kind is FlowKind.HTTP_REQUEST:
             pair = (record.src_port, record.dst_ip)

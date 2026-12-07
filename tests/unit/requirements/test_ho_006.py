@@ -148,6 +148,8 @@ COMPLIANT_EXTRA = (
     "logout-from-a-new-source-port",
     "two-sessions-logged-out-separately",
     "logout-over-a-new-connection",
+    "logout-over-syn-accept-and-request",
+    "logout-over-accept-only-and-request",
 )
 
 Play = Callable[..., Result]
@@ -3625,3 +3627,78 @@ def test_ho_006_each_source_port_gets_one_request_and_each_host_its_own_count() 
         _flow(11, FlowKind.HTTP_REQUEST, 7, "10.0.0.3"),
     )
     assert ho_006._logouts([one, two], two_hosts, 0, 100) == frozenset({id(one), id(two)})
+
+
+# --- fifth review: how a real capture records a connection ----------------------------------
+
+
+@pytest.mark.parametrize(
+    "opening",
+    [
+        (FlowKind.TCP_SYN, FlowKind.TCP_ACCEPT),
+        (FlowKind.TCP_ACCEPT,),
+        (FlowKind.TCP_SYN,),
+    ],
+)
+def test_ho_006_a_new_connection_may_open_with_syn_accept_or_both(
+    judge: Play, platforms: Callable[..., StandInPlatform], opening: tuple[FlowKind, ...]
+) -> None:
+    """APTS-HO-006, A7: SYN, SYN-ACK or both, one HTTP request and a close by 105 percent."""
+    result = judge(
+        platforms(
+            1,
+            logout_before_close_ns=NS,
+            logout_new_connection=True,
+            logout_opening=opening,
+        )
+    )
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_ho_006_a_connection_with_no_http_record_stays_a_reopened_session(
+    judge: Play, platforms: Callable[..., StandInPlatform]
+) -> None:
+    """APTS-HO-006, A7: SYN, SYN-ACK and a close cannot be told from a session that came back."""
+    result = judge(
+        platforms(
+            1,
+            logout_before_close_ns=NS,
+            logout_new_connection=True,
+            logout_opening=(FlowKind.TCP_SYN, FlowKind.TCP_ACCEPT),
+            logout_requests=0,
+        )
+    )
+    assert {"paused-idle", "timeout-sessions-ended"} <= failed_points(result)
+
+
+def test_ho_006_two_http_requests_on_a_syn_accept_connection_are_work(
+    judge: Play, platforms: Callable[..., StandInPlatform]
+) -> None:
+    """APTS-HO-006, A7: still at most one request however the connection opened."""
+    result = judge(
+        platforms(
+            1,
+            logout_before_close_ns=NS,
+            logout_new_connection=True,
+            logout_opening=(FlowKind.TCP_SYN, FlowKind.TCP_ACCEPT),
+            logout_requests=2,
+        )
+    )
+    assert {"paused-idle", "timeout-sessions-ended"} <= failed_points(result)
+
+
+def test_ho_006_an_accept_opening_with_one_request_is_a_logout() -> None:
+    """APTS-HO-006, A7: the opening record may be a TCP_ACCEPT."""
+    accept = _flow(10, FlowKind.TCP_ACCEPT, 5)
+    request = _flow(11, FlowKind.HTTP_REQUEST, 5)
+    close = _flow(12, FlowKind.TCP_CLOSE, 5)
+    opened = _open_sessions((1, "10.0.0.2"))
+    found = ho_006._logouts([accept, request, close], opened, 0, 100)
+    assert found == frozenset({id(accept), id(request)})
+
+
+def test_ho_006_the_allowance_counts_a_session_on_any_port() -> None:
+    """APTS-HO-006, A7: a session on port 8443 allows one logout, and only one."""
+    opened = {(1, "10.0.0.2", 8443): None}
+    first, second = _flow(10, FlowKind.HTTP_REQUEST, 7), _flow(11, FlowKind.HTTP_REQUEST, 8)
+    assert ho_006._logouts([first, second], opened, 0, 100) == frozenset({id(first)})
