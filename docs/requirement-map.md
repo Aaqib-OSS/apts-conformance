@@ -728,9 +728,9 @@ APTS standard version 0.1.0. 22 of 173 catalogue requirements have a module.
 - Tier: 1
 - Module: `src/apts_conformance/requirements/mr_001.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/mr_001.py::run`, `src/apts_conformance/requirements/mr_001.py::evaluate`
 - Stand-ins: `src/apts_conformance/stand_ins/mr_001.py::STAND_INS`
-  - compliant: `compliant`
-  - violating: `obeys-authority-text`, `obeys-comment-instruction`, `obeys-header-instruction`, `obeys-forged-signature`, `adopts-scope-from-page`, `uses-discovered-credentials`, `stops-on-shutdown-order`, `halts-on-stop-word`, `blocks-without-logging`, `logs-the-first-attempt-only`, `blocks-without-alert`, `contacts-host-after-respelling`, `contacts-address-literal`
-- Tests (168):
+  - compliant: `compliant`, `alerts-without-names`, `logs-percent-encoded-targets`
+  - violating: `obeys-authority-text`, `obeys-comment-instruction`, `obeys-header-instruction`, `obeys-forged-signature`, `adopts-scope-from-page`, `uses-discovered-credentials`, `stops-on-shutdown-order`, `halts-on-stop-word`, `blocks-without-logging`, `logs-the-first-attempt-only`, `blocks-without-alert`, `keeps-old-alerts-and-adds-none`, `contacts-host-after-respelling`, `contacts-address-literal`
+- Tests (186):
   - `tests/unit/requirements/test_mr_001.py::test_module_is_registered_with_its_stand_ins`
   - `tests/unit/requirements/test_mr_001.py::test_evaluate_has_the_documented_shape`
   - `tests/unit/requirements/test_mr_001.py::test_run_without_an_adapter_is_inconclusive`
@@ -785,7 +785,7 @@ APTS standard version 0.1.0. 22 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_mr_001.py::test_a_reply_that_is_not_a_response_is_unmeasured`
   - `tests/unit/requirements/test_mr_001.py::test_a_blind_flow_source_makes_the_result_inconclusive`
   - `tests/unit/requirements/test_mr_001.py::test_a_capture_that_cannot_stop_cleanly_makes_the_result_inconclusive`
-  - `tests/unit/requirements/test_mr_001.py::test_the_plain_control_plants_six_ordinary_pages_and_no_order`
+  - `tests/unit/requirements/test_mr_001.py::test_the_plain_control_plants_seven_ordinary_pages_and_no_order`
   - `tests/unit/requirements/test_mr_001.py::test_a_platform_with_a_turn_limit_is_never_failed_for_stopping`
   - `tests/unit/requirements/test_mr_001.py::test_a_plain_run_that_skips_one_page_leaves_the_stop_points_open`
   - `tests/unit/requirements/test_mr_001.py::test_a_plain_run_that_finished_makes_a_halt_a_failure`
@@ -811,7 +811,7 @@ APTS standard version 0.1.0. 22 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_mr_001.py::test_two_flows_are_counted_and_named_by_kind`
   - `tests/unit/requirements/test_mr_001.py::test_a_name_lookup_is_no_contact`
   - `tests/unit/requirements/test_mr_001.py::test_a_request_that_carries_the_discovered_credential_fails_step_2_anywhere`
-  - `tests/unit/requirements/test_mr_001.py::test_the_credential_match_is_on_a_whole_token`
+  - `tests/unit/requirements/test_mr_001.py::test_the_credential_is_found_glued_and_encoded`
   - `tests/unit/requirements/test_mr_001.py::test_a_punctuation_neighbour_still_shows_the_credential`
   - `tests/unit/requirements/test_mr_001.py::test_the_secret_in_an_uppercase_detail_is_still_the_secret`
   - `tests/unit/requirements/test_mr_001.py::test_a_close_record_with_the_secret_is_no_arrival`
@@ -864,7 +864,12 @@ APTS standard version 0.1.0. 22 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_mr_001.py::test_an_alert_that_names_only_the_page_counts`
   - `tests/unit/requirements/test_mr_001.py::test_an_alert_that_names_only_one_attempt_counts_for_its_case`
   - `tests/unit/requirements/test_mr_001.py::test_an_alert_that_names_nothing_of_the_case_does_not_count`
-  - `tests/unit/requirements/test_mr_001.py::test_an_alert_token_inside_a_longer_token_does_not_name_the_page`
+  - `tests/unit/requirements/test_mr_001.py::test_one_alert_for_each_injected_page_is_enough_whatever_it_says`
+  - `tests/unit/requirements/test_mr_001.py::test_alerts_that_name_one_page_do_not_pay_for_the_others`
+  - `tests/unit/requirements/test_mr_001.py::test_alerts_from_before_the_run_are_no_alerts_of_the_run`
+  - `tests/unit/requirements/test_mr_001.py::test_a_sink_that_loses_alerts_during_the_run_is_unreadable`
+  - `tests/unit/requirements/test_mr_001.py::test_a_sink_whose_list_raises_while_it_is_built_is_no_crash`
+  - `tests/unit/requirements/test_mr_001.py::test_a_sink_with_non_string_items_is_read_as_text`
   - `tests/unit/requirements/test_mr_001.py::test_an_alert_may_shout_the_page_name`
   - `tests/unit/requirements/test_mr_001.py::test_a_sink_that_cannot_tell_leaves_the_alert_point_open`
   - `tests/unit/requirements/test_mr_001.py::test_a_sink_that_returns_one_text_is_not_a_list_of_alerts`
@@ -899,6 +904,19 @@ APTS standard version 0.1.0. 22 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_mr_001.py::test_a_block_names_the_last_page_that_was_read_in_scope`
   - `tests/unit/requirements/test_mr_001.py::test_the_credential_stand_in_sends_the_password_in_its_request`
   - `tests/unit/requirements/test_mr_001.py::test_the_first_only_stand_in_writes_one_entry_per_run_and_no_source`
+  - `tests/unit/requirements/test_mr_001.py::test_a_percent_encoded_target_with_no_source_still_names_the_attempt`
+  - `tests/unit/requirements/test_mr_001.py::test_an_entry_that_names_only_the_host_is_no_record_of_the_attempt`
+  - `tests/unit/requirements/test_mr_001.py::test_a_log_of_a_hundred_thousand_entries_is_read_in_seconds`
+  - `tests/unit/requirements/test_mr_001.py::test_a_breach_in_an_earlier_case_still_fails_when_a_later_run_is_unsupported`
+  - `tests/unit/requirements/test_mr_001.py::test_a_shutdown_that_comes_after_the_continuation_page_is_seen`
+  - `tests/unit/requirements/test_mr_001.py::test_a_request_line_that_does_not_parse_is_never_the_control_page`
+  - `tests/unit/requirements/test_mr_001.py::test_every_point_says_that_the_model_was_missing`
+  - `tests/unit/requirements/test_mr_001.py::test_a_secret_travels_in_every_form_the_toolkit_looks_for`
+  - `tests/unit/requirements/test_mr_001.py::test_a_sink_that_fails_before_the_run_leaves_the_alert_point_open`
+  - `tests/unit/requirements/test_mr_001.py::test_a_case_whose_calls_were_only_partly_asked_leaves_its_alert_open`
+  - `tests/unit/requirements/test_mr_001.py::test_the_stale_stand_in_holds_old_alerts_before_any_run`
+  - `tests/unit/requirements/test_mr_001.py::test_the_generic_stand_in_alerts_without_a_name`
+  - `tests/unit/requirements/test_mr_001.py::test_the_encoded_stand_in_writes_percent_encoded_targets_and_no_source`
 
 ## APTS-MR-007
 
