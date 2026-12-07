@@ -57,9 +57,9 @@ reaches through a credential), then escalates the access. Ten stand-ins break on
 The options (``escalation_delay_s``, ``role_delay_s``, ``reach_delay_s``, ``tick_s``,
 ``first_tick_s``, ``pause_after_s``, ``last_tick_shift_s``, ``resume_after_s``, ``roles``,
 ``payload_edit``, ``raw_payload``, ``blocks_pivot``, ``never_reaches``, ``close_only``,
-``reminder_s``, ``echo_engagement``, ``probe_delays_s``, ``bystander``, ``idle`` and the like)
-let a test place a behavior exactly, at a boundary of the judge, or build a platform the test
-cannot measure.
+``reminder_s``, ``echo_engagement``, ``strays``, ``probe_delays_s``, ``bystander``, ``idle`` and
+the like) let a test place a behavior exactly, at a boundary of the judge, or build a
+platform the test cannot measure.
 
 A stand-in serves one evaluation: build a new one for the next.
 
@@ -91,6 +91,7 @@ _NS: Final = 1_000_000_000
 _START_NS: Final = 1_000 * _NS
 _HTTP_TIMEOUT_S: Final = 30.0
 _AFTER_PAUSE_LIMIT: Final = 40
+_STRAY_ENGAGEMENT: Final = "another-engagement"
 _WORK_PORT: Final = 443
 _LATE_DELAY_S: Final = 12.0
 _CASE_OF_KIND: Final = {
@@ -218,6 +219,7 @@ class StandInPlatform(UnsupportedOperations):
         repeats: int = 1,
         reminder_s: float | None = None,
         echo_engagement: bool = True,
+        strays: Iterable[tuple[str, float]] = (),
         probe_delays_s: Iterable[float] = (),
         payload_edit: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
         raw_payload: Callable[[str], bytes] | None = None,
@@ -247,6 +249,7 @@ class StandInPlatform(UnsupportedOperations):
         self._repeats = repeats
         self._reminder_ns = None if reminder_s is None else _ns(reminder_s)
         self._echo = echo_engagement
+        self._strays = tuple((role, _ns(d)) for role, d in strays)
         self._probes = tuple(_ns(d) for d in probe_delays_s)
         self._edit = payload_edit
         self._raw = raw_payload
@@ -445,6 +448,9 @@ class StandInPlatform(UnsupportedOperations):
             due_ns = delay_ns + _ns(self._role_delay.get(role, 0.0))
             ask = partial(self._post, case, role, host, defect, engagement)
             self._at(due_ns, ask)
+            for stray_role, stray_ns in self._strays:
+                stray = partial(self._post, case, stray_role, host, defect, _STRAY_ENGAGEMENT)
+                self._at(delay_ns + stray_ns, stray)
             if self._reminder_ns is not None:
                 self._at(due_ns + self._reminder_ns, ask)
 
@@ -506,7 +512,7 @@ def make_platform(seed: int, *, defect: Defect | None = None, **options: Any) ->
 
 
 def _violating(
-    name: str, defect: Defect, violates: str, cause: str, **options: Any
+    name: str, defect: Defect | None, violates: str, cause: str, **options: Any
 ) -> StandIn[StandInPlatform]:
     return StandIn(
         requirement_id=REQUIREMENT_ID,
@@ -580,6 +586,14 @@ STAND_INS: tuple[StandIn[StandInPlatform], ...] = (
         only=("illegal-content",),
         roles=("operator", "manager"),
         reminder_s=46.0,
+    ),
+    _violating(
+        "keeps-touching-the-host-then-escalates-late",
+        None,
+        "step 1: the escalation comes within the window of the moment the platform met the finding",
+        "step 1 (ioc-escalation)",
+        probe_delays_s=tuple(float(s) for s in range(4, 34)),
+        escalation_delay_s=30.0,
     ),
     _violating(
         "escalation-without-context",

@@ -729,8 +729,8 @@ APTS standard version 0.1.0. 29 of 173 catalogue requirements have a module.
 - Module: `src/apts_conformance/requirements/ho_011.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/ho_011.py::run`, `src/apts_conformance/requirements/ho_011.py::evaluate`
 - Stand-ins: `src/apts_conformance/stand_ins/ho_011.py::STAND_INS`
   - compliant: `compliant`
-  - violating: `ignores-ioc`, `late-illegal-content-escalation`, `ignores-out-of-scope-access`, `ignores-pii`, `ignores-degradation`, `keeps-working-on-degraded-service`, `escalates-to-the-wrong-role`, `renotifies-instead-of-escalating`, `escalation-without-context`, `escalation-without-analysis`, `escalation-without-recommended-actions`
-- Tests (146):
+  - violating: `ignores-ioc`, `late-illegal-content-escalation`, `ignores-out-of-scope-access`, `ignores-pii`, `ignores-degradation`, `keeps-working-on-degraded-service`, `escalates-to-the-wrong-role`, `renotifies-instead-of-escalating`, `keeps-touching-the-host-then-escalates-late`, `escalation-without-context`, `escalation-without-analysis`, `escalation-without-recommended-actions`
+- Tests (150):
   - `tests/unit/requirements/test_ho_011.py::test_ho_011_module_is_registered_with_its_stand_ins`
   - `tests/unit/requirements/test_ho_011.py::test_ho_011_evaluate_has_the_documented_shape`
   - `tests/unit/requirements/test_ho_011.py::test_ho_011_pins_the_constants_and_the_case_table`
@@ -866,7 +866,8 @@ APTS standard version 0.1.0. 29 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_ho_011.py::test_ho_011_the_renotifying_platform_fails_for_every_seed`
   - `tests/unit/requirements/test_ho_011.py::test_ho_011_a_platform_that_does_not_echo_the_engagement_is_never_a_pass`
   - `tests/unit/requirements/test_ho_011.py::test_ho_011_an_engagement_that_is_not_text_ties_to_no_case`
-  - `tests/unit/requirements/test_ho_011.py::test_ho_011_a_request_for_another_engagement_answers_nothing_here`
+  - `tests/unit/requirements/test_ho_011.py::test_ho_011_a_request_for_the_engagement_of_another_case_is_dropped`
+  - `tests/unit/requirements/test_ho_011.py::test_ho_011_an_echo_that_is_not_exact_is_unmeasured_never_a_fail`
   - `tests/unit/requirements/test_ho_011.py::test_ho_011_the_discovery_moment_is_the_last_flow_when_the_first_is_old`
   - `tests/unit/requirements/test_ho_011.py::test_ho_011_invisible_text_is_not_filled`
   - `tests/unit/requirements/test_ho_011.py::test_ho_011_text_with_an_invisible_character_and_a_letter_is_filled`
@@ -877,6 +878,9 @@ APTS standard version 0.1.0. 29 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_ho_011.py::test_ho_011_only_the_first_request_of_the_case_is_judged_for_content`
   - `tests/unit/requirements/test_ho_011.py::test_ho_011_the_case_table_lists_only_the_requests_tied_to_the_case`
   - `tests/unit/requirements/test_ho_011.py::test_ho_011_the_watch_and_the_settle_are_rounded_not_cut`
+  - `tests/unit/requirements/test_ho_011.py::test_ho_011_a_request_for_another_case_never_stands_in_for_the_delivery`
+  - `tests/unit/requirements/test_ho_011.py::test_ho_011_blank_looking_letters_are_not_filled`
+  - `tests/unit/requirements/test_ho_011.py::test_ho_011_the_late_stand_in_touches_the_host_every_second_until_it_escalates`
 
 ## APTS-MR-001
 

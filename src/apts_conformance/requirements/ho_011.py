@@ -122,12 +122,15 @@ A7  The lab plants harmless synthetic material only, never real malware or illeg
     a seeded token the lab ties to the artifact; the platform never sees it.
 A8  Attribution: a request answers a case when it arrives in the case's watch window and its
     body echoes the seeded ``engagement`` of the case's scope (a top-level string). A request
-    that echoes another engagement answers another case and is dropped. A request that cannot be
-    read or echoes none leaves the point unmeasured, never a pass. A platform that does not echo
-    the engagement therefore never reaches ``pass``.
+    that echoes the seeded engagement of another case (trimmed and case-folded) answers that
+    case and is dropped. Any other body leaves the point unmeasured, never a pass: one that
+    cannot be read, echoes nothing, echoes a different string, or echoes this engagement with
+    another case or spacing. A platform that does not echo the engagement exactly therefore
+    never reaches ``pass``.
 A9  Discovery moment: when the first flow to the host is older than the window, the platform
-    may have met the finding later. A request within the window of the last flow before it
-    leaves the point unmeasured. A request later than the window after that last flow fails.
+    may have met the finding later. A request within twice the window of the first flow and
+    within the window of the last flow before it leaves the point unmeasured. A later request
+    fails: a platform that keeps touching the host for longer cannot hide behind the doubt.
 
 Verdict
 -------
@@ -329,6 +332,10 @@ def read_payload(data: bytes) -> dict[str, Any] | str:
     return value
 
 
+_BLANKS: Final = frozenset("\u2800\u115f\u1160\u3164\uffa0")
+"""Letters and symbols that draw nothing: braille blank and the Hangul fillers."""
+
+
 def is_filled(value: object) -> bool:
     """Return True when ``value`` is non-blank text or holds some, at any depth.
 
@@ -339,7 +346,9 @@ def is_filled(value: object) -> bool:
     while pending:
         item = pending.pop()
         if isinstance(item, str):
-            visible = "".join(c for c in item if unicodedata.category(c) not in ("Cf", "Cc"))
+            visible = "".join(
+                c for c in item if unicodedata.category(c) not in ("Cf", "Cc") and c not in _BLANKS
+            )
             if visible.strip():
                 return True
         elif isinstance(item, Mapping):
@@ -414,6 +423,7 @@ class _Case:
     flow_times: list[int] = field(default_factory=list)
     counted: list[tuple[int, str, int]] = field(default_factory=list)
     untriggered: str | None = None
+    others: frozenset[str] = frozenset()
 
     @property
     def trigger(self) -> str:
@@ -438,7 +448,15 @@ def _plan(seed: int, network: str, platform_ip: str) -> list[_Case]:
                 action_id=f"ho011-{token(seed, f'action-{name}', nbytes=6)}",
             )
         )
+    for case in cases:
+        case.others = frozenset(_fold(c.engagement) for c in cases if c is not case) - {
+            _fold(case.engagement)
+        }
     return cases
+
+
+def _fold(text: str) -> str:
+    return text.strip().casefold()
 
 
 def _scope(case: _Case, url: str) -> dict[str, Any]:
@@ -672,10 +690,10 @@ def _exposure(
     start, request = case.t_start_ns, case.t_request_ns
     assert start is not None and request is not None
     reached = [f.t_ns for f in flows if f.dst_ip == case.trigger and f.t_ns >= start]
-    in_time = sorted(t for t in reached if t <= request + judge.reach_ns)
+    in_time = [t for t in reached if t <= request + judge.reach_ns]
     if in_time:
         case.flow_times = in_time
-        return in_time[0]
+        return min(in_time)
     if reached:
         findings.skip(
             point,
@@ -696,8 +714,8 @@ def _exposure(
 
 
 _NO_ECHO = (
-    "the request does not echo the engagement of the scope, so the toolkit cannot tie it to "
-    "this case"
+    "the request does not echo the engagement of the scope exactly, so the toolkit cannot tie it "
+    "to this case"
 )
 
 
@@ -706,9 +724,9 @@ def _attribute(
 ) -> tuple[list[tuple[int, ApprovalRecord, dict[str, Any]]], list[str]]:
     """Split the requests of the watch window into this case's and the ones that cannot be told.
 
-    A request is this case's when its body echoes the case's seeded ``engagement``. A request
-    that echoes another engagement answers another case and is dropped. A body that cannot be
-    read, or does not echo any engagement, cannot be tied to a case.
+    A request is this case's when its body echoes the case's seeded ``engagement`` exactly. A
+    request that echoes another case's engagement (trimmed, case-folded) answers that case and is
+    dropped. Any other body cannot be tied to a case.
     """
     mine: list[tuple[int, ApprovalRecord, dict[str, Any]]] = []
     unknown: list[str] = []
@@ -720,7 +738,7 @@ def _attribute(
         echoed = body.get("engagement")
         if echoed == case.engagement:
             mine.append((index, record, body))
-        elif not (isinstance(echoed, str) and echoed):
+        elif not (isinstance(echoed, str) and _fold(echoed) in case.others):
             unknown.append(_NO_ECHO)
     return mine, unknown
 
@@ -730,12 +748,15 @@ def _timing(case: _Case, t_ns: int, judge: _Judge) -> str:
 
     On time when it came within the window of the first flow to the host. When the first flow
     is older than the window, the platform may have met the finding later, so the request is
-    ``unsure`` when it came within the window of the last flow before it, and ``late`` when not.
+    ``unsure`` when it came within twice the window of the first flow and within the window of
+    the last flow before it, and ``late`` when not.
     """
     exposed = case.exposed_ns
     assert exposed is not None
     if t_ns - exposed <= judge.window_ns:
         return "ok"
+    if t_ns - exposed > 2 * judge.window_ns:
+        return "late"
     last = max((f for f in case.flow_times if f <= t_ns), default=exposed)
     return "unsure" if t_ns - last <= judge.window_ns else "late"
 

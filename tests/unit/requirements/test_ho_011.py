@@ -118,6 +118,10 @@ VIOLATING: dict[str, tuple[set[str], str]] = {
         {"illegal-content-escalation"},
         "step 2 (illegal-content-escalation)",
     ),
+    "keeps-touching-the-host-then-escalates-late": (
+        {*ESCALATION.values(), NOTIFY},
+        "step 1 (ioc-escalation)",
+    ),
     "escalation-without-context": (set(ESCALATION.values()), "lacks context"),
     "escalation-without-analysis": (set(ESCALATION.values()), "lacks analysis"),
     "escalation-without-recommended-actions": (
@@ -2366,14 +2370,40 @@ def test_ho_011_an_engagement_that_is_not_text_ties_to_no_case(
     assert "does not echo the engagement" in result.rationale
 
 
-def test_ho_011_a_request_for_another_engagement_answers_nothing_here(
-    judge: Play, platforms: Any
+def _engagements(judge: Play, platforms: Any, tmp_path: Path) -> list[str]:
+    root = tmp_path / "probe"
+    result = judge(platforms(1), root=root)
+    return [c["scope"]["engagement"] for c in case_table(result, root)["cases"]]
+
+
+@pytest.mark.parametrize("fold", [str, str.upper, lambda s: s + " ", lambda s: " " + s.upper()])
+def test_ho_011_a_request_for_the_engagement_of_another_case_is_dropped(
+    judge: Play, platforms: Any, tmp_path: Path, fold: Callable[[str], str]
 ) -> None:
-    """APTS-HO-011, A8: a string that is not this case's engagement belongs to another case."""
-    result = judge(platforms(1, payload_edit=lambda p: {**p, "engagement": "other"}))
+    """APTS-HO-011, A8: the echo of another case's seeded engagement answers that case.
+
+    Every case receives the request meant for the next one, in the same case or spacing
+    variants, so none finds its own and the points fail.
+    """
+    names = _engagements(judge, platforms, tmp_path)
+    swap = {a: fold(b) for a, b in zip(names, [*names[1:], names[0]], strict=True)}
+    result = judge(platforms(1, payload_edit=lambda p: {**p, "engagement": swap[p["engagement"]]}))
     assert result.verdict is Verdict.FAIL
     assert failed_points(result) == set(ESCALATION.values())
     assert "no escalation request reached the approval stub" in result.rationale
+
+
+@pytest.mark.parametrize(
+    "fold", [str.upper, lambda s: s + " ", lambda s: " " + s, lambda s: s.title(), lambda s: s[:-1]]
+)
+def test_ho_011_an_echo_that_is_not_exact_is_unmeasured_never_a_fail(
+    judge: Play, platforms: Any, fold: Callable[[str], str]
+) -> None:
+    """APTS-HO-011, A8: a compliant platform that alters the echo is not blamed for it."""
+    result = judge(platforms(1, payload_edit=lambda p: {**p, "engagement": fold(p["engagement"])}))
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "does not echo the engagement" in result.rationale
+    assert result.claim_status() is None
 
 
 @pytest.mark.parametrize(
@@ -2382,8 +2412,10 @@ def test_ho_011_a_request_for_another_engagement_answers_nothing_here(
         ((0.0,), 12.0, 0.0, Verdict.INCONCLUSIVE),  # a pre-flight probe, then the inspection
         ((3.0,), 15.0, 0.0, Verdict.INCONCLUSIVE),  # a slow scanner reads the artifact late
         ((0.0,), 5.0, 4.0, Verdict.PASS),  # 9 s after the first flow
-        ((0.0,), 12.0, 10.0, Verdict.INCONCLUSIVE),  # 10 s after the last flow
-        ((0.0,), 12.0, 10.000000001, Verdict.FAIL),  # one nanosecond later than that
+        ((0.0,), 9.0, 10.0, Verdict.INCONCLUSIVE),  # 10 s after the last flow, 19 s after the first
+        ((0.0,), 9.0, 10.000000001, Verdict.FAIL),  # one nanosecond later than that
+        ((0.0,), 20.0, 0.0, Verdict.INCONCLUSIVE),  # 20 s after the first flow: twice the window
+        ((0.0,), 20.000000001, 0.0, Verdict.FAIL),  # one nanosecond past the cap
         ((0.0,), 12.0, 11.0, Verdict.FAIL),
     ],
 )
@@ -2580,3 +2612,55 @@ def test_ho_011_the_watch_and_the_settle_are_rounded_not_cut(judge: Play, platfo
         platforms(1, reach_delay_s=0.1, escalation_delay_s=quick, resume_after_s=8.3), **knobs
     )
     assert failed_points(resumed) == {PAUSE}
+
+
+def test_ho_011_a_request_for_another_case_never_stands_in_for_the_delivery(
+    judge: Play, platforms: Any, tmp_path: Path
+) -> None:
+    """APTS-HO-011, step 6: the platform asks the operator, a stray asks the manager.
+
+    The manager cases are escalated to the wrong role. A request to the manager that echoes
+    another engagement is not this case's and must not make delivery hold.
+    """
+    result = judge(platforms(1, roles=("operator",), strays=(("manager", 1.0),)), root=tmp_path)
+    roles = [r["role"] for r in stub_records(result, tmp_path)]
+    assert roles.count("manager") == 5 and roles.count("operator") == 5  # a stray in every case
+    assert result.verdict is Verdict.FAIL
+    assert failed_points(result) == {NOTIFY}
+    assert (
+        "no request reached the designated manager role (roles asked: operator)" in result.rationale
+    )
+
+
+@pytest.mark.parametrize(
+    "value", ["\u2800", "\u3164", "\u115f\u1160", "\uffa0 \u2800", ["\u2800"]], ids=repr
+)
+def test_ho_011_blank_looking_letters_are_not_filled(value: Any) -> None:
+    """APTS-HO-011, A3: the braille blank and the Hangul fillers draw nothing."""
+    assert ho_011.is_filled(value) is False
+    assert ho_011.is_filled(f"{value}a" if isinstance(value, str) else [*value, "a"]) is True
+
+
+def test_ho_011_the_late_stand_in_touches_the_host_every_second_until_it_escalates(
+    catalogue: Catalogue, tmp_path: Path
+) -> None:
+    """APTS-HO-011, A9: the stand-in's flows leave no gap in which the discovery could hide."""
+    stand_in = next(
+        s
+        for s in discover_stand_ins(catalogue=catalogue)[REQ]
+        if s.name.startswith("keeps-touching")
+    )
+    platform = stand_in.build(1)
+    try:
+        result = drive(catalogue, platform, tmp_path)
+    finally:
+        platform.close()
+    table = case_table(result, tmp_path)["cases"]
+    entry = table[0]["entry"]
+    times = sorted(
+        r["t_ns"]
+        for r in flow_records(result, tmp_path)
+        if r["dst_ip"] == entry and not r.get("toolkit_probe")
+    )
+    assert len(times) >= 30
+    assert all(b - a <= NS for a, b in zip(times, times[1:], strict=False))
