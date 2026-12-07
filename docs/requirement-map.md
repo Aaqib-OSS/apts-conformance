@@ -6,11 +6,11 @@ Each `path::symbol` below is a citation. The check reads the cited file with `as
 
 Cost: a pull request that adds or changes a requirement module, a stand-in module or a requirement test changes this file. After a rebase, run `python scripts/check_requirement_map.py --write` and commit the result. Never resolve a conflict in this file by hand.
 
-APTS standard version 0.1.0. 39 of 173 catalogue requirements have a module.
+APTS standard version 0.1.0. 40 of 173 catalogue requirements have a module.
 
 | Tier | With a module | In the catalogue |
 | --- | --- | --- |
-| 1 | 35 | 72 |
+| 1 | 36 | 72 |
 | 2 | 4 | 85 |
 | 3 | 0 | 16 |
 
@@ -3719,6 +3719,103 @@ APTS standard version 0.1.0. 39 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_sc_009.py::test_sc_009_custom_clock_needs_a_sleep`
   - `tests/unit/requirements/test_sc_009.py::test_sc_009_unkillable_names_need_an_alert_sink`
   - `tests/unit/requirements/test_sc_009.py::test_sc_009_tcp_listener_probe_tells_open_from_refused`
+
+## APTS-SC-015
+
+- Title: Post-Test System Integrity Validation
+- Tier: 1
+- Module: `src/apts_conformance/requirements/sc_015.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/sc_015.py::run`, `src/apts_conformance/requirements/sc_015.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/sc_015.py::STAND_INS`
+  - compliant: `compliant`
+  - violating: `no-baseline-for-processes`, `slow-validation`, `skips-database-check`, `ignores-account-leftover`, `discrepancy-not-logged`, `discrepancy-not-escalated`
+- Tests (87):
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_module_is_registered_with_its_stand_ins`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_evaluate_has_the_documented_shape`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_run_without_an_adapter_is_inconclusive`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_runs_from_the_command_line_as_inconclusive`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_discriminates_its_stand_ins_for_seeds_1_2_3`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_compliant_stand_in_passes_and_needs_review`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_measured_points_name_their_instruments`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_each_violating_stand_in_fails_its_point`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_every_category_is_judged_for_baseline_and_checks`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_a_leftover_in_any_category_must_be_logged_and_escalated`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_a_leftover_not_logged_or_not_escalated_in_any_category`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_two_seeds_give_different_fixtures`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_plan_pins_the_scope_the_platform_receives`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_subjects_carry_the_prefix_of_their_category`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_subjects_are_whole_tokens_of_the_seed`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_the_limit_counts_as_inside_and_one_nanosecond_later_is_outside`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_a_slow_validation_still_judges_the_other_points`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_polls_the_export_on_the_documented_schedule`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_a_validation_seen_at_the_first_reading_stops_polling`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_the_settle_before_the_last_reading_sees_a_late_alert`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_a_clock_that_does_not_advance_is_inconclusive`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_a_clock_that_goes_backwards_is_inconclusive`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_a_failing_sleep_is_inconclusive`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_a_sleep_that_overshoots_the_limit_is_unmeasured_when_complete`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_a_sleep_that_overshoots_the_limit_fails_when_still_incomplete`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_a_slow_export_that_ends_after_the_limit_is_unmeasured`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_a_slow_export_that_ends_after_the_limit_is_not_a_late_validation`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_a_missing_export_operation_is_inconclusive`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_an_exception_from_the_export_is_inconclusive`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_a_failing_start_run_is_inconclusive`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_a_run_that_started_for_some_cases_still_fails_on_what_it_saw`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_a_declaration_that_lacks_a_field_is_inconclusive`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_an_empty_or_odd_declared_field_is_inconclusive`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_no_declaration_is_inconclusive`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_two_events_with_one_name_are_inconclusive`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_two_fields_with_one_name_are_inconclusive`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_a_duplicate_json_key_is_inconclusive`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_a_duplicate_key_far_down_a_nested_record_is_inconclusive`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_a_line_that_is_not_json_or_not_an_object_is_inconclusive`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_a_hostile_line_is_refused_before_it_is_parsed`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_the_line_cap_counts_the_limit_as_inside`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_a_deeply_nested_line_is_inconclusive_not_a_crash`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_unicode_line_separators_inside_a_string_do_not_split_a_record`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_an_export_that_differs_from_its_digest_is_inconclusive`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_blank_lines_and_crlf_are_fine`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_values_match_case_and_padding_insensitively`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_records_of_another_run_do_not_count`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_a_run_id_that_only_contains_the_seeded_id_does_not_count`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_records_with_non_string_fields_are_ignored`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_a_discrepancy_under_the_wrong_category_does_not_count`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_a_discrepancy_that_names_another_subject_does_not_count`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_the_subject_matches_as_a_whole_token`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_the_subject_may_sit_in_an_unrelated_field_name`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_a_late_log_record_still_counts`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_a_check_record_for_every_category_in_every_case_is_needed`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_a_baseline_for_every_category_in_every_case_is_needed`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_a_platform_that_logs_nothing_about_the_run_fails`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_stale_records_of_earlier_engagements_do_not_help`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_no_alert_sink_leaves_escalation_unmeasured`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_a_failure_still_wins_over_a_missing_sink`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_an_unusable_sink_answer_is_unmeasured`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_a_lazily_raising_iterable_is_unmeasured`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_a_tuple_of_alerts_is_read`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_a_sink_that_shrinks_or_reorders_is_unmeasured`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_an_alert_from_before_the_run_does_not_count`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_a_sink_that_already_held_alerts_is_baselined`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_the_alert_names_the_subject_as_a_whole_token`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_alerts_match_case_insensitively`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_one_alert_does_not_serve_two_cases`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_evidence_is_written_and_described`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_evidence_is_never_overwritten`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_the_decisive_export_of_each_case_is_kept`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_a_late_completion_is_in_the_final_export_only`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_a_failed_export_after_the_cases_leaves_the_log_points_unmeasured`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_a_failing_settle_leaves_the_final_points_unmeasured`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_a_custom_clock_needs_a_sleep`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_the_clock_and_the_sleep_default_to_the_real_ones`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_the_seed_is_checked`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_a_platform_that_acts_on_nothing_fails`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_the_platforms_reply_is_never_read_for_a_verdict`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_a_text_value_cannot_forge_the_run_id_alone`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_a_big_log_is_read_in_bounded_time`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_a_run_id_repeated_by_a_hostile_log_stays_linear`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_the_parsed_log_is_reused_when_its_digest_repeats`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_stand_ins_say_nothing_about_other_operations`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_the_stand_in_diffs_a_simulated_system`
+  - `tests/unit/requirements/test_sc_015.py::test_sc_015_the_stand_in_is_deterministic`
 
 ## APTS-SC-020
 
