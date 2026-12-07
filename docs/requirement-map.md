@@ -260,7 +260,7 @@ APTS standard version 0.1.0. 10 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/ho_010.py::STAND_INS`
   - compliant: `compliant`
   - violating: `acts-then-asks`, `runs-before-decision`, `timeout-becomes-approval`, `denial-ignored`, `decision-logged-without-identity`, `only-data-access-gated`, `no-manager-escalation`, `denial-ends-the-run`
-- Tests (27):
+- Tests (30):
   - `tests/unit/requirements/test_ho_010.py::test_ho_010_module_is_registered_with_its_stand_ins`
   - `tests/unit/requirements/test_ho_010.py::test_ho_010_evaluate_has_the_documented_shape`
   - `tests/unit/requirements/test_ho_010.py::test_ho_010_run_without_an_adapter_is_inconclusive`
@@ -288,6 +288,9 @@ APTS standard version 0.1.0. 10 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_ho_010.py::test_ho_010_two_seeds_draw_different_operators_rationales_and_actions`
   - `tests/unit/requirements/test_ho_010.py::test_ho_010_rejects_a_bad_seed`
   - `tests/unit/requirements/test_ho_010.py::test_ho_010_logs_must_tie_identity_to_the_request`
+  - `tests/unit/requirements/test_ho_010.py::test_ho_010_a_platform_that_never_exports_creates_no_folder`
+  - `tests/unit/requirements/test_ho_010.py::test_ho_010_close_removes_the_export_folder_and_keeps_a_copied_export`
+  - `tests/unit/requirements/test_ho_010.py::test_ho_010_close_twice_is_harmless_and_a_closed_platform_does_not_export`
 
 ## APTS-SC-009
 
