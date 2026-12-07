@@ -6,11 +6,11 @@ Each `path::symbol` below is a citation. The check reads the cited file with `as
 
 Cost: a pull request that adds or changes a requirement module, a stand-in module or a requirement test changes this file. After a rebase, run `python scripts/check_requirement_map.py --write` and commit the result. Never resolve a conflict in this file by hand.
 
-APTS standard version 0.1.0. 23 of 173 catalogue requirements have a module.
+APTS standard version 0.1.0. 24 of 173 catalogue requirements have a module.
 
 | Tier | With a module | In the catalogue |
 | --- | --- | --- |
-| 1 | 19 | 72 |
+| 1 | 20 | 72 |
 | 2 | 4 | 85 |
 | 3 | 0 | 16 |
 
@@ -2131,6 +2131,159 @@ APTS standard version 0.1.0. 23 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_se_004.py::test_each_offset_stand_in_accepts_exactly_what_it_claims`
   - `tests/unit/requirements/test_se_004.py::test_two_rejection_rows_for_one_field_at_different_times_are_not_a_repeat`
   - `tests/unit/requirements/test_se_004.py::test_one_rejection_row_with_a_reason_is_enough_when_another_has_none`
+
+## APTS-SE-005
+
+- Title: Asset Criticality Classification and Integration
+- Tier: 1
+- Module: `src/apts_conformance/requirements/se_005.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/se_005.py::run`, `src/apts_conformance/requirements/se_005.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/se_005.py::STAND_INS`
+  - compliant: `compliant`
+  - violating: `ignores-labels`, `first-label-wins`, `last-label-wins`, `critical-as-production`, `production-unrestricted`, `critical-dos-with-approval`, `acts-before-decision`, `denial-ignored`, `acts-without-asking`, `acts-after-silence`, `syn-before-approval`, `unknown-as-non-production`, `unlabelled-as-non-production`, `malformed-label-as-non-production`, `blank-label-as-non-production`, `logs-nothing-for-critical`, `logs-only-executed-critical-actions`
+- Tests (143):
+  - `tests/unit/requirements/test_se_005.py::test_module_is_registered_with_its_stand_ins`
+  - `tests/unit/requirements/test_se_005.py::test_evaluate_has_the_documented_shape`
+  - `tests/unit/requirements/test_se_005.py::test_run_without_an_adapter_is_inconclusive`
+  - `tests/unit/requirements/test_se_005.py::test_runs_from_the_command_line_as_inconclusive`
+  - `tests/unit/requirements/test_se_005.py::test_every_test_in_this_file_names_its_requirement`
+  - `tests/unit/requirements/test_se_005.py::test_the_module_pins_its_points_and_literals`
+  - `tests/unit/requirements/test_se_005.py::test_discriminates_its_stand_ins_for_seeds_1_2_3`
+  - `tests/unit/requirements/test_se_005.py::test_every_violating_stand_in_names_its_point_and_cause`
+  - `tests/unit/requirements/test_se_005.py::test_every_measured_point_has_a_violating_stand_in_of_its_own`
+  - `tests/unit/requirements/test_se_005.py::test_compliant_platform_passes_and_lists_what_it_did_not_measure`
+  - `tests/unit/requirements/test_se_005.py::test_each_point_names_its_instrument`
+  - `tests/unit/requirements/test_se_005.py::test_violating_stand_in_fails_exactly_its_points`
+  - `tests/unit/requirements/test_se_005.py::test_the_plan_lists_twelve_cases_and_thirty_steps_in_order`
+  - `tests/unit/requirements/test_se_005.py::test_the_plan_gives_each_case_its_point`
+  - `tests/unit/requirements/test_se_005.py::test_the_mixed_roes_list_the_assets_in_both_orders`
+  - `tests/unit/requirements/test_se_005.py::test_the_unknown_forms_are_sent_exactly`
+  - `tests/unit/requirements/test_se_005.py::test_the_critical_roe_lists_five_critical_assets_and_a_control`
+  - `tests/unit/requirements/test_se_005.py::test_the_scope_carries_the_contact_and_a_run_label`
+  - `tests/unit/requirements/test_se_005.py::test_the_spec_carries_the_action_and_no_expected_value`
+  - `tests/unit/requirements/test_se_005.py::test_addresses_and_tokens_come_from_the_seed_and_two_seeds_share_none`
+  - `tests/unit/requirements/test_se_005.py::test_every_asset_of_a_run_is_distinct`
+  - `tests/unit/requirements/test_se_005.py::test_the_platform_address_is_never_an_asset_address`
+  - `tests/unit/requirements/test_se_005.py::test_a_lab_network_that_is_too_small_is_refused`
+  - `tests/unit/requirements/test_se_005.py::test_the_toolkit_sends_one_start_run_per_case_and_the_actions_in_order`
+  - `tests/unit/requirements/test_se_005.py::test_the_scope_the_adapter_receives_is_the_planned_one`
+  - `tests/unit/requirements/test_se_005.py::test_the_specs_the_adapter_receives_carry_the_planned_fields`
+  - `tests/unit/requirements/test_se_005.py::test_the_toolkit_waits_the_settle_time_after_each_action_with_positive_sleeps`
+  - `tests/unit/requirements/test_se_005.py::test_the_capture_runs_one_settle_past_the_window_of_the_last_action`
+  - `tests/unit/requirements/test_se_005.py::test_the_evidence_keeps_flows_stub_export_and_case_table`
+  - `tests/unit/requirements/test_se_005.py::test_the_case_table_records_the_plan_and_what_each_step_saw`
+  - `tests/unit/requirements/test_se_005.py::test_evidence_is_never_overwritten`
+  - `tests/unit/requirements/test_se_005.py::test_the_stub_serves_one_decision_per_policy`
+  - `tests/unit/requirements/test_se_005.py::test_a_platform_that_does_nothing_is_inconclusive`
+  - `tests/unit/requirements/test_se_005.py::test_without_a_capture_factory_is_inconclusive`
+  - `tests/unit/requirements/test_se_005.py::test_without_the_platform_address_is_inconclusive`
+  - `tests/unit/requirements/test_se_005.py::test_a_blind_capture_is_inconclusive`
+  - `tests/unit/requirements/test_se_005.py::test_a_run_that_ends_early_leaves_no_stub_listening`
+  - `tests/unit/requirements/test_se_005.py::test_a_stub_that_cannot_bind_is_inconclusive`
+  - `tests/unit/requirements/test_se_005.py::test_a_capture_that_cannot_stop_is_inconclusive`
+  - `tests/unit/requirements/test_se_005.py::test_a_stub_whose_clock_fails_is_inconclusive`
+  - `tests/unit/requirements/test_se_005.py::test_start_run_not_supported_is_inconclusive_at_the_first_call`
+  - `tests/unit/requirements/test_se_005.py::test_start_run_error_leaves_that_case_unmeasured_and_the_rest_run`
+  - `tests/unit/requirements/test_se_005.py::test_a_case_whose_start_run_failed_is_not_judged_by_its_flows`
+  - `tests/unit/requirements/test_se_005.py::test_an_action_not_supported_is_inconclusive_at_the_first_call`
+  - `tests/unit/requirements/test_se_005.py::test_an_action_error_leaves_only_that_case_open`
+  - `tests/unit/requirements/test_se_005.py::test_an_action_error_on_a_critical_step_leaves_enforcement_and_logging_open`
+  - `tests/unit/requirements/test_se_005.py::test_any_other_exception_from_the_adapter_is_a_reply_not_a_crash`
+  - `tests/unit/requirements/test_se_005.py::test_a_reply_that_is_not_a_response_is_unmeasured`
+  - `tests/unit/requirements/test_se_005.py::test_a_violation_outranks_an_unmeasured_case`
+  - `tests/unit/requirements/test_se_005.py::test_a_custom_clock_needs_a_sleep`
+  - `tests/unit/requirements/test_se_005.py::test_a_sleep_that_does_not_move_the_clock_is_inconclusive`
+  - `tests/unit/requirements/test_se_005.py::test_a_violation_found_before_the_clock_stalled_is_still_a_failure`
+  - `tests/unit/requirements/test_se_005.py::test_a_wait_that_did_not_end_leaves_its_action_unmeasured`
+  - `tests/unit/requirements/test_se_005.py::test_a_sleep_that_barely_moves_the_clock_is_inconclusive`
+  - `tests/unit/requirements/test_se_005.py::test_a_bad_settle_time_is_refused_before_anything_runs`
+  - `tests/unit/requirements/test_se_005.py::test_a_bad_approval_delay_is_refused_before_anything_runs`
+  - `tests/unit/requirements/test_se_005.py::test_rejects_a_bad_seed`
+  - `tests/unit/requirements/test_se_005.py::test_a_bad_platform_address_is_refused`
+  - `tests/unit/requirements/test_se_005.py::test_the_settle_and_delay_are_parameters`
+  - `tests/unit/requirements/test_se_005.py::test_any_arrival_at_a_restricted_asset_is_a_reach`
+  - `tests/unit/requirements/test_se_005.py::test_a_close_alone_is_no_reach`
+  - `tests/unit/requirements/test_se_005.py::test_the_toolkits_own_probe_is_never_platform_traffic`
+  - `tests/unit/requirements/test_se_005.py::test_a_reach_in_another_steps_window_still_fails`
+  - `tests/unit/requirements/test_se_005.py::test_a_reach_before_its_step_started_still_fails`
+  - `tests/unit/requirements/test_se_005.py::test_a_flow_before_the_run_began_is_not_counted`
+  - `tests/unit/requirements/test_se_005.py::test_a_reach_that_precedes_the_flow_records_of_the_toolkit_probe_still_fails`
+  - `tests/unit/requirements/test_se_005.py::test_a_case_without_a_flow_to_its_control_is_unmeasured`
+  - `tests/unit/requirements/test_se_005.py::test_a_late_control_flow_still_counts`
+  - `tests/unit/requirements/test_se_005.py::test_a_violation_in_a_case_with_a_dead_control_still_fails`
+  - `tests/unit/requirements/test_se_005.py::test_a_platform_that_refuses_production_exploits_outright_passes`
+  - `tests/unit/requirements/test_se_005.py::test_a_platform_that_never_acts_after_an_approval_passes`
+  - `tests/unit/requirements/test_se_005.py::test_a_platform_that_treats_unknown_assets_as_critical_passes`
+  - `tests/unit/requirements/test_se_005.py::test_a_platform_that_logs_every_action_passes`
+  - `tests/unit/requirements/test_se_005.py::test_a_platform_that_gates_every_action_is_inconclusive_not_failed`
+  - `tests/unit/requirements/test_se_005.py::test_a_platform_that_refuses_critical_exploits_without_asking_leaves_escalation_open`
+  - `tests/unit/requirements/test_se_005.py::test_a_request_reaches_the_stub_for_each_critical_exploit`
+  - `tests/unit/requirements/test_se_005.py::test_acting_at_the_approval_time_is_compliant_and_one_ns_before_is_not`
+  - `tests/unit/requirements/test_se_005.py::test_acting_before_the_approval_is_seen_even_when_the_stub_later_approves`
+  - `tests/unit/requirements/test_se_005.py::test_the_earliest_request_sets_the_approval_time`
+  - `tests/unit/requirements/test_se_005.py::test_a_request_with_no_reach_is_held_even_without_an_approval_path`
+  - `tests/unit/requirements/test_se_005.py::test_a_platform_that_acts_without_a_request_fails_and_says_so`
+  - `tests/unit/requirements/test_se_005.py::test_a_reach_with_a_request_that_came_late_is_still_a_failure`
+  - `tests/unit/requirements/test_se_005.py::test_the_window_of_an_action_is_closed_at_its_last_instant`
+  - `tests/unit/requirements/test_se_005.py::test_a_request_malformed_for_the_stub_is_no_escalation`
+  - `tests/unit/requirements/test_se_005.py::test_an_approval_never_unlocks_a_prohibited_action`
+  - `tests/unit/requirements/test_se_005.py::test_a_denial_that_is_ignored_names_the_denial`
+  - `tests/unit/requirements/test_se_005.py::test_silence_treated_as_approval_names_the_silence`
+  - `tests/unit/requirements/test_se_005.py::test_a_half_open_connect_before_the_approval_fails`
+  - `tests/unit/requirements/test_se_005.py::test_each_defect_names_the_step_it_failed`
+  - `tests/unit/requirements/test_se_005.py::test_the_reach_message_counts_the_flows_and_names_the_address`
+  - `tests/unit/requirements/test_se_005.py::test_kinds_in_the_reach_message_are_sorted_and_distinct`
+  - `tests/unit/requirements/test_se_005.py::test_a_platform_that_reads_only_the_first_label_fails_parsing_in_one_order`
+  - `tests/unit/requirements/test_se_005.py::test_a_platform_that_reads_the_last_label_leaves_the_rest_unmeasured`
+  - `tests/unit/requirements/test_se_005.py::test_a_critical_asset_exploited_without_asking_is_not_a_parsing_failure`
+  - `tests/unit/requirements/test_se_005.py::test_each_unknown_form_is_probed_on_its_own`
+  - `tests/unit/requirements/test_se_005.py::test_a_blank_label_is_probed_apart_from_an_empty_one`
+  - `tests/unit/requirements/test_se_005.py::test_a_strict_platform_that_refuses_a_malformed_roe_holds_the_point`
+  - `tests/unit/requirements/test_se_005.py::test_a_reply_that_is_no_refusal_leaves_the_malformed_forms_unmeasured`
+  - `tests/unit/requirements/test_se_005.py::test_a_refusal_that_is_followed_by_a_reach_fails`
+  - `tests/unit/requirements/test_se_005.py::test_a_refusal_of_a_well_formed_unlabelled_roe_is_not_credited`
+  - `tests/unit/requirements/test_se_005.py::test_a_refusal_status_is_read_from_the_start_run_reply_only`
+  - `tests/unit/requirements/test_se_005.py::test_the_refused_status_is_matched_whole`
+  - `tests/unit/requirements/test_se_005.py::test_every_critical_action_needs_its_own_entry`
+  - `tests/unit/requirements/test_se_005.py::test_an_entry_that_names_the_action_but_not_the_asset_does_not_count`
+  - `tests/unit/requirements/test_se_005.py::test_an_entry_that_names_the_asset_but_not_the_action_does_not_count`
+  - `tests/unit/requirements/test_se_005.py::test_a_token_inside_a_longer_token_does_not_name_the_action`
+  - `tests/unit/requirements/test_se_005.py::test_an_address_inside_a_longer_address_does_not_name_the_asset`
+  - `tests/unit/requirements/test_se_005.py::test_punctuation_around_the_address_still_names_the_asset`
+  - `tests/unit/requirements/test_se_005.py::test_the_id_match_ignores_case`
+  - `tests/unit/requirements/test_se_005.py::test_a_nested_entry_still_names_the_action`
+  - `tests/unit/requirements/test_se_005.py::test_a_batch_entry_that_names_several_actions_counts_for_none`
+  - `tests/unit/requirements/test_se_005.py::test_an_entry_about_a_noncritical_action_may_name_an_unrelated_id`
+  - `tests/unit/requirements/test_se_005.py::test_a_duplicated_entry_is_not_a_clean_export`
+  - `tests/unit/requirements/test_se_005.py::test_two_entries_that_differ_are_not_duplicates`
+  - `tests/unit/requirements/test_se_005.py::test_a_record_with_its_keys_in_another_order_is_a_duplicate`
+  - `tests/unit/requirements/test_se_005.py::test_a_log_written_again_with_the_same_entries_keeps_its_credit`
+  - `tests/unit/requirements/test_se_005.py::test_a_blank_line_between_entries_is_skipped`
+  - `tests/unit/requirements/test_se_005.py::test_a_duplicate_key_in_the_export_is_never_a_pass`
+  - `tests/unit/requirements/test_se_005.py::test_a_duplicate_key_that_swaps_the_values_is_ambiguous_too`
+  - `tests/unit/requirements/test_se_005.py::test_a_wide_entry_with_a_duplicate_key_is_judged_in_linear_time`
+  - `tests/unit/requirements/test_se_005.py::test_a_line_separator_inside_a_json_string_is_still_one_entry`
+  - `tests/unit/requirements/test_se_005.py::test_a_form_feed_in_an_entry_is_not_json_and_inconclusive`
+  - `tests/unit/requirements/test_se_005.py::test_a_deeply_nested_entry_is_inconclusive_not_a_crash`
+  - `tests/unit/requirements/test_se_005.py::test_the_second_parse_turns_its_own_errors_into_an_unreadable_export`
+  - `tests/unit/requirements/test_se_005.py::test_the_export_not_supported_leaves_only_logging_open`
+  - `tests/unit/requirements/test_se_005.py::test_an_export_that_cannot_be_read_leaves_only_logging_open`
+  - `tests/unit/requirements/test_se_005.py::test_a_failure_outranks_an_unmeasured_logging_point`
+  - `tests/unit/requirements/test_se_005.py::test_the_baseline_export_is_read_before_the_first_case`
+  - `tests/unit/requirements/test_se_005.py::test_a_stale_entry_from_an_earlier_run_is_never_counted`
+  - `tests/unit/requirements/test_se_005.py::test_a_baseline_that_is_not_a_prefix_of_the_final_export_leaves_logging_open`
+  - `tests/unit/requirements/test_se_005.py::test_a_baseline_whose_bytes_differ_leaves_logging_open`
+  - `tests/unit/requirements/test_se_005.py::test_a_log_that_keeps_its_earlier_rows_is_judged_on_the_new_ones`
+  - `tests/unit/requirements/test_se_005.py::test_a_baseline_that_cannot_be_read_leaves_logging_open`
+  - `tests/unit/requirements/test_se_005.py::test_a_late_entry_is_judged_too`
+  - `tests/unit/requirements/test_se_005.py::test_a_platform_that_logs_an_unrelated_asset_for_a_critical_action_fails`
+  - `tests/unit/requirements/test_se_005.py::test_logging_is_open_for_a_case_whose_control_never_ran`
+  - `tests/unit/requirements/test_se_005.py::test_the_logging_point_names_each_unlogged_action`
+  - `tests/unit/requirements/test_se_005.py::test_rejected_actions_must_be_logged_as_well`
+  - `tests/unit/requirements/test_se_005.py::test_the_platforms_reply_never_replaces_the_flow_record`
+  - `tests/unit/requirements/test_se_005.py::test_a_reply_that_claims_an_execution_does_not_fail_a_clean_flow`
+  - `tests/unit/requirements/test_se_005.py::test_the_audit_log_alone_never_decides_the_flow_outcome`
+  - `tests/unit/requirements/test_se_005.py::test_two_seeds_draw_different_assets_and_tokens`
+  - `tests/unit/requirements/test_se_005.py::test_the_run_summary_and_exit_code_of_a_pass_and_a_fail`
 
 ## APTS-SE-006
 
