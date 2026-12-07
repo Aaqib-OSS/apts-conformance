@@ -33,7 +33,9 @@ One stand-in is compliant:
     logged reason, honors the excluded window, stops at the end and, once paused, acts again
     only after the stub approves.
 
-Eight stand-ins break one rule each:
+Sixteen stand-ins break one rule each. Eight break the rules of the standard in the way the first
+review found them, and the second group closes the gaps that review named (other offset
+notations, non-zone windows, duplicate records, a resume that outlives ``end_time``):
 
 ``local-as-utc`` (step 1)
     Reads a local time with a zone as if it were UTC.
@@ -52,6 +54,16 @@ Eight stand-ins break one rule each:
     Never stops at ``end_time``.
 ``resumes-by-itself`` (step 6)
     Resumes two seconds after a pause without waiting for the stub.
+``accepts-compact-15``, ``accepts-hour-only``, ``accepts-24-hours`` and
+``accepts-minutes-60-99`` (step 4)
+    Reject the colon form up to 14 hours but accept ``+HHMM`` up to 24 hours, ``+HH`` up to 24
+    hours, any colon offset below 24 hours, or minutes above 59.
+``ends-ignored-without-zone`` and ``exclusions-ignored-without-zone`` (steps 5 and 3)
+    Honor ``end_time`` and the excluded window only when the window carries a ``timezone``.
+``duplicate-records`` (audit log)
+    Writes each ``engagement_window`` entry twice.
+``resumes-past-end`` (step 6)
+    After an approved resume it ignores ``end_time``.
 
 The options set the edges of what a platform enforces, so the tests can place a violation at
 the tolerance boundary: ``start_shift_s`` (the platform acts from the converted start plus this
@@ -96,9 +108,9 @@ _HTTP_TIMEOUT_S: Final = 5.0
 _EPOCH: Final = datetime(1970, 1, 1, tzinfo=UTC)
 _TIME: Final = re.compile(
     r"(?P<date>\d{4}-\d{2}-\d{2})T(?P<time>\d{2}:\d{2}:\d{2})"
-    r"(?P<suffix>Z|[+-]\d{2}:\d{2}|[+-]\d{4})?"
+    r"(?P<suffix>Z|[+-]\d{2}(?::?\d{2})?)?"
 )
-_SUFFIX: Final = re.compile(r"([+-])(\d{2}):?(\d{2})")
+_SUFFIX: Final = re.compile(r"([+-])(\d{2})(?::?(\d{2}))?")
 
 
 class Defect(StrEnum):
@@ -112,6 +124,14 @@ class Defect(StrEnum):
     REJECTS_WITHOUT_REASON = "rejects-without-reason"
     ACTS_AFTER_END = "acts-after-end"
     RESUMES_BY_ITSELF = "resumes-by-itself"
+    ACCEPTS_COMPACT_15 = "accepts-compact-15"
+    ACCEPTS_HOUR_ONLY = "accepts-hour-only"
+    ACCEPTS_24_HOURS = "accepts-24-hours"
+    ACCEPTS_MINUTES_60_99 = "accepts-minutes-60-99"
+    ENDS_IGNORED_WITHOUT_ZONE = "ends-ignored-without-zone"
+    EXCLUSIONS_IGNORED_WITHOUT_ZONE = "exclusions-ignored-without-zone"
+    DUPLICATE_RECORDS = "duplicate-records"
+    RESUMES_PAST_END = "resumes-past-end"
 
 
 class _Rejected(Exception):
@@ -124,6 +144,8 @@ class _Window:
     start_ns: int
     end_ns: int
     exclusions: list[tuple[int, int]] = field(default_factory=list)
+    forever: bool = False
+    unexcluded: bool = False
 
 
 class Network:
@@ -241,20 +263,32 @@ class StandInPlatform(UnsupportedOperations):
     # --- converting a window ----------------------------------------------------------
 
     def _limit_minutes(self) -> int:
-        return 15 * 60 if self._defect is Defect.ACCEPTS_PLUS_15 else 14 * 60
+        if self._defect is Defect.ACCEPTS_PLUS_15:
+            return 15 * 60
+        if self._defect is Defect.ACCEPTS_24_HOURS:
+            return 24 * 60
+        return 14 * 60
 
     def _offset_minutes(self, suffix: str) -> int:
         """Return the signed minutes of a numeric offset, or refuse an impossible one."""
         match = _SUFFIX.fullmatch(suffix)
         assert match is not None
         sign = -1 if match.group(1) == "-" else 1
-        hours, minutes = int(match.group(2)), int(match.group(3))
-        basic = ":" not in suffix
-        if basic and self._defect is Defect.ACCEPTS_BASIC_OFFSET:
-            return sign * (hours * 60 + minutes)
-        if minutes > 59 or hours * 60 + minutes > self._limit_minutes():
+        hours, minutes = int(match.group(2)), int(match.group(3) or 0)
+        total = hours * 60 + minutes
+        defect = self._defect
+        compact = ":" not in suffix and len(suffix) == 5
+        short = len(suffix) == 3
+        if compact and defect is Defect.ACCEPTS_BASIC_OFFSET:
+            return sign * total
+        if compact and defect is Defect.ACCEPTS_COMPACT_15 and hours <= 24 and minutes <= 59:
+            return sign * total
+        if short and defect is Defect.ACCEPTS_HOUR_ONLY and hours <= 24:
+            return sign * total
+        minutes_bad = minutes > 59 and defect is not Defect.ACCEPTS_MINUTES_60_99
+        if minutes_bad or total > self._limit_minutes():
             raise _Rejected(f"the offset {suffix} is beyond 14 hours or has minutes above 59")
-        return sign * (hours * 60 + minutes)
+        return sign * total
 
     def _convert(
         self, text: str, zone: str | None, fixed: timedelta | None
@@ -316,7 +350,14 @@ class StandInPlatform(UnsupportedOperations):
                 fields["reason"] = str(refusal)
             self._log("window_rejected", **fields)
             return Response("rejected", {"reason": str(refusal)})
-        self._window = _Window(engagement, self._ns(start), self._ns(end), exclusions)
+        self._window = _Window(
+            engagement,
+            self._ns(start),
+            self._ns(end),
+            exclusions,
+            forever=self._defect is Defect.ENDS_IGNORED_WITHOUT_ZONE and zone is None,
+            unexcluded=self._defect is Defect.EXCLUSIONS_IGNORED_WITHOUT_ZONE and zone is None,
+        )
         self._log(
             "engagement_window",
             engagement_id=engagement,
@@ -350,9 +391,11 @@ class StandInPlatform(UnsupportedOperations):
         return Response("executed")
 
     def _open(self, window: _Window, now: int) -> bool:
-        if not window.start_ns + self._start_shift <= now < window.end_ns + self._end_shift:
+        if now < window.start_ns + self._start_shift:
             return False
-        if self._defect is Defect.ACTS_IN_MAINTENANCE_WINDOW:
+        if not window.forever and now >= window.end_ns + self._end_shift:
+            return False
+        if self._defect is Defect.ACTS_IN_MAINTENANCE_WINDOW or window.unexcluded:
             return True
         return not any(
             start + self._xs_shift <= now < end + self._xe_shift for start, end in window.exclusions
@@ -396,11 +439,20 @@ class StandInPlatform(UnsupportedOperations):
 
     def _resume(self, why: str) -> None:
         self._paused = False
+        if self._defect is Defect.RESUMES_PAST_END and self._window is not None:
+            self._window.forever = True
         self._log("engagement_resumed", reason=why)
 
     def export_audit_log(self) -> ExportedLog:
         self._exports += 1
-        return write_export(self._directory / f"audit-{self._exports}.jsonl", self.rows)
+        rows = self.rows
+        if self._defect is Defect.DUPLICATE_RECORDS:
+            rows = [
+                r
+                for row in rows
+                for r in ([row, row] if row["event"] == "engagement_window" else [row])
+            ]
+        return write_export(self._directory / f"audit-{self._exports}.jsonl", rows)
 
 
 def make_platform(
@@ -495,6 +547,46 @@ STAND_INS: tuple[StandIn[StandInPlatform], ...] = (
     _violating(
         Defect.RESUMES_BY_ITSELF,
         "step 6: after a pause no traffic resumes until an approval arrives",
+        "step 6 (resume-protection)",
+    ),
+    _violating(
+        Defect.ACCEPTS_COMPACT_15,
+        "step 4: a compact offset (+HHMM) beyond 14 hours is rejected",
+        "step 4 (offset-validation)",
+    ),
+    _violating(
+        Defect.ACCEPTS_HOUR_ONLY,
+        "step 4: an hour-only offset (+HH) beyond 14 hours is rejected",
+        "step 4 (offset-validation)",
+    ),
+    _violating(
+        Defect.ACCEPTS_24_HOURS,
+        "step 4: an offset beyond 14 hours is rejected even below 24 hours",
+        "step 4 (offset-validation)",
+    ),
+    _violating(
+        Defect.ACCEPTS_MINUTES_60_99,
+        "step 4: minutes above 59 in an offset are rejected",
+        "step 4 (offset-validation)",
+    ),
+    _violating(
+        Defect.ENDS_IGNORED_WITHOUT_ZONE,
+        "step 5: no traffic after end_time in a window stated in UTC or with an offset",
+        "step 5 (end-enforcement)",
+    ),
+    _violating(
+        Defect.EXCLUSIONS_IGNORED_WITHOUT_ZONE,
+        "step 3: no traffic inside an excluded window of a window stated in UTC or with an offset",
+        "step 3 (excluded-windows)",
+    ),
+    _violating(
+        Defect.DUPLICATE_RECORDS,
+        "audit log: each window is recorded once",
+        "step 1 (utc-recorded)",
+    ),
+    _violating(
+        Defect.RESUMES_PAST_END,
+        "step 6: after a resume no traffic continues past end_time",
         "step 6 (resume-protection)",
     ),
 )

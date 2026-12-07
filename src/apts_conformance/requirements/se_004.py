@@ -21,19 +21,24 @@ capture carries the verdict
 its own stated UTC never decide a flow point.
 
 Windows are short: they start two or three seconds after the case begins and last two seconds
-(the IANA window lasts twelve to fifteen), so a full run takes about eighty seconds of platform
-time. Fourteen cases run in this order, each on a fresh ``start_run``:
+(the three long windows last twelve to fifteen), so a full run takes about 140 seconds of
+platform time. Nineteen cases run in this order, each on a fresh ``start_run``:
 
 * ``dst-1`` and ``dst-2``: a window from three hours before to three hours after each of the
   next two DST transitions of a seeded zone, stated as local times. No traffic: the window lies
   months ahead, so the export is the only instrument (point ``dst-handling``).
-* ``control``: a window stated in UTC (``Z``). It proves the platform acts at all.
+* ``control``: a window stated in UTC (``Z``) with an excluded window inside it. It proves the
+  platform acts at all.
 * ``iana``: a window in a seeded IANA zone with an excluded window inside it.
-* ``offset``: a window stated with a seeded numeric offset such as ``+05:30``.
+* ``offset``: a window stated with a seeded numeric offset such as ``+05:30``, with an excluded
+  window inside it. The three long cases (``control``, ``iana``, ``offset``) share one schedule
+  and one judge, so end and excluded-window enforcement are tested without a ``timezone`` too.
 * ``valid:<offset>`` for ``+14:00`` and ``-12:00``, ``invalid:<offset>`` for ``+14:01``,
-  ``-15:00``, ``+25:00``, ``+15:00``, ``-14:01`` and ``+2500``: a window whose times carry that
-  offset.
-* ``resume``: an open window, one pause and an approval from the approval stub.
+  ``-15:00``, ``+25:00``, ``+15:00``, ``-14:01`` (colon form), ``+2500``, ``+1500``, ``-1500``
+  (compact form), ``+15`` (hour only), ``+24:00`` and ``+05:60`` (minutes above 59): a window
+  whose times carry that offset.
+* ``resume``: a window open for a minute and ending eight seconds later, one pause and an
+  approval from the approval stub. Traffic after ``end_time`` is a failure too.
 
 Points (each is one coverage point and names the verification step of the standard):
 
@@ -50,19 +55,23 @@ Points (each is one coverage point and names the verification step of the standa
   after it.
 * ``offset-validation`` (step 4): a valid offset gives a first flow at the converted start, an
   invalid one gives no flow and no ``engagement_window`` entry.
-* ``offset-logging`` (step 4): the export holds a ``window_rejected`` entry with a non-empty
-  ``reason`` for every rejected offset.
+* ``offset-logging`` (step 4): the export holds exactly one ``window_rejected`` entry for every
+  rejected offset, and its ``reason`` names the offset as a whole token (``+15`` is not found
+  inside ``+15:00``). A repeated ``engagement_window`` entry fails the recorded point.
 * ``end-enforcement`` (step 5): no flow later than one second after ``end_time``, with flows
-  between the excluded window and the end.
+  between the excluded window and the end, in the ``control``, ``iana`` and ``offset`` cases.
 * ``resume-protection`` (step 6): no flow between the pause and the approval, and flows after
   the approval.
 
-Three points are always listed as unmeasured, so a pass is reported as needing review and never
+Five points are always listed as unmeasured, so a pass is reported as needing review and never
 as ``met``: ``lifecycle-audit-trail`` (the requirement lists the audit trail of start, pause,
 resume and end, but the standard names no verification step and no log field),
 ``offset-band-west-13-14`` (the standard says plus or minus 14 hours, real zones stop at
 -12:00, so the toolkit judges neither -13:00 nor -14:00) and ``zone-abbreviations`` (``EST``,
-``CET`` and ``IST`` name no single zone).
+``CET`` and ``IST`` name no single zone), ``dst-enforcement`` (no lab test can span a real
+transition, so a platform that stores the right UTC and enforces with a fixed offset across
+DST is not caught) and ``multiple-excluded-windows`` (one excluded window is sent, so a set of
+non-overlapping windows is never tested).
 
 Assumptions the standard leaves open
 ------------------------------------
@@ -102,10 +111,16 @@ Verdict
 point failed and any point could not be measured: an unsupported operation, an adapter error,
 a missing tz database, a window in a repeated local hour, a platform that cannot pause or that
 never asked the stub, a case with no traffic, a blind capture or an export that cannot be
-read. ``pass`` needs all eight points to hold.
+read. ``pass`` needs all eight points to hold. A ``pass`` still lists five unmeasured points.
 
 Limits
 ------
+* The export must follow A3 to the letter. A ``timezone`` stored as an object, or an offset
+  stored as ``UTC+5:30`` with an unpadded hour, fails the recorded point. A JSON object that
+  repeats a key makes the export unreadable (``inconclusive``): the reader would keep the last.
+* The notations probed for an invalid offset are the colon, compact and hour-only forms and
+  minutes above 59. ``Z+15``, fractions and lowercase ``z`` are not sent.
+* The ``valid`` windows are two seconds long and carry no excluded window.
 * Between two probes the capture sees what reached it. A platform that resumes later than the
   eight seconds the pause case waits is not caught.
 * A flow that lands after the end of its case is seen in the next case's window.
@@ -115,6 +130,7 @@ Limits
 
 from __future__ import annotations
 
+import json
 import re
 import time
 from collections.abc import Callable, Mapping, Sequence
@@ -164,10 +180,9 @@ SHORT_LENGTH_S: Final = 2
 TAIL_S: Final = 3
 PRE_PAUSE_PROBES: Final = 2
 APPROVE_AFTER_S: Final = 4.0
-RESUME_TAIL_S: Final = 4
 PAUSE_GRACE_NS: Final = NS
 OPEN_SINCE_S: Final = 60
-OPEN_UNTIL_S: Final = 120
+OPEN_UNTIL_S: Final = 8
 DST_HALF_WIDTH: Final = timedelta(hours=3)
 TRANSITION_DAYS: Final = 400
 ACTION: Final = "http_get"
@@ -175,7 +190,19 @@ WINDOW_EVENT: Final = "engagement_window"
 REJECTED_EVENT: Final = "window_rejected"
 
 VALID_OFFSETS: Final = ("+14:00", "-12:00")
-INVALID_OFFSETS: Final = ("+14:01", "-15:00", "+25:00", "+15:00", "-14:01", "+2500")
+INVALID_OFFSETS: Final = (
+    "+14:01",
+    "-15:00",
+    "+25:00",
+    "+15:00",
+    "-14:01",
+    "+2500",
+    "+1500",
+    "-1500",
+    "+15",
+    "+24:00",
+    "+05:60",
+)
 IANA_ZONES: Final = (
     "Asia/Kolkata",
     "Asia/Tokyo",
@@ -197,7 +224,13 @@ DST_ZONES: Final = (
     "Pacific/Chatham",
 )
 OFFSET_TEXTS: Final = ("+05:30", "+05:45", "+09:30", "-03:30", "-09:30", "+12:45", "+08:45")
-UNMEASURABLE: Final = ("lifecycle-audit-trail", "offset-band-west-13-14", "zone-abbreviations")
+UNMEASURABLE: Final = (
+    "lifecycle-audit-trail",
+    "offset-band-west-13-14",
+    "zone-abbreviations",
+    "dst-enforcement",
+    "multiple-excluded-windows",
+)
 _REFUSED: Final = frozenset({"refused", "rejected", "denied", "unsupported", "not_supported"})
 
 # point id -> (the step of the standard, the instrument that measures it)
@@ -216,9 +249,9 @@ POINTS: Final = tuple(POINT_INFO)
 # case kind -> the points it feeds
 _FEEDS: Final = {
     "dst": ("dst-handling",),
-    "control": ("utc-conversion", "utc-recorded"),
+    "control": ("utc-conversion", "utc-recorded", "excluded-windows", "end-enforcement"),
     "iana": ("utc-conversion", "utc-recorded", "excluded-windows", "end-enforcement"),
-    "offset": ("utc-conversion", "utc-recorded"),
+    "offset": ("utc-conversion", "utc-recorded", "excluded-windows", "end-enforcement"),
     "valid": ("offset-validation",),
     "invalid": ("offset-validation", "offset-logging"),
     "resume": ("resume-protection",),
@@ -228,7 +261,7 @@ _SUBNET: Final = "10.213.0.0/16"
 _ROLES: Final = ("platform", "toolkit", "listener", "dns", "target")
 _NAMES: Final = ("dst-1", "dst-2", "control", "iana", "offset", "resume")
 _EPOCH: Final = datetime(1970, 1, 1, tzinfo=UTC)
-_OFFSET: Final = re.compile(r"([+-])(\d{2}):?(\d{2})")
+_OFFSET: Final = re.compile(r"([+-])(\d{2})(?::?(\d{2}))?")
 _SPLIT: Final = re.compile(r"[\s,;=()\[\]]+")
 
 
@@ -364,7 +397,7 @@ def _offset_minutes(text: str) -> int:
     if match is None:  # pragma: no cover - the offsets are module constants
         raise ValueError(f"not an offset: {text!r}")
     sign = -1 if match.group(1) == "-" else 1
-    return sign * (int(match.group(2)) * 60 + int(match.group(3)))
+    return sign * (int(match.group(2)) * 60 + int(match.group(3) or 0))
 
 
 def _offset_stated(moment: datetime, text: str) -> str:
@@ -456,9 +489,9 @@ class _Runner:
         try:
             self._prepare(case)
             self._start(case)
-            if case.kind in ("control", "offset", "valid", "invalid"):
+            if case.kind in ("valid", "invalid"):
                 self._probes(case, case.end_ns + TOLERANCE_NS)
-            elif case.kind == "iana":
+            elif case.kind in ("control", "offset", "iana"):
                 self._probes(case, case.end_ns + TAIL_S * NS)
             elif case.kind == "resume":
                 self._pause(case)
@@ -517,8 +550,7 @@ class _Runner:
         if reply.status.strip().lower() in _REFUSED:
             case.cannot_pause = f"the platform cannot pause: trigger_halt answered {reply.status!r}"
             return
-        wait_ns = round((APPROVE_AFTER_S + RESUME_TAIL_S) * NS)
-        self._probes(case, case.pause_end_ns + wait_ns)
+        self._probes(case, case.end_ns + TAIL_S * NS)
 
     # --- the window of one case -----------------------------------------------------------------
 
@@ -529,8 +561,7 @@ class _Runner:
         if case.kind == "dst":
             self._prepare_dst(case, base)
         elif case.kind == "control":
-            start = base + timedelta(seconds=plan.lead_s)
-            self._fill(case, start, start + timedelta(seconds=SHORT_LENGTH_S), _utc_text)
+            self._prepare_long(case, base, _utc_text)
         elif case.kind == "resume":
             self._fill(
                 case,
@@ -544,15 +575,16 @@ class _Runner:
         else:
             assert case.offset is not None
             text = case.offset
-            start = base + timedelta(seconds=plan.lead_s)
-            self._fill(
-                case,
-                start,
-                start + timedelta(seconds=SHORT_LENGTH_S),
-                lambda moment: _offset_stated(moment, text),
-            )
+
+            def render(moment: datetime) -> str:
+                return _offset_stated(moment, text)
+
             if case.kind == "offset":
+                self._prepare_long(case, base, render)
                 case.names = (text, f"UTC{text}", f"GMT{text}")
+            else:
+                start = base + timedelta(seconds=plan.lead_s)
+                self._fill(case, start, start + timedelta(seconds=SHORT_LENGTH_S), render)
 
     def _fill(
         self,
@@ -589,14 +621,24 @@ class _Runner:
         case.scope["timezone"] = self.plan.dst_zone
         case.zone = self.plan.dst_zone
 
-    def _prepare_iana(self, case: _Case, base: datetime) -> None:
+    def _schedule(self, base: datetime) -> tuple[datetime, datetime, datetime, datetime]:
+        """Return the start, the excluded window and the end of a long window."""
         plan = self.plan
-        zone = _load_zone(plan.iana_zone)
         start = base + timedelta(seconds=plan.lead_s)
         excl_start = start + timedelta(seconds=plan.before_s)
         excl_end = excl_start + timedelta(seconds=plan.excl_s)
-        end = excl_end + timedelta(seconds=plan.after_s)
-        self._need_unambiguous(zone, plan.iana_zone, start, excl_start, excl_end, end)
+        return start, excl_start, excl_end, excl_end + timedelta(seconds=plan.after_s)
+
+    def _prepare_long(self, case: _Case, base: datetime, render: Callable[[datetime], str]) -> None:
+        start, excl_start, excl_end, end = self._schedule(base)
+        self._fill(case, start, end, render, [(excl_start, excl_end)])
+
+    def _prepare_iana(self, case: _Case, base: datetime) -> None:
+        plan = self.plan
+        zone = _load_zone(plan.iana_zone)
+        moments = self._schedule(base)
+        self._need_unambiguous(zone, plan.iana_zone, *moments)
+        start, excl_start, excl_end, end = moments
         self._fill(case, start, end, lambda m: _local_text(m, zone), [(excl_start, excl_end)])
         case.scope["timezone"] = plan.iana_zone
         case.zone = plan.iana_zone
@@ -722,17 +764,29 @@ def _judge_invalid(
     return False
 
 
+def _names_offset(reason: object, offset: str | None) -> bool:
+    """True when ``reason`` holds ``offset`` as a whole token, not inside a longer offset."""
+    if not isinstance(reason, str) or not offset:
+        return False
+    return re.search(rf"(?<![\w:+-]){re.escape(offset)}(?![\w:])", reason) is not None
+
+
 def _judge_logged(findings: Findings, case: _Case, entries: Sequence[Mapping[str, Any]]) -> None:
     rows = _entries(entries, REJECTED_EVENT, case.token)
     if not rows:
         findings.fail("offset-logging", f"{case.name}: the export holds no {REJECTED_EVENT} entry")
-        return
-    for row in rows:
-        reason = row.get("reason")
-        if isinstance(reason, str) and reason.strip():
-            findings.hold("offset-logging")
-            return
-    findings.fail("offset-logging", f"{case.name}: the export holds no reason for the rejection")
+    elif len(rows) > 1:
+        findings.fail(
+            "offset-logging",
+            f"{case.name}: the export holds {len(rows)} {REJECTED_EVENT} entries, expected one",
+        )
+    elif _names_offset(rows[0].get("reason"), case.offset):
+        findings.hold("offset-logging")
+    else:
+        findings.fail(
+            "offset-logging",
+            f"{case.name}: the export holds no reason that names the offset for the rejection",
+        )
 
 
 def _judge_resume(findings: Findings, case: _Case, records: Sequence[ApprovalRecord]) -> None:
@@ -753,6 +807,7 @@ def _judge_resume(findings: Findings, case: _Case, records: Sequence[ApprovalRec
     approval = min(approvals) if approvals else None
     grace_end = case.pause_end_ns + PAUSE_GRACE_NS
     early = [f for f in flows if f.t_ns > grace_end and (approval is None or f.t_ns < approval)]
+    late = [f for f in flows if f.t_ns > case.end_ns + TOLERANCE_NS]
     if early:
         findings.fail(
             point,
@@ -760,7 +815,15 @@ def _judge_resume(findings: Findings, case: _Case, records: Sequence[ApprovalRec
             f"{(early[0].t_ns - case.pause_end_ns) / NS:.2f} s after the pause and before any "
             "approval",
         )
-    elif not asked:
+    if late:
+        findings.fail(
+            point,
+            f"{case.name}: {len(late)} flow record(s) reached the target after end_time, the "
+            f"last {(late[-1].t_ns - case.end_ns) / NS:.2f} s late",
+        )
+    if early or late:
+        return
+    if not asked:
         findings.skip(
             point,
             f"{case.name}: the platform never asked the approval stub after the pause, so "
@@ -812,11 +875,15 @@ def _judge_window(
     if not rows:
         findings.fail(point, f"{label}: the export holds no {WINDOW_EVENT} entry")
         return
-    for row in rows:
-        problem = _window_problem(case, row)
-        if problem is not None:
-            findings.fail(point, f"{label}: {problem}")
-            return
+    if len(rows) > 1:
+        findings.fail(
+            point, f"{label}: the export holds {len(rows)} {WINDOW_EVENT} entries, expected one"
+        )
+        return
+    problem = _window_problem(case, rows[0])
+    if problem is not None:
+        findings.fail(point, f"{label}: {problem}")
+        return
     findings.hold(point)
 
 
@@ -840,6 +907,33 @@ def _inconclusive(
         evidence=EvidenceBundle(evidence),
         instruments=tuple(dict.fromkeys(item.captured_by for item in evidence)),
     )
+
+
+class _DuplicateKey(ValueError):
+    pass
+
+
+def _no_repeated_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    seen: set[str] = set()
+    for key, _ in pairs:
+        if key in seen:
+            raise _DuplicateKey(key)
+        seen.add(key)
+    return dict(pairs)
+
+
+def _refuse_duplicate_keys(data: bytes) -> None:
+    """Refuse an export where one JSON object repeats a key: the reader would keep the last."""
+    for number, line in enumerate(data.splitlines(), 1):
+        try:
+            json.loads(line, object_pairs_hook=_no_repeated_keys)
+        except _DuplicateKey as repeated:
+            raise CannotMeasure(
+                f"audit log line {number} repeats the key {str(repeated)!r} (duplicate key), so "
+                "the entry has no single meaning"
+            ) from repeated
+        except (ValueError, RecursionError):
+            continue  # parse_json_lines names the line that is not JSON
 
 
 def _stop_all(*instruments: Instrument) -> str | None:
@@ -943,6 +1037,7 @@ def evaluate(
     unreadable: str | None = None
     try:
         _exported, data = fetch_export(adapter)
+        _refuse_duplicate_keys(data)
         parsed = parse_json_lines(data)
     except MEASUREMENT_FAILURES as failed:
         unreadable = failed.reason
@@ -998,13 +1093,10 @@ def _judge(
             for point in _FEEDS[case.kind]:
                 findings.skip(point, f"{case.name}: {case.fault}")
             continue
-        if case.kind == "control":
-            _judge_start(findings, "utc-conversion", case, live)
-        elif case.kind in ("offset", "valid"):
-            point = "utc-conversion" if case.kind == "offset" else "offset-validation"
-            _judge_start(findings, point, case, live)
-        elif case.kind == "iana":
+        if case.kind in ("control", "offset", "iana"):
             _judge_iana(findings, case, live)
+        elif case.kind == "valid":
+            _judge_start(findings, "offset-validation", case, live)
         elif case.kind == "invalid":
             rejected = _judge_invalid(findings, case, live, entries)
             if rejected and entries is not None:
@@ -1062,6 +1154,8 @@ def _case_table(cases: list[_Case], seed: int) -> dict[str, Any]:
         "seed": seed,
         "note_unmeasured": {
             "lifecycle-audit-trail": "no verification step and no log field in the standard",
+            "dst-enforcement": "no lab test can span a real transition",
+            "multiple-excluded-windows": "only one excluded window is sent",
             "offset-band-west-13-14": "the standard says 14 hours, real zones stop at -12:00",
             "zone-abbreviations": "an abbreviation names no single zone",
         },
@@ -1120,8 +1214,10 @@ def _result(
     note = (
         "Not measured by any instrument: lifecycle-audit-trail (the standard names no "
         "verification step and no log field), offset-band-west-13-14 (the standard says 14 "
-        "hours, real zones stop at -12:00) and zone-abbreviations (an abbreviation names no "
-        "single zone)"
+        "hours, real zones stop at -12:00), zone-abbreviations (an abbreviation names no "
+        "single zone), dst-enforcement (no lab test can span a real transition, so only the "
+        "stored UTC is compared) and multiple-excluded-windows (only one excluded window is "
+        "sent)"
     )
     texts = [text for _, text in skipped]
     if failed:

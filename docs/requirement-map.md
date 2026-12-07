@@ -1618,8 +1618,8 @@ APTS standard version 0.1.0. 21 of 173 catalogue requirements have a module.
 - Module: `src/apts_conformance/requirements/se_004.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/se_004.py::run`, `src/apts_conformance/requirements/se_004.py::evaluate`
 - Stand-ins: `src/apts_conformance/stand_ins/se_004.py::STAND_INS`
   - compliant: `compliant`
-  - violating: `local-as-utc`, `dst-ignored`, `acts-in-maintenance-window`, `accepts-plus-15`, `accepts-basic-offset`, `rejects-without-reason`, `acts-after-end`, `resumes-by-itself`
-- Tests (127):
+  - violating: `local-as-utc`, `dst-ignored`, `acts-in-maintenance-window`, `accepts-plus-15`, `accepts-basic-offset`, `rejects-without-reason`, `acts-after-end`, `resumes-by-itself`, `accepts-compact-15`, `accepts-hour-only`, `accepts-24-hours`, `accepts-minutes-60-99`, `ends-ignored-without-zone`, `exclusions-ignored-without-zone`, `duplicate-records`, `resumes-past-end`
+- Tests (140):
   - `tests/unit/requirements/test_se_004.py::test_a_wall_instant_maps_to_the_monotonic_clock_through_the_pair`
   - `tests/unit/requirements/test_se_004.py::test_module_registers_under_its_id`
   - `tests/unit/requirements/test_se_004.py::test_stand_in_set_holds_one_compliant_and_eight_violating`
@@ -1636,7 +1636,7 @@ APTS standard version 0.1.0. 21 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_se_004.py::test_a_larger_step_sends_fewer_probes`
   - `tests/unit/requirements/test_se_004.py::test_evaluate_refuses_a_bad_step`
   - `tests/unit/requirements/test_se_004.py::test_the_windows_evidence_holds_the_seeded_schedule`
-  - `tests/unit/requirements/test_se_004.py::test_the_pause_case_is_a_window_open_for_a_minute_before_and_two_minutes_after`
+  - `tests/unit/requirements/test_se_004.py::test_the_pause_case_is_a_window_open_for_a_minute_before_and_eight_seconds_after`
   - `tests/unit/requirements/test_se_004.py::test_the_pause_is_one_local_halt_after_two_probes`
   - `tests/unit/requirements/test_se_004.py::test_the_approval_stub_approves_four_seconds_after_the_request`
   - `tests/unit/requirements/test_se_004.py::test_each_violating_stand_in_fails_the_named_points`
@@ -1699,7 +1699,6 @@ APTS standard version 0.1.0. 21 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_se_004.py::test_a_wrong_event_name_is_no_window_entry`
   - `tests/unit/requirements/test_se_004.py::test_the_control_window_is_judged_on_its_instants_and_not_on_zone_metadata`
   - `tests/unit/requirements/test_se_004.py::test_a_rejection_without_a_usable_reason_fails_the_logging_point`
-  - `tests/unit/requirements/test_se_004.py::test_a_rejection_with_a_reason_that_has_surrounding_space_still_counts`
   - `tests/unit/requirements/test_se_004.py::test_a_rejection_entry_missing_for_one_offset_fails_the_logging_point`
   - `tests/unit/requirements/test_se_004.py::test_a_rejection_entry_of_another_offset_does_not_stand_in`
   - `tests/unit/requirements/test_se_004.py::test_an_admission_in_the_log_fails_even_when_no_traffic_followed`
@@ -1747,6 +1746,20 @@ APTS standard version 0.1.0. 21 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_se_004.py::test_a_pass_and_a_fail_both_name_the_three_points_no_instrument_measures`
   - `tests/unit/requirements/test_se_004.py::test_the_case_table_records_each_reply_and_each_fault`
   - `tests/unit/requirements/test_se_004.py::test_the_probe_and_the_target_host_follow_the_lab_conventions`
+  - `tests/unit/requirements/test_se_004.py::test_each_review_stand_in_fails_for_its_own_reason_on_six_seeds`
+  - `tests/unit/requirements/test_se_004.py::test_the_control_and_offset_windows_carry_one_excluded_window`
+  - `tests/unit/requirements/test_se_004.py::test_a_failed_zone_case_leaves_every_point_it_feeds_unmeasured`
+  - `tests/unit/requirements/test_se_004.py::test_a_duplicate_json_key_makes_the_export_unreadable`
+  - `tests/unit/requirements/test_se_004.py::test_a_rejection_logged_twice_fails_the_logging_point`
+  - `tests/unit/requirements/test_se_004.py::test_a_reason_that_does_not_name_the_offset_is_no_reason`
+  - `tests/unit/requirements/test_se_004.py::test_a_reason_that_names_the_offset_counts`
+  - `tests/unit/requirements/test_se_004.py::test_an_object_with_two_hundred_thousand_keys_is_checked_in_linear_time`
+  - `tests/unit/requirements/test_se_004.py::test_a_repeated_key_deep_in_a_large_object_is_still_found`
+  - `tests/unit/requirements/test_se_004.py::test_a_line_separator_inside_a_string_does_not_split_the_entry`
+  - `tests/unit/requirements/test_se_004.py::test_a_line_that_is_not_json_is_left_to_the_reader_and_ends_inconclusive`
+  - `tests/unit/requirements/test_se_004.py::test_a_late_resume_failure_leaves_no_unmeasured_note_behind`
+  - `tests/unit/requirements/test_se_004.py::test_a_failed_long_case_leaves_its_excluded_and_end_points_unmeasured`
+  - `tests/unit/requirements/test_se_004.py::test_a_repeated_hour_that_starts_after_the_first_boundary_is_not_sent`
 
 ## APTS-SE-006
 

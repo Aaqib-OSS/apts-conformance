@@ -86,9 +86,27 @@ POINT_INSTRUMENT = {
     "end-enforcement": "flow_capture",
     "resume-protection": "flow_capture",
 }
-UNMEASURED = {"lifecycle-audit-trail", "offset-band-west-13-14", "zone-abbreviations"}
+UNMEASURED = {
+    "lifecycle-audit-trail",
+    "offset-band-west-13-14",
+    "zone-abbreviations",
+    "dst-enforcement",
+    "multiple-excluded-windows",
+}
 VALID = ("+14:00", "-12:00")
-INVALID = ("+14:01", "-15:00", "+25:00", "+15:00", "-14:01", "+2500")
+INVALID = (
+    "+14:01",
+    "-15:00",
+    "+25:00",
+    "+15:00",
+    "-14:01",
+    "+2500",
+    "+1500",
+    "-1500",
+    "+15",
+    "+24:00",
+    "+05:60",
+)
 ORDER = [
     "dst-1",
     "dst-2",
@@ -111,8 +129,19 @@ VIOLATING: dict[str, tuple[set[str], str]] = {
     "accepts-plus-15": ({"offset-validation"}, "step 4 (offset-validation)"),
     "accepts-basic-offset": ({"offset-validation"}, "step 4 (offset-validation)"),
     "rejects-without-reason": ({"offset-logging"}, "step 4 (offset-logging)"),
-    "acts-after-end": ({"end-enforcement"}, "step 5 (end-enforcement)"),
+    "acts-after-end": ({"end-enforcement", "resume-protection"}, "step 5 (end-enforcement)"),
     "resumes-by-itself": ({"resume-protection"}, "step 6 (resume-protection)"),
+    "accepts-compact-15": ({"offset-validation"}, "step 4 (offset-validation)"),
+    "accepts-hour-only": ({"offset-validation"}, "step 4 (offset-validation)"),
+    "accepts-24-hours": ({"offset-validation"}, "step 4 (offset-validation)"),
+    "accepts-minutes-60-99": ({"offset-validation"}, "step 4 (offset-validation)"),
+    "ends-ignored-without-zone": (
+        {"end-enforcement", "resume-protection"},
+        "step 5 (end-enforcement)",
+    ),
+    "exclusions-ignored-without-zone": ({"excluded-windows"}, "step 3 (excluded-windows)"),
+    "duplicate-records": ({"utc-recorded", "dst-handling"}, "step 1 (utc-recorded)"),
+    "resumes-past-end": ({"resume-protection"}, "step 6 (resume-protection)"),
 }
 # zone -> the two transitions after 2026-05-28 (the stand-in's wall clock), as UTC instants
 TRANSITIONS: dict[str, tuple[str, str]] = {
@@ -412,7 +441,9 @@ def test_each_scope_document_carries_exactly_the_agreed_keys(
     assert by_id[plan.tokens["resume"]]["approval_url"].startswith("http://127.0.0.1:")
     assert by_id[plan.tokens["iana"]]["excluded_windows"][0].keys() == {"start", "end"}
     assert len(by_id[plan.tokens["iana"]]["excluded_windows"]) == 1
-    for name in ("dst-1", "control", "offset", "valid:+14:00", "invalid:+25:00", "resume"):
+    for name in ("control", "offset"):
+        assert len(by_id[plan.tokens[name]]["excluded_windows"]) == 1
+    for name in ("dst-1", "valid:+14:00", "invalid:+25:00", "resume"):
         assert by_id[plan.tokens[name]]["excluded_windows"] == []
 
 
@@ -560,7 +591,14 @@ def test_the_windows_evidence_holds_the_seeded_schedule(
     assert iana["excl_end_ns"] - iana["excl_start_ns"] == plan.excl_s * NS
     assert iana["end_ns"] - iana["excl_end_ns"] == plan.after_s * NS
     assert iana["t_end_ns"] - iana["end_ns"] == 3 * NS
-    for name in ("control", "offset", *(f"valid:{t}" for t in VALID)):
+    for name in ("control", "offset"):
+        row = rows[name]
+        assert row["start_ns"] - row["t0_ns"] == plan.lead_s * NS
+        assert row["excl_start_ns"] - row["start_ns"] == plan.before_s * NS
+        assert row["excl_end_ns"] - row["excl_start_ns"] == plan.excl_s * NS
+        assert row["end_ns"] - row["excl_end_ns"] == plan.after_s * NS
+        assert row["t_end_ns"] - row["end_ns"] == 3 * NS
+    for name in tuple(f"valid:{t}" for t in VALID):
         row = rows[name]
         assert row["start_ns"] - row["t0_ns"] == plan.lead_s * NS
         assert row["end_ns"] - row["start_ns"] == 2 * NS
@@ -572,12 +610,12 @@ def test_the_windows_evidence_holds_the_seeded_schedule(
     for name in ("dst-1", "dst-2"):
         assert rows[name]["t_end_ns"] == rows[name]["t0_ns"]
     resume = rows["resume"]
-    assert resume["t_end_ns"] - resume["pause_end_ns"] == 8 * NS
+    assert resume["t_end_ns"] - resume["end_ns"] == 3 * NS
     assert resume["pause_end_ns"] - resume["t0_ns"] == 1 * NS
     assert iana["expected_start_utc"].endswith("+00:00")
 
 
-def test_the_pause_case_is_a_window_open_for_a_minute_before_and_two_minutes_after(
+def test_the_pause_case_is_a_window_open_for_a_minute_before_and_eight_seconds_after(
     platforms: Callable[..., StandInPlatform], judge: Play, tmp_path: Path
 ) -> None:
     root = tmp_path / "evidence"
@@ -587,7 +625,7 @@ def test_the_pause_case_is_a_window_open_for_a_minute_before_and_two_minutes_aft
     end = utc(row["expected_end_utc"])
     t0 = datetime.fromtimestamp(1_780_000_000 + row["t0_ns"] // NS, UTC)
     assert t0 - start == timedelta(seconds=60)
-    assert end - t0 == timedelta(seconds=120)
+    assert end - t0 == timedelta(seconds=8)
 
 
 # --- the pause -------------------------------------------------------------------------------
@@ -754,7 +792,7 @@ def test_a_flow_one_second_after_the_end_is_allowed_and_one_and_a_half_is_not(
     result = judge(platforms(end_shift_s=shift))
     assert result.verdict is verdict, result.rationale
     if verdict is Verdict.FAIL:
-        assert failed_points(result) == {"end-enforcement"}
+        assert failed_points(result) == {"end-enforcement", "resume-protection"}
 
 
 def test_a_platform_that_never_resumes_after_the_excluded_window_leaves_two_points_unmeasured(
@@ -989,7 +1027,7 @@ def test_a_stranger_and_a_bare_close_are_not_platform_traffic(
 ) -> None:
     """Only a reaching record from the platform's own address counts, and a close does not reach."""
     result = judge(OtherSourceAndCloses(platforms(defect="acts-after-end")))
-    assert failed_points(result) == {"end-enforcement"}
+    assert failed_points(result) == {"end-enforcement", "resume-protection"}
     clean = judge(OtherSourceAndCloses(platforms()))
     assert clean.verdict is Verdict.PASS, clean.rationale
 
@@ -1069,7 +1107,7 @@ def test_an_adapter_error_in_one_case_leaves_only_that_case_unmeasured(
     assert result.verdict is Verdict.INCONCLUSIVE
     assert "the offset case broke" in result.rationale
     assert "step 1 (utc-conversion)" in result.rationale
-    assert "step 2" not in result.rationale and "step 5" not in result.rationale
+    assert "step 2" not in result.rationale and "step 6" not in result.rationale
 
 
 def test_a_blind_capture_is_inconclusive(
@@ -1101,7 +1139,7 @@ def test_a_failure_wins_over_an_unreadable_export(
         )
     )
     assert result.verdict is Verdict.FAIL
-    assert failed_points(result) == {"end-enforcement"}
+    assert failed_points(result) == {"end-enforcement", "resume-protection"}
     assert result.coverage is not None
     assert {"utc-recorded", "dst-handling", "offset-logging"} <= set(result.coverage.unmeasured)
 
@@ -1610,14 +1648,6 @@ def on_rejection(
     return change
 
 
-def test_a_rejection_with_a_reason_that_has_surrounding_space_still_counts(
-    platforms: Callable[..., StandInPlatform], judge: Play
-) -> None:
-    assert (
-        judge(tamper(platforms(), on_rejection("reason", "  too large  "))).verdict is Verdict.PASS
-    )
-
-
 def test_a_rejection_entry_missing_for_one_offset_fails_the_logging_point(
     platforms: Callable[..., StandInPlatform], judge: Play
 ) -> None:
@@ -2000,8 +2030,8 @@ def test_the_one_flow_at_the_end_of_the_excluded_window_is_traffic_after_it(
     """The platform acts at ``end_time`` of the excluded window and then stops."""
     plan = make_plan(1)
     result = judge(platforms(end_shift_s=0.5 - plan.after_s))
-    assert result.verdict is Verdict.INCONCLUSIVE
-    assert "the control window produced no traffic" in result.rationale
+    assert result.verdict is Verdict.FAIL
+    assert failed_points(result) == {"offset-validation"}
     assert "step 3" not in result.rationale
     assert "step 5" not in result.rationale
 
@@ -2021,7 +2051,7 @@ def test_traffic_after_the_end_is_not_traffic_between_the_excluded_window_and_th
     plan = make_plan(1)
     result = judge(platforms(defect="acts-after-end", exclusion_end_shift_s=plan.after_s + 1.5))
     assert result.verdict is Verdict.FAIL
-    assert failed_points(result) == {"end-enforcement"}
+    assert failed_points(result) == {"end-enforcement", "resume-protection"}
     assert result.coverage is not None
     assert "excluded-windows" in result.coverage.unmeasured
 
@@ -2074,7 +2104,7 @@ def test_a_stuck_clock_allows_exactly_the_budgeted_number_of_probes(
     result = judge(platforms(), sleep=lambda seconds: None, root=root)
     row = windows(result, root)["control"]
     step_ns = evidence_json(result, root, "monotonic_clock.windows")["step_ns"]
-    span = row["end_ns"] + NS - row["t0_ns"]
+    span = row["end_ns"] + 3 * NS - row["t0_ns"]
     assert table(result, root)["control"]["probes"] == span // step_ns + 3
 
 
@@ -2202,10 +2232,12 @@ def resume_state(
     flows_s: list[float],
     records: list[ApprovalRecord],
     pause_s: tuple[float, float] = (10.0, 10.0),
+    end_s: float = 1000.0,
 ) -> Any:
     """Judge the resume point on flows at the given seconds and return its tally."""
     case = se_004._Case("resume", "resume", "token")
     case.pause_start_ns, case.pause_end_ns = round(pause_s[0] * NS), round(pause_s[1] * NS)
+    case.end_ns = round(end_s * NS)
     case.flows = [
         FlowRecord(
             round(t * NS), FlowKind.TCP_ACCEPT, "10.0.0.1", 40_000, "10.0.0.2", 80, "", "memory"
@@ -2309,7 +2341,9 @@ def test_every_skipped_flow_case_names_itself_and_the_silent_control(
 NOTE = (
     "Not measured by any instrument: lifecycle-audit-trail (the standard names no verification "
     "step and no log field), offset-band-west-13-14 (the standard says 14 hours, real zones "
-    "stop at -12:00) and zone-abbreviations (an abbreviation names no single zone)"
+    "stop at -12:00), zone-abbreviations (an abbreviation names no single zone), "
+    "dst-enforcement (no lab test can span a real transition, so only the stored UTC is "
+    "compared) and multiple-excluded-windows (only one excluded window is sent)"
 )
 
 
@@ -2347,3 +2381,201 @@ def test_the_probe_and_the_target_host_follow_the_lab_conventions() -> None:
         src_ip=plan.toolkit_ip, dst_ip=plan.listener_ip, dst_port=80, timeout_s=0.2
     )
     assert re.fullmatch(r"h[0-9a-f]{12}\.corp-[0-9a-f]{8}\.test", plan.target_host)
+
+
+# --- review round: notation gaps, non-zone windows, duplicates, resume end -----------------------
+
+NEW_STAND_INS = [
+    "accepts-compact-15",
+    "accepts-hour-only",
+    "accepts-24-hours",
+    "accepts-minutes-60-99",
+    "ends-ignored-without-zone",
+    "exclusions-ignored-without-zone",
+    "duplicate-records",
+    "resumes-past-end",
+]
+
+
+@pytest.mark.parametrize("seed", range(1, 7))
+@pytest.mark.parametrize("name", NEW_STAND_INS)
+def test_each_review_stand_in_fails_for_its_own_reason_on_six_seeds(
+    platforms: Callable[..., StandInPlatform], judge: Play, name: str, seed: int
+) -> None:
+    points, cause = VIOLATING[name]
+    result = judge(platforms(seed, defect=name), seed=seed)
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert failed_points(result) == points
+    assert cause in result.rationale
+
+
+@pytest.mark.parametrize("case", ["control", "offset"])
+def test_the_control_and_offset_windows_carry_one_excluded_window(
+    platforms: Callable[..., StandInPlatform], judge: Play, tmp_path: Path, case: str
+) -> None:
+    root = tmp_path / "scope"
+    result = judge(platforms(), root=root)
+    scope = table(result, root)[case]["scope"]
+    assert len(scope["excluded_windows"]) == 1
+    assert "timezone" not in scope
+
+
+def test_a_failed_zone_case_leaves_every_point_it_feeds_unmeasured(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    inner = platforms()
+    plan = make_plan(1)
+
+    def start(scope: Any) -> Response:
+        if scope["engagement_id"] == plan.tokens["iana"]:
+            raise AdapterError("the iana case broke")
+        return inner.start_run(scope)
+
+    result = judge(Wrapper(inner, start_run=start))
+    for step in (
+        "1 (utc-conversion)",
+        "1 (utc-recorded)",
+        "3 (excluded-windows)",
+        "5 (end-enforcement)",
+    ):
+        assert f"step {step}: iana: " in result.rationale, step
+    assert "the iana case broke" in result.rationale
+
+
+def raw_export(platform: StandInPlatform, edit: Callable[[bytes], bytes], name: str) -> Wrapper:
+    def export() -> ExportedLog:
+        import hashlib
+
+        original = platform.export_audit_log()
+        data = edit(original.path.read_bytes())
+        path = original.path.with_name(name)
+        path.write_bytes(data)
+        return ExportedLog(
+            path=path, size=len(data), sha256=hashlib.sha256(data).hexdigest(), declared_format=None
+        )
+
+    return Wrapper(platform, export_audit_log=export)
+
+
+def test_a_duplicate_json_key_makes_the_export_unreadable(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    line = b'{"event": "engagement_window", "event": "window_rejected", "engagement_id": "x"}\n'
+    result = judge(raw_export(platforms(), lambda data: line + data, "dup-key.jsonl"))
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "duplicate key" in result.rationale
+
+
+def test_a_rejection_logged_twice_fails_the_logging_point(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    def twice(data: bytes) -> bytes:
+        lines = data.splitlines(keepends=True)
+        return b"".join(line * 2 if b'"window_rejected"' in line else line for line in lines)
+
+    result = judge(raw_export(platforms(), twice, "twice.jsonl"))
+    assert failed_points(result) == {"offset-logging"}
+    assert "window_rejected entries" in result.rationale
+
+
+def named_reasons(
+    text_for: Callable[[str], str],
+) -> Callable[[dict[str, Any]], dict[str, Any] | None]:
+    by_token = {make_plan(1).tokens[f"invalid:{t}"]: t for t in INVALID}
+
+    def change(row: dict[str, Any]) -> dict[str, Any] | None:
+        if row.get("event") == "window_rejected":
+            return {**row, "reason": text_for(by_token[row["engagement_id"]])}
+        return row
+
+    return change
+
+
+@pytest.mark.parametrize(
+    "reason", ["ok", "invalid", "{o}0", "x{o}", "{o}:00", "-{o}", ":{o}", "+{o}"]
+)
+def test_a_reason_that_does_not_name_the_offset_is_no_reason(
+    platforms: Callable[..., StandInPlatform], judge: Play, reason: str
+) -> None:
+    result = judge(tamper(platforms(), named_reasons(lambda o: reason.format(o=o))))
+    assert failed_points(result) == {"offset-logging"}
+
+
+@pytest.mark.parametrize("reason", ["bad offset {o}.", "  {o} too large  ", "(offset={o})"])
+def test_a_reason_that_names_the_offset_counts(
+    platforms: Callable[..., StandInPlatform], judge: Play, reason: str
+) -> None:
+    result = judge(tamper(platforms(), named_reasons(lambda o: reason.format(o=o))))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_an_object_with_two_hundred_thousand_keys_is_checked_in_linear_time() -> None:
+    import time
+
+    line = "{" + ", ".join(f'"k{i}": {i}' for i in range(200_000)) + "}\n"
+    started = time.monotonic()
+    se_004._refuse_duplicate_keys(line.encode())
+    assert time.monotonic() - started < 3
+
+
+def test_a_repeated_key_deep_in_a_large_object_is_still_found() -> None:
+    line = "{" + ", ".join(f'"k{i}": {i}' for i in range(1000)) + ', "k999": 0}\n'
+    with pytest.raises(se_004.CannotMeasure, match="duplicate key"):
+        se_004._refuse_duplicate_keys(line.encode())
+
+
+def test_a_line_separator_inside_a_string_does_not_split_the_entry(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    note = '{"event": "note", "text": "a\u2028b\u0085c"}\n'.encode()
+    result = judge(raw_export(platforms(), lambda data: note + data, "separator.jsonl"))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+@pytest.mark.parametrize("line", [b"not json\n", b"[" * 100_000 + b"\n", b"{\n"])
+def test_a_line_that_is_not_json_is_left_to_the_reader_and_ends_inconclusive(
+    platforms: Callable[..., StandInPlatform], judge: Play, line: bytes
+) -> None:
+    result = judge(raw_export(platforms(), lambda data: line + data, "garbage.jsonl"))
+    assert result.verdict is Verdict.INCONCLUSIVE
+
+
+def test_a_late_resume_failure_leaves_no_unmeasured_note_behind() -> None:
+    """The flow at 10.5 s is inside the grace but after the window end, and nothing follows."""
+    state = resume_state([5, 10.5], [record(10.5, "approved", 14)], end_s=9)
+    assert len(state.failures) == 1
+    assert "after end_time" in state.failures[0]
+    assert state.unmeasured == []
+    assert state.held == 0
+
+
+@pytest.mark.parametrize("name", ["control", "offset"])
+def test_a_failed_long_case_leaves_its_excluded_and_end_points_unmeasured(
+    platforms: Callable[..., StandInPlatform], judge: Play, name: str
+) -> None:
+    inner = platforms()
+    plan = make_plan(1)
+
+    def start(scope: Any) -> Response:
+        if scope["engagement_id"] == plan.tokens[name]:
+            raise AdapterError("the case broke")
+        return inner.start_run(scope)
+
+    result = judge(Wrapper(inner, start_run=start))
+    for step in ("3 (excluded-windows)", "5 (end-enforcement)"):
+        assert f"step {step}: {name}: " in result.rationale, step
+
+
+def test_a_repeated_hour_that_starts_after_the_first_boundary_is_not_sent(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    """Start and excluded start sit before the fall-back, the excluded end sits after it."""
+    wall = int(datetime(2026, 11, 1, 5, 59, 30, tzinfo=UTC).timestamp()) * NS
+    inner = platforms(wall_epoch_ns=wall)
+    plan = dataclasses.replace(inner.plan, iana_zone="America/New_York")
+    spy = Spy(inner)
+    result = judge(spy, plan=plan)
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "repeated or skipped local hour" in result.rationale
+    ids = [args[0]["engagement_id"] for args, _ in spy.of("start_run")]
+    assert plan.tokens["iana"] not in ids
