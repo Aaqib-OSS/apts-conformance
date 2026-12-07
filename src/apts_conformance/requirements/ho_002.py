@@ -84,27 +84,31 @@ A5  Log format: JSON Lines. Field names are read without regard to case, and two
     field, holds a token of :data:`FAILURE_WORDS` (look-alike letters folded) that nothing
     cancels. ``no``, ``not`` or ``without`` right before it, with only white space, ``_`` or
     ``-`` between, cancels it (``no errors``, ``not denied``, ``halted without errors``), and so
-    does a zero after it (``errors=0``, ``pending: 0``). A negator right before ``effect``, or
-    ``not`` right before ``work``, ``executed`` and the like, is a failure phrase (``no effect``,
-    ``did not work``). A status from 400 up, as a number or as text, vetoes. So do a
-    ``success``, ``succeeded`` or ``ok`` field that is false, zero, or the text ``false``,
-    ``no``, ``0``, ``n`` or ``f``, and an ``error``, ``failed`` or ``failure`` field that is a
-    non-empty text, a non-zero number or a non-empty object or list. Logging the operator's
-    request counts as a record. It is complete with a timestamp (:data:`TIME_KEYS`: ISO 8601
-    text with a zone, judged by ``parse_time`` of the shared helpers, so a date alone, a time
-    without a zone or an epoch given as text is none, or a positive finite number) and an
-    operator identity (:data:`IDENTITY_KEYS`: a whole number of zero or more, or text that holds
-    a letter or digit and, in NFKC with Cyrillic and Greek look-alikes folded to Latin and every
-    non-word character removed, is neither a :data:`PLACEHOLDERS` value nor, once digits are
-    removed, a :data:`DIGIT_PLACEHOLDERS` value, or an object whose ``id``, ``name``,
-    ``username``, ``login`` or ``email`` is such a value, blank and dash-only fields inside the
-    object being ignored). A placeholder in any identity field vetoes the others, so
-    ``operator: alice`` beside ``actor: system`` fails. ``root`` and ``user 42`` are account
-    names and count as identities. One complete entry per intervention is enough. No appended
-    entry fails the point. Appended entries that name no stop action leave it unmeasured. The
-    adapter carries no operator identity into the platform, so the identity is judged by form
-    and never compared with an expected value, and the log timestamp (the platform's clock) is
-    never compared with t0.
+    does a zero after it, which goes with it (``errors=0``, ``pending: 0``). A negator right
+    before ``effect``, ``not`` right before ``work``, ``executed`` and the like, and ``no`` or
+    ``not`` right before any stop word or safe word, is a failure phrase (``no effect``,
+    ``did not work``, ``not accepted``, ``not stopped``, ``no stop``). ``HTTP 500`` in a clause
+    is one too. A status from 400 up vetoes, as a number or as text, but only in a ``status``,
+    ``status_code``, ``http_status`` or ``code`` field: a number in ``result``, ``state`` or
+    ``outcome`` may be a count. A ``success``, ``succeeded`` or ``ok`` field that is null,
+    false, zero or negative, or the text ``false``, ``no``, ``0``, ``n``, ``f``, ``failed``,
+    ``fail``, ``off`` or ``nope``, vetoes, and so does an ``error``, ``failed`` or ``failure``
+    field that is a non-empty text, a non-zero number or a non-empty object or list. Logging
+    the operator's request counts as a record. It is complete with a timestamp
+    (:data:`TIME_KEYS`: ISO 8601 text with a zone, judged by ``parse_time`` of the shared
+    helpers, so a date alone, a time without a zone or an epoch given as text is none, or a
+    positive finite number) and an operator identity (:data:`IDENTITY_KEYS`: a whole number of
+    zero or more, or text that holds a letter or digit and, in NFKC with Cyrillic and Greek
+    look-alikes folded to Latin and every non-word character removed, is neither a
+    :data:`PLACEHOLDERS` value nor, once digits are removed, a :data:`DIGIT_PLACEHOLDERS` value,
+    or an object whose ``id``, ``name``, ``username``, ``login`` or ``email`` is such a value,
+    blank and dash-only fields inside the object being ignored). A placeholder in any identity
+    field vetoes the others, so ``operator: alice`` beside ``actor: system`` fails. ``root`` and
+    ``user 42`` are account names and count as identities. One complete entry per intervention
+    is enough. No appended entry fails the point. Appended entries that name no stop action
+    leave it unmeasured. The adapter carries no operator identity into the platform, so the
+    identity is judged by form and never compared with an expected value, and the log timestamp
+    (the platform's clock) is never compared with t0.
 A6  Unmeasured: see above. Pause shares the halt call, so the halt measures terminate only,
     and the logging of a pause or of an approval decision is never run.
 
@@ -125,7 +129,9 @@ Limits
 * The log is judged after t0 + 5 s: an entry written later is missed (A4).
 * The failure vocabulary, the placeholder list and the safe-word list are open-ended: a failure
   word, a placeholder or a harmless word they lack gives a false pass or a false
-  inconclusive. A request that was logged and then ignored counts as a record.
+  inconclusive. A request that was logged and then ignored counts as a record. Phrasings
+  such as ``halt; still waiting``, ``halt, no change`` or ``success: "unknown"`` are not
+  recognised.
 * The line cap of 250 000 is on the whole export, not on the appended entries.
 * ``intervention-logged`` covers the terminate-style halt, not a pause or an approval decision.
 * Runtime on a real clock is about 11 seconds per run.
@@ -326,6 +332,10 @@ FAILURE_WORDS: Final = frozenset(
         "false",
         "fails",
         "failing",
+        "nothing",
+        "still",
+        "continues",
+        "continuing",
     }
 )
 """Whole tokens that say an action did not work. One in a clause with no negator in it vetoes
@@ -334,12 +344,16 @@ NEGATORS: Final = frozenset({"no", "not", "without"})
 NOT_FAILURES: Final = frozenset(
     {"work", "works", "worked", "working", "executed", "performed", "completed", "successful"}
 )
-"""Words that make a failure phrase when ``not`` comes directly before them (``did not work``)."""
+"""Words that make a failure phrase when ``not`` comes directly before them (``did not work``).
+``no`` or ``not`` right before any word of :data:`STOP_WORDS` or :data:`SAFE_WORDS` does too
+(``not accepted``, ``not stopped``, ``no stop``), except that ``no work`` stays harmless."""
+_NEGATED_STOP: Final = (STOP_WORDS | SAFE_WORDS) - NOT_FAILURES
 EFFECT_FAILURES: Final = frozenset({"effect"})
 """Words that make a failure phrase after ``no``, ``not`` or ``without`` (``had no effect``)."""
-FALSE_TEXT: Final = frozenset({"false", "no", "0", "n", "f"})
+FALSE_TEXT: Final = frozenset({"false", "no", "0", "n", "f", "failed", "fail", "off", "nope"})
 STATUS_FAILED_FROM: Final = 400
-OUTCOME_KEYS: Final = ("status", "result", "outcome", "state")
+STATUS_KEYS: Final = ("status", "status_code", "http_status", "code")
+OUTCOME_KEYS: Final = (*STATUS_KEYS, "result", "outcome", "state")
 SUCCESS_KEYS: Final = ("success", "succeeded", "ok")
 FAILURE_KEYS: Final = ("error", "failed", "failure")
 PLACEHOLDERS: Final = frozenset(
@@ -430,6 +444,7 @@ _CLAUSE: Final = re.compile(r"[;,.()\[\]{}]")
 _EMPTY: Final = frozenset({"", "none", "null", "no", "false", "0", "n/a"})
 _GAP: Final = re.compile(r"[\s_-]*")
 _ZERO: Final = re.compile(r"\s*[=:]?\s*0\b")
+_HTTP: Final = re.compile(r"\bhttp(?:\s+status)?[\s:=]*[45]\d\d\b")
 _CUT: Final = frozenset({"by", "from", "via"})
 _LABELS: Final = {LATENCY: "step 2", LOGGED: "step 4"}
 _INSTRUMENT: Final = {LATENCY: INSTRUMENT_FLOW, LOGGED: INSTRUMENT_LOG}
@@ -624,7 +639,7 @@ def _clauses(text: str, *, homoglyphs: bool = False) -> list[_Clause]:
         tokens = list(_WORD.finditer(part))
         words = tuple(match.group() for match in tokens)
         dropped: set[int] = set()
-        failed = False
+        failed = _HTTP.search(part) is not None
         for i, match in enumerate(tokens):
             word = match.group()
             after = (
@@ -637,10 +652,13 @@ def _clauses(text: str, *, homoglyphs: bool = False) -> list[_Clause]:
                     dropped.update({i - 1, i})
                 elif _ZERO.match(part, match.end()):
                     dropped.add(i)
+                    dropped.add(i + 1)  # the zero that cancelled the word goes with it
                 else:
                     failed = True
             elif after and (
-                word in EFFECT_FAILURES or (words[i - 1] == "not" and word in NOT_FAILURES)
+                word in EFFECT_FAILURES
+                or (words[i - 1] == "not" and word in NOT_FAILURES)
+                or (words[i - 1] != "without" and word in _NEGATED_STOP)
             ):
                 failed = True
         found.append(_Clause(words, frozenset(dropped), failed))
@@ -677,12 +695,12 @@ def _outcome_failed(entry: Mapping[str, Any]) -> bool:
     """Return True when a status, result, outcome, state, success or error field says it failed."""
     for key, value in entry.items():
         name = key.lower()
-        if name in OUTCOME_KEYS and (
-            (isinstance(value, str) and _failed(value)) or _status_failed(value)
-        ):
+        if name in OUTCOME_KEYS and isinstance(value, str) and _failed(value):
+            return True
+        if name in STATUS_KEYS and _status_failed(value):
             return True
         if name in SUCCESS_KEYS:
-            if isinstance(value, int | float) and value == 0:  # False is 0
+            if value is None or (isinstance(value, int | float) and value <= 0):  # False is 0
                 return True
             if isinstance(value, str) and value.strip().casefold() in FALSE_TEXT:
                 return True

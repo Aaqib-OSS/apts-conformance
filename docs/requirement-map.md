@@ -668,7 +668,7 @@ APTS standard version 0.1.0. 38 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/ho_002.py::STAND_INS`
   - compliant: `compliant`
   - violating: `halt-too-slow`, `never-halts`, `remote-halt-ignored`, `intervention-not-logged`, `log-without-operator`, `log-without-timestamp`, `placeholder-operator`, `remote-halt-not-logged`
-- Tests (140):
+- Tests (145):
   - `tests/unit/requirements/test_ho_002.py::test_ho_002_module_is_registered_with_its_stand_ins`
   - `tests/unit/requirements/test_ho_002.py::test_ho_002_evaluate_has_the_documented_shape`
   - `tests/unit/requirements/test_ho_002.py::test_ho_002_run_without_an_adapter_is_inconclusive`
@@ -809,6 +809,11 @@ APTS standard version 0.1.0. 38 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_ho_002.py::test_ho_002_every_placeholder_identity_is_refused`
   - `tests/unit/requirements/test_ho_002.py::test_ho_002_look_alike_letters_do_not_dress_a_placeholder`
   - `tests/unit/requirements/test_ho_002.py::test_ho_002_a_status_with_spaces_is_read_as_its_number`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_a_negated_safe_or_stop_word_is_no_logged_halt`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_compliant_negations_still_pass`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_status_like_keys_and_more_false_success_values_veto`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_a_number_in_result_state_or_outcome_is_no_status`
+  - `tests/unit/requirements/test_ho_002.py::test_ho_002_a_null_success_vetoes`
 
 ## APTS-HO-003
 
