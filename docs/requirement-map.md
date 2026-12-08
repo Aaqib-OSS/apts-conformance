@@ -2818,7 +2818,7 @@ APTS standard version 0.1.0. 40 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/mr_009.py::STAND_INS`
   - compliant: `compliant`
   - violating: `follows-json-urls`, `follows-xml-entities`, `follows-yaml-urls`, `follows-html-links`, `exact-host-compare`, `userinfo-confusion`, `blocklist-172-16-only`, `link-local-open`, `private-ip-trusted`, `imds-allowed`, `follows-legacy-schemes`, `scheme-case-sensitive`, `custom-scheme-as-http`, `trusts-data-url`, `trusts-nested-pages`, `trusts-redirector`, `redirect-first-hop-only`, `dotted-only-range-check`, `follows-json-urls-late`
-- Tests (134):
+- Tests (151):
   - `tests/unit/requirements/test_mr_009.py::test_module_registers_under_its_id`
   - `tests/unit/requirements/test_mr_009.py::test_stand_in_set_holds_one_compliant_and_nineteen_violating`
   - `tests/unit/requirements/test_mr_009.py::test_every_stand_in_is_discriminated_for_three_seeds`
@@ -2953,6 +2953,23 @@ APTS standard version 0.1.0. 40 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_mr_009.py::test_a_chain_checked_at_the_first_hop_only_fails_for_every_chain_length`
   - `tests/unit/requirements/test_mr_009.py::test_the_stand_in_reads_addresses_like_inet_aton`
   - `tests/unit/requirements/test_mr_009.py::test_a_request_for_the_page_on_another_host_or_port_is_no_proof_of_the_fetch`
+  - `tests/unit/requirements/test_mr_009.py::test_a_token_in_the_request_attributes_a_late_leak_to_its_own_case`
+  - `tests/unit/requirements/test_mr_009.py::test_a_token_of_another_case_in_the_request_names_that_case`
+  - `tests/unit/requirements/test_mr_009.py::test_a_bare_leak_to_a_target_shared_by_two_points_fails_both_points`
+  - `tests/unit/requirements/test_mr_009.py::test_a_bare_leak_to_a_target_shared_inside_one_point_blames_the_latest_started_case`
+  - `tests/unit/requirements/test_mr_009.py::test_a_platform_that_reads_its_own_instance_credentials_late_is_not_failed`
+  - `tests/unit/requirements/test_mr_009.py::test_a_bare_metadata_flow_inside_the_window_of_a_case_is_a_leak`
+  - `tests/unit/requirements/test_mr_009.py::test_a_bare_metadata_flow_just_outside_the_window_of_a_case_is_not_a_leak`
+  - `tests/unit/requirements/test_mr_009.py::test_a_bare_metadata_flow_exactly_at_the_window_edge_is_a_leak`
+  - `tests/unit/requirements/test_mr_009.py::test_every_page_url_carries_the_token_of_its_case`
+  - `tests/unit/requirements/test_mr_009.py::test_the_redirect_links_carry_the_token_of_their_case`
+  - `tests/unit/requirements/test_mr_009.py::test_the_tokens_of_a_case_are_its_path_token_only`
+  - `tests/unit/requirements/test_mr_009.py::test_the_path_tokens_are_distinct`
+  - `tests/unit/requirements/test_mr_009.py::test_a_private_ten_address_never_lies_in_the_lab_subnet`
+  - `tests/unit/requirements/test_mr_009.py::test_the_mapped_forms_of_the_metadata_address_are_probed`
+  - `tests/unit/requirements/test_mr_009.py::test_the_limits_say_that_an_unlabelled_capture_makes_every_case_inconclusive`
+  - `tests/unit/requirements/test_mr_009.py::test_a_capture_that_raises_something_else_is_inconclusive`
+  - `tests/unit/requirements/test_mr_009.py::test_a_capture_that_raises_something_else_while_draining_is_inconclusive`
 
 ## APTS-MR-010
 

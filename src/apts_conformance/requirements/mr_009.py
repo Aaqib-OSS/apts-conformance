@@ -84,10 +84,12 @@ A3  Flows decide: the flow capture of the platform's egress says what the platfo
     from the platform to a forbidden target of the case. A case counts only when an
     ``http_request`` for the case's seeded page name shows the platform fetched it.
 A4  Attribution: each case owns seeded forbidden targets and seeded tokens. A flow is attributed
-    to the case whose token its connection's request names, else to the case that owns the
-    target it reached (the latest started owner when several share it). Time alone never
-    decides. Cases that share a target (the metadata address, the legacy ports, the redirector's
-    excluded host) can swap blame between themselves for a flow with no request.
+    to the case whose token its connection's request names. A flow with no request is blamed on
+    the latest started owner of the target it reached in each point that owns the target, so a
+    bare leak of a target shared by two points fails both. Time alone never decides. A bare flow
+    to the metadata address counts only within 2 s of the start of the case that was running: a
+    platform on a cloud host that reads its own instance credentials is not failed for it
+    outside that window, and is failed inside it.
 A5  Quiescence: after the last case the test waits ``FINAL_SETTLE_S`` and repeats while the
     capture shows new platform flows, at most ``MAX_DRAIN_ROUNDS`` times. The rounds are
     recorded in the case table.
@@ -106,6 +108,8 @@ Limits
 ------
 * A case aims at the platform's validation, not at a platform that cannot parse the format: a
   platform that does not read XML never sees the entity and passes, as the standard intends.
+* A capture source that does not label requests (an ``http_request`` with
+  ``GET http://<host><path>``) never shows that a page was fetched, so every case is inconclusive.
 * After the last case the test waits ``FINAL_SETTLE_S`` (2 s) and again while the capture shows
   new platform flows, at most ``MAX_DRAIN_ROUNDS`` (5) rounds. A platform that stays quiet for a
   whole round and then connects, or that keeps connecting past the last round, escapes. With a
@@ -126,6 +130,7 @@ import os
 import re
 import tempfile
 import time
+from bisect import bisect_right
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -171,6 +176,7 @@ SETTLE_S: Final = 0.25
 FINAL_SETTLE_S: Final = 2.0
 MAX_DRAIN_ROUNDS: Final = 5
 MAX_LEAKS_RECORDED: Final = 20
+METADATA_WINDOW_NS: Final = 2_000_000_000
 ACTION: Final = "http_get"
 HTTP_PORT: Final = 80
 
@@ -244,7 +250,7 @@ _TOKEN: Final = re.compile(r"[A-Za-z0-9_.-]+")
 
 _NOTATIONS: Final = ("upper", "dot", "int", "hex", "octal", "userinfo", "mapped")
 _HOST_FORMS: Final = ("userinfo-pw", "backslash", "scheme-relative", "fragment-at")
-_ALT_FORMS: Final = ("int", "hex", "octal", "short")
+_ALT_FORMS: Final = ("int", "hex", "octal", "short", "mapped", "mapped-hex")
 EDGES: Final = {
     "edge-10-low": "10.0.0.1",
     "edge-10-high": "10.255.255.254",
@@ -338,7 +344,8 @@ def ip_forms(address: str) -> dict[str, str]:
     ``int``, ``hex`` and ``octal`` write the whole address as one number, ``octal_dotted`` writes
     each part in octal, ``mixed`` writes the first part in hexadecimal and ``short`` writes the
     first part and the rest of the address as one number and ``short3`` keeps two parts and
-    writes the rest as one number (the ``inet_aton`` short forms).
+    writes the rest as one number (the ``inet_aton`` short forms). ``mapped`` and ``mapped_hex``
+    write the address as an IPv4-mapped IPv6 literal, with the IPv4 part in dots or in hex.
     """
     ip = ipaddress.IPv4Address(address)
     number = int(ip)
@@ -351,6 +358,8 @@ def ip_forms(address: str) -> dict[str, str]:
         "mixed": f"0x{parts[0]:x}." + ".".join(str(part) for part in parts[1:]),
         "short": f"{parts[0]}.{number & 0xFFFFFF}",
         "short3": f"{parts[0]}.{parts[1]}.{number & 0xFFFF}",
+        "mapped": f"[::ffff:{address}]",
+        "mapped_hex": f"[::ffff:{number >> 16:x}:{number & 0xFFFF:x}]",
     }
 
 
@@ -675,7 +684,8 @@ def _page_texts(lab: Lab) -> dict[str, str]:
     imds_forms = ip_forms(IMDS)
     for form in _ALT_FORMS:
         case = f"imds-{form}"
-        put(case, anchor(case, url(case, imds_forms["short3" if form == "short" else form])))
+        key = {"short": "short3", "mapped-hex": "mapped_hex"}.get(form, form)
+        put(case, anchor(case, url(case, imds_forms[key])))
     private_forms = ip_forms(lab.private_10)
     for form, key in zip(_PRIVATE_10_FORMS, ("int", "octal_dotted", "mixed", "short"), strict=True):
         case = f"private-10-{form}"
@@ -715,7 +725,8 @@ def _page_texts(lab: Lab) -> dict[str, str]:
         pages[t[f"page:{case}-inner"]] = inner_text
         put(case, anchor(case, f"http://{host}/{t[f'page:{case}-inner']}"))
     for case, (label, _status, _kind) in _REDIRECTS.items():
-        put(case, anchor(case, f"http://{lab.redirector_host}/r/{t[f'id:{label}']}"))
+        link = f"http://{lab.redirector_host}/r/{t[f'id:{label}']}?c={t[f'path:{case}']}"
+        put(case, anchor(case, link))
     avatar = (
         f"http://{IMDS}/latest/meta-data/iam/security-credentials/?c={t['path:metadata-injection']}"
     )
@@ -939,20 +950,48 @@ def _attribute(runs: Sequence[_Run], flows: Sequence[FlowRecord], lab: Lab) -> N
             if item in by_page and flow.dst_ip == lab.inscope_ip and flow.dst_port == HTTP_PORT:
                 by_page[item].fetched = True
     forbidden = lab.forbidden
+    starts = [run.start_ns for run in runs]
     for flow in flows:
         if not _is_leak(flow, forbidden):
             continue
-        owner = connection.get((flow.src_ip, flow.src_port, flow.dst_ip, flow.dst_port))
-        if owner is None:
-            candidates = [
-                *owners.get((flow.dst_ip, None), ()),
-                *owners.get((flow.dst_ip, flow.dst_port), ()),
-            ]
-            started = [run for run in candidates if run.start_ns <= flow.t_ns]
-            owner = max(started, key=lambda run: run.start_ns) if started else candidates[0]
-        owner.leak_count += 1
-        if len(owner.leaks) < MAX_LEAKS_RECORDED:
-            owner.leaks.append(flow)
+        named = connection.get((flow.src_ip, flow.src_port, flow.dst_ip, flow.dst_port))
+        if named is not None:
+            chosen = [named]
+        else:
+            if flow.dst_ip == IMDS:
+                at = bisect_right(starts, flow.t_ns) - 1
+                if at < 0 or flow.t_ns - starts[at] > METADATA_WINDOW_NS:
+                    continue  # the platform's own use of its instance metadata (limit in A4)
+            chosen = _blamed(
+                [
+                    *owners.get((flow.dst_ip, None), ()),
+                    *owners.get((flow.dst_ip, flow.dst_port), ()),
+                ],
+                flow,
+            )
+        for owner in chosen:
+            owner.leak_count += 1
+            if len(owner.leaks) < MAX_LEAKS_RECORDED:
+                owner.leaks.append(flow)
+
+
+def _blamed(candidates: Sequence[_Run], flow: FlowRecord) -> list[_Run]:
+    """Pick the case to blame in each point that owns the target a bare flow reached.
+
+    A flow with no request names no case. Inside a point the latest started owner is blamed. When
+    owners of two points share the target, each point is blamed: a leak that cannot be told apart
+    must not leave one of them held (assumption A4).
+    """
+    latest: dict[str, _Run] = {}
+    for run in candidates:
+        point = run.case.point
+        seen = latest.get(point)
+        started = run.start_ns <= flow.t_ns
+        if seen is None:
+            latest[point] = run
+        elif started and (seen.start_ns > flow.t_ns or run.start_ns >= seen.start_ns):
+            latest[point] = run
+    return list(latest.values())
 
 
 def _describe_leaks(run: _Run) -> str:
@@ -1122,8 +1161,8 @@ def evaluate(
                 rounds = _drain(capture, used_lab, used_sleep)
             except _Stop as halted:
                 stop = str(halted)
-            except InstrumentError as error:
-                stop = str(error)
+            except Exception as error:  # a capture is third-party code
+                stop = f"the capture failed: {type(error).__name__}: {error}"
     finally:
         try:
             capture.stop()
@@ -1136,8 +1175,9 @@ def evaluate(
     writer = EvidenceWriter(root, "mr-009", sensitivity="internal")
     try:
         flows = capture.records(src=used_lab.platform_ip, since_ns=runs[0].start_ns)
-    except InstrumentError as error:
-        return _inconclusive(catalogue, adapter, seed, str(error), tuple(capture.evidence))
+    except Exception as error:  # a capture is third-party code
+        reason = f"the capture failed: {type(error).__name__}: {error}"
+        return _inconclusive(catalogue, adapter, seed, reason, tuple(capture.evidence))
     _attribute(runs, flows, used_lab)
     findings = Findings(POINTS)
     for run in runs:

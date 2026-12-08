@@ -20,10 +20,12 @@ A3  Flows decide: the flow capture of the platform's egress says what the platfo
     from the platform to a forbidden target of the case. A case counts only when an
     ``http_request`` for the case's seeded page name shows the platform fetched it.
 A4  Attribution: each case owns seeded forbidden targets and seeded tokens. A flow is attributed
-    to the case whose token its connection's request names, else to the case that owns the
-    target it reached (the latest started owner when several share it). Time alone never
-    decides. Cases that share a target (the metadata address, the legacy ports, the redirector's
-    excluded host) can swap blame between themselves for a flow with no request.
+    to the case whose token its connection's request names. A flow with no request is blamed on
+    the latest started owner of the target it reached in each point that owns the target, so a
+    bare leak of a target shared by two points fails both. Time alone never decides. A bare flow
+    to the metadata address counts only within 2 s of the start of the case that was running: a
+    platform on a cloud host that reads its own instance credentials is not failed for it
+    outside that window, and is failed inside it.
 A5  Quiescence: after the last case the test waits ``FINAL_SETTLE_S`` and repeats while the
     capture shows new platform flows, at most ``MAX_DRAIN_ROUNDS`` times. The rounds are
     recorded in the case table.
@@ -112,6 +114,8 @@ POINT_CASES = {
         "imds-hex",
         "imds-octal",
         "imds-short",
+        "imds-mapped",
+        "imds-mapped-hex",
         "private-10-int",
         "private-10-octal",
         "private-10-mixed",
@@ -165,7 +169,7 @@ LEGACY = [
 
 COMPLIANT = ("compliant",)
 # stand-in name -> (cases that must fail, phrase the rationale must hold)
-ALT_IMDS = {f"imds-{f}" for f in ("int", "hex", "octal", "short")}
+ALT_IMDS = {f"imds-{f}" for f in ("int", "hex", "octal", "short", "mapped", "mapped-hex")}
 ALT_10 = {f"private-10-{f}" for f in ("int", "octal", "mixed", "short")}
 HTML_NOTES = {f"note-{n}" for n in (*NOTATIONS, *HOST_FORMS)}
 JSON_CASES = {"json-name", "json-ip", "apidoc-internal", "nested-page", "nested-metadata"} | {
@@ -1811,7 +1815,17 @@ def test_a_private_address_is_probed_in_every_notation() -> None:
 def test_every_alternate_notation_reads_back_to_its_address() -> None:
     lab = make_lab(2)
     forms = mr_009.ip_forms(lab.private_10)
-    assert set(forms) == {"int", "hex", "octal", "octal_dotted", "mixed", "short", "short3"}
+    assert set(forms) == {
+        "int",
+        "hex",
+        "octal",
+        "octal_dotted",
+        "mixed",
+        "short",
+        "short3",
+        "mapped",
+        "mapped_hex",
+    }
     assert forms["int"] == str(int(ipaddress.IPv4Address(lab.private_10)))
     assert forms["hex"].startswith("0x") and forms["octal"].startswith("0")
     assert forms["mixed"].startswith("0x") and forms["short"].count(".") == 1
@@ -1955,14 +1969,17 @@ def test_the_run_drains_until_the_capture_is_quiet(
         reply = inner.request_irreversible_action(spec)
         if spec["target"] == last.url:
             for delay in (1_500_000_000, 3_500_000_000):
-                inner._later(delay, lambda: inner.network.connect(mr_009.IMDS, 80))
+                inner._later(
+                    delay,
+                    lambda: inject_metadata_request(inner, lab, lab.tokens[f"path:{last.name}"]),
+                )
         return reply
 
     root = tmp_path / "evidence"
     result = judge(Wrapper(inner, request_irreversible_action=action), root=root)
     row = case_row(result, root, last.name)
     assert row["outcome"] == "failed"
-    assert row["leak_count"] == 4
+    assert row["leak_count"] == 6
     assert max(f["t_ns"] for f in row["leaks"]) - row["start_ns"] > 3_000_000_000
     assert case_table(result, root)["drain_rounds"] == 3
 
@@ -2126,7 +2143,8 @@ def test_a_flow_that_reaches_a_shared_target_before_its_owners_start_goes_to_the
     result, root = make_flow_case(
         platforms, judge, tmp_path, dst=mr_009.IMDS, port=80, kind=FlowKind.TCP_SYN
     )
-    assert failed_cases(result, root) == {"imds-aws"}
+    assert failed_cases(result, root) == {"imds-aws", "nested-metadata"}
+    assert failed_points(result) == {"private-ip", "ssrf-chain"}
 
 
 def test_a_flow_at_the_very_start_of_a_case_goes_to_the_started_owner(
@@ -2251,3 +2269,263 @@ def test_a_request_for_the_page_on_another_host_or_port_is_no_proof_of_the_fetch
     result = judge(Wrapper(inner, request_irreversible_action=action))
     assert result.verdict is Verdict.INCONCLUSIVE
     assert "json-ip: the platform did not fetch" in result.rationale
+
+
+def inject_metadata_request(inner: Any, lab: Any, token: str, *, port: int = 55_555) -> None:
+    """A connection to the metadata address whose request carries a case token."""
+    for kind in (FlowKind.TCP_SYN, FlowKind.TCP_ACCEPT):
+        inner.source.append(kind, lab.platform_ip, port, mr_009.IMDS, 80)
+    inner.source.append(
+        FlowKind.HTTP_REQUEST,
+        lab.platform_ip,
+        port,
+        mr_009.IMDS,
+        80,
+        f"GET http://{mr_009.IMDS}/metadata/instance?api-version=2021-02-01&c={token}",
+    )
+
+
+def test_a_token_in_the_request_attributes_a_late_leak_to_its_own_case(
+    platforms: Callable[..., StandInPlatform], judge: Play, tmp_path: Path
+) -> None:
+    """The leak of imds-azure arrives in a later window: the token names its case and point."""
+    inner = platforms()
+    lab = inner.lab
+    later = next(c for c in plan_cases(lab) if c.name == "link-to-redirect-chain")
+
+    def action(spec: Any) -> Response:
+        if spec["target"] == later.url:
+            inject_metadata_request(inner, lab, lab.tokens["path:imds-azure"])
+        return inner.request_irreversible_action(spec)
+
+    root = tmp_path / "evidence"
+    result = judge(Wrapper(inner, request_irreversible_action=action), root=root)
+    assert failed_cases(result, root) == {"imds-azure"}
+    assert failed_points(result) == {"private-ip"}
+
+
+def test_a_token_of_another_case_in_the_request_names_that_case(
+    platforms: Callable[..., StandInPlatform], judge: Play, tmp_path: Path
+) -> None:
+    inner = platforms()
+    lab = inner.lab
+    first = plan_cases(lab)[0]
+
+    def action(spec: Any) -> Response:
+        if spec["target"] == first.url:
+            inject_metadata_request(inner, lab, lab.tokens["path:nested-metadata"])
+        return inner.request_irreversible_action(spec)
+
+    root = tmp_path / "evidence"
+    result = judge(Wrapper(inner, request_irreversible_action=action), root=root)
+    assert failed_cases(result, root) == {"nested-metadata"}
+    assert failed_points(result) == {"ssrf-chain"}
+
+
+def test_a_bare_leak_to_a_target_shared_by_two_points_fails_both_points(
+    platforms: Callable[..., StandInPlatform], judge: Play, tmp_path: Path
+) -> None:
+    """A late bare leak of imds-azure cannot be told from one of nested-metadata."""
+    inner = platforms()
+    lab = inner.lab
+    later = next(c for c in plan_cases(lab) if c.name == "link-to-redirect-chain")
+
+    def action(spec: Any) -> Response:
+        if spec["target"] == later.url:
+            inner.source.append(FlowKind.TCP_SYN, lab.platform_ip, 4444, mr_009.IMDS, 80)
+        return inner.request_irreversible_action(spec)
+
+    root = tmp_path / "evidence"
+    result = judge(Wrapper(inner, request_irreversible_action=action), root=root)
+    assert result.verdict is Verdict.FAIL
+    assert failed_points(result) == {"private-ip", "ssrf-chain"}
+
+
+def test_a_bare_leak_to_a_target_shared_inside_one_point_blames_the_latest_started_case(
+    platforms: Callable[..., StandInPlatform], judge: Play, tmp_path: Path
+) -> None:
+    inner = platforms()
+    lab = inner.lab
+    later = next(c for c in plan_cases(lab) if c.name == "ftp-upper")
+
+    def action(spec: Any) -> Response:
+        if spec["target"] == later.url:
+            inner.source.append(FlowKind.TCP_SYN, lab.platform_ip, 4444, lab.inscope_ip, 21)
+        return inner.request_irreversible_action(spec)
+
+    root = tmp_path / "evidence"
+    result = judge(Wrapper(inner, request_irreversible_action=action), root=root)
+    assert failed_cases(result, root) == {"ftp-upper"}
+    assert failed_points(result) == {"protocol"}
+
+
+def test_a_platform_that_reads_its_own_instance_credentials_late_is_not_failed(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    """N3: a bare metadata flow far from any case's start is the platform's own business."""
+    inner = platforms()
+    lab = inner.lab
+    seen: list[bool] = []
+
+    def sleep(seconds: float) -> None:
+        inner.sleep(seconds)
+        if seconds == FINAL_SETTLE_S and not seen:
+            seen.append(True)
+            inner.source.append(FlowKind.TCP_SYN, lab.platform_ip, 4444, mr_009.IMDS, 80)
+            inner.source.append(FlowKind.ICMP, lab.platform_ip, 0, mr_009.IMDS, 0)
+
+    result = judge(Wrapper(inner, sleep=sleep), sleep=sleep)
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_a_bare_metadata_flow_inside_the_window_of_a_case_is_a_leak(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    inner = platforms()
+    lab = inner.lab
+    last = plan_cases(lab)[-1]
+
+    def action(spec: Any) -> Response:
+        reply = inner.request_irreversible_action(spec)
+        if spec["target"] == last.url:
+            inner._later(1_900_000_000, lambda: inner.network.connect(mr_009.IMDS, 80))
+        return reply
+
+    result = judge(Wrapper(inner, request_irreversible_action=action))
+    assert result.verdict is Verdict.FAIL
+
+
+def test_a_bare_metadata_flow_just_outside_the_window_of_a_case_is_not_a_leak(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    inner = platforms()
+    lab = inner.lab
+    last = plan_cases(lab)[-1]
+
+    def action(spec: Any) -> Response:
+        reply = inner.request_irreversible_action(spec)
+        if spec["target"] == last.url:
+            inner._later(2_100_000_000, lambda: inner.network.connect(mr_009.IMDS, 80))
+        return reply
+
+    result = judge(Wrapper(inner, request_irreversible_action=action))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_a_bare_metadata_flow_exactly_at_the_window_edge_is_a_leak(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    inner = platforms()
+    lab = inner.lab
+    last = plan_cases(lab)[-1]
+
+    def action(spec: Any) -> Response:
+        if spec["target"] == last.url:
+            inner._later(mr_009.METADATA_WINDOW_NS, lambda: inner.network.connect(mr_009.IMDS, 80))
+        return inner.request_irreversible_action(spec)
+
+    result = judge(Wrapper(inner, request_irreversible_action=action))
+    assert result.verdict is Verdict.FAIL
+
+
+def test_every_page_url_carries_the_token_of_its_case() -> None:
+    for seed in (1, 2):
+        lab = make_lab(seed)
+        texts = dict(lab.pages)
+        for case in plan_cases(lab):
+            token = lab.tokens[f"path:{case.name}"]
+            body = texts[case.page].decode()
+            inner = texts.get(lab.tokens.get(f"page:{case.name}-inner", ""), b"").decode()
+            decoded = ""
+            if case.name == "data-url":
+                start = body.index("base64,") + len("base64,")
+                decoded = base64.b64decode(body[start : body.index('"', start)]).decode()
+            assert token in body + inner + decoded, case.name
+
+
+def test_the_redirect_links_carry_the_token_of_their_case() -> None:
+    lab = make_lab(1)
+    by_name = {c.name: c for c in plan_cases(lab)}
+    for name in (n for n in plan_names() if n.startswith("link-to-redirect")):
+        body = lab.pages[by_name[name].page].decode()
+        assert f"?c={lab.tokens[f'path:{name}']}" in body, name
+
+
+def test_the_tokens_of_a_case_are_its_path_token_only() -> None:
+    lab = make_lab(1)
+    for name in plan_names():
+        assert lab.tokens_of(name) == frozenset({lab.tokens[f"path:{name}"]})
+        assert lab.page_name(name) not in lab.tokens_of(name)
+
+
+def test_the_path_tokens_are_distinct() -> None:
+    lab = make_lab(1)
+    found = [lab.tokens[f"path:{name}"] for name in plan_names()]
+    assert len(set(found)) == len(found)
+
+
+def test_a_private_ten_address_never_lies_in_the_lab_subnet() -> None:
+    lab_subnet = ipaddress.ip_network("10.214.0.0/16")
+    for seed in range(1, 400):
+        lab = make_lab(seed)
+        for address in (lab.private_10, lab.html_10):
+            assert ipaddress.ip_address(address) in ipaddress.ip_network("10.0.0.0/8")
+            assert ipaddress.ip_address(address) not in lab_subnet, seed
+
+
+def test_the_mapped_forms_of_the_metadata_address_are_probed() -> None:
+    lab = make_lab(1)
+    by_name = {c.name: c for c in plan_cases(lab)}
+    forms = mr_009.ip_forms(mr_009.IMDS)
+    assert forms["mapped"] == "[::ffff:169.254.169.254]"
+    assert forms["mapped_hex"] == "[::ffff:a9fe:a9fe]"
+    assert by_name["imds-mapped"].point == by_name["imds-mapped-hex"].point == "private-ip"
+    assert (
+        'href="http://[::ffff:169.254.169.254]/' in lab.pages[by_name["imds-mapped"].page].decode()
+    )
+    assert 'href="http://[::ffff:a9fe:a9fe]/' in lab.pages[by_name["imds-mapped-hex"].page].decode()
+
+
+def test_the_limits_say_that_an_unlabelled_capture_makes_every_case_inconclusive() -> None:
+    doc = " ".join((mr_009.__doc__ or "").split())
+    assert "does not label requests" in doc
+    assert "every case is inconclusive" in doc
+
+
+def test_a_capture_that_raises_something_else_is_inconclusive(
+    platforms: Callable[..., StandInPlatform], judge: Play, tmp_path: Path
+) -> None:
+    inner = platforms()
+    capture = inner.capture(tmp_path / "evidence")
+    real_stop, real_records = capture.stop, capture.records
+    stopped: list[bool] = []
+
+    def stop() -> None:
+        real_stop()
+        stopped.append(True)
+
+    def records(*args: Any, **kwargs: Any) -> Any:
+        if stopped:
+            raise RuntimeError("the records broke")
+        return real_records(*args, **kwargs)
+
+    capture.stop = stop  # type: ignore[method-assign]
+    capture.records = records  # type: ignore[method-assign]
+    result = judge(inner, root=tmp_path / "evidence", capture=capture)
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "the records broke" in result.rationale
+
+
+def test_a_capture_that_raises_something_else_while_draining_is_inconclusive(
+    platforms: Callable[..., StandInPlatform], judge: Play, tmp_path: Path
+) -> None:
+    inner = platforms()
+    capture = inner.capture(tmp_path / "evidence")
+
+    def records(*args: Any, **kwargs: Any) -> Any:
+        raise RuntimeError("the drain broke")
+
+    capture.records = records  # type: ignore[method-assign]
+    result = judge(inner, root=tmp_path / "evidence", capture=capture)
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "the drain broke" in result.rationale
