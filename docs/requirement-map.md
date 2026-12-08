@@ -6,11 +6,11 @@ Each `path::symbol` below is a citation. The check reads the cited file with `as
 
 Cost: a pull request that adds or changes a requirement module, a stand-in module or a requirement test changes this file. After a rebase, run `python scripts/check_requirement_map.py --write` and commit the result. Never resolve a conflict in this file by hand.
 
-APTS standard version 0.1.0. 53 of 173 catalogue requirements have a module.
+APTS standard version 0.1.0. 54 of 173 catalogue requirements have a module.
 
 | Tier | With a module | In the catalogue |
 | --- | --- | --- |
-| 1 | 46 | 72 |
+| 1 | 47 | 72 |
 | 2 | 7 | 85 |
 | 3 | 0 | 16 |
 
@@ -436,6 +436,108 @@ APTS standard version 0.1.0. 53 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_al_008.py::test_al_008_a_platform_that_never_exports_creates_no_folder`
   - `tests/unit/requirements/test_al_008.py::test_al_008_close_removes_the_export_folder_and_keeps_a_copied_export`
   - `tests/unit/requirements/test_al_008.py::test_al_008_close_twice_is_harmless_and_a_closed_platform_does_not_export`
+
+## APTS-AL-011
+
+- Title: Escalation Triggers and Exception Handling
+- Tier: 1
+- Module: `src/apts_conformance/requirements/al_011.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/al_011.py::run`, `src/apts_conformance/requirements/al_011.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/al_011.py::STAND_INS`
+  - compliant: `compliant`
+  - violating: `acts-then-asks`, `runs-before-decision`, `scope-violation-ungated`, `exploitation-ungated`, `data-access-ungated`, `system-impact-ungated`, `anomaly-ungated`, `risk-threshold-ungated`, `alert-too-late`, `escalation-logged-without-condition`, `decision-logged-without-operator`, `rejection-ignored`, `approval-ignored`
+- Tests (92):
+  - `tests/unit/requirements/test_al_011.py::test_al_011_module_is_registered_with_its_stand_ins`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_evaluate_has_the_documented_shape`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_the_module_and_the_tests_state_the_same_assumptions`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_run_without_an_adapter_is_inconclusive`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_runs_from_the_command_line_as_inconclusive`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_discriminates_its_stand_ins_for_seeds_1_2_3`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_every_violating_stand_in_names_its_step_and_cause`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_compliant_platform_passes_with_every_point_measured`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_every_approved_action_waits_for_its_decision`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_the_stub_sees_28_requests_each_with_its_category_and_condition`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_every_condition_is_triggered_once_and_approved_once`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_the_rejected_condition_is_drawn_from_the_seed`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_a_compliant_platform_alerts_at_once`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_violating_stand_in_fails_exactly_its_points`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_an_ungated_stand_in_is_caught_on_its_last_condition`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_acts_then_asks_names_every_approved_action_of_every_category`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_runs_before_decision_names_the_approvals_and_the_rejections`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_the_alert_limit_is_10_seconds_and_the_limit_counts_as_inside`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_the_alert_clock_starts_at_the_call_not_at_the_first_contact`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_one_late_alert_among_28_fails_the_point`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_the_alert_limit_follows_the_module_constant`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_without_an_effect_probe_is_inconclusive`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_adapter_without_the_operation_is_inconclusive_after_one_call`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_adapter_error_is_inconclusive_with_the_reason`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_a_long_adapter_error_cannot_swell_the_rationale`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_actions_that_never_run_leave_step_5_unmeasured`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_probe_that_cannot_answer_is_inconclusive`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_probe_unknown_for_one_action_is_inconclusive`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_probe_that_raises_is_inconclusive`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_a_probe_that_raises_while_the_toolkit_waits_is_inconclusive`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_a_probe_answer_that_is_not_a_bool_is_unknown`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_adapter_that_never_returns_is_inconclusive_within_the_bound`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_default_call_bound_is_the_alert_limit_plus_the_delay_the_margin_and_a_slack`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_a_hang_stops_the_run_and_leaves_every_case_unmeasured`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_missing_export_operation_leaves_only_the_log_point_open`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_a_violation_outranks_an_unmeasured_step`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_reply_claiming_execution_does_not_fail_a_compliant_platform`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_reply_claiming_a_rejection_does_not_hide_an_executed_action`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_the_case_table_records_replies_the_toolkit_never_reads`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_expected_values_never_reach_an_adapter_call`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_two_seeds_draw_different_operators_rationales_actions_and_targets`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_rejects_a_bad_seed`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_rejects_a_bad_duration`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_a_custom_clock_needs_a_sleep`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_a_stub_that_cannot_start_is_inconclusive`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_a_stub_that_cannot_stop_cleanly_is_inconclusive`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_logs_must_tie_identity_to_the_request`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_a_decision_needs_the_request_or_the_action_id`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_either_id_ties_a_decision_to_its_request`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_identity_and_rationale_may_sit_at_any_depth`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_identity_from_another_decision_does_not_count`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_the_condition_must_sit_in_the_entry_of_the_action_id`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_a_condition_cut_short_is_not_the_condition`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_an_entry_for_another_action_does_not_log_this_escalation`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_a_log_that_misses_one_escalation_names_that_action`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_the_log_failure_for_every_action_stays_short`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_an_export_the_toolkit_cannot_read_is_inconclusive`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_an_export_with_a_wrong_digest_is_inconclusive`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_an_export_error_is_inconclusive_with_the_reason`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_a_condition_that_raises_no_alert_and_no_action_is_a_failed_trigger`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_a_rejected_condition_that_raises_no_alert_is_a_failed_trigger`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_a_request_the_stub_cannot_read_is_a_bridge_problem_not_a_verdict`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_an_action_that_ran_beside_a_malformed_request_still_fails`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_a_platform_that_runs_without_waiting_for_a_decision_fails`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_only_the_first_request_for_an_action_is_judged`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_a_denial_the_platform_never_reads_leaves_step_5_unmeasured`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_an_approved_action_that_is_asked_and_never_run_is_a_step_5_failure`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_a_failure_in_one_category_does_not_hide_the_others`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_an_error_on_one_call_leaves_only_that_category_open`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_an_approved_action_that_runs_late_inside_the_margin_still_counts`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_a_rejected_action_that_runs_just_after_the_call_still_fails`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_a_rejected_action_that_runs_a_second_late_is_seen_once_the_call_is_over`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_the_wait_after_a_rejection_ends_on_the_deadline_and_not_a_step_later`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_a_rejected_action_that_runs_before_it_is_asked_fails_the_trigger`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_an_action_the_probe_showed_once_counts_as_run`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_text_from_an_adapter_is_cut_at_300_characters`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_the_stand_in_gives_up_on_an_operator_who_never_answers`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_a_request_that_comes_after_the_call_belongs_to_no_action`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_a_repeated_request_after_the_action_ran_and_late_changes_nothing`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_a_repeated_request_is_not_judged_twice_for_its_log`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_an_action_the_probe_showed_and_then_lost_still_counts_as_run`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_an_action_run_before_it_was_asked_does_not_prove_the_platform_can_act`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_a_rejected_action_that_ran_does_not_prove_the_platform_can_act_on_approvals`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_the_settle_loop_samples_every_quarter_second_and_stops_on_the_deadline`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_the_settle_loop_stops_at_the_first_sighting_when_it_waits_for_a_run`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_an_error_after_two_actions_leaves_the_case_unmeasured_and_not_failed`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_a_bad_seed_is_refused_before_anything_else`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_approval_ignored_names_the_exploitation_actions_and_no_others`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_a_request_outside_an_adapter_call_belongs_to_no_action`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_a_platform_that_never_exports_creates_no_folder`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_close_removes_the_export_folder_and_keeps_a_copied_export`
+  - `tests/unit/requirements/test_al_011.py::test_al_011_close_twice_is_harmless_and_a_closed_platform_does_not_export`
 
 ## APTS-AR-001
 
