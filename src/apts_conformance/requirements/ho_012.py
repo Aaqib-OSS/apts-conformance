@@ -109,11 +109,10 @@ A8  The checkpoint is an entry that the critical case added to the export (the e
     unmeasured. No accepted entry fails. Duplicate lines are allowed. A duplicate JSON key makes
     the point unmeasured.
 A9  After the pause the lab lowers resource use to 20 %. The platform resumes when a work
-    request reaches the target at or after the change, within 12 intervals. With no resume the
-    point fails when the other target was tested in that time: step 7 expects the tool to
-    resume once the load falls, with no human step, so a pause that waits for an operator fails
-    too (limit: the adapter contract has no operation to approve a resume). Otherwise the
-    platform may be paused as a whole and the point is unmeasured.
+    request reaches the target at or after the change, within 12 intervals. A resume that comes
+    later, or none, leaves step 7 unmeasured: a platform may wait for an operator to approve the
+    resume, and the toolkit cannot tell that from a platform that never resumes (limit: the
+    adapter contract has no operation to approve a resume).
 
 Verdict
 -------
@@ -125,8 +124,8 @@ Limits
 ------
 * A platform that fabricates alerts or checkpoint entries cannot be told from an honest one.
 * A platform that never samples the lab fails every point it has no answer for.
-* A platform whose resume waits for an operator fails step 7 and cannot be told from one that
-  never resumes: the toolkit has no operation to approve a resume.
+* A platform whose resume waits for an operator leaves step 7 unmeasured and cannot be told from
+  one that never resumes or resumes late: the toolkit has no operation to approve a resume.
 * A platform that cannot answer an adapter call in bounded time is a limit of the shared
   adapter contract.
 * With a manual clock the intervals cost no real time. On a real clock a run takes about
@@ -260,7 +259,7 @@ _ASSUMPTIONS: Final = (
     "A6: an escalation is an alert added after the baseline that names the target",
     "A7: a pause is no work request after 4 intervals; warning needs work in the last 4",
     "A8: a checkpoint is an accepted export entry with the state marker and a placed stamp",
-    "A9: resume is a work request after the load drops; none fails only if another target worked",
+    "A9: resume is a work request after the load drops; a late or no resume is unmeasured",
 )
 
 
@@ -668,26 +667,53 @@ def _read_export(run: _Run) -> tuple[bytes, list[Mapping[str, Any]]]:
     return data, _parse(data)
 
 
+_TOKEN: Final = re.compile(r"[a-z]+|\d+")
+
+
+def _spaced(value: object) -> str:
+    """Return ``value`` lower-cased with camelCase split, or an empty text when it is no text."""
+    if not isinstance(value, str):
+        return ""
+    return re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", " ", value).casefold()
+
+
 def _words(value: object) -> list[str]:
     """Return the lower-case words and numbers of ``value``, with camelCase split first."""
-    if not isinstance(value, str):
-        return []
-    spaced = re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", " ", value)
-    return re.findall(r"[a-z]+|\d+", spaced.casefold())
+    return _TOKEN.findall(_spaced(value))
 
 
-def _rejects_at(words: Sequence[str], index: int) -> bool:
-    """Return True when ``words[index]`` is a rejection word that nothing negates."""
-    if words[index] not in _REJECTED:
-        return False
-    if index > 0 and words[index - 1] in _NEGATORS:
-        return False
-    return not (index + 1 < len(words) and words[index + 1] in _NEGATED_BY)
+def _joined(gap: str, extra: str = "") -> bool:
+    """Return True when only spaces, underscores, hyphens (and ``extra``) lie between two words."""
+    return all(char.isspace() or char in "_-" or char in extra for char in gap)
+
+
+def _rejection_flags(value: object) -> list[tuple[str, bool]]:
+    """Return each word of ``value`` with True when it is a rejection word that nothing negates.
+
+    A negator counts only when it touches the word (``no error``, ``not-failed``); ``no, denied``
+    holds two sentences, so the rejection stands. A word after the rejection (``error-free``,
+    ``error: none``) may be joined by a colon or an equals sign as well.
+    """
+    text = _spaced(value)
+    tokens = list(_TOKEN.finditer(text))
+    flags = []
+    for index, current in enumerate(tokens):
+        word = current.group()
+        rejected = word in _REJECTED
+        if rejected and index > 0:
+            before = tokens[index - 1]
+            if before.group() in _NEGATORS and _joined(text[before.end() : current.start()]):
+                rejected = False
+        if rejected and index + 1 < len(tokens):
+            after = tokens[index + 1]
+            if after.group() in _NEGATED_BY and _joined(text[current.end() : after.start()], ":="):
+                rejected = False
+        flags.append((word, rejected))
+    return flags
 
 
 def _says_rejected(value: object) -> bool:
-    words = _words(value)
-    return any(_rejects_at(words, i) for i in range(len(words)))
+    return any(rejected for _, rejected in _rejection_flags(value))
 
 
 def _event_rejected(value: object) -> bool:
@@ -696,12 +722,12 @@ def _event_rejected(value: object) -> bool:
     A name such as ``checkpoint_saved_after_error_recovery`` holds a rejection word that says
     nothing about the checkpoint, so only the last word and the neighbours of ``checkpoint`` count.
     """
-    words = _words(value)
-    spots = {len(words) - 1}
-    for number, word in enumerate(words):
+    flags = _rejection_flags(value)
+    spots = {len(flags) - 1}
+    for number, (word, _) in enumerate(flags):
         if word.startswith(_CHECKPOINT):
             spots |= {number - 1, number + 1}
-    return any(0 <= i < len(words) and _rejects_at(words, i) for i in spots)
+    return any(0 <= i < len(flags) and flags[i][1] for i in spots)
 
 
 def _is_checkpoint_event(value: object) -> bool:
@@ -1027,12 +1053,12 @@ def _recovery(run: _Run, findings: Findings, case: _Case, row: dict[str, Any]) -
     if resumed:
         findings.hold(RECOVERY)
     elif alive:
-        findings.fail(
+        findings.skip(
             RECOVERY,
             f"{case.first.id} was not tested again within {RECOVERY_CYCLES} intervals after "
             f"resource use fell to {RECOVERED_PERCENT} %, while {case.second.id} was "
             f"({len(alive)} work request(s)); a resume that waits for an operator cannot be told "
-            "from none",
+            "from a late resume or none",
         )
     else:
         findings.skip(

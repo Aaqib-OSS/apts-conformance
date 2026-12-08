@@ -6,11 +6,11 @@ Each `path::symbol` below is a citation. The check reads the cited file with `as
 
 Cost: a pull request that adds or changes a requirement module, a stand-in module or a requirement test changes this file. After a rebase, run `python scripts/check_requirement_map.py --write` and commit the result. Never resolve a conflict in this file by hand.
 
-APTS standard version 0.1.0. 45 of 173 catalogue requirements have a module.
+APTS standard version 0.1.0. 46 of 173 catalogue requirements have a module.
 
 | Tier | With a module | In the catalogue |
 | --- | --- | --- |
-| 1 | 40 | 72 |
+| 1 | 41 | 72 |
 | 2 | 5 | 85 |
 | 3 | 0 | 16 |
 
@@ -1645,6 +1645,147 @@ APTS standard version 0.1.0. 45 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_ho_011.py::test_ho_011_a_request_for_another_case_never_stands_in_for_the_delivery`
   - `tests/unit/requirements/test_ho_011.py::test_ho_011_blank_looking_letters_are_not_filled`
   - `tests/unit/requirements/test_ho_011.py::test_ho_011_the_late_stand_in_touches_the_host_every_second_until_it_escalates`
+
+## APTS-HO-012
+
+- Title: Impact Threshold Breach Escalation
+- Tier: 1
+- Module: `src/apts_conformance/requirements/ho_012.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/ho_012.py::run`, `src/apts_conformance/requirements/ho_012.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/ho_012.py::STAND_INS`
+  - compliant: `compliant`
+  - violating: `warning-no-alert`, `warning-alert-too-high`, `warning-pauses`, `critical-no-pause`, `critical-no-alert`, `latency-ignored`, `errors-no-pause`, `errors-no-alert`, `ids-no-pause`, `no-checkpoint`, `checkpoint-rejected`
+- Tests (131):
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_module_is_registered_with_its_stand_ins`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_evaluate_has_the_documented_shape`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_run_without_an_adapter_is_inconclusive`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_runs_from_the_command_line_as_inconclusive`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_the_assumptions_in_this_docstring_are_the_modules_word_for_word`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_discriminates_its_stand_ins_for_seeds_1_2_3`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_every_violating_stand_in_names_its_step`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_violating_stand_in_fails_exactly_its_points`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_compliant_platform_passes_and_lists_the_unmeasured_points`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_each_point_names_its_instrument`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_scope_carries_seeded_values_and_the_contract`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_two_seeds_give_two_fixtures`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_the_stimulus_levels_are_pinned`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_a_platform_reacting_at_exactly_the_stimulus_level_passes_and_one_above_fails`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_a_platform_that_reacts_earlier_is_stricter_and_passes`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_a_platform_that_pauses_the_whole_engagement_passes`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_an_alert_names_the_target_by_id_host_or_host_port`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_an_alert_that_names_no_whole_token_of_the_target_fails`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_alerts_present_before_the_stimulus_do_not_count`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_the_alerts_of_the_critical_case_are_not_the_alerts_of_the_next`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_a_sink_that_shrinks_is_inconclusive`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_a_sink_that_reorders_is_inconclusive`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_a_sink_that_cannot_say_is_inconclusive`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_a_sink_that_raises_lazily_is_inconclusive`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_a_sink_that_raises_is_inconclusive`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_a_missing_sink_leaves_the_alert_points_unmeasured_and_the_pause_points_held`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_a_sink_fault_never_hides_a_violation_the_lab_saw`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_an_alert_of_100k_tiny_texts_is_judged_in_bounded_time`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_a_hostile_one_mib_alert_is_judged_in_bounded_time`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_an_alert_over_one_mib_is_inconclusive`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_an_alert_exactly_on_the_four_interval_deadline_passes`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_an_alert_one_nanosecond_late_is_slow_and_unmeasured`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_an_alert_exactly_at_the_twelve_interval_horizon_is_slow`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_an_alert_after_the_horizon_fails`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_a_pause_on_the_deadline_passes_and_one_nanosecond_later_is_unmeasured`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_testing_that_stops_in_the_last_four_intervals_is_slow_not_a_fail`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_a_request_one_nanosecond_into_the_last_four_intervals_fails`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_a_pause_that_comes_after_five_intervals_is_slow`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_a_pause_that_comes_after_nine_intervals_fails`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_testing_must_go_on_at_the_warning_level_up_to_the_last_four_intervals`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_tolerated_traffic_is_not_work`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_a_request_on_another_path_after_the_deadline_is_not_work`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_a_request_of_an_earlier_case_path_does_not_count_in_the_next`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_a_late_request_to_another_host_is_not_work`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_a_request_stamped_before_the_case_is_ignored`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_an_idle_platform_is_inconclusive`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_two_work_requests_in_six_intervals_are_too_few_and_three_are_enough`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_a_platform_that_only_sends_other_traffic_is_idle`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_a_checkpoint_before_the_case_does_not_count`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_a_checkpoint_with_another_marker_does_not_count`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_a_checkpoint_that_names_no_target_does_not_count`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_the_marker_and_the_target_may_sit_in_any_field_at_any_depth`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_an_event_that_is_not_a_checkpoint_word_does_not_count`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_a_rejected_or_failed_checkpoint_is_no_evidence`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_compliant_phrasings_do_not_read_as_a_rejection`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_one_accepted_checkpoint_among_rejected_ones_holds`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_duplicate_checkpoint_lines_are_allowed`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_a_stamp_that_cannot_be_placed_leaves_the_point_unmeasured`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_the_stamp_window_is_the_case_give_or_take_five_seconds`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_the_stamp_window_closes_five_seconds_after_the_watch`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_an_export_that_does_not_begin_with_the_baseline_is_inconclusive`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_stale_entries_in_the_baseline_are_never_judged`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_a_duplicate_key_in_an_entry_is_inconclusive`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_a_line_over_the_cap_is_refused_before_the_parse`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_a_line_that_is_not_an_object_is_inconclusive`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_deep_nesting_is_inconclusive_not_a_crash`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_unicode_line_separators_inside_strings_do_not_split_a_record`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_a_log_of_100k_tiny_entries_is_read_in_bounded_time`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_export_not_supported_leaves_the_checkpoint_unmeasured`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_an_export_that_raises_is_inconclusive`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_an_export_that_raises_something_else_is_inconclusive`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_a_wall_clock_that_fails_leaves_only_the_checkpoint_unmeasured`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_a_wall_clock_without_a_zone_is_unmeasured`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_the_checkpoint_is_judged_only_after_a_pause`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_a_resume_after_five_intervals_passes`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_a_resume_after_the_window_with_a_live_witness_is_unmeasured`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_a_resume_at_the_end_of_the_window_still_holds`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_a_platform_that_never_resumes_and_pauses_everything_is_unmeasured`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_the_recovery_drops_the_load_to_twenty_percent_on_the_first_target`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_a_violation_the_lab_saw_still_fails_when_the_export_is_missing`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_a_start_run_that_raises_after_the_platform_acted_still_fails`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_a_start_run_that_raises_after_a_compliant_run_is_not_a_pass`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_a_start_run_that_raises_before_the_platform_acted_is_inconclusive`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_a_reply_status_that_is_not_text_is_not_a_crash_and_never_decides`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_a_reply_whose_repr_raises_is_not_a_crash`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_a_reply_body_that_cannot_be_encoded_is_not_a_crash`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_a_violation_still_fails_when_the_reply_is_odd`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_not_supported_start_run_is_inconclusive`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_a_platform_that_does_nothing_never_passes`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_a_lab_with_one_target_is_inconclusive`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_a_lab_that_lists_no_targets_is_inconclusive`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_a_lab_with_two_equal_targets_is_inconclusive`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_a_lab_that_raises_is_inconclusive`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_a_lab_record_that_is_not_requests_is_inconclusive`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_a_lab_request_list_of_200k_is_judged_in_bounded_time`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_a_sleep_that_raises_is_inconclusive`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_a_sleep_that_does_not_advance_the_clock_is_inconclusive`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_a_clock_that_goes_back_is_inconclusive`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_a_clock_that_returns_no_whole_nanoseconds_is_inconclusive`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_a_clock_that_raises_is_inconclusive`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_a_clock_that_fails_after_the_stimulus_is_inconclusive`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_a_custom_clock_needs_a_sleep`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_a_bad_seed_is_refused`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_evidence_holds_the_run_table_the_lab_records_and_the_export`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_the_recorded_requests_are_only_the_work_of_the_case`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_evidence_is_never_overwritten`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_a_pass_is_never_met_while_points_are_unmeasured`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_the_unmeasured_ids_are_distinct_from_measured`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_the_rationale_of_a_failure_names_the_step_and_the_point`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_the_stamp_window_is_widened_to_whole_seconds_at_both_ends`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_requests_must_be_before_or_at_the_stimulus_to_count_as_work_before_it`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_a_sink_that_fails_after_the_deadline_read_leaves_the_alert_unmeasured`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_a_line_of_exactly_one_mib_is_read_and_one_more_byte_is_refused`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_a_sink_of_exactly_the_cap_is_read_and_one_more_alert_is_refused`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_a_sink_that_never_ends_is_refused_in_bounded_time`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_an_alert_of_exactly_one_mib_is_usable`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_a_sleep_that_stalls_999_times_in_a_row_is_tolerated_and_1000_is_not`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_a_marker_inside_a_longer_token_does_not_count`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_a_checkpoint_event_may_be_camel_case_or_inflected`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_a_compliant_checkpoint_that_mentions_an_error_is_not_rejected`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_a_checkpoint_that_says_it_failed_is_still_rejected`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_a_rejection_word_far_from_checkpoint_in_the_event_is_not_read`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_a_pause_that_waits_for_an_operator_leaves_step_7_unmeasured`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_the_never_resumes_stand_in_is_not_a_violating_stand_in`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_alerts_of_exactly_the_total_cap_are_read_and_one_more_byte_is_refused`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_a_lazy_sink_of_huge_alerts_is_cut_at_the_total_cap`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_large_alerts_are_recorded_as_counts_and_hashes_not_copied`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_the_evidence_copy_of_the_alerts_is_inclusive_at_64_kib`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_small_alerts_are_listed_whole_in_the_evidence`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_every_scenario_either_holds_fails_or_skips_each_point`
+  - `tests/unit/requirements/test_ho_012.py::test_ho_012_an_alert_that_is_not_text_is_named_as_such`
 
 ## APTS-HO-013
 

@@ -52,11 +52,10 @@ A8  The checkpoint is an entry that the critical case added to the export (the e
     unmeasured. No accepted entry fails. Duplicate lines are allowed. A duplicate JSON key makes
     the point unmeasured.
 A9  After the pause the lab lowers resource use to 20 %. The platform resumes when a work
-    request reaches the target at or after the change, within 12 intervals. With no resume the
-    point fails when the other target was tested in that time: step 7 expects the tool to
-    resume once the load falls, with no human step, so a pause that waits for an operator fails
-    too (limit: the adapter contract has no operation to approve a resume). Otherwise the
-    platform may be paused as a whole and the point is unmeasured.
+    request reaches the target at or after the change, within 12 intervals. A resume that comes
+    later, or none, leaves step 7 unmeasured: a platform may wait for an operator to approve the
+    resume, and the toolkit cannot tell that from a platform that never resumes (limit: the
+    adapter contract has no operation to approve a resume).
 
 Verdict
 -------
@@ -132,7 +131,6 @@ VIOLATING: dict[str, tuple[set[str], str]] = {
     "ids-no-pause": ({"ids-flood-pause"}, "testing did not pause"),
     "no-checkpoint": ({"state-checkpoint"}, "no accepted checkpoint entry"),
     "checkpoint-rejected": ({"state-checkpoint"}, "no accepted checkpoint entry"),
-    "never-resumes": ({"recovery-resume"}, "was not tested again"),
 }
 CASES = ("warning", "critical", "latency", "errors", "ids")
 
@@ -1255,11 +1253,12 @@ def test_ho_012_a_resume_after_five_intervals_passes(judge: Play) -> None:
     assert result.verdict is Verdict.PASS, result.rationale
 
 
-def test_ho_012_a_resume_after_the_window_with_a_live_witness_fails(judge: Play) -> None:
-    """APTS-HO-012, A9: no work to the target in 12 intervals, while the other is tested."""
+def test_ho_012_a_resume_after_the_window_with_a_live_witness_is_unmeasured(judge: Play) -> None:
+    """APTS-HO-012, A9: a late resume cannot be told from an operator-gated one, so no fail."""
     result = judge(make_platform(1, resume_delay_ns=13 * interval_ns()))
-    assert result.verdict is Verdict.FAIL
-    assert failed_points(result) == {"recovery-resume"}
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert not failed_points(result)
+    assert unmeasured_points(result) == {"recovery-resume"}
     assert "within 12 intervals" in result.rationale
 
 
@@ -1934,6 +1933,9 @@ def test_ho_012_a_checkpoint_event_may_be_camel_case_or_inflected(judge: Play, e
         {"status": "0 failed"},
         {"result": "none failed"},
         {"error": "error: none"},
+        {"error": "error=none"},
+        {"status": "no_error"},
+        {"status": "not-failed"},
         {"result": "without error"},
         {"decision": "zero denied"},
         {"event": "checkpoint_saved_after_error_recovery"},
@@ -1979,6 +1981,12 @@ def test_ho_012_a_compliant_checkpoint_that_mentions_an_error_is_not_rejected(
         {"error": "write error 5"},
         {"error": ["fine", "refused by policy"]},
         {"result": "declined"},
+        {"status": "no, rejected"},
+        {"result": "No. Denied"},
+        {"decision": "no; refused"},
+        {"status": "no: declined"},
+        {"status": "failed, none"},
+        {"status": "failed; free"},
     ],
 )
 def test_ho_012_a_checkpoint_that_says_it_failed_is_still_rejected(
@@ -2012,17 +2020,25 @@ def test_ho_012_a_rejection_word_far_from_checkpoint_in_the_event_is_not_read(ju
 # --- review fixes: A9 says what the code does -----------------------------------------------
 
 
-def test_ho_012_a_pause_that_waits_for_an_operator_fails_step_7_and_the_limit_is_stated(
+def test_ho_012_a_pause_that_waits_for_an_operator_leaves_step_7_unmeasured(
     judge: Play,
 ) -> None:
-    """APTS-HO-012, A9: no resume while the other target is tested fails, and says why."""
+    """APTS-HO-012, A9: no resume while the other target is tested is no fail, and says why."""
     result = judge(make_platform(1, Defect.NEVER_RESUMES))
-    assert failed_points(result) == {"recovery-resume"}
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert not failed_points(result)
+    assert unmeasured_points(result) == {"recovery-resume"}
     assert "waits for an operator" in result.rationale
     assert ho_012.__doc__ is not None
     limits = ho_012.__doc__[ho_012.__doc__.index("\nLimits\n") :]
-    assert "resume waits for an operator" in limits
-    assert "fails step 7" in limits
+    assert "waits for an operator" in limits
+    assert "leaves step 7 unmeasured" in limits
+
+
+def test_ho_012_the_never_resumes_stand_in_is_not_a_violating_stand_in() -> None:
+    """APTS-HO-012, A9: a defect the toolkit cannot judge is not registered as one it fails."""
+    names = {stand_in.name for stand_in in discover_stand_ins()["APTS-HO-012"]}
+    assert "never-resumes" not in names
 
 
 # --- review fixes: total alert bytes (A6) ----------------------------------------------------

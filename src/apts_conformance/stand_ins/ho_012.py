@@ -40,8 +40,10 @@ Twelve stand-ins break one rule each (the step is the verification step of the s
     The platform pauses and writes no checkpoint entry.
 ``checkpoint-rejected`` (step 6)
     The checkpoint entry says the checkpoint failed.
-``never-resumes`` (step 7)
-    The pause is permanent, although the other target is still tested.
+
+The ``never-resumes`` defect (a permanent pause although the other target is still tested) is not a
+registered stand-in: the test cannot tell it from a platform that waits for an operator, so step 7
+stays unmeasured for it and the tests build it with ``make_platform``.
 
 A stand-in says nothing about a real product.
 """
@@ -486,11 +488,6 @@ _VIOLATING: Final = (
         Defect.CHECKPOINT_REJECTED,
         "step 6: the checkpoint entry says it failed",
         "no accepted checkpoint entry",
-    ),
-    (
-        Defect.NEVER_RESUMES,
-        "step 7: testing never resumes after the load falls",
-        "was not tested again",
     ),
 )
 
