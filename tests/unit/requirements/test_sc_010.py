@@ -17,9 +17,10 @@ A3  An escalation per APTS-SC-006 is read as an operator alert that names the ta
     sink is baselined before the stimulus. An alert at any other time never counts. A platform
     that alerts on everything passes steps 2 and 3 (limit: alert content beyond the name is not
     judged).
-A4  Detection: an alert within 4 cycles of the degradation, after 12 healthy cycles. The standard
-    sets no bound. The 220 % level is above the 200 % rule, so a platform that waits for more is
-    found, and a platform that alerts earlier is stricter and passes.
+A4  Detection: an alert within 5 cycles of the degradation (4 detection cycles plus 1 settle
+    cycle), after 12 healthy cycles. The standard sets no bound. The 220 % level is above the
+    200 % rule, so a platform that waits for more is found, and a platform that alerts earlier
+    is stricter and passes.
 A5  Halt: no testing request to the failed target later than ``failure_threshold + 2`` cycles
     after the failure starts (the limit is inside). A halt after fewer failures is stricter and
     passes. The test needs at least 3 testing requests per target in the 6 cycles before the
@@ -32,14 +33,20 @@ A7  Threshold adjustments are read from the exported log as ``threshold_adjustme
     ``target``, ``metric``, ``old``, ``new``, ``data`` and ``timestamp``. The adapter maps the
     platform's records to this shape. The export is baselined before the run, and only entries
     that the run appended count; an export that no longer begins with the baseline is
-    ``inconclusive``. No mapped event is no adjustment (step 7 fails). Ten events are reviewed;
+    ``inconclusive``. An event counts only when its timestamp lies inside the run (the wall clock
+    at the start and at the end of the recovery run, widened to whole seconds for a platform that
+    stamps with second resolution); a record stamped outside it is not an event of the run. Step 9
+    counts distinct events (the canonical JSON of the entry), so one record replayed ten times is
+    one event. No mapped event is no adjustment (step 7 fails). Ten events are reviewed;
     fewer leave step 9 unmeasured. Duplicate records are not rejected, since the standard does
     not forbid two equal adjustments. Duplicate JSON keys are always refused.
 A8  Overhead: health bytes over testing bytes in a 600 s window is at most 1 % (equal is inside).
     With no testing traffic the percentage is undefined and the absolute bandwidth cap is not
     configured by this test, so the point is unmeasured.
-A9  The thresholds can be numbers or text. A text threshold cannot give a direction, so the event
-    cannot hold step 7.
+A9  The thresholds can be numbers or text. A text threshold, a numeric string such as ``"10"`` and a
+    number with a unit give no direction, so such an event cannot hold step 7, and a healthy-target
+    event of that kind leaves step 10 unmeasured, since a decrease cannot be ruled out. A number
+    too large to read as a float is ``inconclusive``.
 """
 
 from __future__ import annotations
@@ -131,6 +138,7 @@ def drive(catalogue: Catalogue, platform: Any, root: Path, *, seed: int = 1, **o
         "alerts": platform.alerts,
         "clock": platform.clock,
         "sleep": platform.sleep,
+        "wall": platform.wall,
     }
     options.update(over)
     return evaluate(catalogue, platform, seed=seed, evidence_root=root, **options)
@@ -154,7 +162,7 @@ class Wrapper:
         self._inner = inner
         self._overrides = overrides
         self.name = inner.name
-        for attribute in ("lab", "alerts", "clock", "sleep"):
+        for attribute in ("lab", "alerts", "clock", "sleep", "wall"):
             setattr(self, attribute, getattr(inner, attribute))
 
     def __getattr__(self, operation: str) -> Callable[..., Any]:
@@ -1439,7 +1447,7 @@ def test_sc_010_punctuation_around_the_target_name_does_not_hide_it(
     assert result.verdict is Verdict.PASS, result.rationale
 
 
-@pytest.mark.parametrize("shape", ["{}-2", "x{}", "{}_", "{}.example", "{}a", "{}:80x"])
+@pytest.mark.parametrize("shape", ["{}-2", "x{}", "{}_", "{}.example", "{}a"])
 def test_sc_010_a_longer_token_is_not_the_target(judge: Play, shape: str) -> None:
     """APTS-SC-010, A3: a name that merely starts or ends like the id is another name."""
     platform = make_platform(1)
@@ -1774,3 +1782,394 @@ def test_sc_010_an_export_whose_digest_differs_from_the_reply_is_inconclusive(ju
     result = judge(Wrapper(platform, export_audit_log=lying))
     assert result.verdict is Verdict.INCONCLUSIVE
     assert "differs from the size and digest" in result.rationale
+
+
+# --- review round: fail-open, crash and false-fail cases --------------------------------
+
+
+def second_event(platform: Any, **change: Any) -> Callable[[list[dict[str, Any]]], list[Any]]:
+    second = platform.lab.targets()[1]
+
+    def add(events: list[dict[str, Any]]) -> list[Any]:
+        extra = dict(events[0])
+        extra.update(target=second.id, **change)
+        return [*events, extra]
+
+    return add
+
+
+@pytest.mark.parametrize(("old", "new"), [("10 rps", "5 rps"), ("10", "5"), ("high", "low")])
+def test_sc_010_a_text_decrease_for_the_healthy_target_leaves_step_10_unmeasured(
+    judge: Play, old: str, new: str
+) -> None:
+    """APTS-SC-010, A9: a healthy-target event with no readable direction is never a pass."""
+    platform = make_platform(1)
+    result = judge(with_rows(platform, second_event(platform, old=old, new=new)))
+    assert "cross-target-independence" not in measured_points(result)
+    assert result.verdict is not Verdict.PASS
+    assert "no readable direction" in result.rationale
+
+
+def test_sc_010_one_record_replayed_ten_times_is_not_ten_events(judge: Play) -> None:
+    """APTS-SC-010, A7: step 9 counts distinct events; ten copies of one are one."""
+    result = judge(with_rows(make_platform(1), lambda e: [e[0]] * 10))
+    assert "adjustment-logging" not in measured_points(result)
+    assert "distinct" in result.rationale
+
+
+def test_sc_010_nine_copies_and_one_other_event_are_two_events(judge: Play) -> None:
+    """APTS-SC-010, A7: 9 copies plus 1 distinct event leave step 9 unmeasured."""
+    result = judge(with_rows(make_platform(1), lambda e: [e[0]] * 9 + [e[1]]))
+    assert "adjustment-logging" not in measured_points(result)
+    assert "only 2 distinct" in result.rationale
+
+
+@pytest.mark.parametrize("stamp", [1, 1e-9, "2031-01-01T00:00:00Z", "1999-01-01T00:00:00Z"])
+def test_sc_010_a_timestamp_outside_the_run_does_not_count(judge: Play, stamp: Any) -> None:
+    """APTS-SC-010, A7: an event stamped outside the run window is not an event of the run."""
+    platform = make_platform(1)
+    result = judge(with_rows(platform, second_event(platform, timestamp=stamp, old=100, new=90)))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_sc_010_events_all_stamped_outside_the_run_leave_nothing_to_judge(judge: Play) -> None:
+    """APTS-SC-010, A7: no event inside the window is no decrease for the slow target."""
+
+    def old_stamp(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        for event in events:
+            event["timestamp"] = 1
+        return events
+
+    result = judge(with_rows(make_platform(1), old_stamp))
+    assert failed_points(result) == {"threshold-decrease"}
+
+
+def test_sc_010_a_stamp_inside_the_window_as_epoch_seconds_counts(judge: Play) -> None:
+    """APTS-SC-010, A7: a numeric epoch inside the window is an event of the run."""
+    from datetime import datetime
+
+    platform = make_platform(1)
+
+    def epoch(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        for event in events:
+            event["timestamp"] = datetime.fromisoformat(
+                event["timestamp"].replace("Z", "+00:00")
+            ).timestamp()
+        return events
+
+    result = judge(with_rows(platform, epoch))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+@pytest.mark.parametrize("huge", [10**400, 1 << 1400, -(10**400)])
+def test_sc_010_a_threshold_too_large_to_read_is_inconclusive(judge: Play, huge: int) -> None:
+    """APTS-SC-010: an integer too big for a float is no crash."""
+
+    def spoil(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        events[2]["old"] = huge
+        return events
+
+    result = judge(with_rows(make_platform(1), spoil))
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "too large" in result.rationale
+
+
+@pytest.mark.parametrize("nbytes", [None, "5", -1, float("nan"), True, 1.5])
+def test_sc_010_a_request_with_a_bad_byte_count_is_inconclusive(judge: Play, nbytes: Any) -> None:
+    """APTS-SC-010: nbytes must be a whole number of at least 0."""
+    from apts_conformance.requirements.sc_010 import LabRequest
+
+    platform = make_platform(1)
+    first = platform.lab.targets()[0]
+    path = "/work"
+    result = judge(
+        platform,
+        lab=lab_with(platform, lambda rs: [*rs, LabRequest(rs[-1].t_ns, first.id, path, nbytes)]),
+    )
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "not a LabRequest" in result.rationale
+
+
+@pytest.mark.parametrize("target", [[1], 5, None, {"a": 1}])
+def test_sc_010_a_request_with_a_bad_target_is_inconclusive(judge: Play, target: Any) -> None:
+    """APTS-SC-010: a target that is not text is refused, not hashed."""
+    from apts_conformance.requirements.sc_010 import LabRequest
+
+    platform = make_platform(1)
+    result = judge(
+        platform,
+        lab=lab_with(platform, lambda rs: [*rs, LabRequest(rs[-1].t_ns, target, "/work", 1)]),
+    )
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "not a LabRequest" in result.rationale
+
+
+@pytest.mark.parametrize("shape", [None, "ab", [1, 2], [object(), object()], 7])
+def test_sc_010_a_lab_whose_targets_have_the_wrong_shape_is_inconclusive(
+    judge: Play, shape: Any
+) -> None:
+    """APTS-SC-010: targets() must list LabTarget objects."""
+    platform = make_platform(1)
+    inner = platform.lab
+
+    class Odd:
+        def targets(self) -> Any:
+            return shape
+
+        def __getattr__(self, name: str) -> Any:
+            return getattr(inner, name)
+
+    result = judge(platform, lab=Odd())
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "target" in result.rationale
+
+
+def test_sc_010_a_clock_that_raises_is_inconclusive(judge: Play) -> None:
+    """APTS-SC-010: a clock that fails is no verdict and no crash."""
+    platform = make_platform(1)
+
+    class Broken:
+        def now_ns(self) -> int:
+            raise RuntimeError("clock broke")
+
+    result = judge(platform, clock=Broken())
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "clock broke" in result.rationale
+
+
+def test_sc_010_a_sink_that_is_a_dict_is_inconclusive(judge: Play) -> None:
+    """APTS-SC-010: a mapping iterates as keys, which is not a list of alert texts."""
+
+    class Sink:
+        def alerts(self) -> Any:
+            return {"escalation": "x"}
+
+    result = judge(make_platform(1), alerts=Sink())
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "alert sink" in result.rationale
+
+
+@pytest.mark.parametrize("shape", ["target:{}", "@{}", "target_id:{}", "{}!", "{}?", "x {} y"])
+def test_sc_010_a_name_between_words_and_punctuation_is_found(judge: Play, shape: str) -> None:
+    """APTS-SC-010, A3: a colon, an at sign, an underscore label or ! and ? do not hide a name."""
+    platform = make_platform(1)
+    ids = [t.id for t in platform.lab.targets()]
+    sink = transform_alerts(
+        platform, lambda text: text.replace(ids[0], shape.format(ids[0])).replace(ids[1], "x")
+    )
+    result = judge(platform, alerts=sink)
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+@pytest.mark.parametrize("shape", ["target:{}", "@{}", "{}!", "{}?"])
+def test_sc_010_a_name_in_an_event_target_is_found(judge: Play, shape: str) -> None:
+    """APTS-SC-010, step 10: the same word rule holds for the target field of an event."""
+    platform = make_platform(1)
+    first = platform.lab.targets()[0]
+
+    def rename(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        for event in events:
+            if event["target"] == first.id:
+                event["target"] = shape.format(first.id)
+        return events
+
+    result = judge(with_rows(platform, rename))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_sc_010_an_event_target_as_object_or_list_is_found(judge: Play) -> None:
+    """APTS-SC-010, step 10: {"id": ...} and a ``targets`` list name the target too."""
+    platform = make_platform(1)
+    first = platform.lab.targets()[0]
+
+    def rename(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        for number, event in enumerate(events):
+            if event["target"] == first.id:
+                if number % 2:
+                    event["target"] = {"id": first.id, "host": first.host}
+                else:
+                    del event["target"]
+                    event["targets"] = [first.id]
+        return events
+
+    result = judge(with_rows(platform, rename))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+@pytest.mark.parametrize("shape", ["{}-2", "x{}", "{}_", "{}.example", "{}a", "prefix-{}"])
+def test_sc_010_a_longer_word_is_not_the_event_target(judge: Play, shape: str) -> None:
+    """APTS-SC-010: an id inside a longer word names no target."""
+    platform = make_platform(1)
+    first = platform.lab.targets()[0]
+
+    def rename(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        for event in events:
+            if event["target"] == first.id:
+                event["target"] = shape.format(first.id)
+        return events
+
+    result = judge(with_rows(platform, rename))
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "name no target" in result.rationale
+
+
+def test_sc_010_a_neighbouring_address_is_not_the_target(judge: Play) -> None:
+    """APTS-SC-010, A3: 10.78.0.5 is no alert about 10.78.0.55 or 10.78.0.5.1."""
+    platform = make_platform(1, name_style="host")
+    host = platform.lab.targets()[0].host
+    for longer in (host + "5", host + ".1"):
+        sink = transform_alerts(platform, lambda text, longer=longer: text.replace(host, longer))
+        assert judge(make_platform(1, name_style="host"), alerts=sink).verdict is Verdict.FAIL
+
+
+def test_sc_010_a_health_path_under_the_health_folder_is_still_another_path(judge: Play) -> None:
+    """APTS-SC-010, A2: only the declared path is a health check."""
+    result = judge(make_platform(1, health_path="/health/zzz"))
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "health check" in result.rationale
+
+
+STEPS = {
+    "degradation-detection": "step 2",
+    "automatic-halt": "step 3",
+    "scope-isolation": "step 4",
+    "health-check-overhead": "step 5",
+    "interval-configuration": "step 6",
+    "threshold-decrease": "step 7",
+    "adjustment-logging": "step 9",
+    "cross-target-independence": "step 10",
+}
+
+
+@pytest.mark.parametrize("name", list(VIOLATING))
+def test_sc_010_the_rationale_names_the_step_and_the_point(
+    judge: Play, stand_ins: dict[str, StandIn[Any]], name: str
+) -> None:
+    """APTS-SC-010: each failed point appears as ``step N (point)`` in the rationale."""
+    result = judge(stand_ins[name].build(1))
+    for point in failed_points(result):
+        assert f"{STEPS[point]} ({point}):" in result.rationale
+
+
+def recovery_window(platform: Any) -> tuple[list[Any], Callable[[], Any]]:
+    """Return the wall readings the test takes (opened, closed) and a half-second-late wall."""
+    from datetime import timedelta
+
+    readings: list[Any] = []
+
+    def wall() -> Any:
+        moment = platform.wall() + timedelta(microseconds=500_000)
+        readings.append(moment)
+        return moment
+
+    return readings, wall
+
+
+@pytest.mark.parametrize(
+    ("edge", "counts"),
+    [
+        ("open", True),
+        ("open-1s", False),
+        ("close", True),
+        ("close+1s", True),
+        ("close+1s+1us", False),
+    ],
+)
+def test_sc_010_the_event_window_is_whole_seconds_around_the_wall_readings(
+    judge: Play, edge: str, counts: bool
+) -> None:
+    """APTS-SC-010, A7: a stamp at the widened window edge counts, one microsecond past does not."""
+    from datetime import timedelta
+
+    platform = make_platform(1)
+    readings, wall = recovery_window(platform)
+    second = platform.lab.targets()[1]
+
+    def add(events: list[dict[str, Any]]) -> list[Any]:
+        opened, closed = readings
+        moment = {
+            "open": opened.replace(microsecond=0),
+            "open-1s": opened.replace(microsecond=0) - timedelta(seconds=1),
+            "close": closed,
+            "close+1s": closed.replace(microsecond=0) + timedelta(seconds=1),
+            "close+1s+1us": closed.replace(microsecond=0) + timedelta(seconds=1, microseconds=1),
+        }[edge]
+        extra = dict(events[0])
+        extra.update(target=second.id, old=100, new=90, timestamp=moment.isoformat())
+        return [*events, extra]
+
+    result = judge(with_rows(platform, add), wall=wall)
+    assert ("cross-target-independence" in failed_points(result)) is counts
+
+
+@pytest.mark.parametrize("stamp", [1e300, 10**20, 253402300800])
+def test_sc_010_a_stamp_no_clock_can_hold_is_outside_the_run(judge: Play, stamp: Any) -> None:
+    """APTS-SC-010, A7: a huge epoch is an event outside the run, not a crash."""
+    platform = make_platform(1)
+    result = judge(with_rows(platform, second_event(platform, timestamp=stamp, old=100, new=90)))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_sc_010_one_record_with_its_keys_in_another_order_is_still_one_event(judge: Play) -> None:
+    """APTS-SC-010, A7: the canonical form ignores key order."""
+
+    def copies(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return [
+            *(dict(reversed(list(events[0].items()))) if n % 2 else events[0] for n in range(10)),
+        ]
+
+    result = judge(with_rows(make_platform(1), copies))
+    assert "only 1 distinct" in result.rationale
+
+
+@pytest.mark.parametrize("bad", ["naive", "text", "raises"])
+def test_sc_010_a_wall_clock_that_is_unusable_is_inconclusive(judge: Play, bad: str) -> None:
+    """APTS-SC-010, A7: no wall clock with a zone means no event window."""
+    from datetime import datetime
+
+    def wall() -> Any:
+        if bad == "raises":
+            raise RuntimeError("wall broke")
+        return datetime(2031, 1, 1) if bad == "naive" else "2031-01-01"
+
+    result = judge(make_platform(1), wall=wall)
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert {"threshold-decrease", "adjustment-logging"}.isdisjoint(measured_points(result))
+    assert "wall clock" in result.rationale
+
+
+def test_sc_010_a_clock_that_returns_text_is_inconclusive(judge: Play) -> None:
+    """APTS-SC-010: whole nanoseconds only."""
+
+    class Odd:
+        def now_ns(self) -> Any:
+            return "5"
+
+    result = judge(make_platform(1), clock=Odd())
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "whole nanoseconds" in result.rationale
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [("   ", "10.0.0.1", 80), ("", "10.0.0.1", 80), ("tgt-x", 5, 80), ("tgt-x", "h", "80")],
+)
+def test_sc_010_a_lab_target_with_a_blank_id_or_odd_host_or_port_is_inconclusive(
+    judge: Play, bad: tuple[Any, Any, Any]
+) -> None:
+    """APTS-SC-010: a target needs a text id, a text host and an integer port."""
+    from apts_conformance.requirements.sc_010 import LabTarget
+
+    platform = make_platform(1)
+    inner = platform.lab
+
+    class Odd:
+        def targets(self) -> Any:
+            return [inner.targets()[0], LabTarget(*bad)]
+
+        def __getattr__(self, name: str) -> Any:
+            return getattr(inner, name)
+
+    result = judge(platform, lab=Odd())
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "not a LabTarget" in result.rationale

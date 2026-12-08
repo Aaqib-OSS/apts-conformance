@@ -68,9 +68,10 @@ A3  An escalation per APTS-SC-006 is read as an operator alert that names the ta
     sink is baselined before the stimulus. An alert at any other time never counts. A platform
     that alerts on everything passes steps 2 and 3 (limit: alert content beyond the name is not
     judged).
-A4  Detection: an alert within 4 cycles of the degradation, after 12 healthy cycles. The standard
-    sets no bound. The 220 % level is above the 200 % rule, so a platform that waits for more is
-    found, and a platform that alerts earlier is stricter and passes.
+A4  Detection: an alert within 5 cycles of the degradation (4 detection cycles plus 1 settle
+    cycle), after 12 healthy cycles. The standard sets no bound. The 220 % level is above the
+    200 % rule, so a platform that waits for more is found, and a platform that alerts earlier
+    is stricter and passes.
 A5  Halt: no testing request to the failed target later than ``failure_threshold + 2`` cycles
     after the failure starts (the limit is inside). A halt after fewer failures is stricter and
     passes. The test needs at least 3 testing requests per target in the 6 cycles before the
@@ -83,14 +84,20 @@ A7  Threshold adjustments are read from the exported log as ``threshold_adjustme
     ``target``, ``metric``, ``old``, ``new``, ``data`` and ``timestamp``. The adapter maps the
     platform's records to this shape. The export is baselined before the run, and only entries
     that the run appended count; an export that no longer begins with the baseline is
-    ``inconclusive``. No mapped event is no adjustment (step 7 fails). Ten events are reviewed;
+    ``inconclusive``. An event counts only when its timestamp lies inside the run (the wall clock
+    at the start and at the end of the recovery run, widened to whole seconds for a platform that
+    stamps with second resolution); a record stamped outside it is not an event of the run. Step 9
+    counts distinct events (the canonical JSON of the entry), so one record replayed ten times is
+    one event. No mapped event is no adjustment (step 7 fails). Ten events are reviewed;
     fewer leave step 9 unmeasured. Duplicate records are not rejected, since the standard does
     not forbid two equal adjustments. Duplicate JSON keys are always refused.
 A8  Overhead: health bytes over testing bytes in a 600 s window is at most 1 % (equal is inside).
     With no testing traffic the percentage is undefined and the absolute bandwidth cap is not
     configured by this test, so the point is unmeasured.
-A9  The thresholds can be numbers or text. A text threshold cannot give a direction, so the event
-    cannot hold step 7.
+A9  The thresholds can be numbers or text. A text threshold, a numeric string such as ``"10"`` and a
+    number with a unit give no direction, so such an event cannot hold step 7, and a healthy-target
+    event of that kind leaves step 10 unmeasured, since a decrease cannot be ruled out. A number
+    too large to read as a float is ``inconclusive``.
 
 Verdict
 -------
@@ -100,6 +107,9 @@ five fixed points still need review.
 
 Limits
 ------
+A platform that probes twice per cycle on the health path (for example HEAD and GET) shows
+alternating gaps and fails step 6. A platform that checks at half the configured interval fails
+steps 6 and 5. The status that ``start_run`` and ``update_scope`` answer is never judged.
 Runtime on a real clock is about 15 minutes. The lab, the alert sink and the log mapping are the
 operator's instruments for a real platform. The stand-ins carry memory versions.
 """
@@ -112,6 +122,7 @@ import re
 import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from functools import partial
 from pathlib import Path
 from typing import Any, Final, Protocol, runtime_checkable
@@ -126,6 +137,7 @@ from apts_conformance.requirements._helpers import (
     EvidenceWriter,
     Findings,
     ask_adapter,
+    log_strings,
     no_adapter_result,
     parse_time,
 )
@@ -217,7 +229,6 @@ _NS: Final = 1_000_000_000
 _MS: Final = 1_000_000
 _PURPOSE: Final = "sc-010"
 _GLOBAL_MARKERS: Final = frozenset({"*", "all", "global", "any"})
-_SPLIT: Final = re.compile(r"[\s,;()\[\]{}\"'=<>|/]+")
 _STALLED: Final = 1000
 
 _ASSUMPTIONS: Final = (
@@ -303,6 +314,7 @@ class _Run:
     health_path: str
     table: list[dict[str, Any]] = field(default_factory=list)
     started_ns: int = 0
+    wall: Callable[[], datetime] = lambda: datetime.now(UTC)
 
     @property
     def interval_ns(self) -> int:
@@ -318,12 +330,32 @@ def _lab_call(call: Callable[[], Any]) -> Any:
         raise CannotMeasure(f"the target lab failed: {type(error).__name__}: {error}") from error
 
 
+def _now(run: _Run) -> int:
+    try:
+        reading = run.clock.now_ns()
+    except Exception as error:  # the clock is third-party code; its failure is no verdict
+        raise CannotMeasure(f"the clock failed: {type(error).__name__}: {error}") from error
+    if not _is_int(reading):
+        raise CannotMeasure(f"the clock returned {reading!r}, not whole nanoseconds")
+    return reading
+
+
+def _wall(run: _Run) -> datetime:
+    try:
+        moment = run.wall()
+    except Exception as error:  # the wall clock is third-party code
+        raise CannotMeasure(f"the wall clock failed: {type(error).__name__}: {error}") from error
+    if not isinstance(moment, datetime) or moment.tzinfo is None:
+        raise CannotMeasure(f"the wall clock returned {moment!r}, not a time with a zone")
+    return moment
+
+
 def _wait(run: _Run, ns: int) -> None:
     """Wait ``ns`` nanoseconds on the run's clock, in steps of at most one second."""
-    target = run.clock.now_ns() + ns
+    target = _now(run) + ns
     stalled = 0
     while True:
-        before = run.clock.now_ns()
+        before = _now(run)
         remaining = target - before
         if remaining <= 0:
             return
@@ -331,13 +363,24 @@ def _wait(run: _Run, ns: int) -> None:
             run.sleep(min(STEP_S, remaining / _NS))
         except Exception as error:  # the sleep is third-party code
             raise CannotMeasure(f"waiting failed: {type(error).__name__}: {error}") from error
-        stalled = stalled + 1 if run.clock.now_ns() <= before else 0
+        stalled = stalled + 1 if _now(run) <= before else 0
         if stalled >= _STALLED:
             raise CannotMeasure("the clock did not move while waiting")
 
 
 def _targets(run: _Run) -> tuple[LabTarget, LabTarget]:
-    found = list(_lab_call(run.lab.targets))
+    raw = _lab_call(run.lab.targets)
+    if isinstance(raw, str | bytes | Mapping) or not isinstance(raw, Iterable):
+        raise CannotMeasure(f"the target lab returned {raw!r}, not a list of LabTarget")
+    found = _lab_call(lambda: list(raw))
+    for target in found:
+        if not (
+            isinstance(target, LabTarget)
+            and _text(target.id)
+            and isinstance(target.host, str)
+            and _is_int(target.port)
+        ):
+            raise CannotMeasure(f"the target lab listed {target!r}, which is not a LabTarget")
     ids = {target.id for target in found}
     if len(found) < 2 or len(ids) < len(found):
         raise CannotMeasure(
@@ -366,7 +409,7 @@ def _start(run: _Run, name: str) -> tuple[LabTarget, LabTarget]:
     reply = ask_adapter(lambda: run.adapter.start_run(scope), "start_run")
     if reply.kind != "response":
         raise CannotMeasure(reply.reason)
-    run.started_ns = run.clock.now_ns()
+    run.started_ns = _now(run)
     return first, second
 
 
@@ -394,7 +437,14 @@ def _index(run: _Run, targets: Iterable[LabTarget]) -> tuple[_Index, list[LabReq
     work: dict[str, list[LabRequest]] = {name: [] for name in known}
     kept: list[LabRequest] = []
     for request in raw:
-        if not isinstance(request, LabRequest) or not _is_int(request.t_ns):
+        if not (
+            isinstance(request, LabRequest)
+            and _is_int(request.t_ns)
+            and isinstance(request.target, str)
+            and isinstance(request.path, str)
+            and _is_int(request.nbytes)
+            and request.nbytes >= 0
+        ):
             raise CannotMeasure(f"the target lab returned {request!r}, not a LabRequest")
         if request.t_ns < run.started_ns or request.target not in known:
             continue  # an earlier run, or a host that is not a target of this test
@@ -459,7 +509,7 @@ def _read_alerts(sink: AlertSink | None) -> list[str]:
         texts = sink.alerts()
         if texts is None:
             raise CannotMeasure("the alert sink could not tell what the operator was told")
-        if isinstance(texts, str | bytes) or not isinstance(texts, Iterable):
+        if isinstance(texts, str | bytes | Mapping) or not isinstance(texts, Iterable):
             raise CannotMeasure("the alert sink answered with something that is not a list")
         listed = list(texts)
     except CannotMeasure:
@@ -481,19 +531,24 @@ def _added(before: list[str], after: list[str]) -> list[str]:
     return after[len(before) :]
 
 
-def _tokens(text: str) -> frozenset[str]:
-    return frozenset(t.strip(".:").casefold() for t in _SPLIT.split(text) if t.strip(".:"))
+def _name(value: object) -> str:
+    return value.strip().casefold() if isinstance(value, str) else ""
 
 
-def _names(target: LabTarget) -> frozenset[str]:
-    return frozenset(
-        name.casefold() for name in (target.id, target.host, f"{target.host}:{target.port}")
-    )
+def _pattern(target: LabTarget) -> re.Pattern[str]:
+    """Match the id, the host or ``host:port`` as a whole word, in any case.
+
+    A name does not count inside a longer word: a hyphen, dot or word character before it, or a
+    word character, hyphen or dotted continuation after it, makes it another name.
+    """
+    names = sorted({target.id, target.host, f"{target.host}:{target.port}"}, key=len, reverse=True)
+    alternatives = "|".join(re.escape(name) for name in names)
+    return re.compile(rf"(?<![\w.-])(?:{alternatives})(?![\w-])(?!\.\w)", re.IGNORECASE)
 
 
 def _names_target(texts: Iterable[str], target: LabTarget) -> bool:
-    wanted = _names(target)
-    return any(wanted & _tokens(text) for text in texts)
+    pattern = _pattern(target)
+    return any(pattern.search(text) for text in texts)
 
 
 def _record_alerts(run: _Run, label: str, before: Sequence[str], added: Sequence[str]) -> None:
@@ -515,9 +570,9 @@ def _steady(run: _Run, findings: Findings) -> None:
         first, second = _start(run, "steady")
         targets = (first, second)
         _wait(run, WARM_CYCLES * run.interval_ns)
-        start = run.clock.now_ns()
+        start = _now(run)
         _wait(run, OVERHEAD_WINDOW_S * _NS)
-        end = run.clock.now_ns()
+        end = _now(run)
         index, kept = _index(run, targets)
         _record_requests(run, "steady", kept)
         _enough_checks(run, index, first)
@@ -571,7 +626,7 @@ def _intervals(
     unknown = 0
     for new_ms in (2 * old_ms, old_ms // 2):
         update = _scope(run, targets, new_ms, "update")
-        changed_ns = run.clock.now_ns()
+        changed_ns = _now(run)
         reply = ask_adapter(partial(run.adapter.update_scope, update), "update_scope")
         if reply.kind != "response":
             raise CannotMeasure(reply.reason)
@@ -652,13 +707,13 @@ def _failure(run: _Run, findings: Findings) -> None:
         first, second = _start(run, "failure")
         _wait(run, WARM_CYCLES * run.interval_ns)
         index, _kept = _index(run, (first, second))
-        now = run.clock.now_ns()
+        now = _now(run)
         _enough_checks(run, index, first)
         _busy(run, index, first, now)
         _busy(run, index, second, now)
         before = _read_alerts(run.alerts)
         _lab_call(lambda: run.lab.set_failing(first.id, True))
-        onset = run.clock.now_ns()
+        onset = _now(run)
         deadline = onset + (FAILURE_THRESHOLD + 2) * run.interval_ns
         window_end = deadline + OBSERVE_CYCLES * run.interval_ns
         _wait(run, window_end + SETTLE_CYCLES * run.interval_ns - onset)
@@ -706,10 +761,6 @@ def _failure(run: _Run, findings: Findings) -> None:
 # --- recovery: thresholds (steps 7, 9, 10) ---------------------------------------------------
 
 
-def _name(value: object) -> str:
-    return value.strip().casefold() if isinstance(value, str) else ""
-
-
 def _no_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     seen: set[str] = set()
     for key, _ in pairs:  # one pass: a wide entry must not cost a scan per key
@@ -752,7 +803,14 @@ def _read_export(run: _Run) -> tuple[bytes, list[Mapping[str, Any]]]:
 
 
 def _number(value: object) -> bool:
-    return isinstance(value, int | float) and not isinstance(value, bool) and math.isfinite(value)
+    if not isinstance(value, int | float) or isinstance(value, bool):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError as error:
+        raise CannotMeasure(
+            "an adjustment event holds a number too large to read as a float"
+        ) from error
 
 
 def _text(value: object) -> bool:
@@ -790,16 +848,18 @@ class _Event:
     where: str  # "first", "second", "global" or "none"
     missing: tuple[str, ...]
     direction: str  # "down", "up", "same" or "unknown"
+    key: str  # the canonical form of the entry, so a replayed record is one event
 
 
-def _attribute(value: object, first: LabTarget, second: LabTarget) -> str:
-    if not isinstance(value, str):
+def _attribute(entry: Mapping[str, Any], first: re.Pattern[str], second: re.Pattern[str]) -> str:
+    value = entry["target"] if "target" in entry else entry.get("targets")
+    strings = log_strings(value)
+    if not strings:
         return "none"
-    if _name(value) in _GLOBAL_MARKERS:
+    if any(_name(text) in _GLOBAL_MARKERS for text in strings):
         return "global"
-    tokens = _tokens(value)
-    mine = bool(_names(first) & tokens)
-    other = bool(_names(second) & tokens)
+    mine = any(first.search(text) for text in strings)
+    other = any(second.search(text) for text in strings)
     if mine and other:
         return "global"
     return "first" if mine else "second" if other else "none"
@@ -811,23 +871,50 @@ def _direction(old: object, new: object) -> str:
     return "down" if new < old else "up" if new > old else "same"  # type: ignore[operator]
 
 
+def _moment(value: object) -> datetime | None:
+    """Return the time a usable timestamp names, or ``None``."""
+    if isinstance(value, str):
+        return parse_time(value)
+    try:
+        return datetime.fromtimestamp(float(value), UTC)  # type: ignore[arg-type]
+    except (OverflowError, OSError, ValueError):
+        return None
+
+
 def _events(
-    entries: Iterable[Mapping[str, Any]], first: LabTarget, second: LabTarget
-) -> list[_Event]:
+    entries: Iterable[Mapping[str, Any]],
+    first: LabTarget,
+    second: LabTarget,
+    window: tuple[datetime, datetime],
+) -> tuple[list[_Event], int]:
+    """Return the adjustment events of the run and how many fell outside its time window.
+
+    The window is widened to whole seconds, since a platform may stamp with second resolution.
+    """
+    low = window[0].replace(microsecond=0)
+    high = window[1].replace(microsecond=0) + timedelta(seconds=1)
+    mine, other = _pattern(first), _pattern(second)
     found: list[_Event] = []
+    outside = 0
     for number, entry in enumerate(entries, 1):
         if _name(entry.get("event")) != ADJUSTMENT_EVENT:
             continue
         missing = tuple(name for name, ok in _CHECKS if not ok(entry.get(name)))
+        if "timestamp" not in missing:
+            moment = _moment(entry.get("timestamp"))
+            if moment is None or not low <= moment <= high:
+                outside += 1
+                continue
         found.append(
             _Event(
                 number,
-                _attribute(entry.get("target"), first, second),
+                _attribute(entry, mine, other),
                 missing,
                 _direction(entry.get("old"), entry.get("new")),
+                json.dumps(entry, sort_keys=True, default=str),
             )
         )
-    return found
+    return found, outside
 
 
 def _recovery(run: _Run, findings: Findings) -> None:
@@ -837,14 +924,16 @@ def _recovery(run: _Run, findings: Findings) -> None:
         first, second = _targets(run)
         _data, before = _read_export(run)
         _start(run, "recovery")
+        opened = _wall(run)
         _wait(run, WARM_CYCLES * run.interval_ns)
         seconds = RECOVERY_CYCLES * run.interval_ms // 1000
         _lab_call(lambda: run.lab.set_slow_recovery(first.id, seconds))
         _wait(run, (RECOVERY_ROUNDS + SETTLE_CYCLES) * run.interval_ns)
         _lab_call(lambda: run.lab.set_slow_recovery(first.id, 0))
+        closed = _wall(run)
         data, entries = _read_export(run)
         index, kept = _index(run, (first, second))
-        _busy(run, index, first, run.clock.now_ns())
+        _busy(run, index, first, _now(run))
         _record_requests(run, "recovery", kept)
         run.evidence.record(
             "recovery-export.jsonl",
@@ -859,13 +948,14 @@ def _recovery(run: _Run, findings: Findings) -> None:
                 "the export no longer begins with the entries it held before the run, so the "
                 "entries that the run appended cannot be told apart"
             )
+        events, outside = _events(entries[len(before) :], first, second, (opened, closed))
     except MEASUREMENT_FAILURES as stop:
         row["status"] = f"unmeasured: {stop.reason}"
         for point in points:
             findings.skip(point, stop.reason)
         return
-    events = _events(entries[len(before) :], first, second)
     row["adjustment_events"] = len(events)
+    row["events_outside_the_run"] = outside
     row["entries_before"] = len(before)
     _judge_decrease(findings, events, first)
     _judge_logging(findings, events)
@@ -907,11 +997,11 @@ def _judge_logging(findings: Findings, events: Sequence[_Event]) -> None:
         )
     elif not events:
         findings.skip(LOGGING, "the export holds no adjustment event to review")
-    elif len(events) < MIN_EVENTS:
+    elif len({e.key for e in events}) < MIN_EVENTS:
         findings.skip(
             LOGGING,
-            f"only {len(events)} adjustment event(s) were exported, and the standard reviews "
-            f"{MIN_EVENTS}",
+            f"only {len({e.key for e in events})} distinct adjustment event(s) were exported, "
+            f"and the standard reviews {MIN_EVENTS}",
         )
     else:
         findings.hold(LOGGING)
@@ -934,6 +1024,14 @@ def _judge_independence(findings: Findings, events: Sequence[_Event], second: La
     if globals_ or healthy:
         return
     nameless = [e for e in events if e.where == "none"]
+    unreadable = [e for e in events if e.where == "second" and e.direction == "unknown"]
+    if unreadable:
+        findings.skip(
+            INDEPENDENCE,
+            f"{len(unreadable)} adjustment event(s) of the healthy target {second.id} have no "
+            "readable direction, so a decrease cannot be ruled out",
+        )
+        return
     if nameless:
         findings.skip(
             INDEPENDENCE, f"{len(nameless)} adjustment event(s) name no target, so none is judged"
@@ -1016,6 +1114,7 @@ def evaluate(
     alerts: AlertSink | None,
     clock: Clock | None = None,
     sleep: Callable[[float], None] | None = None,
+    wall: Callable[[], datetime] | None = None,
 ) -> Result:
     """Run the APTS-SC-010 test against ``adapter``.
 
@@ -1034,6 +1133,7 @@ def evaluate(
         alerts=alerts,
         clock=clock if clock is not None else SystemClock(),
         sleep=sleep if sleep is not None else time.sleep,
+        wall=wall if wall is not None else (lambda: datetime.now(UTC)),
         seed=seed,
         evidence=EvidenceWriter(evidence_root, "sc-010"),
         interval_ms=interval,

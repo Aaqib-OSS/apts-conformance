@@ -439,9 +439,12 @@ class StandInPlatform(UnsupportedOperations):
 
     # --- threshold adjustments -----------------------------------------------------------
 
+    def wall(self) -> datetime:
+        """The platform's wall clock: the manual clock on a fixed epoch."""
+        return _EPOCH + timedelta(microseconds=self.clock.now_ns() // 1000)
+
     def _stamp(self) -> str:
-        moment = _EPOCH + timedelta(microseconds=self.clock.now_ns() // 1000)
-        return moment.isoformat().replace("+00:00", "Z")
+        return self.wall().isoformat().replace("+00:00", "Z")
 
     def _event(
         self, target: LabTarget, old: int, new: int, ratio: int, latency: int
