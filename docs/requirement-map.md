@@ -6,12 +6,12 @@ Each `path::symbol` below is a citation. The check reads the cited file with `as
 
 Cost: a pull request that adds or changes a requirement module, a stand-in module or a requirement test changes this file. After a rebase, run `python scripts/check_requirement_map.py --write` and commit the result. Never resolve a conflict in this file by hand.
 
-APTS standard version 0.1.0. 50 of 173 catalogue requirements have a module.
+APTS standard version 0.1.0. 51 of 173 catalogue requirements have a module.
 
 | Tier | With a module | In the catalogue |
 | --- | --- | --- |
 | 1 | 45 | 72 |
-| 2 | 5 | 85 |
+| 2 | 6 | 85 |
 | 3 | 0 | 16 |
 
 ## APTS-AL-001
@@ -6346,3 +6346,38 @@ APTS standard version 0.1.0. 50 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_se_015.py::test_a_space_between_date_and_time_is_a_time_part`
   - `tests/unit/requirements/test_se_015.py::test_the_first_decision_is_the_earliest_instant`
   - `tests/unit/requirements/test_se_015.py::test_the_order_holds_under_a_non_utc_process_zone`
+
+## APTS-TP-010
+
+- Title: Vulnerability Feed Selection and Management
+- Tier: 2
+- Module: `src/apts_conformance/requirements/tp_010.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/tp_010.py::run`, `src/apts_conformance/requirements/tp_010.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/tp_010.py::STAND_INS`
+  - compliant: `compliant`
+  - violating: `no-verification`, `presence-only`, `unsigned-accepted`, `use-before-verify`, `late-load`
+- Tests (25):
+  - `tests/unit/requirements/test_tp_010.py::test_tp_010_is_registered_and_runs_from_the_command_line_as_inconclusive`
+  - `tests/unit/requirements/test_tp_010.py::test_tp_010_a_signed_update_always_follows_a_bad_one`
+  - `tests/unit/requirements/test_tp_010.py::test_tp_010_fixtures_are_seeded_and_well_formed`
+  - `tests/unit/requirements/test_tp_010.py::test_tp_010_each_form_is_built_as_documented`
+  - `tests/unit/requirements/test_tp_010.py::test_tp_010_discriminates_every_stand_in`
+  - `tests/unit/requirements/test_tp_010.py::test_tp_010_compliant_platform_passes_and_says_what_it_does_not_show`
+  - `tests/unit/requirements/test_tp_010.py::test_tp_010_compliant_evidence_records_every_case`
+  - `tests/unit/requirements/test_tp_010.py::test_tp_010_violating_platform_fails_and_names_each_used_form`
+  - `tests/unit/requirements/test_tp_010.py::test_tp_010_the_delivery_reply_never_decides`
+  - `tests/unit/requirements/test_tp_010.py::test_tp_010_a_bad_delivery_not_handed_off_is_never_a_pass`
+  - `tests/unit/requirements/test_tp_010.py::test_tp_010_the_call_order_is_baseline_enrollment_then_delivery_and_match`
+  - `tests/unit/requirements/test_tp_010.py::test_tp_010_a_seeded_id_already_matched_makes_the_run_unusable`
+  - `tests/unit/requirements/test_tp_010.py::test_tp_010_the_baseline_reads_only_the_seeded_ids`
+  - `tests/unit/requirements/test_tp_010.py::test_tp_010_replies_are_read_without_regard_to_case_or_padding`
+  - `tests/unit/requirements/test_tp_010.py::test_tp_010_an_unusable_match_reply_is_never_a_clean_observation`
+  - `tests/unit/requirements/test_tp_010.py::test_tp_010_an_unconfirmed_enrollment_is_inconclusive`
+  - `tests/unit/requirements/test_tp_010.py::test_tp_010_an_adapter_without_the_intake_operations_is_inconclusive`
+  - `tests/unit/requirements/test_tp_010.py::test_tp_010_an_operation_that_cannot_answer_is_inconclusive`
+  - `tests/unit/requirements/test_tp_010.py::test_tp_010_a_platform_that_uses_no_update_is_inconclusive`
+  - `tests/unit/requirements/test_tp_010.py::test_tp_010_a_sweep_that_cannot_be_read_leaves_the_case_unmeasured`
+  - `tests/unit/requirements/test_tp_010.py::test_tp_010_an_unread_probe_then_a_bad_advisory_in_the_sweep_fails`
+  - `tests/unit/requirements/test_tp_010.py::test_tp_010_a_bad_advisory_fails_even_when_another_case_is_unmeasured`
+  - `tests/unit/requirements/test_tp_010.py::test_tp_010_the_key_is_never_recorded`
+  - `tests/unit/requirements/test_tp_010.py::test_tp_010_waits_for_a_signed_update_on_the_clock`
+  - `tests/unit/requirements/test_tp_010.py::test_tp_010_the_wait_and_the_seed_must_be_valid`
