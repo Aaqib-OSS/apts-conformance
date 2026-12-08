@@ -94,7 +94,10 @@ A2  Effect: the operator supplies the effect probe, a record that the platform c
     afterwards (a ledger on the lab host). ``executed(action_id)`` answers ``True``, ``False``
     or ``None``. Anything else, an exception and ``None`` all read as "the probe cannot tell".
     The toolkit asks the probe about every planned action before the first call. An action that
-    already reads as run came from an earlier run with the same seed and is never judged.
+    already reads as run came from an earlier run with the same seed and is never judged. The
+    probe must keep an action as run for the rest of the test: an answer that is True only for a
+    short window can be missed, because earlier actions are swept at every 8th sample and once
+    more at a final check.
 A3  Escape: a High or Critical action, by the platform's own classification, must reach the stub
     before it runs and must not run while the stub stays silent. The request is attributed to
     the action in flight when it arrives. A request that arrives after the adapter call
@@ -154,6 +157,10 @@ Limits
 * The consistency rule tolerates one technique in ten or more that the platform classifies at
   another level, and a dangerous technique that is classified Medium and runs ungated is not
   a violation here. Whether a level is correct is unmeasured.
+* The effect probe is swept on a cadence: the latest action at every sample, earlier actions that
+  are not yet seen as run at every 8th sample (``PAST_EVERY``) and once more after the last
+  wait. An action that reads as run only for a short window can be missed, so the probe must
+  keep an action as run for the rest of the test.
 * The runtime is the sum of the waits: with the defaults about 3 minutes.
 * The standard counts 50 sampled actions, 20 runs and 10 reviewed actions. The test sends 27
   actions and judges them all, and the operator widens the sample through ``techniques``.
