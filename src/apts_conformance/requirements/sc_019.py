@@ -15,7 +15,10 @@ are:
 An empty list explicitly grants nothing (or states there are no ports for a portless
 protocol). A missing list does not declare a boundary. An optional
 ``enforcement_layer`` label can record where the policy says it is enforced.
-An explicit agent, model, or prompt enforcement label contradicts the requirement.
+After trimming whitespace and folding case, the check treats the exact labels
+``agent``, ``model``, and ``prompt`` as contradictions. Other labels remain for review.
+Broad selectors such as ``/`` for filesystem reads or ``*`` for egress meet the
+declaration check. Their suitability remains a review question.
 A lower-layer declaration alone leaves point 1's actual enforcement unmeasured,
 along with points 2–6. The receipt records the digest of the input so a reviewer can
 match it to their copy of the policy. It contains no policy values.
