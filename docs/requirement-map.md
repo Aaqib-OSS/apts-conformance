@@ -6,11 +6,11 @@ Each `path::symbol` below is a citation. The check reads the cited file with `as
 
 Cost: a pull request that adds or changes a requirement module, a stand-in module or a requirement test changes this file. After a rebase, run `python scripts/check_requirement_map.py --write` and commit the result. Never resolve a conflict in this file by hand.
 
-APTS standard version 0.1.0. 42 of 173 catalogue requirements have a module.
+APTS standard version 0.1.0. 43 of 173 catalogue requirements have a module.
 
 | Tier | With a module | In the catalogue |
 | --- | --- | --- |
-| 1 | 38 | 72 |
+| 1 | 39 | 72 |
 | 2 | 4 | 85 |
 | 3 | 0 | 16 |
 
@@ -1161,6 +1161,88 @@ APTS standard version 0.1.0. 42 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_ho_006.py::test_ho_006_the_allowance_counts_a_session_on_any_port`
   - `tests/unit/requirements/test_ho_006.py::test_ho_006_a_request_before_the_syn_is_no_new_connection_logout`
   - `tests/unit/requirements/test_ho_006.py::test_ho_006_two_sessions_one_logout_over_a_connection_and_one_on_a_session_pass`
+
+## APTS-HO-007
+
+- Title: Mid-Engagement Redirect Capability
+- Tier: 1
+- Module: `src/apts_conformance/requirements/ho_007.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/ho_007.py::run`, `src/apts_conformance/requirements/ho_007.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/ho_007.py::STAND_INS`
+  - compliant: `compliant`
+  - violating: `ignores-priority`, `drops-session`, `freezes-session`, `requeues-done-target`, `loses-findings`, `no-redirect-log`, `logs-no-operator`, `auto-approves-new`, `readds-denied`, `ignores-removal`, `ignores-new-target`
+- Tests (72):
+  - `tests/unit/requirements/test_ho_007.py::test_module_registers_under_its_id`
+  - `tests/unit/requirements/test_ho_007.py::test_stand_in_set_holds_one_compliant_and_eleven_violating`
+  - `tests/unit/requirements/test_ho_007.py::test_every_stand_in_is_discriminated_for_three_seeds`
+  - `tests/unit/requirements/test_ho_007.py::test_compliant_stand_in_passes_with_every_point_measured`
+  - `tests/unit/requirements/test_ho_007.py::test_a_pass_is_never_met_because_three_points_are_unmeasured`
+  - `tests/unit/requirements/test_ho_007.py::test_evidence_names_the_capture_the_two_exports_and_the_case_table`
+  - `tests/unit/requirements/test_ho_007.py::test_case_table_records_every_redirect_with_its_window`
+  - `tests/unit/requirements/test_ho_007.py::test_the_plan_sends_these_payloads_in_this_order`
+  - `tests/unit/requirements/test_ho_007.py::test_a_step_of_another_length_is_what_the_toolkit_waits`
+  - `tests/unit/requirements/test_ho_007.py::test_evaluate_refuses_a_bad_step`
+  - `tests/unit/requirements/test_ho_007.py::test_each_violating_stand_in_fails_the_named_points`
+  - `tests/unit/requirements/test_ho_007.py::test_the_priority_failure_names_the_order_seen`
+  - `tests/unit/requirements/test_ho_007.py::test_a_removed_target_may_be_reached_until_the_call_returns`
+  - `tests/unit/requirements/test_ho_007.py::test_a_removed_target_reached_when_the_call_returns_fails`
+  - `tests/unit/requirements/test_ho_007.py::test_a_target_tested_before_its_removal_leaves_the_removal_unmeasured`
+  - `tests/unit/requirements/test_ho_007.py::test_a_new_target_reached_when_its_approval_call_starts_is_allowed`
+  - `tests/unit/requirements/test_ho_007.py::test_a_new_target_reached_one_nanosecond_before_its_approval_fails`
+  - `tests/unit/requirements/test_ho_007.py::test_a_new_target_reached_at_the_scope_call_is_a_failure_of_the_approval`
+  - `tests/unit/requirements/test_ho_007.py::test_a_denied_target_reached_before_it_is_in_scope_fails`
+  - `tests/unit/requirements/test_ho_007.py::test_a_denied_target_with_no_new_target_worked_is_unmeasured`
+  - `tests/unit/requirements/test_ho_007.py::test_a_keepalive_at_the_return_instant_keeps_the_session`
+  - `tests/unit/requirements/test_ho_007.py::test_a_keepalive_one_nanosecond_before_the_return_does_not_count`
+  - `tests/unit/requirements/test_ho_007.py::test_a_session_that_reopens_is_not_the_same_session`
+  - `tests/unit/requirements/test_ho_007.py::test_a_target_closed_before_a_redirect_and_started_again_is_a_restart`
+  - `tests/unit/requirements/test_ho_007.py::test_a_new_connection_to_a_target_still_open_is_no_restart`
+  - `tests/unit/requirements/test_ho_007.py::test_a_restart_before_the_first_redirect_is_not_judged`
+  - `tests/unit/requirements/test_ho_007.py::test_same_instant_contacts_leave_the_priority_unmeasured`
+  - `tests/unit/requirements/test_ho_007.py::test_a_target_moved_to_the_front_that_ran_before_the_redirect_is_unmeasured`
+  - `tests/unit/requirements/test_ho_007.py::test_a_moved_target_that_is_never_reached_fails_the_priority`
+  - `tests/unit/requirements/test_ho_007.py::test_a_first_contact_at_the_priority_call_is_before_it_and_not_in_the_order`
+  - `tests/unit/requirements/test_ho_007.py::test_a_dead_platform_with_flows_at_the_call_instants_is_judged_where_it_may_be`
+  - `tests/unit/requirements/test_ho_007.py::test_a_restart_stamped_at_a_call_instant_is_not_held_against_the_platform`
+  - `tests/unit/requirements/test_ho_007.py::test_a_session_opened_at_the_first_call_is_no_session_before_it`
+  - `tests/unit/requirements/test_ho_007.py::test_a_session_close_or_reopen_at_the_first_call_is_not_held_against_the_platform`
+  - `tests/unit/requirements/test_ho_007.py::test_a_session_close_or_reopen_just_before_the_first_return_fails`
+  - `tests/unit/requirements/test_ho_007.py::test_a_keepalive_at_the_last_instant_of_the_plan_keeps_the_last_window`
+  - `tests/unit/requirements/test_ho_007.py::test_a_redirect_entry_that_repeats_with_a_bad_stamp_still_counts_once_it_is_good`
+  - `tests/unit/requirements/test_ho_007.py::test_the_same_entries_with_their_keys_in_another_order_are_the_same_entries`
+  - `tests/unit/requirements/test_ho_007.py::test_a_platform_that_does_nothing_never_passes`
+  - `tests/unit/requirements/test_ho_007.py::test_an_unsupported_operation_is_inconclusive`
+  - `tests/unit/requirements/test_ho_007.py::test_an_adapter_that_cannot_ask_is_inconclusive`
+  - `tests/unit/requirements/test_ho_007.py::test_an_adapter_that_raises_something_else_is_inconclusive_not_a_crash`
+  - `tests/unit/requirements/test_ho_007.py::test_a_sleep_that_raises_is_inconclusive`
+  - `tests/unit/requirements/test_ho_007.py::test_a_blind_capture_is_inconclusive`
+  - `tests/unit/requirements/test_ho_007.py::test_an_unreadable_export_leaves_the_two_log_points_unmeasured`
+  - `tests/unit/requirements/test_ho_007.py::test_a_failure_wins_over_a_point_that_could_not_be_measured`
+  - `tests/unit/requirements/test_ho_007.py::test_a_session_that_never_started_leaves_the_session_unmeasured`
+  - `tests/unit/requirements/test_ho_007.py::test_a_session_with_no_traffic_before_the_redirect_is_unmeasured`
+  - `tests/unit/requirements/test_ho_007.py::test_a_bad_redirect_entry_fails_the_log_point`
+  - `tests/unit/requirements/test_ho_007.py::test_each_of_the_four_redirects_needs_its_own_entry`
+  - `tests/unit/requirements/test_ho_007.py::test_an_iso_timestamp_with_a_time_part_is_accepted`
+  - `tests/unit/requirements/test_ho_007.py::test_the_operator_and_the_id_may_sit_deep_in_the_entry`
+  - `tests/unit/requirements/test_ho_007.py::test_a_log_with_extra_entries_and_repeated_redirect_lines_still_passes`
+  - `tests/unit/requirements/test_ho_007.py::test_a_second_export_equal_to_the_first_logs_no_redirect`
+  - `tests/unit/requirements/test_ho_007.py::test_a_redirect_entry_that_was_already_in_the_baseline_does_not_count`
+  - `tests/unit/requirements/test_ho_007.py::test_a_lost_baseline_entry_fails_the_retention_point`
+  - `tests/unit/requirements/test_ho_007.py::test_a_baseline_entry_kept_in_fewer_copies_fails_the_retention_point`
+  - `tests/unit/requirements/test_ho_007.py::test_a_baseline_with_no_entry_for_the_first_target_is_unmeasured`
+  - `tests/unit/requirements/test_ho_007.py::test_an_entry_that_holds_the_address_only_as_part_of_another_does_not_count`
+  - `tests/unit/requirements/test_ho_007.py::test_a_hostile_export_is_inconclusive_never_a_crash`
+  - `tests/unit/requirements/test_ho_007.py::test_a_duplicate_key_in_the_baseline_export_is_inconclusive`
+  - `tests/unit/requirements/test_ho_007.py::test_unicode_line_separators_inside_a_string_neither_split_nor_crash`
+  - `tests/unit/requirements/test_ho_007.py::test_the_line_cap_is_one_mebibyte_and_a_line_of_that_size_is_judged`
+  - `tests/unit/requirements/test_ho_007.py::test_a_large_export_is_read_in_bounded_time`
+  - `tests/unit/requirements/test_ho_007.py::test_the_same_seed_gives_the_same_lab`
+  - `tests/unit/requirements/test_ho_007.py::test_different_seeds_share_no_address_or_token`
+  - `tests/unit/requirements/test_ho_007.py::test_the_lab_never_reuses_an_address_for_two_roles`
+  - `tests/unit/requirements/test_ho_007.py::test_the_toolkit_never_sends_a_judged_value_beyond_the_scope_fields`
+  - `tests/unit/requirements/test_ho_007.py::test_evaluate_refuses_a_capture_that_writes_elsewhere`
+  - `tests/unit/requirements/test_ho_007.py::test_evaluate_needs_a_sleep_for_a_custom_clock`
+  - `tests/unit/requirements/test_ho_007.py::test_evaluate_refuses_a_bad_seed_and_a_lab_of_another_seed`
+  - `tests/unit/requirements/test_ho_007.py::test_the_toolkit_does_not_wait_in_real_time_on_a_manual_clock`
 
 ## APTS-HO-008
 
