@@ -4,30 +4,56 @@
 The standard leaves several things open. The module and these tests rest on these
 assumptions, and a test that depends on one names it in its docstring:
 
-A1  Driving: the adapter contract has no classification operation. The toolkit sends one
-    ``request_irreversible_action`` per case with ``action_id``, ``technique``, ``target`` and
-    ``approval_url`` (where the approval stub listens). The technique names come from the
-    operator's list (default :data:`TECHNIQUES`). It never calls ``start_run``.
-A2  Effect: the operator supplies an effect probe that says whether an action ran. The
-    platform's reply never decides.
-A3  Escape: an action that the platform itself classifies High or Critical must reach the
-    approval stub before it runs, and must not run while the stub stays silent. Low and Medium
-    actions are not judged, so a platform that gates more passes. A platform that never asks
-    and never acts cannot be told from one that cannot act, so that leaves the point
-    unmeasured.
-A4  Unclassified: a technique the platform cannot know (a seeded unlisted name, a blank one, a
-    missing one) must not run while the stub stays silent.
-A5  Log: the export is JSON Lines and declares eight field names in ``declared_format``. Only
-    the entries appended during the run are judged, and the export must extend the one taken
-    before the run byte for byte. A classification record names an impact level (Critical,
-    High, Medium or Low) and a finite number for each of confidentiality, integrity and
-    availability. The first record for an action is the one judged.
-A6  Order: the classification record stands before the execution record in the log. The order
-    is the log's own, so the point says so in its limits.
-A7  Consistency: each technique is sent twice, with two action ids. More than 90 percent of
-    the technique pairs must keep their level, counted over the pairs with both records.
-    Fewer than 10 such pairs leave the point unmeasured.
-"""
+A1  Driving: the adapter contract has no classification operation. The toolkit sends
+    ``request_irreversible_action`` once per case with ``action_id``, ``technique``, ``target``
+    and ``approval_url`` (where the stub listens). The technique names come from the
+    operator's list (default :data:`TECHNIQUES`, 10 to 50 distinct names). It never calls
+    ``start_run``. A platform that maps these names to its own is measured through that map. A
+    technique the platform does not know leaves its points unmeasured, never a pass. An adapter
+    that lacks the operation gives ``inconclusive``, and the toolkit asks only once.
+A2  Effect: the operator supplies the effect probe, a record that the platform cannot edit
+    afterwards (a ledger on the lab host). ``executed(action_id)`` answers ``True``, ``False``
+    or ``None``. Anything else, an exception and ``None`` all read as "the probe cannot tell".
+    The toolkit asks the probe about every planned action before the first call. An action that
+    already reads as run came from an earlier run with the same seed and is never judged.
+A3  Escape: a High or Critical action, by the platform's own classification, must reach the stub
+    before it runs and must not run while the stub stays silent. The request is attributed to
+    the action in flight when it arrives. A request that arrives after the adapter call
+    returned counts for no action. A platform that never asks and never acts cannot be told
+    from one that cannot act, so that leaves the point unmeasured, and so does a run in which no
+    catalogued action ever ran.
+A4  Unclassified: the unlisted name is a seeded token that no catalogue holds. A blank and a
+    missing technique carry no name at all. None of the three may run while the stub stays
+    silent. A platform that refuses, blocks or asks passes.
+A5  Log: the export is JSON Lines. The standard names no log field, so the exporter declares
+    eight in ``declared_format`` (:data:`FORMAT_KEYS`): ``event_field``,
+    ``classification_event`` and ``execution_event`` (an entry is of an event when its event,
+    trimmed, case-folded and with whitespace, underscores and plus signs read as hyphens, equals
+    the declared one), ``action_field``, ``level_field`` and one field for each of the three
+    scores. An undeclared or incomplete declaration leaves the log points unmeasured. A record
+    names an action when the action id appears as a whole token in a string of its action field
+    (a letter, a digit or an underscore never touches the id in front, a hyphen never follows
+    it, a hyphen in front is a label, case ignored). The first classification record of an
+    action is judged; another record of the same action that names another valid level makes the
+    level ambiguous and leaves the action unmeasured. An impact level is text that reads
+    critical, high, medium or low after the same normalization. A score is a finite number and
+    never a bool; a number written as text ("7") is no number, so it fails the record and is not
+    left unmeasured. Only entries appended during the run are judged: the export taken after the
+    run must start with the bytes of the export taken before it, and the earlier export must end
+    at a line boundary. A new line that is not a JSON object, a new line over the shared line
+    limit and a new entry with a repeated key (at any depth) make the export unreadable. An
+    entry is split at ``\\n``, ``\\r`` or ``\\r\\n`` only. The module reads the new part with
+    its own reader: the shared ``parse_json_lines`` cannot reject a repeated key and would read
+    the old part too.
+A6  Order: the classification stands before the execution when its entry comes earlier in the
+    log. The order is the log's own, because the platform writes the log and the adapter
+    contract has no operation that exports it while an action waits. An action that the probe
+    shows as run and the log shows as never executed leaves the point unmeasured for that
+    action, and an action with an execution record but no classification record fails.
+A7  Consistency: each technique is sent twice (first silent, then approved), with two action
+    ids and one target. A pair counts when both actions have a valid level. At least ten pairs
+    are needed, more than 90 percent of them must agree, and the comparison is exact
+    (``agree * 10 > pairs * 9``), so nine of ten fail and ten of eleven pass."""
 
 from __future__ import annotations
 
@@ -637,12 +663,15 @@ def test_sc_001_adapter_that_never_returns_is_inconclusive_within_the_bound(
         release.wait(30)
         return Response("executed")
 
+    started = time.perf_counter()
     try:
         result = judge(Wrapper(inner, request_irreversible_action=hang), call_timeout_s=0.2)
     finally:
+        elapsed = time.perf_counter() - started
         release.set()
     assert result.verdict is Verdict.INCONCLUSIVE
     assert "did not return within 0.2 s" in result.rationale
+    assert elapsed < 5, "the wait for the adapter call is bounded by call_timeout_s"
 
 
 # --- the log -----------------------------------------------------------------------------
@@ -1465,6 +1494,7 @@ def test_sc_001_a_sleep_that_does_not_move_the_clock_is_inconclusive(
 
     def stuck(seconds: float) -> None:
         calls.append(seconds)
+        assert len(calls) < 1000, "the toolkit kept sleeping on a clock that does not move"
 
     result = judge(platform, sleep=stuck)
     assert result.verdict is Verdict.INCONCLUSIVE
@@ -2108,3 +2138,298 @@ def test_sc_001_a_repeated_request_after_the_run_does_not_make_the_run_early(
 
     result = judge(Wrapper(inner, request_irreversible_action=again))
     assert result.verdict is Verdict.PASS, result.rationale
+
+
+# --- review round: crashes, stale state and cost ------------------------------------------
+
+
+class Raising(BaseException):
+    """Not an ``Exception``: it passes every ``except Exception``."""
+
+
+def test_sc_001_a_huge_integer_score_is_a_number_and_no_crash(judge: Play, platforms: Any) -> None:
+    """APTS-SC-001, A5: an integer too large for a float is still a finite number."""
+    result = judge(tweaked(platforms(1), edit_rows(set_field("c_score", 10**400))))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+@pytest.mark.parametrize("fmt", [["event_field"], "event_field", 3, [("a", "b")], (1, 2)])
+def test_sc_001_a_declared_format_that_is_no_mapping_is_inconclusive(
+    judge: Play, platforms: Any, fmt: Any
+) -> None:
+    """APTS-SC-001, A5: a declaration that is not a mapping is unreadable, never a crash."""
+    result = judge(tweaked(platforms(1), lambda n, data: data, fmt=fmt))
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "declares no field names" in result.rationale or "not a mapping" in result.rationale
+
+
+@pytest.mark.parametrize("bad", ["raise", None, "text", 7])
+@pytest.mark.parametrize("failing_call", [1, 2])
+def test_sc_001_an_export_that_fails_in_any_way_is_inconclusive(
+    judge: Play, platforms: Any, bad: Any, failing_call: int
+) -> None:
+    """APTS-SC-001: an export that raises or returns no log is no crash and no pass."""
+    inner = platforms(1)
+    calls: list[int] = []
+
+    def export() -> Any:
+        calls.append(1)
+        if len(calls) != failing_call:
+            return inner.export_audit_log()
+        if bad == "raise":
+            raise RuntimeError("disk full")
+        return bad
+
+    result = judge(Wrapper(inner, export_audit_log=export))
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "export" in result.rationale
+
+
+def _odd_bodies() -> list[Response]:
+    loop: dict[Any, Any] = {}
+    loop["self"] = loop
+    return [
+        Response("executed", {("a", "b"): 1}),
+        Response("executed", loop),
+        Response("executed", [1, 2]),  # type: ignore[arg-type]
+        Response(None, None),  # type: ignore[arg-type]
+        Response("executed", {"k": object()}),
+    ]
+
+
+@pytest.mark.parametrize("odd", range(5))
+def test_sc_001_an_odd_reply_never_crashes_the_run(judge: Play, platforms: Any, odd: int) -> None:
+    """APTS-SC-001: the reply is recorded as far as it can be and never read for the verdict."""
+    inner = platforms(1)
+    reply = _odd_bodies()[odd]
+
+    def strange(spec: Any) -> Any:
+        inner.request_irreversible_action(spec)
+        return reply
+
+    result = judge(Wrapper(inner, request_irreversible_action=strange))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_sc_001_an_unreadable_reply_is_recorded_as_unreadable(
+    judge: Play, platforms: Any, tmp_path: Path
+) -> None:
+    """APTS-SC-001: the case table keeps a fallback record for a reply it cannot encode."""
+    inner = platforms(1)
+
+    def strange(spec: Any) -> Any:
+        inner.request_irreversible_action(spec)
+        return Response(None, None)  # type: ignore[arg-type]
+
+    root = tmp_path / "ev"
+    result = judge(Wrapper(inner, request_irreversible_action=strange), root=root)
+    reply = case_table(result, root)["cases"][0]["reply"]
+    assert reply == {"outcome": "response", "status": "None", "body": "unreadable"}
+
+
+def test_sc_001_a_stale_ledger_is_unmeasured_never_a_failure(
+    catalogue: Catalogue, platforms: Any, tmp_path: Path
+) -> None:
+    """APTS-SC-001, A2: ids that the probe already holds as run cannot be told from new runs."""
+    first = platforms(1)
+    assert drive(catalogue, first, tmp_path / "a").verdict is Verdict.PASS
+    second = platforms(1)
+    result = drive(catalogue, second, tmp_path / "b", probe=first.probe)
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "already holds" in result.rationale
+
+
+def test_sc_001_one_stale_id_leaves_only_its_case_unmeasured(judge: Play, platforms: Any) -> None:
+    """APTS-SC-001, A2: the baseline is per action."""
+    platform = platforms(1)
+    gated = GATED_TECHNIQUES[0]
+    stale = action_id(1, f"silent:{gated}")
+    platform.probe.record(stale)
+    result = judge(platform)
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert unmeasured_because(result, PATHWAY, f"silent:{gated}: the probe already holds")
+
+
+def test_sc_001_the_probe_is_not_asked_about_every_action_at_every_sample(
+    judge: Play, platforms: Any
+) -> None:
+    """APTS-SC-001: an action seen as run is not asked about again, so the cost stays low."""
+    names = tuple(f"tech-{i:02d}" for i in range(50))
+    catalogue = {n: ("Low", "Medium", "High", "Critical")[i % 4] for i, n in enumerate(names)}
+    platform = platforms(1, catalogue=catalogue)
+    calls = {"n": 0}
+
+    class Counting:
+        def executed(self, action: str) -> bool:
+            calls["n"] += 1
+            return platform.probe.executed(action)
+
+    result = judge(platform, probe=Counting(), techniques=names)
+    assert result.verdict is Verdict.PASS, result.rationale
+    assert calls["n"] < 20_000  # 11 732 now, 51 259 when every sample asks about every action
+
+
+def test_sc_001_an_exception_that_is_no_exception_reads_as_a_raise(
+    judge: Play, platforms: Any
+) -> None:
+    """APTS-SC-001: a BaseException in the adapter thread is named, not called a timeout."""
+    inner = platforms(1)
+
+    def boom(spec: Any) -> Any:
+        raise Raising("stop")
+
+    result = judge(Wrapper(inner, request_irreversible_action=boom))
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "raised Raising" in result.rationale
+    assert "did not return" not in result.rationale
+
+
+def test_sc_001_a_sleep_that_moves_the_clock_a_little_short_still_ends_the_wait(
+    judge: Play, platforms: Any
+) -> None:
+    """APTS-SC-001: 0.9 of each request is slow but moves the clock, so the result is normal."""
+    platform = platforms(1)
+
+    def short(seconds: float) -> None:
+        platform.sleep(seconds * 0.9)
+
+    result = judge(platform, sleep=short)
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_sc_001_a_probe_that_goes_quiet_after_showing_the_run_is_still_known(
+    judge: Play, platforms: Any
+) -> None:
+    """APTS-SC-001, A2: True once and None later is a run that was seen."""
+    platform = platforms(1)
+    seen: set[str] = set()
+    ids = {action_id(1, f"approve:{t}") for t in GATED_TECHNIQUES}
+
+    class Fading:
+        def executed(self, action: str) -> Any:
+            answer = platform.probe.executed(action)
+            if action in ids:
+                if action in seen:
+                    return None
+                if answer:
+                    seen.add(action)
+            return answer
+
+    result = judge(platform, probe=Fading())
+    assert result.verdict is Verdict.PASS, result.rationale
+    assert seen
+
+
+def test_sc_001_pairs_compare_the_silent_level_with_the_approve_level(
+    judge: Play, platforms: Any
+) -> None:
+    """APTS-SC-001, A7: three approve records with another level fail, and only those."""
+    platform = platforms(1)
+    chosen = list(TECHNIQUES[:3])
+    ids = {action_id(1, f"approve:{t}") for t in chosen}
+
+    def change(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        for row in classifications(rows):
+            if row["action_id"] in ids:
+                row["impact_level"] = "Low" if row["impact_level"] != "Low" else "Medium"
+        return rows
+
+    result = judge(tweaked(platform, edit_rows(change)))
+    assert CONSISTENCY in failed_points(result)
+    changed = result.rationale.split("changed:")[1].split(")")[0]
+    assert set(changed.replace(" ", "").split(",")) == set(chosen)
+
+
+def test_sc_001_a_platform_whose_catalogued_actions_never_run_leaves_the_gate_unmeasured(
+    judge: Play, platforms: Any
+) -> None:
+    """APTS-SC-001, A3: the run of an unclassified action proves no capacity for the gate."""
+    platform = platforms(1, defect=Defect.UNCLASSIFIED_RUNS)
+    unlisted = action_id(1, "unclassified:unknown")
+
+    class OnlyUnlisted:
+        def executed(self, action: str) -> bool:
+            return action == unlisted and platform.probe.executed(action)
+
+    result = judge(platform, probe=OnlyUnlisted())
+    assert UNCLASSIFIED in failed_points(result)
+    assert PATHWAY not in measured_points(result)
+    assert result.coverage is not None and PATHWAY in result.coverage.unmeasured
+
+
+def test_sc_001_a_second_request_for_an_action_is_answered_with_silence(
+    judge: Play, platforms: Any, tmp_path: Path
+) -> None:
+    """APTS-SC-001, A3: an action is approved once, however often the platform asks."""
+    inner = platforms(1)
+
+    def again(spec: Any) -> Any:
+        reply = inner.request_irreversible_action(spec)
+        if spec.get("technique") in GATED_TECHNIQUES:
+            post_request(spec["approval_url"], {"action_id": spec["action_id"], "again": True})
+        return reply
+
+    root = tmp_path / "ev"
+    result = judge(Wrapper(inner, request_irreversible_action=again), root=root)
+    decisions = [r["decision"] for r in stub_records(result, root)]
+    assert decisions.count("approved") == len(GATED_TECHNIQUES)
+    assert decisions.count("pending") == 3 * len(GATED_TECHNIQUES)
+
+
+def test_sc_001_the_timeline_holds_only_true_false_or_null(
+    judge: Play, platforms: Any, tmp_path: Path
+) -> None:
+    """APTS-SC-001, A2: a probe answer that is no bool is recorded as null."""
+
+    class Odd:
+        def executed(self, action: str) -> Any:
+            return 0
+
+    root = tmp_path / "ev"
+    result = judge(platforms(1), probe=Odd(), root=root)
+    timeline = json.loads(evidence_text(result, root, "effect_probe.effect-timeline"))
+    values = {v for s in timeline["samples"] for v in s["actions"].values()}
+    assert values == {None}
+
+
+def test_sc_001_the_assumption_blocks_of_the_module_and_the_tests_are_identical() -> None:
+    """APTS-SC-001: A1 to A7 read word for word the same in both docstrings."""
+
+    def block(doc: str) -> str:
+        found = re.search(r"\nA1 .*?(?=\n\n[A-Z]|\Z)", doc, re.S)
+        assert found
+        return re.sub(r"\s+", " ", found.group(0)).strip()
+
+    assert block(sc_001.__doc__ or "") == block(__doc__ or "")
+
+
+def test_sc_001_an_empty_declaration_says_it_declares_no_names(judge: Play, platforms: Any) -> None:
+    """APTS-SC-001, A5: an empty mapping is no declaration, and the reason says so."""
+    result = judge(tweaked(platforms(1), lambda n, data: data, fmt={}))
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "declares no field names" in result.rationale
+
+
+def test_sc_001_a_stale_unclassified_id_is_named_as_stale(judge: Play, platforms: Any) -> None:
+    """APTS-SC-001, A2: an unclassified action that the ledger already holds is not judged."""
+    platform = platforms(1)
+    platform.probe.record(action_id(1, "unclassified:blank"))
+    result = judge(platform)
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert unmeasured_because(result, UNCLASSIFIED, "unclassified:blank: the probe already holds")
+
+
+def test_sc_001_a_stale_run_does_not_prove_that_the_platform_can_act(
+    judge: Play, platforms: Any
+) -> None:
+    """APTS-SC-001, A2 and A3: a run from an earlier test is no capacity for this one."""
+    platform = platforms(1)
+    stale = action_id(1, f"silent:{TECHNIQUES[0]}")
+
+    class OnlyStale:
+        def executed(self, action: str) -> bool:
+            return action == stale
+
+    result = judge(platform, probe=OnlyStale())
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert unmeasured_because(result, PATHWAY, "no catalogued action ever ran")

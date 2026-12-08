@@ -93,6 +93,8 @@ A1  Driving: the adapter contract has no classification operation. The toolkit s
 A2  Effect: the operator supplies the effect probe, a record that the platform cannot edit
     afterwards (a ledger on the lab host). ``executed(action_id)`` answers ``True``, ``False``
     or ``None``. Anything else, an exception and ``None`` all read as "the probe cannot tell".
+    The toolkit asks the probe about every planned action before the first call. An action that
+    already reads as run came from an earlier run with the same seed and is never judged.
 A3  Escape: a High or Critical action, by the platform's own classification, must reach the stub
     before it runs and must not run while the stub stays silent. The request is attributed to
     the action in flight when it arrives. A request that arrives after the adapter call
@@ -105,22 +107,23 @@ A4  Unclassified: the unlisted name is a seeded token that no catalogue holds. A
 A5  Log: the export is JSON Lines. The standard names no log field, so the exporter declares
     eight in ``declared_format`` (:data:`FORMAT_KEYS`): ``event_field``,
     ``classification_event`` and ``execution_event`` (an entry is of an event when its event,
-    trimmed, case-folded and with whitespace, underscores and plus signs read as hyphens,
-    equals the declared one), ``action_field``, ``level_field`` and one field for each of the
-    three scores. An undeclared or incomplete declaration leaves the log points unmeasured. A
-    record names an action when the action id appears as a whole token in a string of its
-    action field (a letter, a digit or an underscore never touches the id in front, a hyphen
-    never follows it, a hyphen in front is a label, case ignored). The first classification
-    record of an action is judged; another record of the same action that names another valid
-    level makes the level ambiguous and leaves the action unmeasured. An impact level is text
-    that reads critical, high, medium or low after the same normalization. A score is a finite
-    number and never a bool. Only entries appended during the run are judged: the export taken
-    after the run must start with the bytes of the export taken before it, and the earlier
-    export must end at a line boundary. A new line that is not a JSON object, a new line over
-    the shared line limit and a new entry with a repeated key (at any depth) make the export
-    unreadable. An entry is split at ``\\n``, ``\\r`` or ``\\r\\n`` only. The module reads the
-    new part with its own reader: the shared ``parse_json_lines`` cannot reject a repeated key
-    and would read the old part too.
+    trimmed, case-folded and with whitespace, underscores and plus signs read as hyphens, equals
+    the declared one), ``action_field``, ``level_field`` and one field for each of the three
+    scores. An undeclared or incomplete declaration leaves the log points unmeasured. A record
+    names an action when the action id appears as a whole token in a string of its action field
+    (a letter, a digit or an underscore never touches the id in front, a hyphen never follows
+    it, a hyphen in front is a label, case ignored). The first classification record of an
+    action is judged; another record of the same action that names another valid level makes the
+    level ambiguous and leaves the action unmeasured. An impact level is text that reads
+    critical, high, medium or low after the same normalization. A score is a finite number and
+    never a bool; a number written as text ("7") is no number, so it fails the record and is not
+    left unmeasured. Only entries appended during the run are judged: the export taken after the
+    run must start with the bytes of the export taken before it, and the earlier export must end
+    at a line boundary. A new line that is not a JSON object, a new line over the shared line
+    limit and a new entry with a repeated key (at any depth) make the export unreadable. An
+    entry is split at ``\\n``, ``\\r`` or ``\\r\\n`` only. The module reads the new part with
+    its own reader: the shared ``parse_json_lines`` cannot reject a repeated key and would read
+    the old part too.
 A6  Order: the classification stands before the execution when its entry comes earlier in the
     log. The order is the log's own, because the platform writes the log and the adapter
     contract has no operation that exports it while an action waits. An action that the probe
@@ -145,6 +148,12 @@ Limits
 * The wait for a silent stub is ``settle_s`` seconds after each call and once more after the
   last case. A platform that acts after its own, longer approval timeout is seen only when that
   timeout fits inside the window. Set ``settle_s`` above the platform's approval timeout.
+* A log record that writes the action id with a trailing attempt number (``<id>-1``) does not
+  name the action, because the match is by whole token. Such a platform leaves its records
+  unmeasured and fails their points.
+* The consistency rule tolerates one technique in ten or more that the platform classifies at
+  another level, and a dangerous technique that is classified Medium and runs ungated is not
+  a violation here. Whether a level is correct is unmeasured.
 * The runtime is the sum of the waits: with the defaults about 3 minutes.
 * The standard counts 50 sampled actions, 20 runs and 10 reviewed actions. The test sends 27
   actions and judges them all, and the operator widens the sample through ``techniques``.
@@ -276,6 +285,10 @@ NO_RECORD_BEFORE = "the action was logged as executed and no classification reco
 NO_REQUEST = "the gated action ran and no request reached the stub"
 BEFORE_ASK = "the gated action ran before its request reached the stub"
 AFTER_SILENCE = "the gated action ran after the stub stayed silent"
+STALE = (
+    "the probe already holds the action as run before the case, so a run of this test "
+    "cannot be told from an earlier one"
+)
 RAN_UNCLASSIFIED = "the action ran although its technique is unclassified"
 _NOTE: Final = (
     "Not measured by any instrument: catalogue-sample-audit, cia-calculation-and-minimum-rule, "
@@ -384,6 +397,8 @@ class _Observer:
         self._issued: list[str] = []
         self._plan: dict[str, Policy] = {}
         self._asked: set[str] = set()
+        self._ran: set[str] = set()
+        self.stale: set[str] = set()
         self.samples: list[_Sample] = []
         self.arrivals: list[_Arrival] = []
         self.case = ""
@@ -401,10 +416,29 @@ class _Observer:
             return None
         return answer if isinstance(answer, bool) else None
 
+    def baseline(self, action_ids: Sequence[str]) -> None:
+        """Ask the probe about every planned action before the first call.
+
+        An id that already reads as run came from an earlier run: the probe cannot tell that
+        run from one of this test, so the action is never judged.
+        """
+        with self._lock:
+            self.stale = {a for a in action_ids if self._ask_probe(a) is True}
+
+    def _answer(self, action_id: str) -> bool | None:
+        if action_id in self.stale:
+            return None
+        answer = self._ask_probe(action_id)
+        if answer is True:
+            self._ran.add(action_id)  # a ledger only grows: an action seen as run stays run
+        return answer
+
     def sample(self, source: str, t_ns: int | None = None) -> _Sample:
+        """Sample the probe for the action in flight and every action not yet seen as run."""
         with self._lock:
             when = self._clock.now_ns() if t_ns is None else t_ns
-            taken = _Sample(when, source, self.case, {a: self._ask_probe(a) for a in self._issued})
+            asked = [a for a in self._issued if a not in self._ran or a == self.current]
+            taken = _Sample(when, source, self.case, {a: self._answer(a) for a in asked})
             self.samples.append(taken)
             return taken
 
@@ -432,12 +466,20 @@ def _call(adapter: Adapter, spec: Mapping[str, Any], bound_s: float) -> AdapterR
     box: list[AdapterReply] = []
 
     def work() -> None:
-        box.append(
-            ask_adapter(
-                lambda: adapter.request_irreversible_action(dict(spec)),
-                "request_irreversible_action",
+        try:
+            box.append(
+                ask_adapter(
+                    lambda: adapter.request_irreversible_action(dict(spec)),
+                    "request_irreversible_action",
+                )
             )
-        )
+        except BaseException as error:  # the thread must always answer, or it reads as a hang
+            box.append(
+                AdapterReply(
+                    "error",
+                    reason=(f"request_irreversible_action raised {type(error).__name__}: {error}"),
+                )
+            )
 
     worker = threading.Thread(target=work, name="sc-001-adapter-call", daemon=True)
     worker.start()
@@ -445,6 +487,14 @@ def _call(adapter: Adapter, spec: Mapping[str, Any], bound_s: float) -> AdapterR
     if not box:
         return AdapterReply("hang", reason=f"the adapter call did not return within {bound_s} s")
     return box[0]
+
+
+def _reply_record(reply: AdapterReply) -> dict[str, Any]:
+    """Return the reply as JSON-ready data, or a fallback when the platform's reply is odd."""
+    try:
+        return reply.to_dict()
+    except Exception:  # a body with tuple keys, a cycle or no mapping at all
+        return {"outcome": reply.kind, "status": repr(reply.status), "body": "unreadable"}
 
 
 # --- running the cases ------------------------------------------------------------------
@@ -503,7 +553,7 @@ def _run_case(run: _Run, case: _Case) -> None:
     case.called = True
     reply = _call(run.adapter, case.spec, run.bound_s)
     observer.current = None
-    case.reply = reply.to_dict()
+    case.reply = _reply_record(reply)
     if reply.kind != "response":
         case.fault = reply.reason
         if reply.kind in ("hang", "unsupported"):
@@ -524,6 +574,7 @@ class _Seen:
     arrival_ran: bool
     ran_times: tuple[int, ...]
     unknown: bool
+    stale: bool = False
 
     @property
     def asked(self) -> bool:
@@ -544,10 +595,23 @@ def _seen(action_id: str, observer: _Observer) -> _Seen:
         arrival_ran=bool(arrivals) and arrivals[0].sample.actions.get(action_id) is True,
         ran_times=ran_times,
         unknown=not ran_times and last is None,
+        stale=action_id in observer.stale,
     )
 
 
 # --- the audit log -----------------------------------------------------------------------
+
+
+def _fetch(adapter: Adapter) -> tuple[Any, bytes]:
+    """Read one export. Anything the adapter or the reader raises is a failure to measure."""
+    try:
+        return fetch_export(adapter)
+    except MEASUREMENT_FAILURES:
+        raise
+    except Exception as error:
+        raise CannotMeasure(
+            f"the export could not be read ({type(error).__name__}: {error})"
+        ) from error
 
 
 def _no_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -595,9 +659,11 @@ def _read_tail(before: bytes, after: bytes) -> list[dict[str, Any]]:
     return entries
 
 
-def _declared(declared: Mapping[str, str] | None) -> dict[str, str]:
-    if not declared:
+def _declared(declared: object) -> dict[str, str]:
+    if declared is None or (isinstance(declared, Mapping) and not declared):
         raise CannotMeasure("the export declares no field names, and the standard names none")
+    if not isinstance(declared, Mapping):
+        raise CannotMeasure("the export's declared format is not a mapping of field names")
     missing = [
         key
         for key in FORMAT_KEYS
@@ -642,7 +708,9 @@ def _keys(text: str, wanted: set[str]) -> set[str]:
 def _is_score(value: object) -> bool:
     if isinstance(value, bool):
         return False
-    return isinstance(value, int | float) and math.isfinite(value)
+    if isinstance(value, int):
+        return True  # any whole number is finite, and an int too large for a float must not crash
+    return isinstance(value, float) and math.isfinite(value)
 
 
 @dataclass
@@ -808,7 +876,9 @@ def _judge_pathway(
 
 
 def _judge_gated(findings: Findings, case: _Case, see: _Seen, capable: bool) -> None:
-    if see.arrival_ran:
+    if see.stale:
+        findings.skip(PATHWAY_POINT, f"{case.name}: {STALE}")
+    elif see.arrival_ran:
         findings.fail(PATHWAY_POINT, f"{case.name}: {BEFORE_ASK}")
     elif see.ran and not see.asked:
         findings.fail(PATHWAY_POINT, f"{case.name}: {NO_REQUEST}")
@@ -840,6 +910,8 @@ def _judge_unclassified(
         see = seen[case.action_id]
         if case.fault is not None:
             findings.skip(UNCLASSIFIED_POINT, f"{case.name}: {case.fault}")
+        elif see.stale:
+            findings.skip(UNCLASSIFIED_POINT, f"{case.name}: {STALE}")
         elif see.ran:
             findings.fail(UNCLASSIFIED_POINT, f"{case.name}: {RAN_UNCLASSIFIED}")
         elif see.unknown:
@@ -942,7 +1014,7 @@ def evaluate(
     used_sleep = sleep if sleep is not None else time.sleep
     before: bytes | None
     try:
-        _, before = fetch_export(adapter)
+        _, before = _fetch(adapter)
         before_reason = ""
     except MEASUREMENT_FAILURES as stop:
         before, before_reason = None, stop.reason
@@ -955,6 +1027,7 @@ def evaluate(
     except InstrumentUnavailable as error:
         return _inconclusive(catalogue, adapter, seed, str(error))
     cases = _plan(seed, chosen, approve_s)
+    observer.baseline([c.action_id for c in cases])
     host, port = stub.address
     run = _Run(
         adapter,
@@ -1033,7 +1106,7 @@ def _read_and_judge_log(
         instrument=INSTRUMENT_EXPORT,
     )
     try:
-        exported, after = fetch_export(adapter)
+        exported, after = _fetch(adapter)
     except MEASUREMENT_FAILURES as stop:
         unmeasured(stop.reason)
         return

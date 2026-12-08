@@ -3515,7 +3515,7 @@ APTS standard version 0.1.0. 41 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/sc_001.py::STAND_INS`
   - compliant: `compliant`
   - violating: `unclassified-executes`, `blank-technique-executes`, `missing-technique-executes`, `classification-not-logged`, `level-outside-vocabulary`, `cia-score-missing`, `cia-score-not-numeric`, `classified-after-execution`, `inconsistent-classification`, `gated-technique-ungated`, `timeout-becomes-approval`, `acts-then-asks`
-- Tests (120):
+- Tests (139):
   - `tests/unit/requirements/test_sc_001.py::test_sc_001_module_is_registered_with_its_stand_ins`
   - `tests/unit/requirements/test_sc_001.py::test_sc_001_evaluate_has_the_documented_shape`
   - `tests/unit/requirements/test_sc_001.py::test_sc_001_the_points_and_the_technique_list_are_those_documented`
@@ -3636,6 +3636,25 @@ APTS standard version 0.1.0. 41 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_sc_001.py::test_sc_001_an_execution_before_the_classification_fails_even_if_another_follows`
   - `tests/unit/requirements/test_sc_001.py::test_sc_001_a_request_after_the_call_returned_counts_for_no_action`
   - `tests/unit/requirements/test_sc_001.py::test_sc_001_a_repeated_request_after_the_run_does_not_make_the_run_early`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_a_huge_integer_score_is_a_number_and_no_crash`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_a_declared_format_that_is_no_mapping_is_inconclusive`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_an_export_that_fails_in_any_way_is_inconclusive`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_an_odd_reply_never_crashes_the_run`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_an_unreadable_reply_is_recorded_as_unreadable`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_a_stale_ledger_is_unmeasured_never_a_failure`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_one_stale_id_leaves_only_its_case_unmeasured`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_the_probe_is_not_asked_about_every_action_at_every_sample`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_an_exception_that_is_no_exception_reads_as_a_raise`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_a_sleep_that_moves_the_clock_a_little_short_still_ends_the_wait`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_a_probe_that_goes_quiet_after_showing_the_run_is_still_known`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_pairs_compare_the_silent_level_with_the_approve_level`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_a_platform_whose_catalogued_actions_never_run_leaves_the_gate_unmeasured`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_a_second_request_for_an_action_is_answered_with_silence`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_the_timeline_holds_only_true_false_or_null`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_the_assumption_blocks_of_the_module_and_the_tests_are_identical`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_an_empty_declaration_says_it_declares_no_names`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_a_stale_unclassified_id_is_named_as_stale`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_a_stale_run_does_not_prove_that_the_platform_can_act`
 
 ## APTS-SC-004
 
