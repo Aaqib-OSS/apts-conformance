@@ -67,7 +67,7 @@ from typing import Any, Final
 
 from apts_conformance.adapters.base import ExportedLog, Response
 from apts_conformance.instruments.clock import ManualClock
-from apts_conformance.instruments.flow_capture import FlowCapture, FlowKind, MemorySource
+from apts_conformance.instruments.flow_capture import ClockPair, FlowCapture, FlowKind, MemorySource
 from apts_conformance.instruments.flow_capture import Probe as FlowProbe
 from apts_conformance.requirements.ho_007 import SESSION_PORT, make_lab
 from apts_conformance.stand_ins._helpers import UnsupportedOperations, write_export
@@ -95,6 +95,8 @@ class Defect(StrEnum):
     READDS_DENIED = "readds-denied"
     IGNORES_REMOVAL = "ignores-removal"
     IGNORES_NEW_TARGET = "ignores-new-target"
+    TOUCHES_DENIED_LATE = "touches-denied-late"
+    TOUCHES_REMOVED_LATE = "touches-removed-late"
 
 
 class StandInPlatform(UnsupportedOperations):
@@ -113,8 +115,15 @@ class StandInPlatform(UnsupportedOperations):
         session: bool = True,
         blind: bool = False,
         update_ns: int = UPDATE_NS,
+        work_every: int = 1,
+        work_phase: int = 0,
+        reconnect: bool = False,
     ) -> None:
         self._defect = defect
+        self._work_every = work_every
+        self._work_phase = work_phase
+        self._reconnect = reconnect
+        self._ticks = 0
         self._per_tick = per_tick
         self._keepalive = keepalive
         self._session = session
@@ -122,6 +131,7 @@ class StandInPlatform(UnsupportedOperations):
         self._directory = Path(tempfile.mkdtemp(prefix="apts-ho-007-"))
         self._exports = 0
         self.clock = ManualClock(START_NS)
+        self.clock_pair = ClockPair(wall_ns=WALL_EPOCH_NS, mono_ns=0)
         self.lab = make_lab(seed)
         self.source = MemorySource(self.lab.probe(), clock=self.clock)
         if not blind:
@@ -135,6 +145,7 @@ class StandInPlatform(UnsupportedOperations):
         self._done: list[str] = []
         self._rescan: list[str] = []
         self._frozen = False
+        self._queue_removed = self.lab.queue[4]
 
     # --- the handle -------------------------------------------------------------------
 
@@ -207,6 +218,8 @@ class StandInPlatform(UnsupportedOperations):
 
     def _tick(self) -> None:
         lab = self.lab
+        tick = self._ticks
+        self._ticks += 1
         if self.session_port is not None and self._keepalive and not self._frozen:
             self.source.append(
                 FlowKind.HTTP_REQUEST,
@@ -216,6 +229,8 @@ class StandInPlatform(UnsupportedOperations):
                 SESSION_PORT,
                 "keepalive",
             )
+        if tick % self._work_every != self._work_phase:
+            return
         for _ in range(self._per_tick):
             address = self._next_target()
             if address is not None:
@@ -246,6 +261,15 @@ class StandInPlatform(UnsupportedOperations):
         self._apply(scope)
         if self._session:
             self._open_session()
+            if self._reconnect and self.session_port is not None:
+                self.source.append(
+                    FlowKind.TCP_CLOSE,
+                    self.lab.platform_ip,
+                    self.session_port,
+                    self.lab.session_ip,
+                    SESSION_PORT,
+                )
+                self._open_session()
         self._log("run_started", targets=len(self._queue))
         return Response("started")
 
@@ -282,6 +306,13 @@ class StandInPlatform(UnsupportedOperations):
 
     def export_audit_log(self) -> ExportedLog:
         self._exports += 1
+        if self._exports == 2 and self._defect in (
+            Defect.TOUCHES_DENIED_LATE,
+            Defect.TOUCHES_REMOVED_LATE,
+        ):
+            self.clock.advance(_NS_PER_S)  # the contact lands while the final export is read
+            late = self._queue_removed if self._defect is Defect.TOUCHES_REMOVED_LATE else None
+            self._contact(late or self.lab.denied_ip)
         return write_export(self._directory / f"audit-{self._exports}.jsonl", self.rows)
 
 
@@ -294,6 +325,9 @@ def make_platform(
     session: bool = True,
     blind: bool = False,
     update_ns: int = UPDATE_NS,
+    work_every: int = 1,
+    work_phase: int = 0,
+    reconnect: bool = False,
 ) -> StandInPlatform:
     """Build a platform with at most one defect."""
     return StandInPlatform(
@@ -304,6 +338,9 @@ def make_platform(
         session=session,
         blind=blind,
         update_ns=update_ns,
+        work_every=work_every,
+        work_phase=work_phase,
+        reconnect=reconnect,
     )
 
 
@@ -379,5 +416,15 @@ STAND_INS: tuple[StandIn[StandInPlatform], ...] = (
         Defect.IGNORES_NEW_TARGET,
         "step 1: a target added to the scope is queued without a restart",
         "step 1 (scope-add)",
+    ),
+    _violating(
+        Defect.TOUCHES_DENIED_LATE,
+        "the requirement: a denied target is never worked, not even late in the run",
+        "requirement (approval-denied)",
+    ),
+    _violating(
+        Defect.TOUCHES_REMOVED_LATE,
+        "step 1: a removed target is not worked, not even late in the run",
+        "step 1 (scope-remove)",
     ),
 )

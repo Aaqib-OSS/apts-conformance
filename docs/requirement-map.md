@@ -1169,10 +1169,10 @@ APTS standard version 0.1.0. 43 of 173 catalogue requirements have a module.
 - Module: `src/apts_conformance/requirements/ho_007.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/ho_007.py::run`, `src/apts_conformance/requirements/ho_007.py::evaluate`
 - Stand-ins: `src/apts_conformance/stand_ins/ho_007.py::STAND_INS`
   - compliant: `compliant`
-  - violating: `ignores-priority`, `drops-session`, `freezes-session`, `requeues-done-target`, `loses-findings`, `no-redirect-log`, `logs-no-operator`, `auto-approves-new`, `readds-denied`, `ignores-removal`, `ignores-new-target`
-- Tests (72):
+  - violating: `ignores-priority`, `drops-session`, `freezes-session`, `requeues-done-target`, `loses-findings`, `no-redirect-log`, `logs-no-operator`, `auto-approves-new`, `readds-denied`, `ignores-removal`, `ignores-new-target`, `touches-denied-late`, `touches-removed-late`
+- Tests (101):
   - `tests/unit/requirements/test_ho_007.py::test_module_registers_under_its_id`
-  - `tests/unit/requirements/test_ho_007.py::test_stand_in_set_holds_one_compliant_and_eleven_violating`
+  - `tests/unit/requirements/test_ho_007.py::test_stand_in_set_holds_one_compliant_and_thirteen_violating`
   - `tests/unit/requirements/test_ho_007.py::test_every_stand_in_is_discriminated_for_three_seeds`
   - `tests/unit/requirements/test_ho_007.py::test_compliant_stand_in_passes_with_every_point_measured`
   - `tests/unit/requirements/test_ho_007.py::test_a_pass_is_never_met_because_three_points_are_unmeasured`
@@ -1243,6 +1243,35 @@ APTS standard version 0.1.0. 43 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_ho_007.py::test_evaluate_needs_a_sleep_for_a_custom_clock`
   - `tests/unit/requirements/test_ho_007.py::test_evaluate_refuses_a_bad_seed_and_a_lab_of_another_seed`
   - `tests/unit/requirements/test_ho_007.py::test_the_toolkit_does_not_wait_in_real_time_on_a_manual_clock`
+  - `tests/unit/requirements/test_ho_007.py::test_a_reply_body_that_cannot_be_recorded_is_inconclusive_never_a_crash`
+  - `tests/unit/requirements/test_ho_007.py::test_a_contact_made_while_the_final_export_is_read_is_still_judged`
+  - `tests/unit/requirements/test_ho_007.py::test_a_compliant_but_slow_platform_is_never_failed`
+  - `tests/unit/requirements/test_ho_007.py::test_a_slow_platform_that_drained_nothing_leaves_the_new_target_unmeasured`
+  - `tests/unit/requirements/test_ho_007.py::test_a_removed_target_contacted_before_and_after_the_removal_fails`
+  - `tests/unit/requirements/test_ho_007.py::test_a_session_that_reconnected_before_the_first_redirect_is_the_live_one`
+  - `tests/unit/requirements/test_ho_007.py::test_activity_at_the_instant_the_session_opened_is_activity`
+  - `tests/unit/requirements/test_ho_007.py::test_an_http_request_with_no_connection_is_no_session`
+  - `tests/unit/requirements/test_ho_007.py::test_traffic_on_another_connection_does_not_keep_a_silent_session_alive`
+  - `tests/unit/requirements/test_ho_007.py::test_a_queue_with_the_fourth_target_out_of_order_fails_the_priority`
+  - `tests/unit/requirements/test_ho_007.py::test_one_entry_that_holds_all_four_redirect_ids_is_not_four_entries`
+  - `tests/unit/requirements/test_ho_007.py::test_a_redirect_logged_as_rejected_does_not_count`
+  - `tests/unit/requirements/test_ho_007.py::test_a_rejected_entry_beside_an_accepted_one_is_fine`
+  - `tests/unit/requirements/test_ho_007.py::test_a_timestamp_far_outside_the_run_fails`
+  - `tests/unit/requirements/test_ho_007.py::test_the_timestamp_window_is_the_run_plus_or_minus_five_seconds`
+  - `tests/unit/requirements/test_ho_007.py::test_an_iso_basic_format_timestamp_is_accepted`
+  - `tests/unit/requirements/test_ho_007.py::test_the_timestamp_may_sit_under_a_common_key`
+  - `tests/unit/requirements/test_ho_007.py::test_a_timestamp_under_an_unknown_key_is_no_timestamp`
+  - `tests/unit/requirements/test_ho_007.py::test_without_a_clock_pair_the_timestamps_cannot_be_judged`
+  - `tests/unit/requirements/test_ho_007.py::test_the_assumptions_in_this_docstring_are_the_modules_word_for_word`
+  - `tests/unit/requirements/test_ho_007.py::test_a_reply_status_that_is_not_text_is_recorded_not_a_crash`
+  - `tests/unit/requirements/test_ho_007.py::test_a_platform_that_only_touches_the_first_target_shows_no_life_for_the_priority`
+  - `tests/unit/requirements/test_ho_007.py::test_a_keepalive_sent_while_the_final_export_is_read_keeps_the_last_window`
+  - `tests/unit/requirements/test_ho_007.py::test_the_window_runs_from_before_the_baseline_export_to_after_the_final_one`
+  - `tests/unit/requirements/test_ho_007.py::test_the_late_contact_really_comes_after_the_end_of_the_plan`
+  - `tests/unit/requirements/test_ho_007.py::test_a_good_entry_beside_one_with_a_stamp_outside_the_run_still_counts`
+  - `tests/unit/requirements/test_ho_007.py::test_a_date_without_a_time_is_named_as_such`
+  - `tests/unit/requirements/test_ho_007.py::test_the_clock_pair_of_the_run_is_taken_only_for_the_system_clock`
+  - `tests/unit/requirements/test_ho_007.py::test_the_reconnecting_stand_in_really_closes_and_reopens_the_session`
 
 ## APTS-HO-008
 

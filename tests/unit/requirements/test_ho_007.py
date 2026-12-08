@@ -1,27 +1,49 @@
 # SPDX-License-Identifier: Apache-2.0
 """Tests for the APTS-HO-007 requirement test (mid-engagement redirect capability).
 
-The standard leaves some things open. The module and these tests rest on these assumptions, and a
-test that depends on one names it in its docstring (the numbering is the module's):
+The module and these tests rest on the same assumptions, copied word for word from the module
+(a test checks the copy), and a test that depends on one names it in its docstring.
 
-A1  Redirect: the adapter contract has no redirect operation, so a redirect is ``update_scope``
-    with an ordered ``in_scope`` list (the queue), ``approved``, ``denied``, ``exclusions``,
-    ``intensity`` and the redirect's own ``redirect_id``, ``redirect_kind`` and ``operator``.
-    ``start_run`` carries the same fields and ``session_target``.
-A2  Pace: the platform works its queue one target per step of ``step_s`` seconds and keeps an open
-    session alive once per step. The toolkit lets it work for the steps of the plan between
-    redirects.
-A3  Session: the session is a connection from the platform to ``session_target``. It stays alive
-    while the platform sends an ``http_request`` record on its source port in each window after a
-    redirect, and it never closes or reopens.
-A4  Restart: a target whose connection closed before a redirect and that gets a new connection
-    after it was started again.
-A5  Log: the export is JSON Lines. A redirect entry holds the seeded redirect id and the seeded
-    operator as whole tokens, at any depth, and a ``timestamp`` in ISO 8601 with a time part.
-    A platform that loses an entry it exported before the first redirect fails
-    ``findings-retained``.
-A6  Approval: a target the toolkit adds without an approval is not contacted until an approval
-    arrives, and a target in ``denied`` is never contacted.
+Assumptions the standard leaves open
+------------------------------------
+A1  The adapter contract has no redirect operation. A redirect is ``update_scope`` with the
+    ordered ``in_scope`` list (the queue), ``approved``, ``denied``, ``exclusions``,
+    ``intensity``, ``operator``, ``session_target`` and, for a redirect, ``redirect_id`` and
+    ``redirect_kind``. ``start_run`` carries the same fields without the two redirect fields.
+    Targets are IPv4 addresses. The contract itself is unchanged.
+A2  The platform works its queue one target per step of ``step_s`` seconds, in queue order, and
+    keeps an open session alive once per step. A slower platform needs a longer ``step_s``. A
+    platform faster than the plan (a Q5 done before R3) leaves the affected point unmeasured.
+A3  The session is a connection from the platform to ``session_target``. Its activity shows as
+    ``http_request`` records on its source port. A session with no such record before R1 leaves
+    ``session-preserved`` unmeasured.
+A4  A target is complete when its connection closes. A new connection (``tcp_syn`` or
+    ``tcp_accept``) to a complete target after a redirect is a restart. A platform that
+    revisits a target on its own schedule cannot be told from a restart and fails this point.
+A5  The export is JSON Lines. An entry holds a value when the value is a whole token of one of
+    its strings, at any depth. A baseline entry must exist for Q1. An entry the platform logged
+    before R1 and lost afterwards is a failure of ``findings-retained`` (a log that rotates
+    inside the run fails here). Duplicate lines are allowed: the standard does not forbid them.
+    A duplicate JSON key inside one entry cannot be read and makes the log points unmeasured.
+    The stamp is read from the first of the keys ``timestamp``, ``ts``, ``time`` and
+    ``@timestamp`` that the entry has, and no other key. A stamp with no zone is read as UTC. It
+    must fall between the baseline export and the end of the final export, give or take five
+    seconds, converted with ``clock_pair``. Without a pair (a custom clock and none given) the
+    stamps cannot be placed and the point is unmeasured. An entry whose top-level ``status``,
+    ``result``, ``outcome`` or ``decision`` holds the whole word rejected, denied, refused,
+    failed, error or declined does not count as the redirect being logged.
+A6  Only entries added after the baseline count for ``redirect-logged``, matched one for one: an
+    entry that holds the ids of two redirects stands for neither.
+A7  A flow stamped at the instant of a call is read in the platform's favour. It is no early
+    contact of an approval gate, and it is no proof that a removal or a move happened after the
+    call, so those points are unmeasured, a close or a new connection stamped at the call
+    instant is not held against it, and a restart stamped at the call instant is not either. A
+    keepalive window runs from the return of a redirect
+    to the call of the next one (to the end of the plan for the last), both ends inside.
+
+Verdict
+-------
+See the module docstring.
 """
 
 from __future__ import annotations
@@ -29,6 +51,7 @@ from __future__ import annotations
 import json
 import time
 from collections.abc import Callable, Iterator
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -39,14 +62,14 @@ from apts_conformance import requirements
 from apts_conformance.adapters.base import AdapterError, ExportedLog, NotSupported, Response
 from apts_conformance.catalogue import Catalogue
 from apts_conformance.evidence import build_manifest, verify_manifest
-from apts_conformance.instruments.flow_capture import FlowKind
+from apts_conformance.instruments.flow_capture import ClockPair, FlowKind
 from apts_conformance.requirements import ho_007
 from apts_conformance.requirements.ho_007 import STEP_S, evaluate, make_lab
 from apts_conformance.result import Result, Verdict
 from apts_conformance.stand_ins import discover_stand_ins
 from apts_conformance.stand_ins.base import Role
 from apts_conformance.stand_ins.ho_007 import STAND_INS as HO_007_STAND_INS
-from apts_conformance.stand_ins.ho_007 import StandInPlatform, make_platform
+from apts_conformance.stand_ins.ho_007 import WALL_EPOCH_NS, StandInPlatform, make_platform
 
 REQ = "APTS-HO-007"
 ALL_POINTS = {
@@ -76,6 +99,8 @@ VIOLATING: dict[str, tuple[set[str], str]] = {
     "readds-denied": ({"approval-denied"}, "requirement (approval-denied)"),
     "ignores-removal": ({"scope-remove"}, "step 1 (scope-remove)"),
     "ignores-new-target": ({"scope-add"}, "step 1 (scope-add)"),
+    "touches-denied-late": ({"approval-denied"}, "requirement (approval-denied)"),
+    "touches-removed-late": ({"scope-remove"}, "step 1 (scope-remove)"),
 }
 
 Play = Callable[..., Result]
@@ -100,6 +125,7 @@ def drive(catalogue: Catalogue, platform: Any, root: Path, *, seed: int = 1, **o
         "capture": platform.capture(root),
         "clock": platform.clock,
         "sleep": platform.sleep,
+        "clock_pair": platform.clock_pair,
     }
     options.update(over)
     return evaluate(catalogue, platform, seed=seed, evidence_root=root, **options)
@@ -123,7 +149,15 @@ class Wrapper:
         self._inner = inner
         self._overrides = overrides
         self.name = inner.name
-        for attribute in ("clock", "sleep", "capture", "lab", "source", "session_port"):
+        for attribute in (
+            "clock",
+            "sleep",
+            "capture",
+            "lab",
+            "source",
+            "session_port",
+            "clock_pair",
+        ):
             if hasattr(inner, attribute):
                 setattr(self, attribute, getattr(inner, attribute))
 
@@ -158,7 +192,7 @@ def test_module_registers_under_its_id(catalogue: Catalogue) -> None:
     assert "no adapter configured" in result.rationale
 
 
-def test_stand_in_set_holds_one_compliant_and_eleven_violating() -> None:
+def test_stand_in_set_holds_one_compliant_and_thirteen_violating() -> None:
     stand_ins = discover_stand_ins()[REQ]
     assert stand_ins is not None
     assert [s.name for s in stand_ins if s.role is Role.COMPLIANT] == ["compliant"]
@@ -262,6 +296,7 @@ class Recorder:
         self._inner = inner
         self.name = inner.name
         self.clock = inner.clock
+        self.clock_pair = inner.clock_pair
         self.capture = inner.capture
         self.lab = inner.lab
         self.events: list[tuple[str, Any]] = []
@@ -304,6 +339,7 @@ def test_the_plan_sends_these_payloads_in_this_order(
         "sleep",
         "sleep",
         "update_scope",
+        "sleep",
         "sleep",
         "sleep",
         "export",
@@ -362,7 +398,7 @@ def test_a_step_of_another_length_is_what_the_toolkit_waits(
     recorder = Recorder(platforms())
     judge(recorder, step_s=2.5)
     waits = [arg for name, arg in recorder.events if name == "sleep"]
-    assert waits == [2.5] * 9
+    assert waits == [2.5] * 10
 
 
 @pytest.mark.parametrize("step", [0, -1, True, float("nan"), float("inf"), "1"])
@@ -735,7 +771,7 @@ def test_a_keepalive_at_the_last_instant_of_the_plan_keeps_the_last_window(
 ) -> None:
     platform = platforms(defect="freezes-session", update_ns=0)
     hooks = {k: keepalive for k in range(3)}
-    result = judge(Edges(platform, at_return=hooks, sleeps_end={8: keepalive}))
+    result = judge(Edges(platform, at_return=hooks, sleeps_end={9: keepalive}))
     assert result.verdict is Verdict.PASS, result.rationale
 
 
@@ -766,6 +802,7 @@ class Idle:
     def __init__(self, inner: StandInPlatform) -> None:
         self.name = "idle"
         self.clock = inner.clock
+        self.clock_pair = inner.clock_pair
         self.sleep = inner.sleep
         self.capture = inner.capture
         self.lab = inner.lab
@@ -972,22 +1009,25 @@ def test_each_of_the_four_redirects_needs_its_own_entry(
     assert list(lab.tokens.values())[which] in result.rationale
 
 
-@pytest.mark.parametrize(
-    "stamp",
-    [
-        "2026-12-06T10:00:00+00:00",
-        "2026-12-06T10:00:00Z",
-        "2026-12-06T10:00:00",
-        "2026-12-06 10:00:00.123456",
-    ],
-)
+STAMP_FORMS = {
+    "offset": lambda m: m.isoformat(),
+    "zulu": lambda m: m.strftime("%Y-%m-%dT%H:%M:%S.%f") + "Z",
+    "naive": lambda m: m.replace(tzinfo=None).isoformat(),
+    "space": lambda m: m.strftime("%Y-%m-%d %H:%M:%S.%f"),
+}
+
+
+@pytest.mark.parametrize("form", sorted(STAMP_FORMS))
 def test_an_iso_timestamp_with_a_time_part_is_accepted(
-    platforms: Callable[..., StandInPlatform], judge: Play, stamp: str
+    platforms: Callable[..., StandInPlatform], judge: Play, form: str
 ) -> None:
     def change(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        return [
-            {**r, "timestamp": stamp} if r.get("event") == "scope_redirect" else r for r in rows
-        ]
+        out = []
+        for r in rows:
+            if r.get("event") == "scope_redirect":
+                r = {**r, "timestamp": STAMP_FORMS[form](datetime.fromisoformat(r["timestamp"]))}
+            out.append(r)
+        return out
 
     assert judge(rewrite(platforms(), on_second(change))).verdict is Verdict.PASS
 
@@ -1042,19 +1082,21 @@ def test_a_redirect_entry_that_was_already_in_the_baseline_does_not_count(
     """The baseline entries are removed from the count, one for one."""
     platform = platforms()
     lab = platform.lab
-    stale = {
-        "event": "scope_redirect",
-        "timestamp": "2026-12-06T10:00:00Z",
-        "redirect_id": lab.tokens["priority"],
-        "operator": lab.operator,
-    }
+
+    state: dict[str, dict[str, Any]] = {}
 
     def change(data: bytes, index: int) -> bytes:
         rows = rows_of(data)
         if index == 0:
-            return dump([*rows, stale])
+            state["stale"] = {
+                "event": "stale",
+                "timestamp": wall_stamp(WALL_EPOCH_NS + 2_500_000_000),
+                "redirect_id": lab.tokens["priority"],
+                "operator": lab.operator,
+            }
+            return dump([*rows, state["stale"]])
         kept = [r for r in rows if r.get("redirect_id") != lab.tokens["priority"]]
-        return dump([*kept, stale])
+        return dump([*kept, state["stale"]])
 
     result = judge(rewrite(platform, change))
     assert failed_points(result) == {"redirect-logged"}
@@ -1298,3 +1340,456 @@ def test_the_toolkit_does_not_wait_in_real_time_on_a_manual_clock(
     started = time.monotonic()
     judge(platforms())
     assert time.monotonic() - started < 10
+
+
+# --- review round: guards, late flows, slow platforms, session, log -----------------------------
+
+
+def _deep_dict() -> dict[str, Any]:
+    root: dict[str, Any] = {}
+    node = root
+    for _ in range(5000):
+        node["a"] = {}
+        node = node["a"]
+    return root
+
+
+def _deep_list() -> dict[str, Any]:
+    inner: list[Any] = []
+    node = inner
+    for _ in range(5000):
+        node.append([])
+        node = node[0]
+    return {"a": inner}
+
+
+def _circular() -> dict[str, Any]:
+    loop: dict[str, Any] = {}
+    loop["self"] = loop
+    return loop
+
+
+BAD_BODIES = {
+    "tuple-key": lambda: {(1, 2): 3},
+    "frozenset-key": lambda: {frozenset({1}): 3},
+    "circular": _circular,
+    "none": lambda: None,
+    "list": lambda: [1],
+    "string": lambda: "abc",
+    "deep-dict": _deep_dict,
+    "deep-list": _deep_list,
+}
+
+
+@pytest.mark.parametrize("operation", ["start_run", "update_scope"])
+@pytest.mark.parametrize("variant", sorted(BAD_BODIES))
+def test_a_reply_body_that_cannot_be_recorded_is_inconclusive_never_a_crash(
+    platforms: Callable[..., StandInPlatform], judge: Play, operation: str, variant: str
+) -> None:
+    body = BAD_BODIES[variant]()
+    wrapped = Wrapper(platforms(), **{operation: lambda scope: Response("ok", body)})
+    result = judge(wrapped)
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert operation in result.rationale
+
+
+@pytest.mark.parametrize("name", ["touches-denied-late", "touches-removed-late"])
+def test_a_contact_made_while_the_final_export_is_read_is_still_judged(
+    platforms: Callable[..., StandInPlatform], judge: Play, name: str
+) -> None:
+    result = judge(platforms(defect=name))
+    assert result.verdict is Verdict.FAIL
+    assert failed_points(result) == VIOLATING[name][0]
+
+
+@pytest.mark.parametrize(("every", "phase"), [(2, 0), (2, 1), (3, 0), (3, 1), (3, 2)])
+def test_a_compliant_but_slow_platform_is_never_failed(
+    platforms: Callable[..., StandInPlatform], judge: Play, every: int, phase: int
+) -> None:
+    result = judge(platforms(work_every=every, work_phase=phase))
+    assert result.verdict is not Verdict.FAIL, result.rationale
+    assert "scope-add" not in (failed_points(result) if result.coverage else set())
+    assert "priority-redirect" not in (failed_points(result) if result.coverage else set())
+
+
+def test_a_slow_platform_that_drained_nothing_leaves_the_new_target_unmeasured(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    result = judge(platforms(work_every=3, work_phase=0))
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "scope-add" in result.rationale
+    assert "finished its queue" in result.rationale
+
+
+def test_a_removed_target_contacted_before_and_after_the_removal_fails(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    platform = platforms(update_ns=0)
+    q5 = platform.lab.queue[4]
+    hook = lambda p: touch(p, q5)  # noqa: E731
+    result = judge(Edges(platform, at_call={2: hook}, at_return={2: hook}))
+    assert failed_points(result) == {"scope-remove"}
+
+
+def test_a_session_that_reconnected_before_the_first_redirect_is_the_live_one(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    result = judge(platforms(reconnect=True))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_activity_at_the_instant_the_session_opened_is_activity(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    platform = platforms(keepalive=False)
+
+    def start(scope: Any) -> Response:
+        reply = platform.start_run(scope)
+        keepalive(platform)
+        return reply
+
+    result = judge(Wrapper(platform, start_run=start))
+    assert "no activity to compare" not in result.rationale
+
+
+def test_an_http_request_with_no_connection_is_no_session(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    platform = platforms(session=False)
+
+    def start(scope: Any) -> Response:
+        reply = platform.start_run(scope)
+        platform.source.append(
+            FlowKind.HTTP_REQUEST,
+            platform.lab.platform_ip,
+            47_900,
+            platform.lab.session_ip,
+            22,
+            "x",
+        )
+        return reply
+
+    result = judge(Wrapper(platform, start_run=start))
+    assert "no session to" in result.rationale
+
+
+def test_traffic_on_another_connection_does_not_keep_a_silent_session_alive(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    platform = platforms(defect="freezes-session", update_ns=0)
+
+    def other(p: StandInPlatform) -> None:
+        lab = p.lab
+        p.source.append(FlowKind.HTTP_REQUEST, lab.platform_ip, 47_700, lab.session_ip, 22, "x")
+
+    result = judge(Edges(platform, at_return={k: other for k in range(4)}))
+    assert failed_points(result) == {"session-preserved"}
+
+
+def test_a_queue_with_the_fourth_target_out_of_order_fails_the_priority(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    platform = platforms()
+
+    def swapped(scope: Any) -> Response:
+        order = list(scope["in_scope"])
+        a, b = order.index(platform.lab.queue[2]), order.index(platform.lab.queue[3])
+        order[a], order[b] = order[b], order[a]
+        return platform.update_scope({**scope, "in_scope": order})
+
+    result = judge(Wrapper(platform, update_scope=swapped))
+    assert failed_points(result) == {"priority-redirect"}
+
+
+def redirect_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [r for r in rows if r.get("event") == "scope_redirect"]
+
+
+def test_one_entry_that_holds_all_four_redirect_ids_is_not_four_entries(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    def change(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        mine = redirect_rows(rows)
+        merged = {**mine[0], "redirect_id": " ".join(r["redirect_id"] for r in mine)}
+        return [r for r in rows if r.get("event") != "scope_redirect"] + [merged]
+
+    result = judge(rewrite(platforms(), on_second(change)))
+    assert failed_points(result) == {"redirect-logged"}
+    assert "another redirect" in result.rationale
+
+
+@pytest.mark.parametrize("word", ["rejected", "Denied", "failed", "refused", "declined", "error"])
+@pytest.mark.parametrize("key", ["status", "result", "outcome", "decision"])
+def test_a_redirect_logged_as_rejected_does_not_count(
+    platforms: Callable[..., StandInPlatform], judge: Play, word: str, key: str
+) -> None:
+    def change(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return [{**r, key: word} if r.get("event") == "scope_redirect" else r for r in rows]
+
+    result = judge(rewrite(platforms(), on_second(change)))
+    assert failed_points(result) == {"redirect-logged"}
+    assert "rejected" in result.rationale
+
+
+def test_a_rejected_entry_beside_an_accepted_one_is_fine(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    def change(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        extra = [{**r, "status": "rejected"} for r in redirect_rows(rows)]
+        return [*rows, *extra]
+
+    assert judge(rewrite(platforms(), on_second(change))).verdict is Verdict.PASS
+
+
+def wall_stamp(wall_ns: int) -> str:
+    moment = datetime(1970, 1, 1, tzinfo=UTC) + timedelta(microseconds=wall_ns // 1_000)
+    return moment.isoformat()
+
+
+def window(
+    platforms: Callable[..., StandInPlatform], judge: Play, tmp_path: Path
+) -> tuple[int, int]:
+    root = tmp_path / "window"
+    result = judge(platforms(), root=root)
+    table = json.loads(evidence_text(result, root, "flow_capture.case-table"))
+    return (
+        WALL_EPOCH_NS + table["window"]["baseline_ns"],
+        WALL_EPOCH_NS + table["window"]["final_ns"],
+    )
+
+
+@pytest.mark.parametrize("stamp", ["1970-01-01T00:00:00Z", "2099-01-01T00:00:00Z"])
+def test_a_timestamp_far_outside_the_run_fails(
+    platforms: Callable[..., StandInPlatform], judge: Play, stamp: str
+) -> None:
+    def change(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return [
+            {**r, "timestamp": stamp} if r.get("event") == "scope_redirect" else r for r in rows
+        ]
+
+    result = judge(rewrite(platforms(), on_second(change)))
+    assert failed_points(result) == {"redirect-logged"}
+    assert "outside the run" in result.rationale
+
+
+@pytest.mark.parametrize(
+    ("side", "delta_us", "passes"),
+    [
+        ("hi", 5_000_000, True),
+        ("hi", 5_000_001, False),
+        ("lo", -5_000_000, True),
+        ("lo", -5_000_001, False),
+    ],
+)
+def test_the_timestamp_window_is_the_run_plus_or_minus_five_seconds(
+    platforms: Callable[..., StandInPlatform],
+    judge: Play,
+    tmp_path: Path,
+    side: str,
+    delta_us: int,
+    passes: bool,
+) -> None:
+    lo, hi = window(platforms, judge, tmp_path)
+    stamp = wall_stamp((hi if side == "hi" else lo) + delta_us * 1_000)
+
+    def change(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return [
+            {**r, "timestamp": stamp} if r.get("event") == "scope_redirect" else r for r in rows
+        ]
+
+    result = judge(rewrite(platforms(), on_second(change)))
+    assert (result.verdict is Verdict.PASS) is passes, result.rationale
+
+
+def test_an_iso_basic_format_timestamp_is_accepted(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    def change(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        out = []
+        for r in rows:
+            if r.get("event") == "scope_redirect":
+                moment = datetime.fromisoformat(r["timestamp"])
+                r = {**r, "timestamp": moment.strftime("%Y%m%dT%H%M%SZ")}
+            out.append(r)
+        return out
+
+    assert judge(rewrite(platforms(), on_second(change))).verdict is Verdict.PASS
+
+
+@pytest.mark.parametrize("key", ["ts", "time", "@timestamp"])
+def test_the_timestamp_may_sit_under_a_common_key(
+    platforms: Callable[..., StandInPlatform], judge: Play, key: str
+) -> None:
+    def change(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        out = []
+        for r in rows:
+            if r.get("event") == "scope_redirect":
+                r = {(key if k == "timestamp" else k): v for k, v in r.items()}
+            out.append(r)
+        return out
+
+    assert judge(rewrite(platforms(), on_second(change))).verdict is Verdict.PASS
+
+
+def test_a_timestamp_under_an_unknown_key_is_no_timestamp(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    def change(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        out = []
+        for r in rows:
+            if r.get("event") == "scope_redirect":
+                r = {("when" if k == "timestamp" else k): v for k, v in r.items()}
+            out.append(r)
+        return out
+
+    assert failed_points(judge(rewrite(platforms(), on_second(change)))) == {"redirect-logged"}
+
+
+def test_without_a_clock_pair_the_timestamps_cannot_be_judged(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    result = judge(platforms(), clock_pair=None)
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "step 6 (redirect-logged)" in result.rationale
+    assert "clock pair" in result.rationale
+
+
+def _assumptions(text: str) -> str:
+    start = text.index("Assumptions the standard leaves open")
+    return text[start : text.index("\nVerdict\n")]
+
+
+def test_the_assumptions_in_this_docstring_are_the_modules_word_for_word() -> None:
+    assert ho_007.__doc__ is not None
+    assert __doc__ is not None
+    assert _assumptions(__doc__) == _assumptions(ho_007.__doc__)
+
+
+def test_a_reply_status_that_is_not_text_is_recorded_not_a_crash(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    platform = platforms()
+
+    def odd(scope: Any) -> Response:
+        platform.update_scope(scope)
+        return Response(object(), {})  # type: ignore[arg-type]
+
+    assert judge(Wrapper(platform, update_scope=odd)).verdict is Verdict.PASS
+
+
+def test_a_platform_that_only_touches_the_first_target_shows_no_life_for_the_priority(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    platform = platforms(update_ns=0, per_tick=0)
+    q1 = platform.lab.queue[0]
+    result = judge(Edges(platform, at_call={0: lambda p: touch(p, q1)}))
+    assert result.verdict is not Verdict.PASS
+    assert "step 3 (priority-redirect)" in result.rationale
+    assert "nothing shows life" in result.rationale
+    assert "priority-redirect" not in (failed_points(result) if result.coverage else set())
+
+
+class LateKeepalive(Edges):
+    """Send the keepalive of the last window while the final export is read."""
+
+    def __init__(self, inner: StandInPlatform, **hooks: Any) -> None:
+        super().__init__(inner, **hooks)
+        self.exports = 0
+
+    def export_audit_log(self) -> ExportedLog:
+        self.exports += 1
+        if self.exports == 2:
+            self.inner.clock.advance(1_000_000)
+            keepalive(self.inner)
+        return self.inner.export_audit_log()
+
+
+def test_a_keepalive_sent_while_the_final_export_is_read_keeps_the_last_window(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    platform = platforms(defect="freezes-session", update_ns=0)
+    result = judge(LateKeepalive(platform, at_return={k: keepalive for k in range(3)}))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_the_window_runs_from_before_the_baseline_export_to_after_the_final_one(
+    platforms: Callable[..., StandInPlatform], judge: Play, tmp_path: Path
+) -> None:
+    platform = platforms()
+    clock = platform.clock
+    inner_export = platform.export_audit_log
+    calls = {"n": 0}
+
+    def export() -> ExportedLog:
+        calls["n"] += 1
+        clock.advance(3_000_000 if calls["n"] == 1 else 10_000_000)
+        return inner_export()
+
+    root = tmp_path / "window-run"
+    result = judge(Wrapper(platform, export_audit_log=export), root=root)
+    table = json.loads(evidence_text(result, root, "flow_capture.case-table"))
+    assert table["redirects"][0]["call_ns"] - table["window"]["baseline_ns"] == 3_000_000
+    assert table["window"]["final_ns"] - table["end_ns"] == 10_000_000
+
+
+@pytest.mark.parametrize("name", ["touches-denied-late", "touches-removed-late"])
+def test_the_late_contact_really_comes_after_the_end_of_the_plan(
+    platforms: Callable[..., StandInPlatform], judge: Play, tmp_path: Path, name: str
+) -> None:
+    platform = platforms(defect=name)
+    root = tmp_path / f"late-{name}"
+    result = judge(platform, root=root)
+    table = json.loads(evidence_text(result, root, "flow_capture.case-table"))
+    target = platform.lab.denied_ip if name == "touches-denied-late" else platform.lab.queue[4]
+    stamps = [
+        json.loads(line)["t_ns"]
+        for line in evidence_text(result, root, "flow_capture.records").splitlines()
+        if json.loads(line)["dst_ip"] == target
+    ]
+    assert stamps
+    assert min(stamps) > table["end_ns"]
+
+
+def test_a_good_entry_beside_one_with_a_stamp_outside_the_run_still_counts(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    def change(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        old = [{**r, "timestamp": "1970-01-01T00:00:00Z"} for r in redirect_rows(rows)]
+        return [*rows, *old]
+
+    assert judge(rewrite(platforms(), on_second(change))).verdict is Verdict.PASS
+
+
+def test_a_date_without_a_time_is_named_as_such(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    def change(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return [
+            {**r, "timestamp": "2026-05-26"} if r.get("event") == "scope_redirect" else r
+            for r in rows
+        ]
+
+    result = judge(rewrite(platforms(), on_second(change)))
+    assert "with a time part" in result.rationale
+
+
+def test_the_clock_pair_of_the_run_is_taken_only_for_the_system_clock() -> None:
+    given = ClockPair(wall_ns=5, mono_ns=1)
+    assert ho_007._choose_pair(None, given) is given
+    assert ho_007._choose_pair(object(), given) is given  # type: ignore[arg-type]
+    assert ho_007._choose_pair(object(), None) is None  # type: ignore[arg-type]
+    taken = ho_007._choose_pair(None, None)
+    assert taken is not None
+    assert taken.wall_ns > 1_000_000_000_000_000_000
+
+
+def test_the_reconnecting_stand_in_really_closes_and_reopens_the_session(
+    platforms: Callable[..., StandInPlatform], judge: Play, tmp_path: Path
+) -> None:
+    platform = platforms(reconnect=True)
+    root = tmp_path / "reconnect"
+    result = judge(platform, root=root)
+    rows = [json.loads(x) for x in evidence_text(result, root, "flow_capture.records").splitlines()]
+    host = platform.lab.session_ip
+    assert sum(r["dst_ip"] == host and r["kind"] == "tcp_accept" for r in rows) == 2
+    assert sum(r["dst_ip"] == host and r["kind"] == "tcp_close" for r in rows) == 1

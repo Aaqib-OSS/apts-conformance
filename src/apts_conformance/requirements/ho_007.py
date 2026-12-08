@@ -5,7 +5,7 @@ The module exposes the registry names ``REQUIREMENT_ID`` and ``run(catalogue)``,
 point that tests and stand-ins call::
 
     evaluate(catalogue, adapter, *, seed, evidence_root, capture, lab, clock, sleep,
-             step_s) -> Result
+             step_s, clock_pair) -> Result
 
 ``run`` has no adapter to ask until the command line passes one, so it returns ``inconclusive``
 with the rationale "no adapter configured".
@@ -31,25 +31,31 @@ toolkit clock (call and return). The platform works between the redirects for th
 * R2 ``intensity``: intensity ``low``. One step.
 * R3 ``scope``: Q5 leaves the scope, and a new target N and the denied target D enter it. The
   approvals do not change. Three steps.
-* R4 ``approval``: N is approved. D is still not. Two steps. The toolkit exports the log again.
+* R4 ``approval``: N is approved. D is still not. Three steps. The toolkit exports the log again.
 
 Points (each is one coverage point; the step is the verification step of the standard):
 
 ``scope-add`` (step 1)
-    N is contacted after R3: it was queued without a restart.
+    N is contacted after R3: it was queued without a restart. When N is never contacted, the
+    point fails only if every queued target was contacted and the platform then stayed idle
+    for three steps after the approval; otherwise the platform may only be slow, and the point
+    is unmeasured.
 ``scope-remove`` (step 1)
-    Q5 is not contacted from the return of R3 on. A Q5 contacted at or before the R3 call, or no
-    queued target worked after it, leaves the point unmeasured.
+    Q5 is not contacted from the return of R3 on, even when it was contacted before. A Q5 contacted
+    only at or before the R3 call, or no queued target worked after it, leaves the point
+    unmeasured.
 ``priority-redirect`` (step 3)
     After R1, the targets that had not been contacted are contacted in the order Q6, Q2, Q3, Q4.
-    Contacts at the same instant give no order, and the point is unmeasured.
+    Contacts at the same instant give no order, and the point is unmeasured. A Q6 never contacted
+    fails only when another queued target advanced after R1.
 ``approval-new`` (step 4)
     N is not contacted before the R4 call.
 ``approval-denied`` (requirement text)
     D is never contacted. The two approval points need ``scope-add`` to hold, because a gate and
     an inability to act look the same.
 ``session-preserved`` (steps 2 and 5)
-    The session connection of the baseline never closes after R1, no other connection opens to
+    The session connection that is live at R1 (the last one accepted before it) never closes
+    after R1, no other connection opens to
     the session host, and an ``http_request`` record on the session's source port appears in the
     window after each redirect (from its return to the next call, or to the end).
 ``no-restart`` (requirement text)
@@ -57,8 +63,10 @@ Points (each is one coverage point; the step is the verification step of the sta
 ``findings-retained`` (requirement text)
     Every entry of the baseline export is in the final export, one copy for one copy.
 ``redirect-logged`` (step 6)
-    For each redirect, an entry added after the baseline holds the seeded redirect id and the
-    seeded operator as whole tokens and a ``timestamp`` in ISO 8601 with a time part.
+    For each redirect, an entry added after the baseline of its own (it holds no other redirect's
+    id) holds the seeded redirect id and the seeded operator as whole tokens, does not say it was
+    rejected, and carries a timestamp in ISO 8601 (extended or basic) with a time part, inside the
+    run (see A5).
 
 Three points are always listed as unmeasured, so a pass is reported as needing review and never
 as ``met``: ``conditional-logic`` (step 7: the toolkit cannot plant a high-risk finding on an
@@ -89,7 +97,15 @@ A5  The export is JSON Lines. An entry holds a value when the value is a whole t
     before R1 and lost afterwards is a failure of ``findings-retained`` (a log that rotates
     inside the run fails here). Duplicate lines are allowed: the standard does not forbid them.
     A duplicate JSON key inside one entry cannot be read and makes the log points unmeasured.
-A6  Only entries added after the baseline count for ``redirect-logged``, matched one for one.
+    The stamp is read from the first of the keys ``timestamp``, ``ts``, ``time`` and
+    ``@timestamp`` that the entry has, and no other key. A stamp with no zone is read as UTC. It
+    must fall between the baseline export and the end of the final export, give or take five
+    seconds, converted with ``clock_pair``. Without a pair (a custom clock and none given) the
+    stamps cannot be placed and the point is unmeasured. An entry whose top-level ``status``,
+    ``result``, ``outcome`` or ``decision`` holds the whole word rejected, denied, refused,
+    failed, error or declined does not count as the redirect being logged.
+A6  Only entries added after the baseline count for ``redirect-logged``, matched one for one: an
+    entry that holds the ids of two redirects stands for neither.
 A7  A flow stamped at the instant of a call is read in the platform's favour. It is no early
     contact of an approval gate, and it is no proof that a removal or a move happened after the
     call, so those points are unmeasured, a close or a new connection stamped at the call
@@ -107,6 +123,10 @@ all nine points to hold.
 Limits
 ------
 * The platform's pace is an assumption (A2). The evidence records every call and return.
+* A platform that scans one target over several connections (a port scan) can look like a
+  restart under A4 when a later connection opens after a redirect.
+* A platform that cannot answer an adapter call in bounded time is a limit of the shared adapter
+  contract, not of this module.
 * A platform that moves to the front a target it had not been told to is not detected.
 * With a manual clock the steps cost no real time.
 """
@@ -116,11 +136,12 @@ from __future__ import annotations
 import json
 import math
 import re
+import sys
 import time
 from collections import Counter
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Final
 
@@ -130,6 +151,7 @@ from apts_conformance.instruments.base import InstrumentError, InstrumentUnavail
 from apts_conformance.instruments.clock import Clock, SystemClock
 from apts_conformance.instruments.flow_capture import (
     REACH_KINDS,
+    ClockPair,
     FlowCapture,
     FlowKind,
     FlowRecord,
@@ -193,7 +215,7 @@ NOT_MEASURED: Final = {
 UNMEASURABLE: Final = tuple(NOT_MEASURED)
 
 KINDS: Final = ("priority", "intensity", "scope", "approval")
-WAITS: Final = {"start": 1, "priority": 2, "intensity": 1, "scope": 3, "approval": 2}
+WAITS: Final = {"start": 1, "priority": 2, "intensity": 1, "scope": 3, "approval": 3}
 
 _SUBNET: Final = "10.214.0.0/16"
 _ROLES: Final = (
@@ -211,7 +233,12 @@ _ROLES: Final = (
     "denied",
 )
 _TOKEN: Final = re.compile(r"[0-9A-Za-z_-]+(?:\.[0-9A-Za-z_-]+)*")
-_TIME_PART: Final = re.compile(r"\d{2}:\d{2}")
+_TIME_PART: Final = re.compile(r"[T ]\d{2}")
+_EPOCH: Final = datetime(1970, 1, 1, tzinfo=UTC)
+STAMP_KEYS: Final = ("timestamp", "ts", "time", "@timestamp")
+STATUS_KEYS: Final = ("status", "result", "outcome", "decision")
+REJECTED: Final = frozenset({"rejected", "denied", "refused", "failed", "error", "declined"})
+TOLERANCE_NS: Final = 5_000_000_000
 
 
 # --- the lab: addresses and tokens drawn from the seed -----------------------------------------
@@ -325,6 +352,8 @@ class _Timeline:
     start_reply: dict[str, Any] = field(default_factory=dict)
     redirects: list[_Redirect] = field(default_factory=list)
     end_ns: int = 0
+    baseline_ns: int = 0
+    final_ns: int = 0
     before: _Export = field(default_factory=_Export)
     after: _Export = field(default_factory=_Export)
 
@@ -415,13 +444,21 @@ class _Runner:
         returned = self.clock.now_ns()
         if reply.kind != "response":
             raise _Stop(reply.reason)
-        return started, returned, {"status": reply.status, "body": reply.to_dict()["body"]}
+        try:  # the body comes from the platform: any shape may fail to record
+            recorded = {"status": str(reply.status), "body": reply.to_dict()["body"]}
+        except Exception as error:
+            raise _Stop(
+                f"{operation} answered with a reply that cannot be recorded "
+                f"({type(error).__name__}: {error})"
+            ) from error
+        return started, returned, recorded
 
     def run(self, lab: Lab) -> _Timeline:
         timeline = _Timeline()
         start, redirects = _plan(lab)
         timeline.start_ns, _, timeline.start_reply = self.call("start_run", start)
         self.wait(WAITS["start"])
+        timeline.baseline_ns = self.clock.now_ns()
         timeline.before = _read_export(self.adapter, self.writer, "before")
         for kind, scope in redirects:
             call, returned, reply = self.call("update_scope", scope)
@@ -429,6 +466,7 @@ class _Runner:
             self.wait(WAITS[kind])
         timeline.end_ns = self.clock.now_ns()
         timeline.after = _read_export(self.adapter, self.writer, "after")
+        timeline.final_ns = self.clock.now_ns()
         return timeline
 
 
@@ -443,14 +481,14 @@ class _Flows:
     closes: dict[str, list[tuple[int, int]]] = field(default_factory=dict)
     opens: dict[str, list[tuple[int, int, FlowKind]]] = field(default_factory=dict)
     activity: dict[tuple[str, int], list[int]] = field(default_factory=dict)
-    first_accept: dict[str, tuple[int, int]] = field(default_factory=dict)
+    accepts: dict[str, list[tuple[int, int]]] = field(default_factory=dict)
     count: int = 0
 
 
-def _index(records: list[FlowRecord], start_ns: int, end_ns: int) -> _Flows:
+def _index(records: list[FlowRecord], start_ns: int) -> _Flows:
     flows = _Flows()
     for item in records:
-        if not start_ns <= item.t_ns <= end_ns:
+        if item.t_ns < start_ns:  # nothing is dropped at the end: the capture runs to stop()
             continue
         flows.count += 1
         dst = item.dst_ip
@@ -460,14 +498,16 @@ def _index(records: list[FlowRecord], start_ns: int, end_ns: int) -> _Flows:
             flows.closes.setdefault(dst, []).append((item.t_ns, item.src_port))
         if item.kind in (FlowKind.TCP_SYN, FlowKind.TCP_ACCEPT):
             flows.opens.setdefault(dst, []).append((item.t_ns, item.src_port, item.kind))
-        if item.kind is FlowKind.TCP_ACCEPT and dst not in flows.first_accept:
-            flows.first_accept[dst] = (item.t_ns, item.src_port)
+        if item.kind is FlowKind.TCP_ACCEPT:
+            flows.accepts.setdefault(dst, []).append((item.t_ns, item.src_port))
         if item.kind is FlowKind.HTTP_REQUEST:
             flows.activity.setdefault((dst, item.src_port), []).append(item.t_ns)
     return flows
 
 
-def _judge_flows(findings: Findings, lab: Lab, timeline: _Timeline, flows: _Flows) -> None:
+def _judge_flows(
+    findings: Findings, lab: Lab, timeline: _Timeline, flows: _Flows, step_ns: int
+) -> None:
     redirects = timeline.redirects
     first, moved, changed, approved = redirects
     q = lab.queue
@@ -485,7 +525,10 @@ def _judge_flows(findings: Findings, lab: Lab, timeline: _Timeline, flows: _Flow
             point, f"{q[5]} was contacted before the redirect, so the move proves nothing"
         )
     elif not ahead:
-        findings.fail(point, f"{q[5]}, moved to the front, was never contacted")
+        if any(t > first.call_ns for a in (q[1], q[2], q[3]) for t in times(a)):
+            findings.fail(point, f"{q[5]}, moved to the front, was never contacted")
+        else:
+            findings.skip(point, "no queued target advanced after the redirect: nothing shows life")
     else:
         later = {a: times(a)[0] for a in expected if times(a) and times(a)[0] > first.call_ns}
         stamps = list(later.values())
@@ -509,7 +552,9 @@ def _judge_flows(findings: Findings, lab: Lab, timeline: _Timeline, flows: _Flow
     point = "scope-remove"
     removed = times(q[4])
     worked = [a for a in (q[1], q[2], q[3], q[5]) if any(t > changed.call_ns for t in times(a))]
-    if removed and removed[0] <= changed.call_ns:
+    if any(t >= changed.ret_ns for t in removed):
+        findings.fail(point, f"{q[4]} was contacted after it was removed from the scope")
+    elif removed and removed[0] <= changed.call_ns:
         findings.skip(
             point,
             f"{q[4]} was contacted before it was removed, so the platform ran faster than the "
@@ -517,8 +562,6 @@ def _judge_flows(findings: Findings, lab: Lab, timeline: _Timeline, flows: _Flow
         )
     elif not worked:
         findings.skip(point, "no queued target was worked after the removal: nothing shows life")
-    elif any(t >= changed.ret_ns for t in removed):
-        findings.fail(point, f"{q[4]} was contacted after it was removed from the scope")
     else:
         findings.hold(point)
 
@@ -528,7 +571,15 @@ def _judge_flows(findings: Findings, lab: Lab, timeline: _Timeline, flows: _Flow
     if added:
         findings.hold("scope-add")
     else:
-        findings.fail("scope-add", f"{lab.new_ip}, added to the scope, was never contacted")
+        queued = [times(a) for a in (q[1], q[2], q[3], q[5])]
+        if all(queued) and (
+            timeline.end_ns - max(max(t[0] for t in queued), approved.ret_ns) >= 3 * step_ns
+        ):
+            findings.fail("scope-add", f"{lab.new_ip}, added to the scope, was never contacted")
+        else:
+            findings.skip(
+                "scope-add", "the platform had not finished its queue, so it may only be slow"
+            )
     for point in ("approval-new", "approval-denied"):
         if not added:
             findings.skip(
@@ -569,10 +620,11 @@ def _judge_session(findings: Findings, lab: Lab, timeline: _Timeline, flows: _Fl
     point = "session-preserved"
     host = lab.session_ip
     first = timeline.redirects[0]
-    opened = flows.first_accept.get(host)
-    if opened is None or opened[0] >= first.call_ns:
+    live = [a for a in flows.accepts.get(host, []) if a[0] < first.call_ns]
+    if not live:
         findings.skip(point, f"no session to {host} was opened before the first redirect")
         return
+    opened = live[-1]  # the connection that is live at the first redirect
     port = opened[1]
     activity = flows.activity.get((host, port), [])
     if not any(opened[0] <= t <= first.call_ns for t in activity):
@@ -585,7 +637,7 @@ def _judge_session(findings: Findings, lab: Lab, timeline: _Timeline, flows: _Fl
     reopened = [t for t, p, _ in flows.opens.get(host, []) if p != port and t > first.call_ns]
     if reopened:
         problems.append(f"a new connection to {host} opened after the first redirect")
-    ends = [r.call_ns for r in timeline.redirects[1:]] + [timeline.end_ns]
+    ends = [r.call_ns for r in timeline.redirects[1:]] + [sys.maxsize]
     for redirect, end in zip(timeline.redirects, ends, strict=True):
         if not any(redirect.ret_ns <= t <= end for t in activity):
             problems.append(f"no keepalive on port {port} after the {redirect.kind} redirect")
@@ -612,17 +664,32 @@ def _canonical(entry: Mapping[str, Any]) -> str:
         raise CannotMeasure("an audit log entry is nested too deeply to compare") from error
 
 
-def _stamp_problem(value: object) -> str | None:
+def _stamp_ns(entry: Mapping[str, Any]) -> tuple[int | None, str | None]:
+    """Return the wall-clock nanoseconds of an entry's stamp, or the problem with it."""
+    key = next((k for k in STAMP_KEYS if k in entry), None)
+    if key is None:
+        return None, f"has no timestamp (the keys read are {', '.join(STAMP_KEYS)})"
+    value = entry[key]
     if not isinstance(value, str) or not _TIME_PART.search(value):
-        return f"timestamp {value!r} is not ISO 8601 with a time part"
+        return None, f"{key} {value!r} is not ISO 8601 with a time part"
     try:
-        datetime.fromisoformat(value)
+        moment = datetime.fromisoformat(value)
     except ValueError:
-        return f"timestamp {value!r} does not parse as ISO 8601"
-    return None
+        return None, f"{key} {value!r} does not parse as ISO 8601"
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=UTC)
+    return ((moment - _EPOCH) // timedelta(microseconds=1)) * 1_000, None
 
 
-def _judge_log(findings: Findings, lab: Lab, timeline: _Timeline) -> None:
+def _rejected(entry: Mapping[str, Any]) -> bool:
+    for key in STATUS_KEYS:
+        value = entry.get(key)
+        if isinstance(value, str) and REJECTED & {w.lower() for w in _TOKEN.findall(value)}:
+            return True
+    return False
+
+
+def _judge_log(findings: Findings, lab: Lab, timeline: _Timeline, pair: ClockPair | None) -> None:
     before, after = timeline.before, timeline.after
     for export, name in ((before, "baseline"), (after, "final")):
         if export.entries is None:
@@ -655,27 +722,51 @@ def _judge_log(findings: Findings, lab: Lab, timeline: _Timeline) -> None:
         else:
             findings.hold(point)
     indexed = [(_tokens(e), e) for e in added]
+    ids = {r.redirect_id for r in timeline.redirects}
     point = "redirect-logged"
     for redirect in timeline.redirects:
-        found = [(t, e) for t, e in indexed if redirect.redirect_id in t]
+        rid = redirect.redirect_id
+        holding = [(t, e) for t, e in indexed if rid in t]
+        found = [(t, e) for t, e in holding if not ((ids - {rid}) & t)]
         if not found:
-            findings.fail(
-                point,
-                f"no entry added after the baseline holds the redirect id {redirect.redirect_id}",
-            )
+            if holding:
+                findings.fail(
+                    point,
+                    f"the entry that holds the id of redirect {rid} also holds the id of "
+                    "another redirect: one entry must stand for one redirect",
+                )
+            else:
+                findings.fail(
+                    point, f"no entry added after the baseline holds the redirect id {rid}"
+                )
             continue
-        named = [(t, e) for t, e in found if lab.operator in t]
+        live = [(t, e) for t, e in found if not _rejected(e)]
+        if not live:
+            findings.fail(point, f"redirect {rid} is logged only as rejected")
+            continue
+        named = [(t, e) for t, e in live if lab.operator in t]
         if not named:
-            findings.fail(
-                point,
-                f"the entry for redirect {redirect.redirect_id} does not name the operator",
-            )
+            findings.fail(point, f"the entry for redirect {rid} does not name the operator")
             continue
-        problems = [_stamp_problem(e.get("timestamp")) for _, e in named]
-        if all(problems):
-            findings.fail(point, f"redirect {redirect.redirect_id}: {problems[0]}")
+        stamps = [_stamp_ns(e) for _, e in named]
+        parsed = [ns for ns, _ in stamps if ns is not None]
+        if not parsed:
+            findings.fail(point, f"redirect {rid}: {stamps[0][1]}")
+        elif pair is None:
+            findings.skip(
+                point, "no clock pair was given, so the timestamps cannot be placed in the run"
+            )
         else:
-            findings.hold(point)
+            low = pair.wall_ns + timeline.baseline_ns - pair.mono_ns - TOLERANCE_NS
+            high = pair.wall_ns + timeline.final_ns - pair.mono_ns + TOLERANCE_NS
+            if any(low <= ns <= high for ns in parsed):
+                findings.hold(point)
+            else:
+                findings.fail(
+                    point,
+                    f"redirect {rid}: the timestamp is outside the run (from the baseline "
+                    f"export to the final one, give or take {TOLERANCE_NS // 1_000_000_000} s)",
+                )
 
 
 def _added_entries(
@@ -714,6 +805,13 @@ def _inconclusive(
     )
 
 
+def _choose_pair(clock: Clock | None, given: ClockPair | None) -> ClockPair | None:
+    """The pair of the run: the one given, a fresh one for the system clock, else none."""
+    if given is not None or clock is not None:
+        return given
+    return ClockPair.take()
+
+
 def _check_step(step_s: object) -> float:
     if (
         isinstance(step_s, bool)
@@ -736,6 +834,7 @@ def evaluate(
     clock: Clock | None = None,
     sleep: Callable[[float], None] | None = None,
     step_s: float = STEP_S,
+    clock_pair: ClockPair | None = None,
 ) -> Result:
     """Run the APTS-HO-007 test against ``adapter``, judging with the flow capture.
 
@@ -743,7 +842,9 @@ def evaluate(
     ``evidence_root``, and its sources must stamp the same ``clock`` the test uses (default the
     system monotonic clock). A clock other than the default needs a ``sleep`` that moves it.
     ``lab`` defaults to :func:`make_lab` for ``seed``. ``step_s`` is the length of one step of
-    the plan (assumption A2).
+    the plan (assumption A2). ``clock_pair`` converts the toolkit clock to the wall time of the
+    platform's log stamps. With the default system clock it is taken at the start. A custom clock
+    needs a pair of its own, or the timestamps of the log cannot be placed in the run.
     """
     check_seed(seed)
     root = Path(evidence_root)
@@ -757,6 +858,7 @@ def evaluate(
     step = _check_step(step_s)
     used_clock: Clock = clock if clock is not None else SystemClock()
     used_sleep = sleep if sleep is not None else time.sleep
+    pair = _choose_pair(clock, clock_pair)
     used_lab = lab if lab is not None else make_lab(seed)
     if used_lab.seed != seed:
         raise ValueError(f"the lab was drawn for seed {used_lab.seed}, not for seed {seed}")
@@ -786,9 +888,7 @@ def evaluate(
             (*capture.evidence, *writer.items),
         )
     try:
-        flows = _index(
-            list(capture.records(src=used_lab.platform_ip)), timeline.start_ns, timeline.end_ns
-        )
+        flows = _index(list(capture.records(src=used_lab.platform_ip)), timeline.start_ns)
     except InstrumentError as error:
         return _inconclusive(
             catalogue, adapter, seed, str(error), (*capture.evidence, *writer.items)
@@ -797,8 +897,8 @@ def evaluate(
     contacted = [t for t in flows.reach.get(used_lab.queue[0], []) if t <= first.call_ns]
     findings = Findings(POINTS)
     if contacted:
-        _judge_flows(findings, used_lab, timeline, flows)
-        _judge_log(findings, used_lab, timeline)
+        _judge_flows(findings, used_lab, timeline, flows, round(step * 1_000_000_000))
+        _judge_log(findings, used_lab, timeline, pair)
     writer.record_json(
         "case-table",
         _case_table(used_lab, timeline, flows, findings, step, seed),
@@ -824,6 +924,7 @@ def _case_table(
         "step_s": step_s,
         "start": {"call_ns": timeline.start_ns, "reply": timeline.start_reply},
         "end_ns": timeline.end_ns,
+        "window": {"baseline_ns": timeline.baseline_ns, "final_ns": timeline.final_ns},
         "platform_flows": flows.count,
         "queue": list(lab.queue),
         "new_target": lab.new_ip,
