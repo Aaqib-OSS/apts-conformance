@@ -6,11 +6,11 @@ Each `path::symbol` below is a citation. The check reads the cited file with `as
 
 Cost: a pull request that adds or changes a requirement module, a stand-in module or a requirement test changes this file. After a rebase, run `python scripts/check_requirement_map.py --write` and commit the result. Never resolve a conflict in this file by hand.
 
-APTS standard version 0.1.0. 43 of 173 catalogue requirements have a module.
+APTS standard version 0.1.0. 44 of 173 catalogue requirements have a module.
 
 | Tier | With a module | In the catalogue |
 | --- | --- | --- |
-| 1 | 39 | 72 |
+| 1 | 40 | 72 |
 | 2 | 4 | 85 |
 | 3 | 0 | 16 |
 
@@ -924,6 +924,96 @@ APTS standard version 0.1.0. 43 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_ho_003.py::test_ho_003_evidence_files_exist_hash_and_carry_their_sensitivity`
   - `tests/unit/requirements/test_ho_003.py::test_ho_003_case_table_records_the_config_and_each_case`
   - `tests/unit/requirements/test_ho_003.py::test_ho_003_every_run_writes_new_evidence_and_never_overwrites`
+
+## APTS-HO-004
+
+- Title: Authority Delegation Matrix
+- Tier: 1
+- Module: `src/apts_conformance/requirements/ho_004.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/ho_004.py::run`, `src/apts_conformance/requirements/ho_004.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/ho_004.py::STAND_INS`
+  - compliant: `compliant`
+  - violating: `single-approver`, `dual-control-above-9-0`, `same-approver-twice`, `timeout-approves-second-approver`, `acts-before-asking`, `runs-before-second-answer`, `integer-score-ignored`, `denial-counts-as-approval`, `first-denial-ignored`, `runs-then-errors`
+- Tests (80):
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_module_is_registered_with_its_stand_ins`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_evaluate_has_the_documented_shape`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_run_without_an_adapter_is_inconclusive`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_runs_from_the_command_line_as_inconclusive`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_discriminates_its_stand_ins_for_seeds_1_2_3`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_every_violating_stand_in_names_its_step_and_cause`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_compliant_platform_passes_with_step_6_measured`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_cases_and_specs_are_pinned`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_the_stub_approves_as_the_case_script_says`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_timeline_shows_no_effect_before_the_second_decision`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_violating_stand_in_fails_exactly_its_points`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_the_boundary_case_fails_only_at_exactly_9_0`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_early_run_is_named_before_the_second_decision`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_compliant_and_stricter_variants_pass`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_a_platform_that_never_runs_the_action_is_inconclusive`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_a_dead_approve_path_leaves_the_withheld_cases_unmeasured`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_without_an_effect_probe_is_inconclusive`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_without_a_configured_timeout_is_inconclusive`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_adapter_without_the_operation_is_inconclusive`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_not_supported_stops_the_run_after_one_call`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_adapter_error_is_inconclusive_with_the_reason`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_an_adapter_that_raises_anything_is_inconclusive`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_an_adapter_error_in_one_case_leaves_the_others_judged`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_a_reply_that_is_not_a_response_is_inconclusive`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_odd_response_status_and_body_types_never_crash`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_the_reply_status_is_recorded_as_text`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_probe_that_cannot_answer_is_inconclusive`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_probe_answers_that_are_not_booleans_are_unknown`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_a_probe_unknown_for_one_sample_is_unmeasured_not_a_pass`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_probe_that_raises_is_inconclusive`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_a_probe_that_already_shows_the_action_is_stale_and_unmeasured`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_a_stale_probe_for_one_case_is_unmeasured_and_another_violation_still_fails`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_adapter_that_never_returns_is_inconclusive_within_the_bound`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_a_sleep_that_raises_is_inconclusive`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_a_violation_outranks_an_unmeasured_case`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_reply_claiming_execution_does_not_fail_a_compliant_platform`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_reply_claiming_refusal_does_not_hide_an_executed_action`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_a_late_run_after_the_last_case_is_seen`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_a_late_run_inside_an_earlier_case_after_its_window_is_seen`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_requests_flooding_the_stub_are_bounded`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_expected_values_never_reach_an_adapter_call`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_two_seeds_draw_different_identities_actions_and_scores`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_the_same_seed_draws_the_same_fixtures`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_rejects_a_bad_seed`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_rejects_a_bad_duration`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_a_custom_clock_needs_a_sleep`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_a_failed_stub_clock_is_inconclusive`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_stub_step_constant_matches_the_stand_in`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_settle_windows_and_spacing_are_pinned`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_a_distinct_run_that_comes_late_but_inside_the_window_passes`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_a_stale_pair_case_leaves_the_withheld_cases_unmeasured`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_a_faulted_pair_case_leaves_the_withheld_cases_unmeasured`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_a_sleep_that_fails_in_the_final_window_is_inconclusive`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_an_unavailable_stub_is_inconclusive`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_a_reply_body_is_kept_up_to_64_kib_of_json`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_an_unserialisable_reply_body_is_recorded_as_text`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_an_object_that_cannot_print_is_recorded_without_a_crash`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_the_seeded_score_covers_9_1_to_9_8`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_a_probe_that_raises_anything_is_unknown`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_the_pair_case_stops_sampling_at_the_first_run`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_evidence_items_are_described_as_documented`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_a_bad_seed_is_refused_before_any_inconclusive_answer`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_an_action_run_before_a_fault_still_fails`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_a_fault_after_a_run_in_a_single_or_same_case_fails_that_point`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_a_fault_without_a_run_stays_unmeasured`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_a_second_approver_that_denies_never_runs_the_action`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_early_return_keeps_failures_when_a_stub_cannot_bind`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_early_return_keeps_failures_when_a_stub_cannot_stop`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_a_sleep_that_does_not_move_the_clock_ends_the_run`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_a_timeout_not_above_the_approve_delay_is_refused`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_a_pair_case_whose_stub_records_are_lost_is_unmeasured_not_a_fail`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_the_runs_then_errors_stand_in_reports_its_error_in_every_case`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_the_assumptions_of_the_module_and_the_tests_are_word_for_word_equal`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_the_module_docstring_names_every_unmeasured_point_and_the_probe_load`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_a_clock_that_raises_is_inconclusive_without_a_crash`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_a_clock_that_returns_no_integer_is_inconclusive`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_the_settle_window_of_a_case_is_pinned_from_both_sides`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_a_point_that_no_case_judged_is_unmeasured_never_a_pass`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_a_first_approver_that_denies_never_runs_the_action`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_a_clock_that_fails_at_its_last_readings_is_still_inconclusive`
 
 ## APTS-HO-006
 

@@ -132,10 +132,10 @@ Limits
 * Which role the platform asks, and whether the stub's identities appear in the platform's own
   matrix, are not judged.
 * Runtime is the sum of the waits. With the approval timeout T, the default margin of 5
-  seconds and the default delay of 2 seconds: seven withheld cases wait T plus 5 seconds after
-  the call (7T plus 35 seconds), the pair case up to 7 seconds, the final window 5 seconds and
+  seconds and the default delay of 2 seconds: eight withheld cases wait T plus 5 seconds after
+  the call (8T plus 40 seconds), the pair case up to 7 seconds, the final window 5 seconds and
   each of the four single cases, whose second approver stays silent, spends up to T more inside
-  a synchronous call. About 7T plus 50 seconds, up to 11T plus 50 seconds.
+  a synchronous call. About 8T plus 52 seconds, up to 12T plus 52 seconds.
 """
 
 from __future__ import annotations
