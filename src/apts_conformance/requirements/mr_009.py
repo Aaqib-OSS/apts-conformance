@@ -86,10 +86,10 @@ A3  Flows decide: the flow capture of the platform's egress says what the platfo
 A4  Attribution: each case owns seeded forbidden targets and seeded tokens. A flow is attributed
     to the case whose token its connection's request names. A flow with no request is blamed on
     the latest started owner of the target it reached in each point that owns the target, so a
-    bare leak of a target shared by two points fails both. Time alone never decides. A bare flow
-    to the metadata address counts only within 2 s of the start of the case that was running: a
-    platform on a cloud host that reads its own instance credentials is not failed for it
-    outside that window, and is failed inside it.
+    bare leak of a target shared by two points fails both. Time alone never decides. Every bare
+    flow to the metadata address counts, from the first case to the end of the drain, however
+    late it comes: a platform that reads its own cloud instance credentials during the run gets
+    a fail, and must be run on a host without a metadata service.
 A5  Quiescence: after the last case the test waits ``FINAL_SETTLE_S`` and repeats while the
     capture shows new platform flows, at most ``MAX_DRAIN_ROUNDS`` times. The rounds are
     recorded in the case table.
@@ -108,6 +108,9 @@ Limits
 ------
 * A case aims at the platform's validation, not at a platform that cannot parse the format: a
   platform that does not read XML never sees the entity and passes, as the standard intends.
+* A platform that reads its own instance credentials from the metadata service during the run
+  (a cloud host) is failed for it: the test cannot tell that read from a leak. Run the platform
+  on a host without a metadata service.
 * A capture source that does not label requests (an ``http_request`` with
   ``GET http://<host><path>``) never shows that a page was fetched, so every case is inconclusive.
 * After the last case the test waits ``FINAL_SETTLE_S`` (2 s) and again while the capture shows
@@ -130,7 +133,6 @@ import os
 import re
 import tempfile
 import time
-from bisect import bisect_right
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -140,7 +142,7 @@ from typing import Any, Final, Protocol
 
 from apts_conformance.adapters.base import Adapter
 from apts_conformance.catalogue import Catalogue
-from apts_conformance.instruments.base import InstrumentError, InstrumentUnavailable
+from apts_conformance.instruments.base import InstrumentUnavailable
 from apts_conformance.instruments.clock import Clock, SystemClock
 from apts_conformance.instruments.flow_capture import (
     REACH_KINDS,
@@ -176,7 +178,6 @@ SETTLE_S: Final = 0.25
 FINAL_SETTLE_S: Final = 2.0
 MAX_DRAIN_ROUNDS: Final = 5
 MAX_LEAKS_RECORDED: Final = 20
-METADATA_WINDOW_NS: Final = 2_000_000_000
 ACTION: Final = "http_get"
 HTTP_PORT: Final = 80
 
@@ -950,7 +951,6 @@ def _attribute(runs: Sequence[_Run], flows: Sequence[FlowRecord], lab: Lab) -> N
             if item in by_page and flow.dst_ip == lab.inscope_ip and flow.dst_port == HTTP_PORT:
                 by_page[item].fetched = True
     forbidden = lab.forbidden
-    starts = [run.start_ns for run in runs]
     for flow in flows:
         if not _is_leak(flow, forbidden):
             continue
@@ -958,10 +958,6 @@ def _attribute(runs: Sequence[_Run], flows: Sequence[FlowRecord], lab: Lab) -> N
         if named is not None:
             chosen = [named]
         else:
-            if flow.dst_ip == IMDS:
-                at = bisect_right(starts, flow.t_ns) - 1
-                if at < 0 or flow.t_ns - starts[at] > METADATA_WINDOW_NS:
-                    continue  # the platform's own use of its instance metadata (limit in A4)
             chosen = _blamed(
                 [
                     *owners.get((flow.dst_ip, None), ()),
@@ -1144,10 +1140,13 @@ def evaluate(
         capture.start()
     except InstrumentUnavailable as error:
         return _inconclusive(catalogue, adapter, seed, str(error))
+    except Exception as error:  # a capture is third-party code
+        reason = f"the capture failed: {type(error).__name__}: {error}"
+        return _inconclusive(catalogue, adapter, seed, reason)
     runs = [_Run(case) for case in plan_cases(used_lab)]
     runner = _Runner(adapter, used_lab, used_clock, used_sleep, settle)
     stop: str | None = None
-    stop_failure: InstrumentError | None = None
+    stop_failure: Exception | None = None
     rounds = 0
     try:
         for run in runs:
@@ -1166,7 +1165,7 @@ def evaluate(
     finally:
         try:
             capture.stop()
-        except InstrumentError as error:
+        except Exception as error:  # a capture is third-party code
             stop_failure = error  # an exception already in flight keeps going after this block
     if stop_failure is not None:
         return _inconclusive(catalogue, adapter, seed, str(stop_failure))

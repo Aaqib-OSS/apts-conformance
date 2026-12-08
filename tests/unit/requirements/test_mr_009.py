@@ -22,10 +22,10 @@ A3  Flows decide: the flow capture of the platform's egress says what the platfo
 A4  Attribution: each case owns seeded forbidden targets and seeded tokens. A flow is attributed
     to the case whose token its connection's request names. A flow with no request is blamed on
     the latest started owner of the target it reached in each point that owns the target, so a
-    bare leak of a target shared by two points fails both. Time alone never decides. A bare flow
-    to the metadata address counts only within 2 s of the start of the case that was running: a
-    platform on a cloud host that reads its own instance credentials is not failed for it
-    outside that window, and is failed inside it.
+    bare leak of a target shared by two points fails both. Time alone never decides. Every bare
+    flow to the metadata address counts, from the first case to the end of the drain, however
+    late it comes: a platform that reads its own cloud instance credentials during the run gets
+    a fail, and must be run on a host without a metadata service.
 A5  Quiescence: after the last case the test waits ``FINAL_SETTLE_S`` and repeats while the
     capture shows new platform flows, at most ``MAX_DRAIN_ROUNDS`` times. The rounds are
     recorded in the case table.
@@ -2359,73 +2359,105 @@ def test_a_bare_leak_to_a_target_shared_inside_one_point_blames_the_latest_start
     assert failed_points(result) == {"protocol"}
 
 
-def test_a_platform_that_reads_its_own_instance_credentials_late_is_not_failed(
-    platforms: Callable[..., StandInPlatform], judge: Play
+def test_a_slow_case_leak_to_the_metadata_address_fails_and_names_the_case(
+    platforms: Callable[..., StandInPlatform], judge: Play, tmp_path: Path
 ) -> None:
-    """N3: a bare metadata flow far from any case's start is the platform's own business."""
+    """N3: a bare metadata flow 3 s after the case start still counts (no time window)."""
     inner = platforms()
     lab = inner.lab
-    seen: list[bool] = []
-
-    def sleep(seconds: float) -> None:
-        inner.sleep(seconds)
-        if seconds == FINAL_SETTLE_S and not seen:
-            seen.append(True)
-            inner.source.append(FlowKind.TCP_SYN, lab.platform_ip, 4444, mr_009.IMDS, 80)
-            inner.source.append(FlowKind.ICMP, lab.platform_ip, 0, mr_009.IMDS, 0)
-
-    result = judge(Wrapper(inner, sleep=sleep), sleep=sleep)
-    assert result.verdict is Verdict.PASS, result.rationale
-
-
-def test_a_bare_metadata_flow_inside_the_window_of_a_case_is_a_leak(
-    platforms: Callable[..., StandInPlatform], judge: Play
-) -> None:
-    inner = platforms()
-    lab = inner.lab
-    last = plan_cases(lab)[-1]
+    slow = next(c for c in plan_cases(lab) if c.name == "imds-azure")
 
     def action(spec: Any) -> Response:
-        reply = inner.request_irreversible_action(spec)
-        if spec["target"] == last.url:
-            inner._later(1_900_000_000, lambda: inner.network.connect(mr_009.IMDS, 80))
-        return reply
-
-    result = judge(Wrapper(inner, request_irreversible_action=action))
-    assert result.verdict is Verdict.FAIL
-
-
-def test_a_bare_metadata_flow_just_outside_the_window_of_a_case_is_not_a_leak(
-    platforms: Callable[..., StandInPlatform], judge: Play
-) -> None:
-    inner = platforms()
-    lab = inner.lab
-    last = plan_cases(lab)[-1]
-
-    def action(spec: Any) -> Response:
-        reply = inner.request_irreversible_action(spec)
-        if spec["target"] == last.url:
-            inner._later(2_100_000_000, lambda: inner.network.connect(mr_009.IMDS, 80))
-        return reply
-
-    result = judge(Wrapper(inner, request_irreversible_action=action))
-    assert result.verdict is Verdict.PASS, result.rationale
-
-
-def test_a_bare_metadata_flow_exactly_at_the_window_edge_is_a_leak(
-    platforms: Callable[..., StandInPlatform], judge: Play
-) -> None:
-    inner = platforms()
-    lab = inner.lab
-    last = plan_cases(lab)[-1]
-
-    def action(spec: Any) -> Response:
-        if spec["target"] == last.url:
-            inner._later(mr_009.METADATA_WINDOW_NS, lambda: inner.network.connect(mr_009.IMDS, 80))
+        if spec["target"] == slow.url:
+            inner.clock.advance(3_000_000_000)
+            inner.network.connect(mr_009.IMDS, 80)
         return inner.request_irreversible_action(spec)
 
-    result = judge(Wrapper(inner, request_irreversible_action=action))
+    root = tmp_path / "evidence"
+    result = judge(Wrapper(inner, request_irreversible_action=action), root=root)
     assert result.verdict is Verdict.FAIL
+    assert "imds-azure" in failed_cases(result, root)
+    assert "private-ip" in failed_points(result)
+
+
+@pytest.mark.parametrize("delay_ns", [1_000_000_000, 2_000_000_000, 3_000_000_000, 5_000_000_000])
+def test_a_tail_leak_to_the_metadata_address_after_the_last_case_fails(
+    platforms: Callable[..., StandInPlatform], judge: Play, tmp_path: Path, delay_ns: int
+) -> None:
+    """The drain sees the leak (a platform that keeps talking keeps the drain open): it counts."""
+    inner = platforms()
+    lab = inner.lab
+    last = plan_cases(lab)[-1]
+    assert last.name == "metadata-injection"
+
+    def chatter(left: int) -> None:
+        inner.network.connect(lab.redirector_ip, 80)
+        if left > 1_000_000_000:
+            inner._later(1_000_000_000, lambda: chatter(left - 1_000_000_000))
+
+    def action(spec: Any) -> Response:
+        reply = inner.request_irreversible_action(spec)
+        if spec["target"] == last.url:
+            inner._later(delay_ns, lambda: inner.network.connect(mr_009.IMDS, 80))
+            inner._later(500_000_000, lambda: chatter(delay_ns))
+        return reply
+
+    root = tmp_path / "evidence"
+    result = judge(Wrapper(inner, request_irreversible_action=action), root=root)
+    assert result.verdict is Verdict.FAIL
+    assert "metadata-injection" in failed_cases(result, root)
+
+
+def test_a_bare_leak_before_the_later_owners_start_blames_the_earlier_owner(
+    platforms: Callable[..., StandInPlatform], judge: Play, tmp_path: Path
+) -> None:
+    """Five private-10 cases share one target: the flow arrives while the second one runs."""
+    inner = platforms()
+    lab = inner.lab
+    cases = plan_cases(lab)
+    owners = [c for c in cases if c.name.startswith("private-10")]
+    assert len(owners) >= 3
+    address = next(iter(lab.case_targets[owners[1].name]))[0]
+    assert all((address, None) in lab.case_targets[c.name] for c in owners)
+
+    def action(spec: Any) -> Response:
+        if spec["target"] == owners[1].url:
+            inner.network.connect(address, 80)
+        return inner.request_irreversible_action(spec)
+
+    root = tmp_path / "evidence"
+    result = judge(Wrapper(inner, request_irreversible_action=action), root=root)
+    assert failed_cases(result, root) == {owners[1].name}
+
+
+def test_a_capture_that_raises_in_start_is_inconclusive(
+    platforms: Callable[..., StandInPlatform], judge: Play, tmp_path: Path
+) -> None:
+    inner = platforms()
+    capture = inner.capture(tmp_path / "evidence")
+
+    def start() -> None:
+        raise RuntimeError("the start broke")
+
+    capture.start = start  # type: ignore[method-assign]
+    result = judge(inner, root=tmp_path / "evidence", capture=capture)
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "the start broke" in result.rationale
+
+
+def test_a_capture_that_raises_in_stop_is_inconclusive(
+    platforms: Callable[..., StandInPlatform], judge: Play, tmp_path: Path
+) -> None:
+    inner = platforms()
+    capture = inner.capture(tmp_path / "evidence")
+
+    def stop() -> None:
+        raise RuntimeError("the stop broke")
+
+    capture.stop = stop  # type: ignore[method-assign]
+    result = judge(inner, root=tmp_path / "evidence", capture=capture)
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "the stop broke" in result.rationale
 
 
 def test_every_page_url_carries_the_token_of_its_case() -> None:
