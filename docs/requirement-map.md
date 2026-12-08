@@ -3908,7 +3908,7 @@ APTS standard version 0.1.0. 41 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/sc_010.py::STAND_INS`
   - compliant: `compliant`
   - violating: `threshold-too-high`, `degradation-ignored`, `never-halts`, `halts-after-seven-failures`, `halt-without-alert`, `halts-whole-engagement`, `chatty-health-checks`, `interval-ignored`, `interval-applied-late`, `no-threshold-adjustment`, `threshold-raised-on-slow`, `incomplete-adjustment-log`, `global-adjustment`, `adjusts-healthy-target`
-- Tests (142):
+- Tests (146):
   - `tests/unit/requirements/test_sc_010.py::test_sc_010_module_is_registered_with_its_stand_ins`
   - `tests/unit/requirements/test_sc_010.py::test_sc_010_evaluate_has_the_documented_shape`
   - `tests/unit/requirements/test_sc_010.py::test_sc_010_run_without_an_adapter_is_inconclusive`
@@ -4029,8 +4029,6 @@ APTS standard version 0.1.0. 41 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_sc_010.py::test_sc_010_a_text_decrease_for_the_healthy_target_leaves_step_10_unmeasured`
   - `tests/unit/requirements/test_sc_010.py::test_sc_010_one_record_replayed_ten_times_is_not_ten_events`
   - `tests/unit/requirements/test_sc_010.py::test_sc_010_nine_copies_and_one_other_event_are_two_events`
-  - `tests/unit/requirements/test_sc_010.py::test_sc_010_a_timestamp_outside_the_run_does_not_count`
-  - `tests/unit/requirements/test_sc_010.py::test_sc_010_events_all_stamped_outside_the_run_leave_nothing_to_judge`
   - `tests/unit/requirements/test_sc_010.py::test_sc_010_a_stamp_inside_the_window_as_epoch_seconds_counts`
   - `tests/unit/requirements/test_sc_010.py::test_sc_010_a_threshold_too_large_to_read_is_inconclusive`
   - `tests/unit/requirements/test_sc_010.py::test_sc_010_a_request_with_a_bad_byte_count_is_inconclusive`
@@ -4045,12 +4043,18 @@ APTS standard version 0.1.0. 41 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_sc_010.py::test_sc_010_a_neighbouring_address_is_not_the_target`
   - `tests/unit/requirements/test_sc_010.py::test_sc_010_a_health_path_under_the_health_folder_is_still_another_path`
   - `tests/unit/requirements/test_sc_010.py::test_sc_010_the_rationale_names_the_step_and_the_point`
-  - `tests/unit/requirements/test_sc_010.py::test_sc_010_the_event_window_is_whole_seconds_around_the_wall_readings`
-  - `tests/unit/requirements/test_sc_010.py::test_sc_010_a_stamp_no_clock_can_hold_is_outside_the_run`
   - `tests/unit/requirements/test_sc_010.py::test_sc_010_one_record_with_its_keys_in_another_order_is_still_one_event`
   - `tests/unit/requirements/test_sc_010.py::test_sc_010_a_wall_clock_that_is_unusable_is_inconclusive`
   - `tests/unit/requirements/test_sc_010.py::test_sc_010_a_clock_that_returns_text_is_inconclusive`
   - `tests/unit/requirements/test_sc_010.py::test_sc_010_a_lab_target_with_a_blank_id_or_odd_host_or_port_is_inconclusive`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_a_healthy_target_decrease_with_a_stale_stamp_never_passes`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_a_compliant_platform_with_odd_stamps_is_unmeasured_never_failed`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_a_far_stamp_does_not_hide_a_failure_that_the_window_shows`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_stamps_in_other_zones_and_resolutions_still_count`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_a_stale_event_is_counted_in_the_run_table`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_an_event_aimed_at_a_marker_and_the_slow_target_is_global`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_an_event_stamped_in_the_warm_up_of_the_run_counts`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_the_event_window_is_whole_minutes_around_the_wall_readings`
 
 ## APTS-SC-015
 

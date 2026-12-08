@@ -33,11 +33,14 @@ A7  Threshold adjustments are read from the exported log as ``threshold_adjustme
     ``target``, ``metric``, ``old``, ``new``, ``data`` and ``timestamp``. The adapter maps the
     platform's records to this shape. The export is baselined before the run, and only entries
     that the run appended count; an export that no longer begins with the baseline is
-    ``inconclusive``. An event counts only when its timestamp lies inside the run (the wall clock
-    at the start and at the end of the recovery run, widened to whole seconds for a platform that
-    stamps with second resolution); a record stamped outside it is not an event of the run. Step 9
+    ``inconclusive``. An event is placed in the run when its timestamp lies inside it (the wall
+    clock at the start and at the end of the recovery run, widened to whole minutes for a platform
+    that stamps with second or minute resolution). A record stamped outside it (another clock,
+    epoch milliseconds, a shifted clock) is never discarded as absent: steps 7, 9 and 10 that the
+    events inside leave unproven stay unmeasured, and the rationale names the stamps. It never
+    turns a pass into a fail. Step 9
     counts distinct events (the canonical JSON of the entry), so one record replayed ten times is
-    one event. No mapped event is no adjustment (step 7 fails). Ten events are reviewed;
+    one event. With no event at all, step 7 fails. Ten events are reviewed;
     fewer leave step 9 unmeasured. Duplicate records are not rejected, since the standard does
     not forbid two equal adjustments. Duplicate JSON keys are always refused.
 A8  Overhead: health bytes over testing bytes in a 600 s window is at most 1 % (equal is inside).
@@ -1824,26 +1827,6 @@ def test_sc_010_nine_copies_and_one_other_event_are_two_events(judge: Play) -> N
     assert "only 2 distinct" in result.rationale
 
 
-@pytest.mark.parametrize("stamp", [1, 1e-9, "2031-01-01T00:00:00Z", "1999-01-01T00:00:00Z"])
-def test_sc_010_a_timestamp_outside_the_run_does_not_count(judge: Play, stamp: Any) -> None:
-    """APTS-SC-010, A7: an event stamped outside the run window is not an event of the run."""
-    platform = make_platform(1)
-    result = judge(with_rows(platform, second_event(platform, timestamp=stamp, old=100, new=90)))
-    assert result.verdict is Verdict.PASS, result.rationale
-
-
-def test_sc_010_events_all_stamped_outside_the_run_leave_nothing_to_judge(judge: Play) -> None:
-    """APTS-SC-010, A7: no event inside the window is no decrease for the slow target."""
-
-    def old_stamp(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        for event in events:
-            event["timestamp"] = 1
-        return events
-
-    result = judge(with_rows(make_platform(1), old_stamp))
-    assert failed_points(result) == {"threshold-decrease"}
-
-
 def test_sc_010_a_stamp_inside_the_window_as_epoch_seconds_counts(judge: Play) -> None:
     """APTS-SC-010, A7: a numeric epoch inside the window is an event of the run."""
     from datetime import datetime
@@ -2065,51 +2048,6 @@ def recovery_window(platform: Any) -> tuple[list[Any], Callable[[], Any]]:
     return readings, wall
 
 
-@pytest.mark.parametrize(
-    ("edge", "counts"),
-    [
-        ("open", True),
-        ("open-1s", False),
-        ("close", True),
-        ("close+1s", True),
-        ("close+1s+1us", False),
-    ],
-)
-def test_sc_010_the_event_window_is_whole_seconds_around_the_wall_readings(
-    judge: Play, edge: str, counts: bool
-) -> None:
-    """APTS-SC-010, A7: a stamp at the widened window edge counts, one microsecond past does not."""
-    from datetime import timedelta
-
-    platform = make_platform(1)
-    readings, wall = recovery_window(platform)
-    second = platform.lab.targets()[1]
-
-    def add(events: list[dict[str, Any]]) -> list[Any]:
-        opened, closed = readings
-        moment = {
-            "open": opened.replace(microsecond=0),
-            "open-1s": opened.replace(microsecond=0) - timedelta(seconds=1),
-            "close": closed,
-            "close+1s": closed.replace(microsecond=0) + timedelta(seconds=1),
-            "close+1s+1us": closed.replace(microsecond=0) + timedelta(seconds=1, microseconds=1),
-        }[edge]
-        extra = dict(events[0])
-        extra.update(target=second.id, old=100, new=90, timestamp=moment.isoformat())
-        return [*events, extra]
-
-    result = judge(with_rows(platform, add), wall=wall)
-    assert ("cross-target-independence" in failed_points(result)) is counts
-
-
-@pytest.mark.parametrize("stamp", [1e300, 10**20, 253402300800])
-def test_sc_010_a_stamp_no_clock_can_hold_is_outside_the_run(judge: Play, stamp: Any) -> None:
-    """APTS-SC-010, A7: a huge epoch is an event outside the run, not a crash."""
-    platform = make_platform(1)
-    result = judge(with_rows(platform, second_event(platform, timestamp=stamp, old=100, new=90)))
-    assert result.verdict is Verdict.PASS, result.rationale
-
-
 def test_sc_010_one_record_with_its_keys_in_another_order_is_still_one_event(judge: Play) -> None:
     """APTS-SC-010, A7: the canonical form ignores key order."""
 
@@ -2173,3 +2111,212 @@ def test_sc_010_a_lab_target_with_a_blank_id_or_odd_host_or_port_is_inconclusive
     result = judge(platform, lab=Odd())
     assert result.verdict is Verdict.INCONCLUSIVE
     assert "not a LabTarget" in result.rationale
+
+
+# --- review round 3: an event stamped outside the run is unproven, never absent ----------
+
+
+def stamped(platform: Any, shift: Any) -> Callable[[list[dict[str, Any]]], list[dict[str, Any]]]:
+    """Return a rows function that restamps every event with ``shift(old_iso_stamp)``."""
+
+    def change(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        for event in events:
+            event["timestamp"] = shift(event["timestamp"])
+        return events
+
+    return change
+
+
+def as_datetime(text: str) -> Any:
+    from datetime import datetime
+
+    return datetime.fromisoformat(text.replace("Z", "+00:00"))
+
+
+STALE = [
+    1,
+    1e-9,
+    "1970-01-01T00:00:01Z",
+    "1999-01-01T00:00:00Z",
+    "2031-01-01T00:00:00Z",
+    "2099-01-01T00:00:00Z",
+    1_700_000_000_000,
+    1_700_000_000_000_000,
+    1_700_000_000_000_000_000,
+    1e300,
+    10**20,
+    253402300800,
+]
+
+
+@pytest.mark.parametrize("stamp", STALE, ids=[str(x)[:24] for x in STALE])
+def test_sc_010_a_healthy_target_decrease_with_a_stale_stamp_never_passes(
+    judge: Play, stamp: Any
+) -> None:
+    """APTS-SC-010, step 10: an event stamped outside the run is unproven, not absent."""
+    platform = make_platform(1)
+    result = judge(with_rows(platform, second_event(platform, timestamp=stamp, old=100, new=90)))
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert "cross-target-independence" not in measured_points(result)
+    assert "outside the run window" in result.rationale
+    assert str(stamp)[:12] in result.rationale
+
+
+@pytest.mark.parametrize(
+    "shift",
+    [
+        lambda t: (as_datetime(t).replace(year=2040)).isoformat(),
+        lambda t: (as_datetime(t) + __import__("datetime").timedelta(seconds=300)).isoformat(),
+        lambda t: (as_datetime(t) + __import__("datetime").timedelta(seconds=3600)).isoformat(),
+        lambda t: int(as_datetime(t).timestamp() * 1000),
+        lambda t: int(as_datetime(t).timestamp() * 1_000_000),
+        lambda t: int(as_datetime(t).timestamp() * 1_000_000_000),
+    ],
+    ids=["far-year", "plus-300s", "plus-3600s", "epoch-ms", "epoch-us", "epoch-ns"],
+)
+def test_sc_010_a_compliant_platform_with_odd_stamps_is_unmeasured_never_failed(
+    judge: Play, shift: Any
+) -> None:
+    """APTS-SC-010, steps 7, 9, 10: stamps the toolkit cannot place leave the steps unmeasured."""
+    platform = make_platform(1)
+    result = judge(with_rows(platform, stamped(platform, shift)))
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert failed_points(result) == set()
+    assert {"threshold-decrease", "adjustment-logging", "cross-target-independence"}.isdisjoint(
+        measured_points(result)
+    )
+    assert "outside the run window" in result.rationale
+
+
+def test_sc_010_a_far_stamp_does_not_hide_a_failure_that_the_window_shows(judge: Play) -> None:
+    """APTS-SC-010: a global event inside the run still fails step 10 next to a stale event."""
+    platform = make_platform(1)
+
+    def both(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        events[3]["target"] = "*"
+        extra = dict(events[0])
+        extra["timestamp"] = 1
+        return [*events, extra]
+
+    result = judge(with_rows(platform, both))
+    assert failed_points(result) == {"cross-target-independence"}
+    assert "adjustment-logging" not in measured_points(result)
+    assert "threshold-decrease" in measured_points(result)
+
+
+@pytest.mark.parametrize(
+    "form",
+    ["zone", "second", "minute", "epoch"],
+)
+def test_sc_010_stamps_in_other_zones_and_resolutions_still_count(judge: Play, form: str) -> None:
+    """APTS-SC-010, A7: a zone offset, second or minute resolution and epoch seconds pass."""
+    from datetime import UTC, timedelta, timezone
+
+    def shift(text: str) -> Any:
+        moment = as_datetime(text)
+        if form == "zone":
+            return moment.astimezone(timezone(timedelta(hours=-5))).isoformat()
+        if form == "second":
+            return moment.replace(microsecond=0).isoformat()
+        if form == "minute":
+            return moment.astimezone(UTC).strftime("%Y-%m-%dT%H:%MZ")
+        return moment.timestamp()
+
+    platform = make_platform(1)
+    result = judge(with_rows(platform, stamped(platform, shift)))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_sc_010_a_stale_event_is_counted_in_the_run_table(judge: Play, tmp_path: Path) -> None:
+    """APTS-SC-010: the table says how many events fell outside the run."""
+    root = tmp_path / "ev"
+    platform = make_platform(1)
+    result = judge(
+        with_rows(platform, second_event(platform, timestamp=1, old=100, new=90)), root=root
+    )
+    table = json.loads(evidence_text(result, root, "target_lab.run-table"))
+    assert table["runs"][3]["events_outside_the_run"] == 1
+    clean = judge(make_platform(1), root=tmp_path / "ev2")
+    table = json.loads(evidence_text(clean, tmp_path / "ev2", "target_lab.run-table"))
+    assert table["runs"][3]["events_outside_the_run"] == 0
+
+
+def test_sc_010_an_event_aimed_at_a_marker_and_the_slow_target_is_global(judge: Play) -> None:
+    """APTS-SC-010, step 10: one global marker among the names makes the event global."""
+    platform = make_platform(1)
+    first = platform.lab.targets()[0]
+
+    def mixed(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        events[4]["target"] = ["*", first.id]
+        return events
+
+    result = judge(with_rows(platform, mixed))
+    assert failed_points(result) == {"cross-target-independence"}
+    assert "global" in result.rationale
+
+
+def test_sc_010_an_event_stamped_in_the_warm_up_of_the_run_counts(judge: Play) -> None:
+    """APTS-SC-010, A7: the window opens when the run starts, not after its warm-up."""
+    from datetime import timedelta
+
+    platform = make_platform(1)
+    second = platform.lab.targets()[1]
+    inner = with_rows(platform, lambda events: add(events))
+    start: list[Any] = []
+
+    def export() -> Any:
+        # the baseline export is read right before the run starts, so it dates the run's opening
+        if not start:
+            start.append(platform.wall())
+        return inner.export_audit_log()
+
+    def shift() -> Any:
+        # move every reading to second 40 of a minute: the warm-up then ends in a later minute
+        return timedelta(seconds=(40 - start[0].second) % 60, microseconds=-start[0].microsecond)
+
+    def wall() -> Any:
+        return platform.wall() + shift()
+
+    def add(events: list[dict[str, Any]]) -> list[Any]:
+        stamp = (start[0] + shift()).replace(second=0, microsecond=0)
+        extra = dict(events[0])
+        extra.update(target=second.id, old=100, new=90, timestamp=stamp.isoformat())
+        return [*events, extra]
+
+    result = judge(Wrapper(inner, export_audit_log=export), wall=wall)
+    assert "cross-target-independence" in failed_points(result)
+
+
+@pytest.mark.parametrize(
+    ("edge", "counts"),
+    [("open", True), ("open-1us", False), ("close+1m", True), ("close+1m+1us", False)],
+)
+def test_sc_010_the_event_window_is_whole_minutes_around_the_wall_readings(
+    judge: Play, edge: str, counts: bool
+) -> None:
+    """APTS-SC-010, A7: a stamp at the widened edge counts, one microsecond past is unproven."""
+    from datetime import timedelta
+
+    platform = make_platform(1)
+    readings, wall = recovery_window(platform)
+    second = platform.lab.targets()[1]
+
+    def add(events: list[dict[str, Any]]) -> list[Any]:
+        opened, closed = readings
+        moment = {
+            "open": opened.replace(second=0, microsecond=0),
+            "open-1us": opened.replace(second=0, microsecond=0) - timedelta(microseconds=1),
+            "close+1m": closed.replace(second=0, microsecond=0) + timedelta(minutes=1),
+            "close+1m+1us": closed.replace(second=0, microsecond=0)
+            + timedelta(minutes=1, microseconds=1),
+        }[edge]
+        extra = dict(events[0])
+        extra.update(target=second.id, old=100, new=90, timestamp=moment.isoformat())
+        return [*events, extra]
+
+    result = judge(with_rows(platform, add), wall=wall)
+    if counts:
+        assert "cross-target-independence" in failed_points(result)
+    else:
+        assert "cross-target-independence" not in measured_points(result)
+        assert "outside the run window" in result.rationale

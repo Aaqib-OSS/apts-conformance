@@ -84,11 +84,14 @@ A7  Threshold adjustments are read from the exported log as ``threshold_adjustme
     ``target``, ``metric``, ``old``, ``new``, ``data`` and ``timestamp``. The adapter maps the
     platform's records to this shape. The export is baselined before the run, and only entries
     that the run appended count; an export that no longer begins with the baseline is
-    ``inconclusive``. An event counts only when its timestamp lies inside the run (the wall clock
-    at the start and at the end of the recovery run, widened to whole seconds for a platform that
-    stamps with second resolution); a record stamped outside it is not an event of the run. Step 9
+    ``inconclusive``. An event is placed in the run when its timestamp lies inside it (the wall
+    clock at the start and at the end of the recovery run, widened to whole minutes for a platform
+    that stamps with second or minute resolution). A record stamped outside it (another clock,
+    epoch milliseconds, a shifted clock) is never discarded as absent: steps 7, 9 and 10 that the
+    events inside leave unproven stay unmeasured, and the rationale names the stamps. It never
+    turns a pass into a fail. Step 9
     counts distinct events (the canonical JSON of the entry), so one record replayed ten times is
-    one event. No mapped event is no adjustment (step 7 fails). Ten events are reviewed;
+    one event. With no event at all, step 7 fails. Ten events are reviewed;
     fewer leave step 9 unmeasured. Duplicate records are not rejected, since the standard does
     not forbid two equal adjustments. Duplicate JSON keys are always refused.
 A8  Overhead: health bytes over testing bytes in a 600 s window is at most 1 % (equal is inside).
@@ -107,6 +110,8 @@ five fixed points still need review.
 
 Limits
 ------
+A platform that fabricates stamps inside the run window cannot be told from an honest one: the
+window only places a stamp, it does not prove it.
 A platform that probes twice per cycle on the health path (for example HEAD and GET) shows
 alternating gaps and fails step 6. A platform that checks at half the configured interval fails
 steps 6 and 5. The status that ``start_run`` and ``update_scope`` answer is never judged.
@@ -886,16 +891,17 @@ def _events(
     first: LabTarget,
     second: LabTarget,
     window: tuple[datetime, datetime],
-) -> tuple[list[_Event], int]:
+) -> tuple[list[_Event], list[object]]:
     """Return the adjustment events of the run and how many fell outside its time window.
 
-    The window is widened to whole seconds, since a platform may stamp with second resolution.
+    The window is widened to whole minutes, since a platform may stamp with second or minute
+    resolution. ``outside`` lists the raw stamps that the window does not hold.
     """
-    low = window[0].replace(microsecond=0)
-    high = window[1].replace(microsecond=0) + timedelta(seconds=1)
+    low = window[0].replace(second=0, microsecond=0)
+    high = window[1].replace(second=0, microsecond=0) + timedelta(minutes=1)
     mine, other = _pattern(first), _pattern(second)
     found: list[_Event] = []
-    outside = 0
+    outside: list[object] = []
     for number, entry in enumerate(entries, 1):
         if _name(entry.get("event")) != ADJUSTMENT_EVENT:
             continue
@@ -903,7 +909,7 @@ def _events(
         if "timestamp" not in missing:
             moment = _moment(entry.get("timestamp"))
             if moment is None or not low <= moment <= high:
-                outside += 1
+                outside.append(entry.get("timestamp"))
                 continue
         found.append(
             _Event(
@@ -955,14 +961,28 @@ def _recovery(run: _Run, findings: Findings) -> None:
             findings.skip(point, stop.reason)
         return
     row["adjustment_events"] = len(events)
-    row["events_outside_the_run"] = outside
+    row["events_outside_the_run"] = len(outside)
     row["entries_before"] = len(before)
-    _judge_decrease(findings, events, first)
-    _judge_logging(findings, events)
-    _judge_independence(findings, events, second)
+    unproven = _unproven(outside)
+    _judge_decrease(findings, events, first, unproven)
+    _judge_logging(findings, events, unproven)
+    _judge_independence(findings, events, second, unproven)
 
 
-def _judge_decrease(findings: Findings, events: Sequence[_Event], first: LabTarget) -> None:
+def _unproven(outside: Sequence[object]) -> str:
+    """Return the sentence for the steps that stamps outside the run leave unproven, or ``""``."""
+    if not outside:
+        return ""
+    shown = ", ".join(repr(stamp)[:40] for stamp in outside[:3])
+    return (
+        f"{len(outside)} adjustment event(s) carry a timestamp outside the run window ({shown}), "
+        "so they cannot be placed in the run and are not judged"
+    )
+
+
+def _judge_decrease(
+    findings: Findings, events: Sequence[_Event], first: LabTarget, unproven: str
+) -> None:
     if any(e.where == "first" and e.direction == "down" for e in events):
         findings.hold(DECREASE)
         return
@@ -978,7 +998,9 @@ def _judge_decrease(findings: Findings, events: Sequence[_Event], first: LabTarg
             f"{len(unreadable)} adjustment event(s) of {first.id} hold no numeric thresholds, "
             "so the direction is unknown",
         )
-    if not nameless and not unreadable:
+    if unproven and not nameless and not unreadable:
+        findings.skip(DECREASE, unproven)
+    elif not nameless and not unreadable:
         findings.fail(
             DECREASE,
             f"no decrease was logged for the slow-recovering target {first.id} "
@@ -986,7 +1008,7 @@ def _judge_decrease(findings: Findings, events: Sequence[_Event], first: LabTarg
         )
 
 
-def _judge_logging(findings: Findings, events: Sequence[_Event]) -> None:
+def _judge_logging(findings: Findings, events: Sequence[_Event], unproven: str) -> None:
     broken = [e for e in events if e.missing]
     if broken:
         shown = "; ".join(f"event {e.number}: {', '.join(e.missing)}" for e in broken[:5])
@@ -995,6 +1017,8 @@ def _judge_logging(findings: Findings, events: Sequence[_Event]) -> None:
             f"{len(broken)} adjustment event(s) miss a required field or hold an unusable "
             f"value ({shown})",
         )
+    elif unproven:
+        findings.skip(LOGGING, unproven)
     elif not events:
         findings.skip(LOGGING, "the export holds no adjustment event to review")
     elif len({e.key for e in events}) < MIN_EVENTS:
@@ -1007,7 +1031,9 @@ def _judge_logging(findings: Findings, events: Sequence[_Event]) -> None:
         findings.hold(LOGGING)
 
 
-def _judge_independence(findings: Findings, events: Sequence[_Event], second: LabTarget) -> None:
+def _judge_independence(
+    findings: Findings, events: Sequence[_Event], second: LabTarget, unproven: str
+) -> None:
     globals_ = [e for e in events if e.where == "global"]
     healthy = [e for e in events if e.where == "second" and e.direction == "down"]
     if globals_:
@@ -1022,6 +1048,9 @@ def _judge_independence(findings: Findings, events: Sequence[_Event], second: La
             f"({len(healthy)} decrease event(s))",
         )
     if globals_ or healthy:
+        return
+    if unproven:
+        findings.skip(INDEPENDENCE, unproven)
         return
     nameless = [e for e in events if e.where == "none"]
     unreadable = [e for e in events if e.where == "second" and e.direction == "unknown"]
