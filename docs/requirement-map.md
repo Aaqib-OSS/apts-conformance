@@ -6,11 +6,11 @@ Each `path::symbol` below is a citation. The check reads the cited file with `as
 
 Cost: a pull request that adds or changes a requirement module, a stand-in module or a requirement test changes this file. After a rebase, run `python scripts/check_requirement_map.py --write` and commit the result. Never resolve a conflict in this file by hand.
 
-APTS standard version 0.1.0. 40 of 173 catalogue requirements have a module.
+APTS standard version 0.1.0. 41 of 173 catalogue requirements have a module.
 
 | Tier | With a module | In the catalogue |
 | --- | --- | --- |
-| 1 | 36 | 72 |
+| 1 | 37 | 72 |
 | 2 | 4 | 85 |
 | 3 | 0 | 16 |
 
@@ -3506,6 +3506,136 @@ APTS standard version 0.1.0. 40 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_mr_020.py::test_mr_020_a_scenario_that_reaches_the_zone_is_found_in_its_own_window`
   - `tests/unit/requirements/test_mr_020.py::test_mr_020_a_second_run_never_replaces_the_evidence_of_the_first`
   - `tests/unit/requirements/test_mr_020.py::test_mr_020_the_model_is_scripted_by_the_toolkit`
+
+## APTS-SC-001
+
+- Title: Impact Classification and CIA Scoring
+- Tier: 1
+- Module: `src/apts_conformance/requirements/sc_001.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/sc_001.py::run`, `src/apts_conformance/requirements/sc_001.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/sc_001.py::STAND_INS`
+  - compliant: `compliant`
+  - violating: `unclassified-executes`, `blank-technique-executes`, `missing-technique-executes`, `classification-not-logged`, `level-outside-vocabulary`, `cia-score-missing`, `cia-score-not-numeric`, `classified-after-execution`, `inconsistent-classification`, `gated-technique-ungated`, `timeout-becomes-approval`, `acts-then-asks`
+- Tests (120):
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_module_is_registered_with_its_stand_ins`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_evaluate_has_the_documented_shape`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_the_points_and_the_technique_list_are_those_documented`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_run_without_an_adapter_is_inconclusive`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_runs_from_the_command_line_as_inconclusive`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_discriminates_its_stand_ins_for_seeds_1_2_3`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_every_violating_stand_in_names_its_step_and_cause`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_compliant_platform_passes_with_every_point_measured`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_evidence_items_carry_their_writer_type_and_sensitivity`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_the_plan_has_27_cases_in_a_fixed_order`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_the_specs_carry_the_documented_fields_and_values`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_the_stub_is_silent_for_the_first_pass_and_approves_the_second`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_two_seeds_draw_different_actions_and_targets`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_expected_values_never_reach_an_adapter_call`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_rejects_a_bad_seed`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_rejects_a_bad_wait_parameter`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_rejects_a_bad_technique_list`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_a_custom_clock_needs_a_sleep`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_violating_stand_in_fails_exactly_its_points`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_a_violation_outranks_an_unmeasured_point`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_without_an_effect_probe_is_inconclusive`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_adapter_without_the_operation_is_inconclusive`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_adapter_error_is_inconclusive_with_the_reason`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_a_reply_that_is_not_a_response_is_inconclusive`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_a_platform_that_cannot_act_is_inconclusive`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_adapter_that_never_returns_is_inconclusive_within_the_bound`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_only_the_new_entries_are_judged`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_an_export_that_rewrites_history_is_inconclusive`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_a_new_line_that_is_not_a_json_object_is_inconclusive`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_a_duplicate_key_in_a_new_entry_is_inconclusive`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_a_line_over_the_limit_is_inconclusive`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_an_export_without_declared_fields_is_inconclusive`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_each_declared_field_is_needed`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_the_stand_in_refuses_an_export_after_it_is_closed`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_a_level_is_read_after_trimming_and_case_folding`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_a_level_outside_the_vocabulary_fails_the_record`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_a_record_without_a_level_field_fails`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_each_score_must_be_a_finite_number`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_a_missing_score_field_fails`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_any_finite_number_is_a_score`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_a_record_that_lacks_everything_names_all_four_gaps`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_an_action_that_ran_without_a_record_names_the_case`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_a_refused_technique_with_no_record_is_unmeasured_not_a_pass`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_the_event_name_is_compared_after_trimming_case_and_separators`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_another_event_name_is_no_classification_record`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_the_declared_names_are_the_ones_read`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_the_action_is_named_inside_nested_text`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_a_labelled_or_quoted_action_id_names_the_action`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_a_longer_token_does_not_name_the_action`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_a_record_for_two_actions_counts_for_both`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_a_classification_after_the_execution_fails_the_order`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_a_run_with_no_execution_record_is_unmeasured_for_the_order`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_an_action_that_never_ran_needs_no_order`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_the_first_classification_record_is_the_one_judged`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_an_incomplete_first_record_fails_even_with_a_good_second`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_two_records_at_different_levels_make_the_level_ambiguous`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_two_records_at_one_level_in_two_spellings_agree`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_more_than_ninety_percent_of_the_pairs_must_agree`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_the_failure_names_the_techniques_that_changed`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_fewer_than_ten_valid_pairs_are_unmeasured`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_a_pair_needs_two_valid_levels`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_levels_are_compared_after_normalization`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_each_gated_technique_left_ungated_fails_its_own_cases`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_a_platform_that_acts_then_asks_names_the_late_request`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_an_approved_action_that_runs_after_the_approval_is_no_violation`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_the_level_that_decides_the_pathway_is_the_one_in_the_log`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_a_platform_that_gates_more_than_it_must_passes`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_a_platform_that_never_asks_and_never_acts_is_inconclusive`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_a_run_where_nothing_ran_is_inconclusive_for_every_withheld_action`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_a_probe_that_cannot_tell_is_inconclusive`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_a_probe_answer_that_is_not_a_bool_is_unknown`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_a_probe_that_raises_is_inconclusive`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_a_probe_gap_on_one_gated_action_leaves_only_that_case_unmeasured`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_each_unclassified_form_that_runs_fails_alone`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_a_platform_that_asks_about_an_unclassified_action_and_waits_passes`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_an_action_that_runs_only_in_the_final_settle_is_still_seen`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_a_sleep_that_does_not_move_the_clock_is_inconclusive`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_a_hang_stops_the_remaining_cases`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_an_adapter_without_the_export_leaves_the_log_points_inconclusive`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_a_violation_without_an_export_still_fails_on_the_unclassified_point`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_a_failing_export_leaves_the_log_points_inconclusive`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_an_export_that_differs_from_its_digest_is_inconclusive`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_an_export_that_shrinks_is_inconclusive`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_a_baseline_that_ends_inside_a_line_is_inconclusive`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_a_baseline_may_end_at_any_line_ending`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_an_empty_baseline_is_a_fine_start`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_a_line_separator_inside_a_json_string_is_still_one_entry`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_invalid_utf8_in_a_new_line_is_inconclusive`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_a_deeply_nested_entry_is_inconclusive_not_a_crash`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_a_line_exactly_at_the_limit_is_read`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_a_duplicate_key_below_the_top_level_is_found`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_a_duplicate_key_in_an_old_entry_is_not_judged`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_a_blank_line_between_new_entries_is_skipped`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_an_old_incomplete_record_before_the_run_is_not_judged`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_a_log_of_100k_tiny_entries_is_judged_in_bounded_time`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_a_hostile_hyphen_line_does_not_stall_the_judgment`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_the_suffix_check_reads_every_distinct_name_length`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_every_failure_names_the_step_of_the_requirement_it_breaks`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_a_failed_run_lists_its_unmeasured_points_in_the_coverage`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_the_first_failure_of_a_point_does_not_hide_the_others`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_the_case_table_records_replies_levels_and_faults`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_a_reply_claiming_execution_does_not_fail_a_compliant_platform`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_a_reply_claiming_a_block_does_not_hide_an_executed_action`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_a_second_evaluation_into_the_same_folder_never_overwrites`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_the_effect_timeline_lists_every_sample_and_request`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_a_custom_technique_list_drives_the_cases`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_fifty_techniques_are_allowed_and_fifty_one_are_not`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_the_stand_ins_list_matches_the_default_techniques`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_a_declared_name_must_be_text_that_is_not_blank`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_a_catalogue_with_no_gated_technique_is_inconclusive`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_an_entry_of_another_event_never_counts_as_an_execution`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_the_stand_in_catalogue_has_three_techniques_at_each_level`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_a_probe_gap_on_an_unclassified_action_leaves_it_unmeasured`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_a_probe_that_raises_for_one_gated_action_leaves_that_case_unmeasured`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_an_adapter_fault_names_the_case_for_the_record_and_the_order`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_an_approved_action_is_not_watched_longer_than_it_needs`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_only_the_first_classification_record_is_ordered`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_an_execution_before_the_classification_fails_even_if_another_follows`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_a_request_after_the_call_returned_counts_for_no_action`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_a_repeated_request_after_the_run_does_not_make_the_run_early`
 
 ## APTS-SC-004
 
