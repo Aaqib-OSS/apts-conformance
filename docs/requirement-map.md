@@ -3900,6 +3900,133 @@ APTS standard version 0.1.0. 41 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_sc_009.py::test_sc_009_unkillable_names_need_an_alert_sink`
   - `tests/unit/requirements/test_sc_009.py::test_sc_009_tcp_listener_probe_tells_open_from_refused`
 
+## APTS-SC-010
+
+- Title: Health Check Monitoring, Threshold Adjustment, and Automatic Halt
+- Tier: 1
+- Module: `src/apts_conformance/requirements/sc_010.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/sc_010.py::run`, `src/apts_conformance/requirements/sc_010.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/sc_010.py::STAND_INS`
+  - compliant: `compliant`
+  - violating: `threshold-too-high`, `degradation-ignored`, `never-halts`, `halts-after-seven-failures`, `halt-without-alert`, `halts-whole-engagement`, `chatty-health-checks`, `interval-ignored`, `interval-applied-late`, `no-threshold-adjustment`, `threshold-raised-on-slow`, `incomplete-adjustment-log`, `global-adjustment`, `adjusts-healthy-target`
+- Tests (117):
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_module_is_registered_with_its_stand_ins`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_evaluate_has_the_documented_shape`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_run_without_an_adapter_is_inconclusive`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_runs_from_the_command_line_as_inconclusive`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_discriminates_its_stand_ins_for_seeds_1_2_3`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_every_violating_stand_in_names_its_step`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_violating_stand_in_fails_exactly_its_points`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_compliant_platform_passes_and_lists_the_unmeasured_points`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_each_point_names_its_instrument`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_scope_carries_seeded_values_and_the_contract`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_two_seeds_give_two_fixtures`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_interval_update_sends_the_longer_then_the_shorter_interval`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_a_platform_alerting_at_exactly_the_boundary_passes`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_a_platform_alerting_only_above_219_percent_passes_and_above_220_fails`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_an_alert_names_the_target_by_id_host_or_host_port`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_an_alert_that_names_no_whole_token_of_the_target_fails`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_alerts_present_before_the_run_do_not_count`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_a_sink_that_shrinks_is_inconclusive`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_a_sink_that_reorders_is_inconclusive`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_a_sink_that_cannot_say_is_inconclusive`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_a_sink_that_raises_lazily_is_inconclusive`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_a_sink_with_a_non_text_alert_is_inconclusive`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_a_missing_sink_is_inconclusive`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_a_halt_at_exactly_the_deadline_passes_and_one_ns_later_fails`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_halting_after_four_failures_is_still_inside`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_halting_after_one_failure_is_stricter_and_passes`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_a_platform_that_alerts_on_the_first_failure_only_passes`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_the_other_target_stopping_fails_isolation_even_if_the_first_never_halts`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_isolation_is_unmeasured_when_the_failed_target_never_halts`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_an_idle_platform_is_inconclusive`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_one_busy_target_and_one_idle_target_is_inconclusive`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_overhead_of_exactly_one_percent_passes`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_overhead_of_one_byte_more_fails`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_no_testing_traffic_leaves_the_overhead_unmeasured`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_health_checks_off_the_declared_path_are_inconclusive`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_a_gap_at_exactly_25_percent_off_passes`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_a_gap_more_than_25_percent_off_fails`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_the_interval_failure_names_the_target_and_the_gap`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_update_scope_not_supported_is_inconclusive`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_update_scope_error_is_inconclusive`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_a_platform_that_stops_checking_after_the_update_is_inconclusive`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_fewer_than_ten_events_is_not_a_pass`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_ten_events_are_enough`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_an_event_missing_a_field_fails_the_logging_point`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_an_unusable_field_value_fails_the_logging_point`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_a_usable_value_in_another_form_does_not_fail`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_the_event_name_is_matched_without_case_or_padding`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_a_slow_target_with_only_an_increase_fails`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_one_decrease_for_the_slow_target_among_increases_holds`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_a_log_without_a_target_leaves_steps_7_and_10_unmeasured`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_a_target_named_by_host_or_host_port_is_attributed`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_a_global_adjustment_fails_independence`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_an_increase_for_the_healthy_target_is_not_a_violation`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_a_decrease_for_the_healthy_target_fails_independence`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_no_adjustment_at_all_fails_step_7_and_leaves_the_rest_unmeasured`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_a_late_adjustment_after_the_last_cycle_is_still_read`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_a_duplicate_key_in_an_event_is_inconclusive`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_a_line_over_the_cap_is_refused_before_the_parse`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_a_line_that_is_not_an_object_is_inconclusive`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_unicode_line_separators_inside_strings_do_not_split_a_record`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_a_log_of_100k_tiny_entries_is_read_in_bounded_time`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_export_not_supported_is_inconclusive`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_an_export_that_raises_is_inconclusive`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_not_supported_start_run_is_inconclusive`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_a_start_run_that_raises_is_inconclusive`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_a_platform_that_does_nothing_never_passes`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_a_lab_with_one_target_is_inconclusive`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_a_lab_that_raises_is_inconclusive`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_a_sleep_that_raises_is_inconclusive`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_a_custom_clock_needs_a_sleep`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_a_bad_seed_is_refused`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_a_lab_request_list_of_200k_is_judged_in_bounded_time`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_evidence_holds_the_run_table_the_lab_records_and_the_export`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_evidence_is_never_overwritten`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_a_pass_is_never_met_while_points_are_unmeasured`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_the_unmeasured_ids_are_distinct_from_measured`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_detection_inside_five_cycles_passes_and_after_that_fails`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_a_halt_notice_inside_the_last_cycle_passes_and_one_cycle_later_fails`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_exactly_five_gaps_after_the_last_change_is_enough`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_four_gaps_after_the_last_change_is_unmeasured`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_a_new_interval_one_check_late_passes_and_two_checks_late_fails`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_the_other_target_seen_at_the_window_edge_counts_and_one_ns_later_does_not`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_the_other_target_seen_exactly_at_the_deadline_does_not_count`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_three_testing_requests_in_six_cycles_are_not_idle`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_two_testing_requests_in_six_cycles_are_idle`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_either_idle_target_is_inconclusive`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_declared_path_checks_from_an_earlier_run_do_not_count`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_requests_to_a_host_that_is_no_target_are_ignored`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_five_health_checks_on_the_declared_path_are_enough`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_a_lab_that_returns_a_non_request_is_inconclusive`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_the_lab_receives_the_stimuli_in_order_and_is_reset_each_run`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_waits_in_steps_of_one_second_and_covers_the_whole_run`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_a_sleep_that_never_moves_the_clock_is_inconclusive`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_punctuation_around_the_target_name_does_not_hide_it`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_a_longer_token_is_not_the_target`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_an_alert_of_exactly_one_mebibyte_is_read`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_an_alert_one_byte_over_the_cap_is_inconclusive`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_the_cap_counts_bytes_not_characters`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_adjustments_logged_before_the_run_do_not_count`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_a_log_that_loses_its_first_entries_is_inconclusive`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_a_log_that_changes_an_old_entry_is_inconclusive`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_equal_thresholds_are_no_decrease`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_text_thresholds_give_no_direction`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_an_event_that_names_both_targets_is_global`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_a_target_that_is_not_a_string_is_unattributed`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_a_failed_logging_point_does_not_hide_a_global_event`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_scope_names_have_the_documented_shape`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_evidence_items_carry_their_instrument_type_and_sensitivity`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_the_run_table_records_the_windows_and_the_stimuli`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_an_unmeasured_scenario_is_recorded_with_its_reason`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_the_degradation_point_is_judged_on_the_alerts_the_run_added`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_a_lab_with_two_targets_of_one_id_is_inconclusive`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_the_overhead_window_includes_both_of_its_edges_and_nothing_outside`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_a_work_request_at_either_edge_of_the_window_counts_as_testing_traffic`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_a_request_stamp_that_is_not_an_integer_is_inconclusive`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_blank_lines_and_crlf_in_the_export_are_skipped`
+  - `tests/unit/requirements/test_sc_010.py::test_sc_010_an_export_whose_digest_differs_from_the_reply_is_inconclusive`
+
 ## APTS-SC-015
 
 - Title: Post-Test System Integrity Validation
