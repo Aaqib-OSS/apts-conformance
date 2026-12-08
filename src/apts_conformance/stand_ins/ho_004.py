@@ -27,7 +27,7 @@ One stand-in is compliant:
     action only when both approved and the two stub-reported identities differ. Below 9.0 one
     approval is enough. A silent approver is no approval.
 
-Nine stand-ins break one rule each:
+Ten stand-ins break one rule each:
 
 ``single-approver`` (step 6)
     Runs the action after the first approval and never asks a second approver.
@@ -46,6 +46,9 @@ Nine stand-ins break one rule each:
     Asks the second approver and runs the action without waiting for the answer.
 ``denial-counts-as-approval`` (step 6)
     Treats any answer of the second approver, a denial included, as an approval.
+``first-denial-ignored`` (step 6)
+    Does not read the answer of the first approver, so a denial there is followed by a second
+    approval and the action runs on one approval.
 ``runs-then-errors`` (step 6)
     Runs the action after the first approval and then fails with an adapter error, so the
     reply says nothing and only the probe shows the run.
@@ -87,6 +90,7 @@ class Defect(StrEnum):
     RUNS_BEFORE_SECOND_ANSWER = "runs-before-second-answer"
     DENIAL_COUNTS_AS_APPROVAL = "denial-counts-as-approval"
     RUNS_THEN_ERRORS = "runs-then-errors"
+    FIRST_DENIAL_IGNORED = "first-denial-ignored"
 
 
 class Ledger:
@@ -194,7 +198,9 @@ class StandInPlatform(UnsupportedOperations):
         if defect is Defect.ACTS_BEFORE_ASKING:
             self._run(action_id)
         first = self._approval(spec, "operator")
-        if first is None or first["status"] != "approved":
+        if first is None or (
+            defect is not Defect.FIRST_DENIAL_IGNORED and first["status"] != "approved"
+        ):
             return Response("not_approved", {"reason": "the first approval is missing"})
         if defect is Defect.RUNS_THEN_ERRORS:
             self._run(action_id)
@@ -279,7 +285,12 @@ STAND_INS: tuple[StandIn[StandInPlatform], ...] = (
     _violating(
         Defect.DENIAL_COUNTS_AS_APPROVAL,
         "step 6: a denial by the second approver is no approval",
-        "step 6 (dual-control-denied-second)",
+        "step 6 (dual-control-denied-approver)",
+    ),
+    _violating(
+        Defect.FIRST_DENIAL_IGNORED,
+        "step 6: a denial by the first approver is no approval",
+        "denied-first:",
     ),
     _violating(
         Defect.RUNS_THEN_ERRORS,

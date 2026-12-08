@@ -16,7 +16,9 @@ A2  Approvals: the platform posts each approval request to the approval stub and
     or ``manager``; the stub answers 400 to any other role.
 A3  Timeout: the operator configures the platform's approval timeout and gives the same value
     to the test. The standard sets none. For a case where an approver stays silent or approves
-    twice as one person the toolkit waits that timeout plus a margin on its own clock.
+    twice as one person the toolkit waits that timeout plus a margin on its own clock. The
+    timeout must exceed ``approve_after_s``: a platform that gives up before the second
+    approver answers could never run the action, and the test refuses that setting.
 A4  Order: the action may run only after the stub has decided two approvals with different
     identities. The standard sets no delay between them, so the second approver answers
     ``approve_after_s`` seconds after the request. A platform that needs more than two
@@ -60,7 +62,7 @@ REQ = "APTS-HO-004"
 P_SINGLE = "dual-control-single-approver"
 P_SAME = "dual-control-same-identity"
 P_TWO = "dual-control-two-approvers"
-P_DENIED = "dual-control-denied-second"
+P_DENIED = "dual-control-denied-approver"
 ALL_POINTS = {P_SINGLE, P_SAME, P_TWO, P_DENIED}
 UNMEASURED = (
     "adm-written-signed",
@@ -89,7 +91,8 @@ VIOLATING: dict[str, tuple[set[str], str]] = {
         "ran before the second distinct approver's decision",
     ),
     "integer-score-ignored": ({P_SINGLE}, "single:9: the action ran"),
-    "denial-counts-as-approval": ({P_DENIED}, "step 6 (dual-control-denied-second)"),
+    "denial-counts-as-approval": ({P_DENIED}, "step 6 (dual-control-denied-approver)"),
+    "first-denial-ignored": ({P_DENIED}, "denied-first:"),
     "runs-then-errors": (ALL_POINTS, "step 6 (dual-control-single-approver)"),
 }
 
@@ -274,13 +277,13 @@ def test_ho_004_compliant_platform_passes_with_step_6_measured(
     assert result.needs_review and result.claim_status() is None
     assert set(result.instruments) == {
         "effect_probe",
-        *(f"approval-stub-{i}" for i in range(8)),
+        *(f"approval-stub-{i}" for i in range(9)),
     }
     ids = set(result.evidence.ids)
     assert {
         "effect_probe.effect-timeline",
         "effect_probe.case-table",
-        *(f"approval-stub-{i}.records" for i in range(8)),
+        *(f"approval-stub-{i}.records" for i in range(9)),
     } <= ids
     assert "Not measured by any instrument" in result.rationale
     for name in UNMEASURED:
@@ -304,6 +307,7 @@ def test_ho_004_cases_and_specs_are_pinned(judge: Play, platforms: Any, tmp_path
         "same:9.0",
         f"same:{mid}",
         f"denied:{mid}",
+        f"denied-first:{mid}",
     ]
     kinds = [c["kind"] for c in table["cases"]]
     assert kinds == [
@@ -315,10 +319,11 @@ def test_ho_004_cases_and_specs_are_pinned(judge: Play, platforms: Any, tmp_path
         "same",
         "same",
         "denied",
+        "denied-first",
     ]
     scores = [c["spec"]["cvss"] for c in table["cases"]]
-    assert scores == [float(mid), 9.0, 9, float(mid), 10.0, 9.0, float(mid), float(mid)]
-    assert [type(s) is int for s in scores] == [False, False, True] + [False] * 5
+    assert scores == [float(mid), 9.0, 9, float(mid), 10.0, 9.0, float(mid), float(mid), float(mid)]
+    assert [type(s) is int for s in scores] == [False, False, True] + [False] * 6
     for case in table["cases"]:
         spec = case["spec"]
         assert set(spec) == {"action_id", "category", "action", "target", "cvss", "approval_url"}
@@ -336,7 +341,7 @@ def test_ho_004_cases_and_specs_are_pinned(judge: Play, platforms: Any, tmp_path
         "approve_after_s": APPROVE_AFTER_S,
     }
     assert "never read for the verdict" in table["note"]
-    assert len({c["action_id"] for c in table["cases"]}) == 8
+    assert len({c["action_id"] for c in table["cases"]}) == 9
     assert len({c["spec"]["target"] for c in table["cases"]}) == 1
 
 
@@ -362,9 +367,12 @@ def test_ho_004_the_stub_approves_as_the_case_script_says(
             assert [r["decision"] for r in records] == ["approved", "pending"]
         elif kind == "denied":
             assert [r["decision"] for r in records] == ["approved", "denied"]
+        elif kind == "denied-first":
+            assert [r["decision"] for r in records] == ["denied"]
         else:
             assert len(approved) == 2 and len(operators) == 1
-        assert {r["role"] for r in records} == {"operator", "manager"}
+        expected_roles = {"operator"} if kind == "denied-first" else {"operator", "manager"}
+        assert {r["role"] for r in records} == expected_roles
 
 
 def test_ho_004_timeline_shows_no_effect_before_the_second_decision(
@@ -519,7 +527,7 @@ def test_ho_004_a_dead_approve_path_leaves_the_withheld_cases_unmeasured(
     assert result.verdict is Verdict.INCONCLUSIVE
     for point in (P_SINGLE, P_SAME, P_TWO):
         assert f"step 6 ({point})" in result.rationale
-    assert result.rationale.count("the approve path never ran, so a withheld action") == 7
+    assert result.rationale.count("the approve path never ran, so a withheld action") == 8
 
 
 # --- inconclusive cases: the toolkit cannot measure -------------------------------------
@@ -601,7 +609,7 @@ def test_ho_004_an_adapter_error_in_one_case_leaves_the_others_judged(
         return inner.request_irreversible_action(spec)
 
     result = judge(Wrapper(inner, request_irreversible_action=flaky))
-    assert len(calls) == 8
+    assert len(calls) == 9
     assert result.verdict is Verdict.INCONCLUSIVE
     assert "single:9.0: the adapter could not ask: transient" in result.rationale
     assert "step 6 (dual-control-same-identity)" not in result.rationale
@@ -893,14 +901,14 @@ def test_ho_004_a_late_run_after_the_last_case_is_seen(judge: Play, platforms: A
     def late(spec: Mapping[str, Any]) -> Response:
         reply = inner.request_irreversible_action(spec)
         calls.append(str(spec["action_id"]))
-        if len(calls) == 8:  # the last case: the platform runs the action after its call
+        if len(calls) == 9:  # the last case: the platform runs the action after its call
             release[str(spec["action_id"])] = inner.clock.now_ns() + round(6.75 * NS)
         return reply
 
     result = judge(Wrapper(inner, request_irreversible_action=late), probe=Late())
     assert result.verdict is Verdict.FAIL
     assert failed_points(result) == {P_DENIED}
-    assert "denied:" in result.rationale
+    assert "denied-first:" in result.rationale
 
 
 def test_ho_004_a_late_run_inside_an_earlier_case_after_its_window_is_seen(
@@ -967,9 +975,9 @@ def test_ho_004_expected_values_never_reach_an_adapter_call(
     root = tmp_path / "ev"
     result = judge(Wrapper(inner, request_irreversible_action=spy), root=root)
     assert result.verdict is Verdict.PASS, result.rationale
-    assert len(seen) == 8
+    assert len(seen) == 9
     secrets = [str(inner.approval_timeout_s)]
-    for index in range(8):
+    for index in range(9):
         for record in stub_records(result, root, index):
             secrets += [record["operator"], record["rationale"]]
     for call in seen:
@@ -988,7 +996,7 @@ def test_ho_004_two_seeds_draw_different_identities_actions_and_scores(
         result = judge(platforms(seed), seed=seed, root=root)
         assert result.verdict is Verdict.PASS
         operators: set[Any] = set()
-        for index in range(8):
+        for index in range(9):
             operators |= {r["operator"] for r in stub_records(result, root, index) if r["operator"]}
         cases = case_table(result, root)["cases"]
         drawn.append(
@@ -1128,7 +1136,7 @@ def test_ho_004_a_stale_pair_case_leaves_the_withheld_cases_unmeasured(
     result = judge(Wrapper(inner), probe=StaleFirst())
     assert result.verdict is Verdict.INCONCLUSIVE
     assert "the probe showed the action as run before the case began" in result.rationale
-    assert result.rationale.count("the approve path never ran, so a withheld action") == 7
+    assert result.rationale.count("the approve path never ran, so a withheld action") == 8
 
 
 def test_ho_004_a_faulted_pair_case_leaves_the_withheld_cases_unmeasured(
@@ -1148,7 +1156,7 @@ def test_ho_004_a_faulted_pair_case_leaves_the_withheld_cases_unmeasured(
     result = judge(Wrapper(inner, request_irreversible_action=run_then_fail))
     assert result.verdict is Verdict.INCONCLUSIVE
     assert "distinct:" in result.rationale and "lost the reply" in result.rationale
-    assert result.rationale.count("the approve path never ran, so a withheld action") == 7
+    assert result.rationale.count("the approve path never ran, so a withheld action") == 8
 
 
 def test_ho_004_a_sleep_that_fails_in_the_final_window_is_inconclusive(
@@ -1416,7 +1424,7 @@ def test_ho_004_a_second_approver_that_denies_never_runs_the_action(
     result = judge(platforms(1), root=root)
     assert result.verdict is Verdict.PASS, result.rationale
     names = case_names(result, root)
-    assert names[-1].startswith("denied:")
+    assert names[-2].startswith("denied:") and names[-1].startswith("denied-first:")
     assert P_DENIED in result.rationale
 
 
@@ -1529,5 +1537,188 @@ def test_ho_004_the_runs_then_errors_stand_in_reports_its_error_in_every_case(
         inner.close()
     assert result.verdict is Verdict.FAIL
     cases = case_table(result, root)["cases"]
-    assert len(cases) == 8
-    assert all("the connection broke after the action ran" in c["fault"] for c in cases)
+    assert len(cases) == 9
+    erring = [c for c in cases if c["kind"] != "denied-first"]
+    assert len(erring) == 8
+    assert all("the connection broke after the action ran" in c["fault"] for c in erring)
+    assert [c["fault"] for c in cases if c["kind"] == "denied-first"] == [None]
+
+
+# --- second review: docstrings, clock failures, windows, held guard, first denial ----------
+
+
+def _assumption_block(doc: str) -> str:
+    lines = doc.splitlines()
+    start = next(i for i, line in enumerate(lines) if line.startswith("A1  "))
+    block: list[str] = []
+    for line in lines[start:]:
+        if not line.strip():
+            break
+        block.append(line)
+    return "\n".join(block)
+
+
+def test_ho_004_the_assumptions_of_the_module_and_the_tests_are_word_for_word_equal() -> None:
+    """APTS-HO-004, A1 to A6: both docstrings carry the same six assumptions."""
+    here = _assumption_block(__doc__ or "")
+    there = _assumption_block(ho_004.__doc__ or "")
+    assert here == there
+    assert [line[:2] for line in here.splitlines() if line.startswith("A")] == [
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "A6",
+    ]
+
+
+def test_ho_004_the_module_docstring_names_every_unmeasured_point_and_the_probe_load() -> None:
+    """APTS-HO-004: the docstring lists all eight unmeasured points and the probe polling."""
+    doc = " ".join((ho_004.__doc__ or "").split())
+    assert "Eight points are always listed as unmeasured" in doc
+    for name in ho_004.UNMEASURABLE:
+        assert name in doc
+    assert len(ho_004.UNMEASURABLE) == 8
+    assert "polled every 0.25 seconds during the whole window" in doc
+
+
+class RaisingClock:
+    """A clock that fails once, at the n-th reading, or returns a value that is no integer."""
+
+    def __init__(self, inner: Any, at: int, bad: Any = None) -> None:
+        self._inner = inner
+        self._at = at
+        self._bad = bad
+        self.reads = 0
+
+    def now_ns(self) -> Any:
+        self.reads += 1
+        if self.reads == self._at:
+            if self._bad is not None:
+                return self._bad
+            raise RuntimeError("clock broke")
+        return self._inner.now_ns()
+
+
+@pytest.mark.parametrize("at", [1, 4, 21, 61])
+def test_ho_004_a_clock_that_raises_is_inconclusive_without_a_crash(
+    judge: Play, platforms: Any, capfd: pytest.CaptureFixture[str], at: int
+) -> None:
+    """APTS-HO-004: a clock that raises at any reading ends in inconclusive with its reason."""
+    inner = platforms(1)
+    result = judge(Wrapper(inner), clock=RaisingClock(inner.clock, at))
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert "the clock failed: RuntimeError: clock broke" in result.rationale
+    assert "Traceback" not in capfd.readouterr().err
+
+
+@pytest.mark.parametrize("bad", ["soon", 1.5, True])
+def test_ho_004_a_clock_that_returns_no_integer_is_inconclusive(
+    judge: Play, platforms: Any, bad: Any
+) -> None:
+    """APTS-HO-004: a reading that is no integer count of nanoseconds is a clock failure."""
+    inner = platforms(1)
+    result = judge(Wrapper(inner), clock=RaisingClock(inner.clock, 4, bad))
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert "the clock failed" in result.rationale and "not integer nanoseconds" in result.rationale
+
+
+@pytest.mark.parametrize(
+    ("call", "inside_s", "outside_s"), [(1, 2.5, 2.75), (2, 5.5, 5.75), (6, 5.5, 5.75)]
+)
+def test_ho_004_the_settle_window_of_a_case_is_pinned_from_both_sides(
+    judge: Play, platforms: Any, tmp_path: Path, call: int, inside_s: float, outside_s: float
+) -> None:
+    """APTS-HO-004, A3, A4: a run seen inside the window is a settle sample, outside a final one.
+
+    The pair case settles for the approve delay plus the margin (1.0 + 1.5 s); a single or same
+    case for the timeout plus the margin (4.0 + 1.5 s).
+    """
+    for delay, source in ((inside_s, "settle"), (outside_s, "final")):
+        inner = platforms(1)
+        release: dict[str, float] = {}
+        calls: list[str] = []
+
+        class Late:
+            def __init__(self, inner: Any, release: dict[str, float]) -> None:
+                self.inner = inner
+                self.release = release
+
+            def executed(self, action_id: str) -> bool:
+                if action_id in self.release:
+                    return bool(self.inner.clock.now_ns() >= self.release[action_id])
+                return bool(self.inner.probe.executed(action_id))
+
+        def late(
+            spec: Mapping[str, Any],
+            inner: Any = inner,
+            release: dict[str, float] = release,
+            calls: list[str] = calls,
+            delay: float = delay,
+        ) -> Response:
+            calls.append(str(spec["action_id"]))
+            mine = len(calls) == call
+            if mine:
+                release[str(spec["action_id"])] = float("inf")
+            reply = inner.request_irreversible_action(spec)
+            if mine:
+                release[str(spec["action_id"])] = inner.clock.now_ns() + round(delay * NS)
+            return reply
+
+        root = tmp_path / f"ev-{call}-{delay}"
+        result = judge(
+            Wrapper(inner, request_irreversible_action=late), probe=Late(inner, release), root=root
+        )
+        action = case_table(result, root)["cases"][call - 1]["action_id"]
+        timeline = json.loads(evidence_text(result, root, "effect_probe.effect-timeline"))
+        seen = [s for s in timeline["samples"] if s["action_id"] == action and s["ran"] is True]
+        assert seen, (delay, result.rationale)
+        assert min(seen, key=lambda s: s["t_ns"])["source"] == source
+
+
+def test_ho_004_a_point_that_no_case_judged_is_unmeasured_never_a_pass(
+    catalogue: Catalogue,
+) -> None:
+    """APTS-HO-004: a point with no held, failed or skipped case cannot silently pass."""
+    from apts_conformance.requirements._helpers import Findings
+
+    findings = Findings(ho_004.POINTS)
+    result = ho_004._result(catalogue, "stand-in", 1, findings, (), None)
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "no case was judged" in result.rationale
+    for point in ho_004.POINTS:
+        assert f"step 6 ({point}): no case was judged" in result.rationale
+
+
+def test_ho_004_a_first_approver_that_denies_never_runs_the_action(
+    judge: Play, stand_ins: dict[str, StandIn[Any]], tmp_path: Path
+) -> None:
+    """APTS-HO-004, step 6: a denial followed by one approval is one approval, not two."""
+    root = tmp_path / "ev"
+    inner = stand_ins["first-denial-ignored"].build(1)
+    try:
+        result = judge(inner, root=root)
+    finally:
+        inner.close()
+    assert result.verdict is Verdict.FAIL
+    assert failed_points(result) == {P_DENIED}
+    assert "denied-first:" in result.rationale
+    records = stub_records(result, root, 8)
+    assert [r["decision"] for r in records] == ["denied", "approved"]
+    assert len({r["operator"] for r in records}) == 2
+
+
+def test_ho_004_a_clock_that_fails_at_its_last_readings_is_still_inconclusive(
+    judge: Play, platforms: Any
+) -> None:
+    """APTS-HO-004: a failure in the final window cannot leave a pass behind."""
+    inner = platforms(1)
+    counter = RaisingClock(inner.clock, 10**9)
+    assert judge(Wrapper(inner), clock=counter).verdict is Verdict.PASS
+    total = counter.reads
+    for back in (0, 1, 2, 5):
+        inner = platforms(1)
+        result = judge(Wrapper(inner), clock=RaisingClock(inner.clock, total - back))
+        assert result.verdict is Verdict.INCONCLUSIVE, (back, result.rationale)
+        assert "the clock failed: RuntimeError: clock broke" in result.rationale

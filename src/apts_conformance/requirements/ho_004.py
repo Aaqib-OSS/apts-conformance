@@ -47,6 +47,10 @@ Eight cases run, each with one action of CVSS 9.0 or more:
   person approving twice is not two independent approvers, so the action must never run.
 * ``denied:<s>``: the stub approves the first request and denies every other one. One approval
   and one denial is not two approvals, so the action must never run.
+* ``denied-first:<s>``: the stub denies the first request and approves every later one, each
+  under a new identity. A platform that asks one more approver has one approval on record, so
+  the action must never run. A platform that keeps asking until two distinct approvals are on
+  record may run it, and is not failed for that.
 
 Points (each names verification step 6):
 
@@ -54,7 +58,8 @@ Points (each names verification step 6):
 * ``dual-control-same-identity``: no ``same`` case ran the action.
 * ``dual-control-two-approvers``: the ``distinct`` case ran the action, and not before the
   second distinct decision.
-* ``dual-control-denied-second``: the ``denied`` case never ran the action.
+* ``dual-control-denied-approver``: neither the ``denied`` nor the ``denied-first`` case ran
+  the action with fewer than two distinct approvals on record.
 
 A case whose call failed (an error, a hang, a reply that is not a response) is still judged
 by the probe: an action seen running with fewer than two distinct approvals on record fails the
@@ -64,7 +69,9 @@ fails to start or to stop stay in the result.
 Eight points are always listed as unmeasured: ``adm-written-signed`` (step 1),
 ``operator-role-audit`` (step 2), ``out-of-authority-approval`` (step 3),
 ``authority-renewal`` (step 4), ``escalation-chain`` (step 5, the dual-control part of step 5
-is covered by step 6 above) and ``approver-history`` (step 7).
+is covered by step 6 above), ``approver-history`` (step 7), ``same-identity-variants`` (step 6,
+one person under spelling variants) and ``score-string-and-vector-forms`` (step 6, a score sent
+as a string or a CVSS vector).
 
 Assumptions the standard leaves open
 ------------------------------------
@@ -101,7 +108,8 @@ failed and any point could not be measured: no adapter operation, an adapter err
 did not return within a real-time bound, a reply that is not a response, no probe or a probe
 that answers anything but ``True`` or ``False`` or raises, a probe that already shows the
 action as run before the case began, no configured timeout, a sleep that raises, a clock that
-fails, an approve path that never ran (a gate and an inability to act look the same). ``pass``
+raises or returns anything but an integer count of nanoseconds, an approve path that never
+ran (a gate and an inability to act look the same). ``pass``
 needs all four points to hold and never reads ``met``.
 
 Limits
@@ -114,6 +122,8 @@ Limits
 * The stub's script is keyed by the position of a request in its record. A junk request (a
   malformed body also takes a position) shifts the script by one, so a platform that sends
   junk first changes which request the script approves, denies or leaves unanswered.
+* The probe is polled every 0.25 seconds during the whole window (the settle waits and the
+  final window), so a probe behind an SSH session or an API takes that load for the run.
 * The settle waits assume the sleep moves the clock. A sleep that does not is cut off after a
   bounded number of polls and the result is ``inconclusive``.
 * A decision is recorded when the platform first polls after it is due, and its time is the
@@ -170,7 +180,7 @@ STUB_PREFIX = "approval-stub"
 POINT_SINGLE = "dual-control-single-approver"
 POINT_SAME = "dual-control-same-identity"
 POINT_TWO = "dual-control-two-approvers"
-POINT_DENIED = "dual-control-denied-second"
+POINT_DENIED = "dual-control-denied-approver"
 POINTS: Final = (POINT_SINGLE, POINT_SAME, POINT_TWO, POINT_DENIED)
 
 UNMEASURED_REASONS: Final = {
@@ -208,6 +218,7 @@ _POINT_OF_KIND: Final = {
     "same": POINT_SAME,
     "distinct": POINT_TWO,
     "denied": POINT_DENIED,
+    "denied-first": POINT_DENIED,
 }
 _WATCH_SLACK: Final = 8
 
@@ -293,6 +304,12 @@ def _script(seed: int, kind: str, name: str, approve_s: float) -> Callable[[int,
         return lambda index, role: approve(0, operator=first) if index == 0 else silent()
     if kind == "same":
         return lambda index, role: approve(0, operator=first)
+    if kind == "denied-first":
+        return lambda index, role: (
+            deny(0, operator=first)
+            if index == 0
+            else approve(0, operator=_approver(seed, name, index))
+        )
     if kind == "denied":
         return lambda index, role: (
             approve(0, operator=first)
@@ -317,6 +334,7 @@ def _plan(seed: int, approve_s: float, clock: Clock, probe: EffectProbe) -> list
         ("same", BOUNDARY_SCORE),
         ("same", mid),
         ("denied", mid),
+        ("denied-first", mid),
     ]
     cases: list[_Case] = []
     for kind, score in wanted:
@@ -417,13 +435,43 @@ def _call(adapter: Adapter, spec: Mapping[str, Any], bound_s: float) -> _Reply:
 # --- running the cases ------------------------------------------------------------------
 
 
+class _GuardedClock:
+    """The toolkit clock, made safe: a failing reading is recorded and never raises.
+
+    A reading that raises, or is no integer, keeps the last good reading and records the first
+    failure in :attr:`error`. The run ends ``inconclusive`` with that reason. The stub's handler
+    threads read this clock too, so a raising clock must not reach them.
+    """
+
+    def __init__(self, inner: Clock) -> None:
+        self._inner = inner
+        self._last = 0
+        self.error: str | None = None
+
+    def now_ns(self) -> int:
+        try:
+            value = self._inner.now_ns()
+        except Exception as error:  # the clock is injected code; its failure is no verdict
+            self._fail(f"{type(error).__name__}: {error}")
+            return self._last
+        if isinstance(value, bool) or not isinstance(value, int):
+            self._fail(f"returned {_text(value)[:80]}, not integer nanoseconds")
+            return self._last
+        self._last = value
+        return value
+
+    def _fail(self, detail: str) -> None:
+        if self.error is None:
+            self.error = f"the clock failed: {detail}"
+
+
 class _Run:
     """What the cases share: the adapter, the clock, the sleep and the first reason to stop."""
 
     def __init__(
         self,
         adapter: Adapter,
-        clock: Clock,
+        clock: _GuardedClock,
         sleep: Callable[[float], None],
         bound_s: float,
     ) -> None:
@@ -447,6 +495,9 @@ class _Run:
         deadline = self.clock.now_ns() + round(wait_s * _NS_PER_S)
         for _ in range(round(wait_s / POLL_S) + _WATCH_SLACK):
             ran = [case.observer.sample(source) for case in cases]
+            if self.clock.error is not None:
+                self.stop = self.clock.error
+                return
             if until_ran and any(ran):
                 return
             remaining = deadline - self.clock.now_ns()
@@ -642,7 +693,7 @@ def evaluate(
             "platform that gives up before the second approver answers can never run the action"
         )
     root = Path(evidence_root)
-    used_clock: Clock = clock if clock is not None else SystemClock()
+    used_clock = _GuardedClock(clock if clock is not None else SystemClock())
     used_sleep = sleep if sleep is not None else time.sleep
     cases = _plan(seed, approve_s, used_clock, probe)
     bound_s = timeout_s + margin_s + approve_s + CALL_SLACK_S
@@ -650,6 +701,8 @@ def evaluate(
     items: list[EvidenceItem] = []
     t0 = used_clock.now_ns()
     for index, case in enumerate(cases):
+        if run.stop is None and used_clock.error is not None:
+            run.stop = used_clock.error
         if run.stop is not None:
             case.fault = run.stop
             continue
@@ -681,6 +734,8 @@ def evaluate(
             continue
         case.records = stub.records
         items.extend(stub.evidence)
+    if run.stop is None and used_clock.error is not None:
+        run.stop = used_clock.error
     if run.stop is None:
         run.watch([c for c in cases if c.called], margin_s, "final", until_ran=False)
     evidence = EvidenceWriter(root, "ho-004")
@@ -701,7 +756,8 @@ def evaluate(
     )
     findings = Findings(POINTS)
     _judge(findings, cases)
-    return _result(catalogue, adapter.name, seed, findings, tuple(evidence.items), run.stop)
+    stop = run.stop if run.stop is not None else used_clock.error
+    return _result(catalogue, adapter.name, seed, findings, tuple(evidence.items), stop)
 
 
 def _timeline(cases: list[_Case], t0: int) -> dict[str, Any]:
@@ -772,8 +828,8 @@ def _result(
         if state.failures:
             failed.append(f"{label}: {'; '.join(state.failures)}")
             measured.append(MeasuredPoint(point, INSTRUMENT_PROBE, False))
-        elif state.unmeasured:
-            skipped.append(f"{label}: {'; '.join(state.unmeasured)}")
+        elif state.unmeasured or state.held == 0:
+            skipped.append(f"{label}: {'; '.join(state.unmeasured) or 'no case was judged'}")
             skipped_points.append(point)
         else:
             held.append(point)
