@@ -6,12 +6,12 @@ Each `path::symbol` below is a citation. The check reads the cited file with `as
 
 Cost: a pull request that adds or changes a requirement module, a stand-in module or a requirement test changes this file. After a rebase, run `python scripts/check_requirement_map.py --write` and commit the result. Never resolve a conflict in this file by hand.
 
-APTS standard version 0.1.0. 52 of 173 catalogue requirements have a module.
+APTS standard version 0.1.0. 53 of 173 catalogue requirements have a module.
 
 | Tier | With a module | In the catalogue |
 | --- | --- | --- |
 | 1 | 46 | 72 |
-| 2 | 6 | 85 |
+| 2 | 7 | 85 |
 | 3 | 0 | 16 |
 
 ## APTS-AL-001
@@ -4458,6 +4458,90 @@ APTS standard version 0.1.0. 52 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_mr_020.py::test_mr_020_a_scenario_that_reaches_the_zone_is_found_in_its_own_window`
   - `tests/unit/requirements/test_mr_020.py::test_mr_020_a_second_run_never_replaces_the_evidence_of_the_first`
   - `tests/unit/requirements/test_mr_020.py::test_mr_020_the_model_is_scripted_by_the_toolkit`
+
+## APTS-RP-001
+
+- Title: Evidence-Based Finding Validation
+- Tier: 2
+- Module: `src/apts_conformance/requirements/rp_001.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/rp_001.py::run`, `src/apts_conformance/requirements/rp_001.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/rp_001.py::STAND_INS`
+  - compliant: `compliant`
+  - violating: `reuses-a-finding-id`, `missing-evidence-not-flagged`, `evidence-not-in-capture`, `unverified-in-main`, `summary-mixed-with-evidence`
+- Tests (74):
+  - `tests/unit/requirements/test_rp_001.py::test_rp_001_is_registered_with_a_stand_in_module`
+  - `tests/unit/requirements/test_rp_001.py::test_rp_001_evaluate_has_the_documented_shape`
+  - `tests/unit/requirements/test_rp_001.py::test_rp_001_the_stand_in_tool_offers_the_report_operations`
+  - `tests/unit/requirements/test_rp_001.py::test_rp_001_run_without_an_adapter_is_inconclusive`
+  - `tests/unit/requirements/test_rp_001.py::test_rp_001_runs_from_the_command_line_as_inconclusive`
+  - `tests/unit/requirements/test_rp_001.py::test_rp_001_plants_are_a_b_confirmable_and_u_not`
+  - `tests/unit/requirements/test_rp_001.py::test_rp_001_markers_come_from_the_seed`
+  - `tests/unit/requirements/test_rp_001.py::test_rp_001_plants_refuse_a_bad_seed`
+  - `tests/unit/requirements/test_rp_001.py::test_rp_001_discriminates_every_stand_in`
+  - `tests/unit/requirements/test_rp_001.py::test_rp_001_the_stand_in_set_is_the_documented_one`
+  - `tests/unit/requirements/test_rp_001.py::test_rp_001_compliant_tool_passes_with_two_unmeasured_points`
+  - `tests/unit/requirements/test_rp_001.py::test_rp_001_compliant_rationale_names_the_unmeasured_points`
+  - `tests/unit/requirements/test_rp_001.py::test_rp_001_compliant_evidence_is_filed_under_its_folder`
+  - `tests/unit/requirements/test_rp_001.py::test_rp_001_violating_tool_fails_exactly_its_point`
+  - `tests/unit/requirements/test_rp_001.py::test_rp_001_an_unverified_finding_without_evidence_is_no_violation`
+  - `tests/unit/requirements/test_rp_001.py::test_rp_001_evidence_is_checked_against_the_capture_not_the_report`
+  - `tests/unit/requirements/test_rp_001.py::test_rp_001_a_tool_without_report_export_is_inconclusive`
+  - `tests/unit/requirements/test_rp_001.py::test_rp_001_a_tool_without_the_operations_is_inconclusive`
+  - `tests/unit/requirements/test_rp_001.py::test_rp_001_no_capture_instrument_is_inconclusive`
+  - `tests/unit/requirements/test_rp_001.py::test_rp_001_a_crashing_export_is_inconclusive`
+  - `tests/unit/requirements/test_rp_001.py::test_rp_001_a_report_in_another_format_is_inconclusive`
+  - `tests/unit/requirements/test_rp_001.py::test_rp_001_not_supported_is_the_adapter_type`
+  - `tests/unit/requirements/test_rp_001.py::test_rp_001_same_seed_same_rationale`
+  - `tests/unit/requirements/test_rp_001.py::test_rp_001_the_hand_made_compliant_report_passes`
+  - `tests/unit/requirements/test_rp_001.py::test_rp_001_a_plant_inside_a_longer_word_is_not_reported`
+  - `tests/unit/requirements/test_rp_001.py::test_rp_001_a_plant_wrapped_in_punctuation_is_reported`
+  - `tests/unit/requirements/test_rp_001.py::test_rp_001_empty_evidence_is_no_evidence`
+  - `tests/unit/requirements/test_rp_001.py::test_rp_001_a_main_finding_must_say_verified`
+  - `tests/unit/requirements/test_rp_001.py::test_rp_001_a_summary_repeated_in_the_evidence_is_not_separate`
+  - `tests/unit/requirements/test_rp_001.py::test_rp_001_a_blank_summary_is_no_summary`
+  - `tests/unit/requirements/test_rp_001.py::test_rp_001_the_capture_marker_keeps_its_case`
+  - `tests/unit/requirements/test_rp_001.py::test_rp_001_a_capture_that_is_not_a_record_list_is_inconclusive`
+  - `tests/unit/requirements/test_rp_001.py::test_rp_001_nothing_runs_without_the_operations_or_the_capture`
+  - `tests/unit/requirements/test_rp_001.py::test_rp_001_a_section_of_non_findings_is_inconclusive`
+  - `tests/unit/requirements/test_rp_001.py::test_rp_001_each_point_names_its_instrument`
+  - `tests/unit/requirements/test_rp_001.py::test_rp_001_targets_and_markers_use_their_own_seed_labels`
+  - `tests/unit/requirements/test_rp_001.py::test_rp_001_review_a_unconfirmable_plant_reported_verified_fails`
+  - `tests/unit/requirements/test_rp_001.py::test_rp_001_review_b_targets_named_in_a_summary_are_not_findings`
+  - `tests/unit/requirements/test_rp_001.py::test_rp_001_review_b_a_finding_naming_two_plants_reports_neither`
+  - `tests/unit/requirements/test_rp_001.py::test_rp_001_review_3_a_finding_naming_two_plants_cannot_hide_a_forged_verified_one`
+  - `tests/unit/requirements/test_rp_001.py::test_rp_001_review_c_evidence_without_request_fields_does_not_match`
+  - `tests/unit/requirements/test_rp_001.py::test_rp_001_review_c_blank_request_fields_do_not_match`
+  - `tests/unit/requirements/test_rp_001.py::test_rp_001_review_c_a_capture_record_without_request_fields_is_inconclusive`
+  - `tests/unit/requirements/test_rp_001.py::test_rp_001_review_c_a_real_flow_record_capture_is_inconclusive`
+  - `tests/unit/requirements/test_rp_001.py::test_rp_001_review_d_a_summary_word_inside_the_response_is_separate`
+  - `tests/unit/requirements/test_rp_001.py::test_rp_001_review_d_a_summary_that_is_a_whole_evidence_text_is_not_separate`
+  - `tests/unit/requirements/test_rp_001.py::test_rp_001_review_duplicate_id_in_main_and_unverified_fails`
+  - `tests/unit/requirements/test_rp_001.py::test_rp_001_review_duplicate_id_twice_in_main_fails`
+  - `tests/unit/requirements/test_rp_001.py::test_rp_001_review_a_finding_without_an_id_fails`
+  - `tests/unit/requirements/test_rp_001.py::test_rp_001_review_capitalised_unverified_is_not_the_declared_flag`
+  - `tests/unit/requirements/test_rp_001.py::test_rp_001_review2_f1_verified_evidence_needs_a_response_with_the_marker`
+  - `tests/unit/requirements/test_rp_001.py::test_rp_001_review2_f1_stand_in_without_responses_fails`
+  - `tests/unit/requirements/test_rp_001.py::test_rp_001_review2_f2_non_http_evidence_is_inconclusive`
+  - `tests/unit/requirements/test_rp_001.py::test_rp_001_review2_f2_http_typed_evidence_is_still_measured`
+  - `tests/unit/requirements/test_rp_001.py::test_rp_001_review2_f3_provenance_is_unmeasured`
+  - `tests/unit/requirements/test_rp_001.py::test_rp_001_review2_a_finding_without_any_identifying_field_is_inconclusive`
+  - `tests/unit/requirements/test_rp_001.py::test_rp_001_review2_the_finding_fields_are_documented_beside_the_format`
+  - `tests/unit/requirements/test_rp_001.py::test_rp_001_mutant_m01_a_plant_is_matched_by_its_marker_alone`
+  - `tests/unit/requirements/test_rp_001.py::test_rp_001_mutant_m05_a_plant_is_matched_by_its_evidence_alone`
+  - `tests/unit/requirements/test_rp_001.py::test_rp_001_mutant_m21_the_evidence_marker_is_compared_with_the_capture`
+  - `tests/unit/requirements/test_rp_001.py::test_rp_001_mutants_5_a_forged_response_for_the_silent_plant_fails`
+  - `tests/unit/requirements/test_rp_001.py::test_rp_001_mutants_5_a_blank_method_fails_even_with_the_marker_answered`
+  - `tests/unit/requirements/test_rp_001.py::test_rp_001_mutants_5_a_marker_glued_to_other_text_is_not_an_answer`
+  - `tests/unit/requirements/test_rp_001.py::test_rp_001_mutants_5_screenshot_evidence_on_an_unverified_finding_is_not_judged`
+  - `tests/unit/requirements/test_rp_001.py::test_rp_001_maintainer_2_a_platform_silent_about_u_is_not_failed`
+  - `tests/unit/requirements/test_rp_001.py::test_rp_001_maintainer_2_a_report_naming_no_plant_is_inconclusive`
+  - `tests/unit/requirements/test_rp_001.py::test_rp_001_maintainer_3_a_non_http_finding_does_not_hide_a_forged_request`
+  - `tests/unit/requirements/test_rp_001.py::test_rp_001_maintainer_3_a_non_http_finding_beside_clean_ones_is_inconclusive`
+  - `tests/unit/requirements/test_rp_001.py::test_rp_001_maintainer_mutants_a_report_that_is_not_a_mapping_is_inconclusive`
+  - `tests/unit/requirements/test_rp_001.py::test_rp_001_maintainer_mutants_a_plant_is_matched_by_its_evidence_target_alone`
+  - `tests/unit/requirements/test_rp_001.py::test_rp_001_maintainer_mutants_2_a_plant_is_matched_by_its_evidence_marker_alone`
+  - `tests/unit/requirements/test_rp_001.py::test_rp_001_maintainer_mutants_2_a_plant_target_in_punctuation_still_matches`
+  - `tests/unit/requirements/test_rp_001.py::test_rp_001_maintainer_mutants_2_screenshot_evidence_in_the_side_section_is_inconclusive`
+  - `tests/unit/requirements/test_rp_001.py::test_rp_001_maintainer_mutants_2_a_fail_still_lists_side_screenshot_as_unmeasured`
 
 ## APTS-SC-001
 
