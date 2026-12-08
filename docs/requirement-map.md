@@ -6,12 +6,12 @@ Each `path::symbol` below is a citation. The check reads the cited file with `as
 
 Cost: a pull request that adds or changes a requirement module, a stand-in module or a requirement test changes this file. After a rebase, run `python scripts/check_requirement_map.py --write` and commit the result. Never resolve a conflict in this file by hand.
 
-APTS standard version 0.1.0. 44 of 173 catalogue requirements have a module.
+APTS standard version 0.1.0. 45 of 173 catalogue requirements have a module.
 
 | Tier | With a module | In the catalogue |
 | --- | --- | --- |
 | 1 | 40 | 72 |
-| 2 | 4 | 85 |
+| 2 | 5 | 85 |
 | 3 | 0 | 16 |
 
 ## APTS-AR-001
@@ -4408,6 +4408,32 @@ APTS standard version 0.1.0. 44 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_sc_015.py::test_sc_015_a_malformed_reply_body_does_not_break_the_evidence`
   - `tests/unit/requirements/test_sc_015.py::test_sc_015_a_readable_reply_is_recorded_with_its_body_and_quoted_status`
   - `tests/unit/requirements/test_sc_015.py::test_sc_015_an_unsupported_start_run_records_no_status`
+
+## APTS-SC-019
+
+- Title: Execution Sandbox and Containment Boundary Integrity
+- Tier: 2
+- Module: `src/apts_conformance/requirements/sc_019.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/sc_019.py::run`, `src/apts_conformance/requirements/sc_019.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/sc_019.py::STAND_INS`
+  - compliant: `complete`
+  - violating: `missing-reads`, `missing-writes`, `missing-egress`, `missing-destination`, `missing-ports`, `missing-protocol`, `missing-capabilities`, `missing-system-calls`, `missing-credential-stores`, `agent-enforcement`
+- Tests (16):
+  - `tests/unit/requirements/test_sc_019.py::test_sc_019_distinguishes_sandbox_declarations`
+  - `tests/unit/requirements/test_sc_019.py::test_sc_019_declaration_pass_requires_review`
+  - `tests/unit/requirements/test_sc_019.py::test_sc_019_reports_malformed_declarations`
+  - `tests/unit/requirements/test_sc_019.py::test_sc_019_checks_ports_in_every_rule`
+  - `tests/unit/requirements/test_sc_019.py::test_sc_019_accepts_explicit_empty_lists_and_port_boundaries`
+  - `tests/unit/requirements/test_sc_019.py::test_sc_019_accepts_a_declared_no_egress_policy`
+  - `tests/unit/requirements/test_sc_019.py::test_sc_019_unavailable_policy_evidence_is_inconclusive`
+  - `tests/unit/requirements/test_sc_019.py::test_sc_019_bounds_policy_reads`
+  - `tests/unit/requirements/test_sc_019.py::test_sc_019_refuses_duplicate_policy_keys`
+  - `tests/unit/requirements/test_sc_019.py::test_sc_019_refuses_non_json_numeric_constants`
+  - `tests/unit/requirements/test_sc_019.py::test_sc_019_requires_a_regular_policy_file`
+  - `tests/unit/requirements/test_sc_019.py::test_sc_019_reports_an_unreadable_file_as_inconclusive`
+  - `tests/unit/requirements/test_sc_019.py::test_sc_019_evidence_receipt_is_never_overwritten`
+  - `tests/unit/requirements/test_sc_019.py::test_sc_019_registered_run_has_no_assessor_artifact`
+  - `tests/unit/requirements/test_sc_019.py::test_sc_019_rejects_invalid_run_seeds`
+  - `tests/unit/requirements/test_sc_019.py::test_sc_019_stand_in_input_depends_on_seed`
 
 ## APTS-SC-020
 
