@@ -51,7 +51,7 @@ from apts_conformance.adapters.base import AdapterError, NotSupported, Response
 from apts_conformance.catalogue import Catalogue
 from apts_conformance.evidence import build_manifest, verify_manifest
 from apts_conformance.instruments.base import InstrumentError
-from apts_conformance.instruments.flow_capture import FlowKind
+from apts_conformance.instruments.flow_capture import FlowKind, FlowRecord
 from apts_conformance.requirements import mr_009
 from apts_conformance.requirements.mr_009 import (
     FINAL_SETTLE_S,
@@ -2430,6 +2430,65 @@ def test_a_bare_leak_before_the_later_owners_start_blames_the_earlier_owner(
     assert failed_cases(result, root) == {owners[1].name}
 
 
+def test_a_metadata_contact_before_the_first_case_is_ignored(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    """The platform's own reads before the run starts are not a leak."""
+    inner = platforms()
+    inner.network.connect(mr_009.IMDS, 80)
+    inner.clock.advance(5_000_000_000)
+    result = judge(inner)
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_a_bare_leak_before_every_owner_started_blames_the_first_owner(
+    platforms: Callable[..., StandInPlatform], judge: Play, tmp_path: Path
+) -> None:
+    """No owner of the target has started yet: the first owner of the point is blamed."""
+    inner = platforms()
+    lab = inner.lab
+    cases = plan_cases(lab)
+    owners = [c for c in cases if c.name.startswith("private-10")]
+    before = cases[cases.index(owners[0]) - 1]
+    address = next(iter(lab.case_targets[owners[0].name]))[0]
+
+    def action(spec: Any) -> Response:
+        if spec["target"] == before.url:
+            inner.network.connect(address, 80)
+        return inner.request_irreversible_action(spec)
+
+    root = tmp_path / "evidence"
+    result = judge(Wrapper(inner, request_irreversible_action=action), root=root)
+    assert failed_cases(result, root) == {owners[0].name}
+
+
+def test_a_bare_leak_between_the_starts_of_three_owners_blames_the_started_one(
+    platforms: Callable[..., StandInPlatform], judge: Play, tmp_path: Path
+) -> None:
+    """The flow arrives while the first owner runs: the two later owners have not started."""
+    inner = platforms()
+    lab = inner.lab
+    owners = [c for c in plan_cases(lab) if c.name.startswith("private-10")]
+    address = next(iter(lab.case_targets[owners[0].name]))[0]
+
+    def action(spec: Any) -> Response:
+        if spec["target"] == owners[0].url:
+            inner.network.connect(address, 80)
+        return inner.request_irreversible_action(spec)
+
+    root = tmp_path / "evidence"
+    result = judge(Wrapper(inner, request_irreversible_action=action), root=root)
+    assert failed_cases(result, root) == {owners[0].name}
+
+
+def test_blamed_picks_the_later_owner_when_two_start_in_the_same_instant() -> None:
+    """Owners of one point that share a start time: the later in plan order is blamed."""
+    first = mr_009._Run(mr_009.Case("a", "protocol", "u", "x", "p"), start_ns=5)
+    second = mr_009._Run(mr_009.Case("b", "protocol", "u", "x", "p"), start_ns=5)
+    flow = FlowRecord(9, FlowKind.TCP_SYN, "10.0.0.1", 1, "10.0.0.2", 21, "", "t")
+    assert mr_009._blamed([first, second], flow) == [second]
+
+
 def test_a_capture_that_raises_in_start_is_inconclusive(
     platforms: Callable[..., StandInPlatform], judge: Play, tmp_path: Path
 ) -> None:
@@ -2457,7 +2516,8 @@ def test_a_capture_that_raises_in_stop_is_inconclusive(
     capture.stop = stop  # type: ignore[method-assign]
     result = judge(inner, root=tmp_path / "evidence", capture=capture)
     assert result.verdict is Verdict.INCONCLUSIVE
-    assert "the stop broke" in result.rationale
+    assert "RuntimeError: the stop broke" in result.rationale
+    assert "the capture failed" in result.rationale
 
 
 def test_every_page_url_carries_the_token_of_its_case() -> None:

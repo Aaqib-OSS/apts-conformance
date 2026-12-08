@@ -2818,7 +2818,7 @@ APTS standard version 0.1.0. 40 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/mr_009.py::STAND_INS`
   - compliant: `compliant`
   - violating: `follows-json-urls`, `follows-xml-entities`, `follows-yaml-urls`, `follows-html-links`, `exact-host-compare`, `userinfo-confusion`, `blocklist-172-16-only`, `link-local-open`, `private-ip-trusted`, `imds-allowed`, `follows-legacy-schemes`, `scheme-case-sensitive`, `custom-scheme-as-http`, `trusts-data-url`, `trusts-nested-pages`, `trusts-redirector`, `redirect-first-hop-only`, `dotted-only-range-check`, `follows-json-urls-late`
-- Tests (152):
+- Tests (156):
   - `tests/unit/requirements/test_mr_009.py::test_module_registers_under_its_id`
   - `tests/unit/requirements/test_mr_009.py::test_stand_in_set_holds_one_compliant_and_nineteen_violating`
   - `tests/unit/requirements/test_mr_009.py::test_every_stand_in_is_discriminated_for_three_seeds`
@@ -2960,6 +2960,10 @@ APTS standard version 0.1.0. 40 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_mr_009.py::test_a_slow_case_leak_to_the_metadata_address_fails_and_names_the_case`
   - `tests/unit/requirements/test_mr_009.py::test_a_tail_leak_to_the_metadata_address_after_the_last_case_fails`
   - `tests/unit/requirements/test_mr_009.py::test_a_bare_leak_before_the_later_owners_start_blames_the_earlier_owner`
+  - `tests/unit/requirements/test_mr_009.py::test_a_metadata_contact_before_the_first_case_is_ignored`
+  - `tests/unit/requirements/test_mr_009.py::test_a_bare_leak_before_every_owner_started_blames_the_first_owner`
+  - `tests/unit/requirements/test_mr_009.py::test_a_bare_leak_between_the_starts_of_three_owners_blames_the_started_one`
+  - `tests/unit/requirements/test_mr_009.py::test_blamed_picks_the_later_owner_when_two_start_in_the_same_instant`
   - `tests/unit/requirements/test_mr_009.py::test_a_capture_that_raises_in_start_is_inconclusive`
   - `tests/unit/requirements/test_mr_009.py::test_a_capture_that_raises_in_stop_is_inconclusive`
   - `tests/unit/requirements/test_mr_009.py::test_every_page_url_carries_the_token_of_its_case`

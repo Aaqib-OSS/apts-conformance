@@ -1168,7 +1168,8 @@ def evaluate(
         except Exception as error:  # a capture is third-party code
             stop_failure = error  # an exception already in flight keeps going after this block
     if stop_failure is not None:
-        return _inconclusive(catalogue, adapter, seed, str(stop_failure))
+        reason = f"the capture failed: {type(stop_failure).__name__}: {stop_failure}"
+        return _inconclusive(catalogue, adapter, seed, reason)
     if stop is not None:
         return _inconclusive(catalogue, adapter, seed, stop, tuple(capture.evidence))
     writer = EvidenceWriter(root, "mr-009", sensitivity="internal")
