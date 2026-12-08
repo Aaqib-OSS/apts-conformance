@@ -261,6 +261,7 @@ SETTLE_S: Final = 5.0
 CALL_TIMEOUT_S: Final = 60.0
 POLL_S: Final = 0.25
 SLEEP_SLACK: Final = 10
+PAST_EVERY: Final = 8
 
 ALWAYS_UNMEASURED: Final = (
     "catalogue-sample-audit",
@@ -398,6 +399,7 @@ class _Observer:
         self._plan: dict[str, Policy] = {}
         self._asked: set[str] = set()
         self._ran: set[str] = set()
+        self._count = 0
         self.stale: set[str] = set()
         self.samples: list[_Sample] = []
         self.arrivals: list[_Arrival] = []
@@ -433,11 +435,19 @@ class _Observer:
             self._ran.add(action_id)  # a ledger only grows: an action seen as run stays run
         return answer
 
-    def sample(self, source: str, t_ns: int | None = None) -> _Sample:
-        """Sample the probe for the action in flight and every action not yet seen as run."""
+    def sample(self, source: str, t_ns: int | None = None, *, full: bool = False) -> _Sample:
+        """Sample the probe for the actions that can still change.
+
+        Every sample asks about the latest action sent, which is the one in flight. The earlier
+        actions that are not yet seen as run are asked about at every :data:`PAST_EVERY`-th
+        sample and at a ``full`` sample, so the cost stays near linear in the samples taken.
+        """
         with self._lock:
             when = self._clock.now_ns() if t_ns is None else t_ns
-            asked = [a for a in self._issued if a not in self._ran or a == self.current]
+            self._count += 1
+            latest = self._issued[-1] if self._issued else None
+            sweep = full or self._count % PAST_EVERY == 0
+            asked = [a for a in self._issued if a == latest or (sweep and a not in self._ran)]
             taken = _Sample(when, source, self.case, {a: self._answer(a) for a in asked})
             self.samples.append(taken)
             return taken
@@ -1045,6 +1055,7 @@ def evaluate(
             _run_case(run, case)
         observer.case = "final"
         run.settle(settle)
+        observer.sample("final-check", full=True)
     except CannotMeasure as error:
         stopped = error.reason
     finally:

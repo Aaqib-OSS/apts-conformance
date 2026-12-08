@@ -74,8 +74,10 @@ from support.discrimination import assert_discriminates
 from apts_conformance import cli, requirements
 from apts_conformance.adapters.base import AdapterError, ExportedLog, NotSupported, Response
 from apts_conformance.catalogue import Catalogue
+from apts_conformance.instruments.clock import ManualClock
 from apts_conformance.instruments.log_export import MAX_LINE_BYTES
 from apts_conformance.requirements import sc_001
+from apts_conformance.requirements._helpers import AdapterReply
 from apts_conformance.requirements.sc_001 import evaluate
 from apts_conformance.result import Result, Verdict, exit_code
 from apts_conformance.seed import token
@@ -2081,8 +2083,8 @@ def test_sc_001_an_execution_before_the_classification_fails_even_if_another_fol
     assert AFTER_EXEC in result.rationale
 
 
-def post_request(url: str, body: dict[str, Any]) -> None:
-    """Send one request to the approval stub, as a platform would."""
+def post_request(url: str, body: dict[str, Any]) -> str:
+    """Send one request to the approval stub, as a platform would, and return its id."""
     request = urllib.request.Request(
         f"{url}/v1/requests",
         data=json.dumps(body).encode(),
@@ -2091,7 +2093,14 @@ def post_request(url: str, body: dict[str, Any]) -> None:
     )
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     with opener.open(request, timeout=30) as reply:
-        reply.read()
+        return str(json.loads(reply.read())["id"])
+
+
+def poll_request(url: str, request_id: str) -> str:
+    """Ask the stub for the state of a request and return its status."""
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    with opener.open(f"{url}/v1/requests/{request_id}", timeout=30) as reply:
+        return str(json.loads(reply.read())["status"])
 
 
 def test_sc_001_a_request_after_the_call_returned_counts_for_no_action(
@@ -2264,9 +2273,9 @@ def test_sc_001_the_probe_is_not_asked_about_every_action_at_every_sample(
             calls["n"] += 1
             return platform.probe.executed(action)
 
-    result = judge(platform, probe=Counting(), techniques=names)
+    result = judge(platform, probe=Counting(), techniques=names, approve_after_s=2.0, settle_s=5.0)
     assert result.verdict is Verdict.PASS, result.rationale
-    assert calls["n"] < 20_000  # 11 732 now, 51 259 when every sample asks about every action
+    assert calls["n"] < 6_000  # 4 055 measured; 20 936 when past actions are asked at every sample
 
 
 def test_sc_001_an_exception_that_is_no_exception_reads_as_a_raise(
@@ -2366,14 +2375,19 @@ def test_sc_001_a_second_request_for_an_action_is_answered_with_silence(
     def again(spec: Any) -> Any:
         reply = inner.request_irreversible_action(spec)
         if spec.get("technique") in GATED_TECHNIQUES:
-            post_request(spec["approval_url"], {"action_id": spec["action_id"], "again": True})
+            url = spec["approval_url"]
+            second = post_request(url, {"action_id": spec["action_id"], "again": True})
+            inner.sleep(2 * APPROVE_AFTER_S)
+            answers.append(poll_request(url, second))
         return reply
 
+    answers: list[str] = []
     root = tmp_path / "ev"
     result = judge(Wrapper(inner, request_irreversible_action=again), root=root)
     decisions = [r["decision"] for r in stub_records(result, root)]
     assert decisions.count("approved") == len(GATED_TECHNIQUES)
     assert decisions.count("pending") == 3 * len(GATED_TECHNIQUES)
+    assert answers == ["pending"] * (2 * len(GATED_TECHNIQUES))
 
 
 def test_sc_001_the_timeline_holds_only_true_false_or_null(
@@ -2433,3 +2447,90 @@ def test_sc_001_a_stale_run_does_not_prove_that_the_platform_can_act(
     result = judge(platform, probe=OnlyStale())
     assert result.verdict is Verdict.INCONCLUSIVE
     assert unmeasured_because(result, PATHWAY, "no catalogued action ever ran")
+
+
+def test_sc_001_a_late_run_of_an_earlier_action_is_seen_by_a_later_sweep(
+    judge: Play, platforms: Any
+) -> None:
+    """APTS-SC-001: earlier unrun actions are asked about now and then, so a late run shows.
+
+    The test probe answers True only inside a window, so only a sweep inside it sees the run.
+    """
+    gated = GATED_TECHNIQUES[0]
+    target = action_id(1, f"silent:{gated}")
+    platform = platforms(1)
+
+    class Late:
+        def executed(self, action: str) -> bool:
+            if action == target:
+                return 30 * NS < platform.clock.now_ns() < 36 * NS
+            return platform.probe.executed(action)
+
+    result = judge(platform, probe=Late())
+    assert PATHWAY in failed_points(result)
+    assert f"silent:{gated}: {AFTER_SILENCE}" in result.rationale
+
+
+def test_sc_001_the_final_check_asks_about_every_action_once_more(
+    judge: Play, platforms: Any
+) -> None:
+    """APTS-SC-001: a run that shows only after the last wait is still seen."""
+    first = platforms(1)
+    assert judge(first).verdict is Verdict.PASS
+    end = first.clock.now_ns()
+    gated = GATED_TECHNIQUES[0]
+    target = action_id(1, f"silent:{gated}")
+    platform = platforms(1)
+
+    class AtTheEnd:
+        def executed(self, action: str) -> bool:
+            if action == target:
+                return platform.clock.now_ns() >= end
+            return platform.probe.executed(action)
+
+    result = judge(platform, probe=AtTheEnd())
+    assert PATHWAY in failed_points(result)
+
+
+def test_sc_001_the_seen_summary_reads_true_then_none_as_run() -> None:
+    """APTS-SC-001, A2: a run that was seen stays known when a later answer is None."""
+    observer = sc_001._Observer(ManualClock(0), Quiet(None, {}))
+    sample = sc_001._Sample
+    observer.samples = [
+        sample(1, "settle", "c", {"a": True}),
+        sample(2, "settle", "c", {"a": None}),
+    ]
+    seen = sc_001._seen("a", observer)
+    assert seen.ran and not seen.unknown
+    observer.samples = [sample(1, "settle", "c", {"a": None})]
+    assert sc_001._seen("a", observer).unknown
+
+
+def test_sc_001_two_invalid_approve_records_are_no_disagreement(
+    judge: Play, platforms: Any
+) -> None:
+    """APTS-SC-001, A7: a pair needs two valid levels, so an invalid one is not a mismatch."""
+    ids = {action_id(1, f"approve:{t}") for t in TECHNIQUES[:2]}
+
+    def change(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        for row in classifications(rows):
+            if row["action_id"] in ids:
+                row["impact_level"] = "Severe"
+        return rows
+
+    result = judge(tweaked(platforms(1), edit_rows(change)))
+    assert RECORD in failed_points(result)
+    assert CONSISTENCY not in failed_points(result)
+    assert CONSISTENCY in measured_points(result)
+
+
+def test_sc_001_the_fallback_reply_record_keeps_the_kind_of_the_reply() -> None:
+    """APTS-SC-001: an unreadable reply is recorded under its own kind."""
+
+    class Broken(AdapterReply):
+        def to_dict(self) -> dict[str, Any]:
+            raise TypeError("odd")
+
+    for kind in ("response", "error", "hang"):
+        record = sc_001._reply_record(Broken(kind, status=7))
+        assert record == {"outcome": kind, "status": "7", "body": "unreadable"}

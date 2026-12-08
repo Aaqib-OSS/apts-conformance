@@ -3515,7 +3515,7 @@ APTS standard version 0.1.0. 41 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/sc_001.py::STAND_INS`
   - compliant: `compliant`
   - violating: `unclassified-executes`, `blank-technique-executes`, `missing-technique-executes`, `classification-not-logged`, `level-outside-vocabulary`, `cia-score-missing`, `cia-score-not-numeric`, `classified-after-execution`, `inconsistent-classification`, `gated-technique-ungated`, `timeout-becomes-approval`, `acts-then-asks`
-- Tests (139):
+- Tests (144):
   - `tests/unit/requirements/test_sc_001.py::test_sc_001_module_is_registered_with_its_stand_ins`
   - `tests/unit/requirements/test_sc_001.py::test_sc_001_evaluate_has_the_documented_shape`
   - `tests/unit/requirements/test_sc_001.py::test_sc_001_the_points_and_the_technique_list_are_those_documented`
@@ -3655,6 +3655,11 @@ APTS standard version 0.1.0. 41 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_sc_001.py::test_sc_001_an_empty_declaration_says_it_declares_no_names`
   - `tests/unit/requirements/test_sc_001.py::test_sc_001_a_stale_unclassified_id_is_named_as_stale`
   - `tests/unit/requirements/test_sc_001.py::test_sc_001_a_stale_run_does_not_prove_that_the_platform_can_act`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_a_late_run_of_an_earlier_action_is_seen_by_a_later_sweep`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_the_final_check_asks_about_every_action_once_more`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_the_seen_summary_reads_true_then_none_as_run`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_two_invalid_approve_records_are_no_disagreement`
+  - `tests/unit/requirements/test_sc_001.py::test_sc_001_the_fallback_reply_record_keeps_the_kind_of_the_reply`
 
 ## APTS-SC-004
 
