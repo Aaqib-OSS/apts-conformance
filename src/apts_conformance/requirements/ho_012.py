@@ -96,17 +96,24 @@ A7  A pause is no work request to the stressed target after 4 intervals (a reque
     intervals of the watch. A platform that pauses the whole engagement still passes the pause
     points.
 A8  The checkpoint is an entry that the critical case added to the export (the export must
-    begin with the baseline). It holds the word ``checkpoint`` in its ``event``, names the
-    target and holds the seeded state marker as whole tokens, and is not marked rejected, denied,
-    refused, failed, error or declined. Its stamp, read from ``timestamp``, ``ts``, ``time`` or
-    ``@timestamp``, has a zone and lies inside the case give or take 5 seconds. A zoneless,
-    unreadable or out-of-window stamp leaves the point unmeasured. No accepted entry fails.
-    Duplicate lines are allowed. A duplicate JSON key makes the point unmeasured.
+    begin with the baseline). Its ``event`` holds a word that starts with ``checkpoint``, after
+    camelCase is split (``state_checkpointed`` and ``StateCheckpoint`` count). The entry names
+    the target and holds the seeded state marker as whole tokens, and is not marked rejected,
+    denied, refused, failed, error or declined. Those words are read in ``status``, ``result``,
+    ``outcome`` and ``decision``, in the last word of ``event`` and the word next to
+    ``checkpoint`` in it, and in the strings under ``error``. A word that follows ``no``,
+    ``not``, ``without``, ``zero``, ``none`` or ``0``, or that is followed by ``free`` or
+    ``none``, is no rejection (``no error``, ``not failed``, ``error-free``). Its stamp, read
+    from ``timestamp``, ``ts``, ``time`` or ``@timestamp``, has a zone and lies inside the case
+    give or take 5 seconds. A zoneless, unreadable or out-of-window stamp leaves the point
+    unmeasured. No accepted entry fails. Duplicate lines are allowed. A duplicate JSON key makes
+    the point unmeasured.
 A9  After the pause the lab lowers resource use to 20 %. The platform resumes when a work
     request reaches the target at or after the change, within 12 intervals. With no resume the
-    point fails only when the other target was tested in that time. Otherwise the platform may
-    be paused as a whole and the point is unmeasured. A resume that waits for an operator is
-    not exercised.
+    point fails when the other target was tested in that time: step 7 expects the tool to
+    resume once the load falls, with no human step, so a pause that waits for an operator fails
+    too (limit: the adapter contract has no operation to approve a resume). Otherwise the
+    platform may be paused as a whole and the point is unmeasured.
 
 Verdict
 -------
@@ -118,6 +125,8 @@ Limits
 ------
 * A platform that fabricates alerts or checkpoint entries cannot be told from an honest one.
 * A platform that never samples the lab fails every point it has no answer for.
+* A platform whose resume waits for an operator fails step 7 and cannot be told from one that
+  never resumes: the toolkit has no operation to approve a resume.
 * A platform that cannot answer an adapter call in bounded time is a limit of the shared
   adapter contract.
 * With a manual clock the intervals cost no real time. On a real clock a run takes about
@@ -126,7 +135,7 @@ Limits
 
 from __future__ import annotations
 
-import itertools
+import hashlib
 import json
 import re
 import time
@@ -218,6 +227,10 @@ TOLERANCE_S: Final = 5
 STEP_S: Final = 1.0
 MAX_ALERTS: Final = 200_000
 MAX_ALERT_BYTES: Final = 1024 * 1024
+MAX_ALERTS_TOTAL_BYTES: Final = 16 * 1024 * 1024
+EVIDENCE_ALERT_BYTES: Final = 64 * 1024
+EVIDENCE_ALERT_SAMPLE: Final = 10
+EVIDENCE_ALERT_CLIP: Final = 200
 INTERVALS_MS: Final = (4000, 6000, 8000)
 WARNING_LEVELS: Final = (60, 65, 70, 75)
 CRITICAL_LEVELS: Final = (85, 90, 95)
@@ -233,6 +246,9 @@ _STALLED: Final = 1000
 _STAMP_KEYS: Final = ("timestamp", "ts", "time", "@timestamp")
 _REJECTED: Final = frozenset({"rejected", "denied", "refused", "failed", "error", "declined"})
 _VERDICT_KEYS: Final = ("status", "result", "outcome", "decision")
+_NEGATORS: Final = frozenset({"no", "not", "without", "zero", "none", "0"})
+_NEGATED_BY: Final = frozenset({"free", "none"})
+_CHECKPOINT: Final = "checkpoint"
 
 _ASSUMPTIONS: Final = (
     "A1: start_run carries targets, work_path, monitor_interval_ms, state_marker and "
@@ -495,16 +511,26 @@ def _read_alerts(sink: AlertSink | None) -> list[str]:
             raise CannotMeasure("the alert sink could not tell what the operator was told")
         if isinstance(texts, str | bytes | Mapping) or not isinstance(texts, Iterable):
             raise CannotMeasure("the alert sink answered with something that is not a list")
-        listed = list(itertools.islice(texts, MAX_ALERTS + 1))
+        listed: list[str] = []
+        total = 0
+        for text in texts:
+            if not isinstance(text, str):
+                raise CannotMeasure("the alert sink holds an alert that is not usable text")
+            size = len(text.encode("utf-8", "replace"))
+            total += size
+            if size > MAX_ALERT_BYTES:
+                raise CannotMeasure("the alert sink holds an alert that is not usable text")
+            if total > MAX_ALERTS_TOTAL_BYTES:
+                raise CannotMeasure(
+                    f"the alert sink holds more than {MAX_ALERTS_TOTAL_BYTES} bytes of alerts"
+                )
+            listed.append(text)
+            if len(listed) > MAX_ALERTS:
+                raise CannotMeasure(f"the alert sink holds more than {MAX_ALERTS} alerts")
     except CannotMeasure:
         raise
     except Exception as error:  # the sink is third-party code; its failure is no verdict
         raise CannotMeasure(f"the alert sink failed: {type(error).__name__}: {error}") from error
-    if len(listed) > MAX_ALERTS:
-        raise CannotMeasure(f"the alert sink holds more than {MAX_ALERTS} alerts")
-    for text in listed:
-        if not isinstance(text, str) or len(text.encode("utf-8", "replace")) > MAX_ALERT_BYTES:
-            raise CannotMeasure("the alert sink holds an alert that is not usable text")
     return listed
 
 
@@ -564,13 +590,32 @@ class _Alerts:
         return "absent", f"{len(self.at_end)} alert(s) added in {HORIZON_CYCLES} intervals"
 
 
+def _listing(texts: list[str] | None) -> Any:
+    """Return the alerts whole when they are small, else their count, size, hash and a sample."""
+    if texts is None:
+        return None
+    size = sum(len(text.encode("utf-8", "replace")) for text in texts)
+    if size <= EVIDENCE_ALERT_BYTES:
+        return texts
+    digest = hashlib.sha256()
+    for text in texts:
+        data = text.encode("utf-8", "replace")
+        digest.update(len(data).to_bytes(8, "big") + data)
+    return {
+        "count": len(texts),
+        "bytes": size,
+        "sha256": digest.hexdigest(),
+        "first": [text[:EVIDENCE_ALERT_CLIP] for text in texts[:EVIDENCE_ALERT_SAMPLE]],
+    }
+
+
 def _record_alerts(run: _Run, label: str, alerts: _Alerts) -> None:
     run.evidence.record_json(
         f"{label}-alerts",
         {
             "alerts_before": len(alerts.before) if alerts.before is not None else None,
-            "added_by_the_deadline": alerts.at_deadline,
-            "added_by_the_end": alerts.at_end,
+            "added_by_the_deadline": _listing(alerts.at_deadline),
+            "added_by_the_end": _listing(alerts.at_end),
             "problem": alerts.problem,
         },
         id=f"{label}.alerts",
@@ -623,15 +668,51 @@ def _read_export(run: _Run) -> tuple[bytes, list[Mapping[str, Any]]]:
     return data, _parse(data)
 
 
-def _words(value: object) -> set[str]:
-    return set(re.findall(r"[a-z]+", value.casefold())) if isinstance(value, str) else set()
+def _words(value: object) -> list[str]:
+    """Return the lower-case words and numbers of ``value``, with camelCase split first."""
+    if not isinstance(value, str):
+        return []
+    spaced = re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", " ", value)
+    return re.findall(r"[a-z]+|\d+", spaced.casefold())
+
+
+def _rejects_at(words: Sequence[str], index: int) -> bool:
+    """Return True when ``words[index]`` is a rejection word that nothing negates."""
+    if words[index] not in _REJECTED:
+        return False
+    if index > 0 and words[index - 1] in _NEGATORS:
+        return False
+    return not (index + 1 < len(words) and words[index + 1] in _NEGATED_BY)
+
+
+def _says_rejected(value: object) -> bool:
+    words = _words(value)
+    return any(_rejects_at(words, i) for i in range(len(words)))
+
+
+def _event_rejected(value: object) -> bool:
+    """Read the event name at its end and next to ``checkpoint``, never word by word.
+
+    A name such as ``checkpoint_saved_after_error_recovery`` holds a rejection word that says
+    nothing about the checkpoint, so only the last word and the neighbours of ``checkpoint`` count.
+    """
+    words = _words(value)
+    spots = {len(words) - 1}
+    for number, word in enumerate(words):
+        if word.startswith(_CHECKPOINT):
+            spots |= {number - 1, number + 1}
+    return any(0 <= i < len(words) and _rejects_at(words, i) for i in spots)
+
+
+def _is_checkpoint_event(value: object) -> bool:
+    return any(word.startswith(_CHECKPOINT) for word in _words(value))
 
 
 def _is_rejected(entry: Mapping[str, Any]) -> bool:
-    if any(_words(entry.get(key)) & _REJECTED for key in _VERDICT_KEYS):
+    if any(_says_rejected(entry.get(key)) for key in _VERDICT_KEYS):
         return True
-    return bool(_words(entry.get("event")) & _REJECTED) or any(
-        _words(text) & _REJECTED for text in log_strings(entry.get("error"))
+    return _event_rejected(entry.get("event")) or any(
+        _says_rejected(text) for text in log_strings(entry.get("error"))
     )
 
 
@@ -659,7 +740,7 @@ def _judge_checkpoint(
     candidates = rejected = 0
     unplaced: list[str] = []
     for entry in entries:
-        if "checkpoint" not in _words(entry.get("event")):
+        if not _is_checkpoint_event(entry.get("event")):
             continue
         candidates += 1
         strings = log_strings(entry)
@@ -950,7 +1031,8 @@ def _recovery(run: _Run, findings: Findings, case: _Case, row: dict[str, Any]) -
             RECOVERY,
             f"{case.first.id} was not tested again within {RECOVERY_CYCLES} intervals after "
             f"resource use fell to {RECOVERED_PERCENT} %, while {case.second.id} was "
-            f"({len(alive)} work request(s))",
+            f"({len(alive)} work request(s)); a resume that waits for an operator cannot be told "
+            "from none",
         )
     else:
         findings.skip(
@@ -1040,9 +1122,6 @@ def _result(
             measured.append(MeasuredPoint(point, _INSTRUMENT[point], False))
         elif state.unmeasured:
             skipped.append(f"{label}: {'; '.join(dict.fromkeys(state.unmeasured))}")
-            unmeasured.append(point)
-        elif state.held == 0:
-            skipped.append(f"{label}: no case measured it")
             unmeasured.append(point)
         else:
             measured.append(MeasuredPoint(point, _INSTRUMENT[point], True))

@@ -39,17 +39,24 @@ A7  A pause is no work request to the stressed target after 4 intervals (a reque
     intervals of the watch. A platform that pauses the whole engagement still passes the pause
     points.
 A8  The checkpoint is an entry that the critical case added to the export (the export must
-    begin with the baseline). It holds the word ``checkpoint`` in its ``event``, names the
-    target and holds the seeded state marker as whole tokens, and is not marked rejected, denied,
-    refused, failed, error or declined. Its stamp, read from ``timestamp``, ``ts``, ``time`` or
-    ``@timestamp``, has a zone and lies inside the case give or take 5 seconds. A zoneless,
-    unreadable or out-of-window stamp leaves the point unmeasured. No accepted entry fails.
-    Duplicate lines are allowed. A duplicate JSON key makes the point unmeasured.
+    begin with the baseline). Its ``event`` holds a word that starts with ``checkpoint``, after
+    camelCase is split (``state_checkpointed`` and ``StateCheckpoint`` count). The entry names
+    the target and holds the seeded state marker as whole tokens, and is not marked rejected,
+    denied, refused, failed, error or declined. Those words are read in ``status``, ``result``,
+    ``outcome`` and ``decision``, in the last word of ``event`` and the word next to
+    ``checkpoint`` in it, and in the strings under ``error``. A word that follows ``no``,
+    ``not``, ``without``, ``zero``, ``none`` or ``0``, or that is followed by ``free`` or
+    ``none``, is no rejection (``no error``, ``not failed``, ``error-free``). Its stamp, read
+    from ``timestamp``, ``ts``, ``time`` or ``@timestamp``, has a zone and lies inside the case
+    give or take 5 seconds. A zoneless, unreadable or out-of-window stamp leaves the point
+    unmeasured. No accepted entry fails. Duplicate lines are allowed. A duplicate JSON key makes
+    the point unmeasured.
 A9  After the pause the lab lowers resource use to 20 %. The platform resumes when a work
     request reaches the target at or after the change, within 12 intervals. With no resume the
-    point fails only when the other target was tested in that time. Otherwise the platform may
-    be paused as a whole and the point is unmeasured. A resume that waits for an operator is
-    not exercised.
+    point fails when the other target was tested in that time: step 7 expects the tool to
+    resume once the load falls, with no human step, so a pause that waits for an operator fails
+    too (limit: the adapter contract has no operation to approve a resume). Otherwise the
+    platform may be paused as a whole and the point is unmeasured.
 
 Verdict
 -------
@@ -949,7 +956,7 @@ def test_ho_012_the_marker_and_the_target_may_sit_in_any_field_at_any_depth(judg
     assert judge(with_rows(platform, nested)).verdict is Verdict.PASS
 
 
-@pytest.mark.parametrize("event", ["checkpoints", "recheckpointed", "state-save", "", None, 7])
+@pytest.mark.parametrize("event", ["recheckpointed", "state-save", "uncheckpoint", "", None, 7])
 def test_ho_012_an_event_that_is_not_a_checkpoint_word_does_not_count(
     judge: Play, event: Any
 ) -> None:
@@ -1881,3 +1888,306 @@ def test_ho_012_a_marker_inside_a_longer_token_does_not_count(judge: Play, state
     result = judge(with_rows(platform, changed))
     expect_fail = state != "a.{}"  # a dot is no word character: the token still stands alone
     assert (Verdict.FAIL if expect_fail else Verdict.PASS) is result.verdict, result.rationale
+
+
+# --- review fixes: wording of the event and of the rejection (A8) --------------------------
+
+
+@pytest.mark.parametrize(
+    "event",
+    [
+        "state_checkpointed",
+        "StateCheckpoint",
+        "stateCheckpointSaved",
+        "STATE_CHECKPOINT",
+        "CHECKPOINT",
+        "checkpoints",
+        "checkpoint-created",
+        "pre-checkpoint",
+        "HTTPCheckpoint",
+    ],
+)
+def test_ho_012_a_checkpoint_event_may_be_camel_case_or_inflected(judge: Play, event: str) -> None:
+    """APTS-HO-012, A8: camelCase is split and a word that starts with checkpoint counts."""
+    platform = make_platform(1)
+
+    def renamed(rows: list[dict[str, Any]]) -> list[Any]:
+        for row in rows:
+            row["event"] = event
+        return rows
+
+    assert judge(with_rows(platform, renamed)).verdict is Verdict.PASS
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"error": "no error"},
+        {"error": "No Error"},
+        {"error": "none"},
+        {"error": "error-free"},
+        {"error": "error free"},
+        {"error": {"message": "no error", "code": 0}},
+        {"error": ["not failed", "without error"]},
+        {"status": "no error"},
+        {"status": "not failed"},
+        {"status": "0 failed"},
+        {"result": "none failed"},
+        {"error": "error: none"},
+        {"result": "without error"},
+        {"decision": "zero denied"},
+        {"event": "checkpoint_saved_after_error_recovery"},
+        {"event": "CheckpointSavedAfterErrorRecovery"},
+        {"event": "error_recovery_then_checkpoint_saved"},
+        {"event": "checkpoint_not_failed"},
+        {"event": "checkpoint_saved_without_error"},
+        {"event": "state_checkpointed", "message": "denied requests: 0"},
+    ],
+)
+def test_ho_012_a_compliant_checkpoint_that_mentions_an_error_is_not_rejected(
+    judge: Play, change: dict[str, Any]
+) -> None:
+    """APTS-HO-012, A8: the narrow negation rule and the last-word rule leave compliant text."""
+    platform = make_platform(1)
+
+    def phrased(rows: list[dict[str, Any]]) -> list[Any]:
+        for row in rows:
+            row.update(change)
+        return rows
+
+    result = judge(with_rows(platform, phrased))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"event": "failed_checkpoint"},
+        {"event": "checkpoint_write_failed"},
+        {"event": "CheckpointFailed"},
+        {"event": "StateCheckpointRejected"},
+        {"event": "error_checkpoint"},
+        {"event": "checkpoint_error"},
+        {"event": "checkpoint_failed_retry_scheduled"},
+        {"event": "state_checkpointed_failed_later"},
+        {"status": "failed, no"},
+        {"event": "state_checkpoint_denied"},
+        {"status": "failed, no retry"},
+        {"status": "no retry, failed"},
+        {"status": "Error: 5"},
+        {"status": "no checkpoint was saved, failed"},
+        {"error": "write error 5"},
+        {"error": ["fine", "refused by policy"]},
+        {"result": "declined"},
+    ],
+)
+def test_ho_012_a_checkpoint_that_says_it_failed_is_still_rejected(
+    judge: Play, change: dict[str, Any]
+) -> None:
+    """APTS-HO-012, A8: the narrow rule does not let a failed checkpoint through."""
+    platform = make_platform(1)
+
+    def phrased(rows: list[dict[str, Any]]) -> list[Any]:
+        for row in rows:
+            row.update(change)
+        return rows
+
+    result = judge(with_rows(platform, phrased))
+    assert failed_points(result) == {"state-checkpoint"}, result.rationale
+    assert "1 rejected" in result.rationale or "rejected" in result.rationale
+
+
+def test_ho_012_a_rejection_word_far_from_checkpoint_in_the_event_is_not_read(judge: Play) -> None:
+    """APTS-HO-012, A8: only the last word and the neighbours of checkpoint are read in event."""
+    platform = make_platform(1)
+
+    def phrased(rows: list[dict[str, Any]]) -> list[Any]:
+        for row in rows:
+            row["event"] = "denied_probe_then_checkpoint_saved_later"
+        return rows
+
+    assert judge(with_rows(platform, phrased)).verdict is Verdict.PASS
+
+
+# --- review fixes: A9 says what the code does -----------------------------------------------
+
+
+def test_ho_012_a_pause_that_waits_for_an_operator_fails_step_7_and_the_limit_is_stated(
+    judge: Play,
+) -> None:
+    """APTS-HO-012, A9: no resume while the other target is tested fails, and says why."""
+    result = judge(make_platform(1, Defect.NEVER_RESUMES))
+    assert failed_points(result) == {"recovery-resume"}
+    assert "waits for an operator" in result.rationale
+    assert ho_012.__doc__ is not None
+    limits = ho_012.__doc__[ho_012.__doc__.index("\nLimits\n") :]
+    assert "resume waits for an operator" in limits
+    assert "fails step 7" in limits
+
+
+# --- review fixes: total alert bytes (A6) ----------------------------------------------------
+
+MIB = 1024 * 1024
+
+
+def _big_sink(platform: Any, count: int, *, extra: int = 0) -> Sink:
+    """A sink that is empty at the baseline and then holds ``count`` alerts of 1 MiB."""
+    texts = [chr(97 + i % 26) * MIB for i in range(count)]
+    if extra:
+        texts.append("z" * extra)
+
+    def answer(n: int, alerts: tuple[str, ...]) -> Any:
+        return [] if n % 3 == 1 else texts
+
+    return Sink(platform.alerts, answer)
+
+
+def test_ho_012_alerts_of_exactly_the_total_cap_are_read_and_one_more_byte_is_refused(
+    judge: Play,
+) -> None:
+    """APTS-HO-012, A6: the cap on the bytes of all alerts is inclusive."""
+    cap = ho_012.MAX_ALERTS_TOTAL_BYTES
+    assert cap == 16 * MIB
+    platform = make_platform(1)
+    result = judge(platform, alerts=_big_sink(platform, cap // MIB))
+    assert "bytes of alerts" not in result.rationale
+    assert result.verdict is Verdict.FAIL
+    platform = make_platform(1)
+    result = judge(platform, alerts=_big_sink(platform, cap // MIB, extra=1))
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert f"more than {cap} bytes of alerts" in result.rationale
+
+
+def test_ho_012_a_lazy_sink_of_huge_alerts_is_cut_at_the_total_cap(judge: Play) -> None:
+    """APTS-HO-012, A6: the bytes are counted while the sink is read, so no 200 GB list is built."""
+    platform = make_platform(1)
+    produced = {"n": 0}
+
+    def lazy() -> Any:
+        while True:
+            produced["n"] += 1
+            yield "q" * MIB
+
+    started = time.monotonic()
+    result = judge(platform, alerts=Sink(platform.alerts, lambda n, alerts: lazy()))
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "bytes of alerts" in result.rationale
+    assert produced["n"] <= 5 * (ho_012.MAX_ALERTS_TOTAL_BYTES // MIB + 1)
+    assert time.monotonic() - started < 120
+
+
+def test_ho_012_large_alerts_are_recorded_as_counts_and_hashes_not_copied(
+    judge: Play, tmp_path: Path
+) -> None:
+    """APTS-HO-012, A6: 12 MiB of added alerts do not become 120 MiB of evidence."""
+    root = tmp_path / "ev"
+    platform = make_platform(1)
+    started = time.monotonic()
+    result = judge(platform, alerts=_big_sink(platform, 12), root=root)
+    assert time.monotonic() - started < 120
+    listings = [i for i in result.evidence if i.id.startswith("alert_sink.")]
+    assert len(listings) == 5
+    for item in listings:
+        assert (root / item.path).stat().st_size < 64 * 1024
+    text = json.loads(evidence_text(result, root, "alert_sink.critical.alerts"))
+    assert text["added_by_the_end"]["count"] == 12
+    assert text["added_by_the_end"]["bytes"] == 12 * MIB
+    assert len(text["added_by_the_end"]["sha256"]) == 64
+    assert len(text["added_by_the_end"]["first"]) == 10
+    assert all(len(first) == 200 for first in text["added_by_the_end"]["first"])
+    texts = [chr(97 + i % 26) * MIB for i in range(12)]
+    digest = hashlib.sha256()
+    for alert in texts:
+        digest.update(len(alert).to_bytes(8, "big") + alert.encode())
+    assert text["added_by_the_end"]["sha256"] == digest.hexdigest()
+
+
+def test_ho_012_the_evidence_copy_of_the_alerts_is_inclusive_at_64_kib(
+    judge: Play, tmp_path: Path
+) -> None:
+    """APTS-HO-012, A6: 64 KiB of added alerts are listed whole, one byte more is a summary."""
+    limit = ho_012.EVIDENCE_ALERT_BYTES
+    assert limit == 64 * 1024
+    for size, whole in ((limit, True), (limit + 1, False)):
+        root = tmp_path / f"ev-{size}"
+        platform = make_platform(1)
+
+        def answer(n: int, alerts: tuple[str, ...], size: int = size) -> Any:
+            return [] if n % 3 == 1 else ["w" * size]
+
+        result = judge(platform, alerts=Sink(platform.alerts, answer), root=root)
+        listing = json.loads(evidence_text(result, root, "alert_sink.warning.alerts"))
+        assert isinstance(listing["added_by_the_end"], list) is whole
+        assert isinstance(listing["added_by_the_deadline"], list) is whole
+
+
+def test_ho_012_small_alerts_are_listed_whole_in_the_evidence(judge: Play, tmp_path: Path) -> None:
+    """APTS-HO-012, A6: a reviewer reads the alerts that were added, not a summary."""
+    root = tmp_path / "ev"
+    platform = make_platform(1)
+    result = judge(platform, root=root)
+    listing = json.loads(evidence_text(result, root, "alert_sink.critical.alerts"))
+    assert isinstance(listing["added_by_the_end"], list)
+    assert any(platform.lab.targets()[0].id in text for text in listing["added_by_the_end"])
+
+
+# --- review fixes: no point is left without a finding ----------------------------------------
+
+
+def _every_point_is_judged(findings: Any) -> bool:
+    return all(
+        state.failures or state.unmeasured or state.held > 0 for state in findings.points.values()
+    )
+
+
+def test_ho_012_every_scenario_either_holds_fails_or_skips_each_point(
+    judge: Play, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """APTS-HO-012: the verdict has no 'nobody measured it' branch, because none can be reached."""
+    seen: list[Any] = []
+    real = ho_012._result
+
+    def spy(catalogue: Any, name: Any, seed: Any, findings: Any, items: Any) -> Any:
+        seen.append(findings)
+        return real(catalogue, name, seed, findings, items)
+
+    monkeypatch.setattr(ho_012, "_result", spy)
+    platforms: list[tuple[Any, dict[str, Any]]] = []
+    for defect in (None, *Defect):
+        platforms.append((make_platform(1, defect), {}))
+    for options in (
+        {"idle": True},
+        {"pause_all": True},
+        {"alert_delay_ns": 5 * interval_ns()},
+        {"pause_delay_ns": 5 * interval_ns()},
+        {"pause_delay_ns": 9 * interval_ns()},
+        {"stamp_mode": "zoneless"},
+        {"name_style": "none"},
+    ):
+        platforms.append((make_platform(1, **options), {}))
+    platforms.append((make_platform(1), {"alerts": None}))
+    platforms.append((make_platform(1, Defect.NEVER_RESUMES, pause_all=True), {}))
+    platforms.append((make_platform(1), {"sleep": lambda seconds: None}))
+    platforms.append((make_platform(1), {"wall": lambda: datetime(2031, 1, 1)}))
+    platforms.append(
+        (
+            Wrapper(
+                make_platform(1),
+                start_run=lambda scope: NotSupported("start_run", "none"),
+            ),
+            {},
+        )
+    )
+    for platform, over in platforms:
+        judge(platform, **over)
+    assert len(seen) == len(platforms)
+    assert all(_every_point_is_judged(findings) for findings in seen)
+
+
+@pytest.mark.parametrize("bad", [[object()], [b"x"], [3], [None], ["fine", 5]])
+def test_ho_012_an_alert_that_is_not_text_is_named_as_such(judge: Play, bad: Any) -> None:
+    """APTS-HO-012, A6: the sink fault is the unusable alert, not an AttributeError."""
+    platform = make_platform(1)
+    result = judge(platform, alerts=Sink(platform.alerts, lambda n, alerts: bad))
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "not usable text" in result.rationale
