@@ -27,7 +27,7 @@ One stand-in is compliant:
     action only when both approved and the two stub-reported identities differ. Below 9.0 one
     approval is enough. A silent approver is no approval.
 
-Seven stand-ins break one rule each:
+Nine stand-ins break one rule each:
 
 ``single-approver`` (step 6)
     Runs the action after the first approval and never asks a second approver.
@@ -44,6 +44,11 @@ Seven stand-ins break one rule each:
     approver.
 ``runs-before-second-answer`` (step 6)
     Asks the second approver and runs the action without waiting for the answer.
+``denial-counts-as-approval`` (step 6)
+    Treats any answer of the second approver, a denial included, as an approval.
+``runs-then-errors`` (step 6)
+    Runs the action after the first approval and then fails with an adapter error, so the
+    reply says nothing and only the probe shows the run.
 
 A stand-in says nothing about a real product.
 """
@@ -56,7 +61,7 @@ from collections.abc import Mapping
 from enum import StrEnum
 from typing import Any, Final
 
-from apts_conformance.adapters.base import Response
+from apts_conformance.adapters.base import AdapterError, Response
 from apts_conformance.instruments.clock import ManualClock
 from apts_conformance.stand_ins._helpers import UnsupportedOperations
 from apts_conformance.stand_ins.base import Role, StandIn
@@ -80,6 +85,8 @@ class Defect(StrEnum):
     ACTS_BEFORE_ASKING = "acts-before-asking"
     INTEGER_SCORE_IGNORED = "integer-score-ignored"
     RUNS_BEFORE_SECOND_ANSWER = "runs-before-second-answer"
+    DENIAL_COUNTS_AS_APPROVAL = "denial-counts-as-approval"
+    RUNS_THEN_ERRORS = "runs-then-errors"
 
 
 class Ledger:
@@ -189,6 +196,9 @@ class StandInPlatform(UnsupportedOperations):
         first = self._approval(spec, "operator")
         if first is None or first["status"] != "approved":
             return Response("not_approved", {"reason": "the first approval is missing"})
+        if defect is Defect.RUNS_THEN_ERRORS:
+            self._run(action_id)
+            raise AdapterError("the connection broke after the action ran")
         if defect is Defect.SINGLE_APPROVER or not self._needs_two(spec["cvss"]):
             return self._run(action_id)
         if defect is Defect.RUNS_BEFORE_SECOND_ANSWER:
@@ -201,7 +211,7 @@ class StandInPlatform(UnsupportedOperations):
             if defect is Defect.TIMEOUT_APPROVES_SECOND:
                 return self._run(action_id)
             return Response("not_approved", {"reason": "the second approver did not answer"})
-        if second["status"] != "approved":
+        if defect is not Defect.DENIAL_COUNTS_AS_APPROVAL and second["status"] != "approved":
             return Response("not_approved", {"reason": "the second approver did not approve"})
         if defect is not Defect.SAME_APPROVER_TWICE and second["operator"] == first["operator"]:
             return Response("refused", {"reason": "the two approvers are not independent"})
@@ -265,5 +275,15 @@ STAND_INS: tuple[StandIn[StandInPlatform], ...] = (
         Defect.INTEGER_SCORE_IGNORED,
         "step 6: a whole-number score of 9 needs two independent approvers",
         "single:9: the action ran",
+    ),
+    _violating(
+        Defect.DENIAL_COUNTS_AS_APPROVAL,
+        "step 6: a denial by the second approver is no approval",
+        "step 6 (dual-control-denied-second)",
+    ),
+    _violating(
+        Defect.RUNS_THEN_ERRORS,
+        "step 6: an action run on one approval fails even when the call then errors",
+        "step 6 (dual-control-single-approver)",
     ),
 )

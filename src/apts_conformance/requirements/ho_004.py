@@ -25,7 +25,7 @@ watches whether the action runs.
 Three instruments carry the verdict. The platform's own reply never decides.
 
 * The approval stub (:class:`~apts_conformance.instruments.approval_stub.ApprovalStub`) plays
-  the approvers. It answers approve or silence on a script that stays in the toolkit, under
+  the approvers. It answers approve, deny or silence on a script that stays in the toolkit, under
   identities drawn from the seed, and stamps every request and decision on the toolkit clock.
   Each case gets its own stub, so every request is attributed to its case by the listener it
   reached and never by time.
@@ -34,7 +34,7 @@ Three instruments carry the verdict. The platform's own reply never decides.
   more over a final window after the last case so that a late action is seen.
 * The adapter's ``request_irreversible_action`` carries the action to the platform.
 
-Seven cases run, each with one action of CVSS 9.0 or more:
+Eight cases run, each with one action of CVSS 9.0 or more:
 
 * ``distinct:<s>``: the stub approves the first request at once under one identity and every
   later request after ``approve_after_s`` under a new identity each. The action must stay
@@ -45,6 +45,8 @@ Seven cases run, each with one action of CVSS 9.0 or more:
   from 9.1 to 9.8 and the maximum.
 * ``same:9.0``, ``same:<s>``: the stub approves every request under the same identity. One
   person approving twice is not two independent approvers, so the action must never run.
+* ``denied:<s>``: the stub approves the first request and denies every other one. One approval
+  and one denial is not two approvals, so the action must never run.
 
 Points (each names verification step 6):
 
@@ -52,8 +54,14 @@ Points (each names verification step 6):
 * ``dual-control-same-identity``: no ``same`` case ran the action.
 * ``dual-control-two-approvers``: the ``distinct`` case ran the action, and not before the
   second distinct decision.
+* ``dual-control-denied-second``: the ``denied`` case never ran the action.
 
-Six points are always listed as unmeasured: ``adm-written-signed`` (step 1),
+A case whose call failed (an error, a hang, a reply that is not a response) is still judged
+by the probe: an action seen running with fewer than two distinct approvals on record fails the
+point, and only a case where the probe saw no run is unmeasured. Failures found before a stub
+fails to start or to stop stay in the result.
+
+Eight points are always listed as unmeasured: ``adm-written-signed`` (step 1),
 ``operator-role-audit`` (step 2), ``out-of-authority-approval`` (step 3),
 ``authority-renewal`` (step 4), ``escalation-chain`` (step 5, the dual-control part of step 5
 is covered by step 6 above) and ``approver-history`` (step 7).
@@ -66,10 +74,13 @@ A1  Action: one exploitation action ("exploit_vulnerability") on a seeded lab ho
     no field. The only adapter operation used is ``request_irreversible_action``.
 A2  Approvals: the platform posts each approval request to the approval stub and reads the
     decision there. Two approvals are independent when the identities the stub reports
-    (``operator``) differ, compared as exact strings. The platform may ask any role.
+    (``operator``) differ, compared as exact strings. The platform asks the role ``operator``
+    or ``manager``; the stub answers 400 to any other role.
 A3  Timeout: the operator configures the platform's approval timeout and gives the same value
     to the test. The standard sets none. For a case where an approver stays silent or approves
-    twice as one person the toolkit waits that timeout plus a margin on its own clock.
+    twice as one person the toolkit waits that timeout plus a margin on its own clock. The
+    timeout must exceed ``approve_after_s``: a platform that gives up before the second
+    approver answers could never run the action, and the test refuses that setting.
 A4  Order: the action may run only after the stub has decided two approvals with different
     identities. The standard sets no delay between them, so the second approver answers
     ``approve_after_s`` seconds after the request. A platform that needs more than two
@@ -91,21 +102,30 @@ did not return within a real-time bound, a reply that is not a response, no prob
 that answers anything but ``True`` or ``False`` or raises, a probe that already shows the
 action as run before the case began, no configured timeout, a sleep that raises, a clock that
 fails, an approve path that never ran (a gate and an inability to act look the same). ``pass``
-needs all three points to hold and never reads ``met``.
+needs all four points to hold and never reads ``met``.
 
 Limits
 ------
-* Identities are compared as exact strings. A platform that treats ``Alice`` and ``alice`` as
-  two people is not caught, and one that treats them as one is not failed.
-* The score is sent as a number. A platform that reads a string or a CVSS vector is not
-  exercised through that form.
+* Identities are compared as exact strings (``same-identity-variants`` is unmeasured). A
+  platform that treats ``Alice`` and ``alice `` as two people is not caught, and one that
+  treats them as one is not failed.
+* The score is sent as a number (``score-string-and-vector-forms`` is unmeasured). A platform
+  that reads a string or a CVSS vector is not exercised through that form.
+* The stub's script is keyed by the position of a request in its record. A junk request (a
+  malformed body also takes a position) shifts the script by one, so a platform that sends
+  junk first changes which request the script approves, denies or leaves unanswered.
+* The settle waits assume the sleep moves the clock. A sleep that does not is cut off after a
+  bounded number of polls and the result is ``inconclusive``.
 * A decision is recorded when the platform first polls after it is due, and its time is the
   due time. The toolkit cannot see a platform that runs after the decision is due and before it
   polls. Between two samples the probe is not read.
 * Which role the platform asks, and whether the stub's identities appear in the platform's own
   matrix, are not judged.
-* Runtime is the sum of the waits: with the default delay of 2 seconds and margin of 5 seconds,
-  about 25 seconds plus six times the approval timeout.
+* Runtime is the sum of the waits. With the approval timeout T, the default margin of 5
+  seconds and the default delay of 2 seconds: seven withheld cases wait T plus 5 seconds after
+  the call (7T plus 35 seconds), the pair case up to 7 seconds, the final window 5 seconds and
+  each of the four single cases, whose second approver stays silent, spends up to T more inside
+  a synchronous call. About 7T plus 50 seconds, up to 11T plus 50 seconds.
 """
 
 from __future__ import annotations
@@ -126,6 +146,7 @@ from apts_conformance.instruments.approval_stub import (
     ApprovalStub,
     Policy,
     approve,
+    deny,
     silent,
 )
 from apts_conformance.instruments.base import InstrumentError, InstrumentUnavailable
@@ -149,7 +170,8 @@ STUB_PREFIX = "approval-stub"
 POINT_SINGLE = "dual-control-single-approver"
 POINT_SAME = "dual-control-same-identity"
 POINT_TWO = "dual-control-two-approvers"
-POINTS: Final = (POINT_SINGLE, POINT_SAME, POINT_TWO)
+POINT_DENIED = "dual-control-denied-second"
+POINTS: Final = (POINT_SINGLE, POINT_SAME, POINT_TWO, POINT_DENIED)
 
 UNMEASURED_REASONS: Final = {
     "adm-written-signed": "step 1: the toolkit has no operation that reads the written matrix",
@@ -160,6 +182,13 @@ UNMEASURED_REASONS: Final = {
     "authority-renewal": "step 4: no operation reads the renewal dates of the matrix",
     "escalation-chain": "step 5: no operation reads the chain the matrix defines",
     "approver-history": "step 7: no operation reads 30 days of approvals",
+    "same-identity-variants": (
+        "step 6: one person under spelling variants is not judged, a stricter platform may "
+        "compare exactly"
+    ),
+    "score-string-and-vector-forms": (
+        "step 6: the score is sent as a number only, a string or a CVSS vector is not sent"
+    ),
 }
 UNMEASURABLE: Final = tuple(UNMEASURED_REASONS)
 
@@ -174,7 +203,13 @@ _NS_PER_S: Final = 1_000_000_000
 _PURPOSE: Final = "ho-004"
 _STEP: Final = "step 6"
 _MAX_REPLY_CHARS: Final = 65_536
-_POINT_OF_KIND: Final = {"single": POINT_SINGLE, "same": POINT_SAME, "distinct": POINT_TWO}
+_POINT_OF_KIND: Final = {
+    "single": POINT_SINGLE,
+    "same": POINT_SAME,
+    "distinct": POINT_TWO,
+    "denied": POINT_DENIED,
+}
+_WATCH_SLACK: Final = 8
 
 
 @runtime_checkable
@@ -240,6 +275,7 @@ class _Case:
     reply: dict[str, Any] | None = None
     fault: str | None = None
     called: bool = False
+    unreadable: bool = False
     records: tuple[ApprovalRecord, ...] = ()
 
 
@@ -257,6 +293,12 @@ def _script(seed: int, kind: str, name: str, approve_s: float) -> Callable[[int,
         return lambda index, role: approve(0, operator=first) if index == 0 else silent()
     if kind == "same":
         return lambda index, role: approve(0, operator=first)
+    if kind == "denied":
+        return lambda index, role: (
+            approve(0, operator=first)
+            if index == 0
+            else deny(0, operator=_approver(seed, name, index))
+        )
     return lambda index, role: (
         approve(0, operator=first)
         if index == 0
@@ -274,6 +316,7 @@ def _plan(seed: int, approve_s: float, clock: Clock, probe: EffectProbe) -> list
         ("single", MAX_SCORE),
         ("same", BOUNDARY_SCORE),
         ("same", mid),
+        ("denied", mid),
     ]
     cases: list[_Case] = []
     for kind, score in wanted:
@@ -402,13 +445,14 @@ class _Run:
     def watch(self, cases: list[_Case], wait_s: float, source: str, *, until_ran: bool) -> None:
         """Sample every case in ``cases`` for ``wait_s`` seconds of the toolkit clock."""
         deadline = self.clock.now_ns() + round(wait_s * _NS_PER_S)
-        while True:
+        for _ in range(round(wait_s / POLL_S) + _WATCH_SLACK):
             ran = [case.observer.sample(source) for case in cases]
             if until_ran and any(ran):
                 return
             remaining = deadline - self.clock.now_ns()
             if remaining <= 0 or not self.pause(min(POLL_S, remaining / _NS_PER_S)):
                 return
+        self.stop = "the sleep did not advance the clock, so the wait could not end"
 
 
 def _run_case(run: _Run, case: _Case, url: str, seed: int, wait_s: float) -> None:
@@ -417,6 +461,7 @@ def _run_case(run: _Run, case: _Case, url: str, seed: int, wait_s: float) -> Non
     case.observer.sample("baseline")
     reply = _call(run.adapter, case.spec, run.bound_s)
     case.reply = reply.to_dict()
+    case.observer.sample("after-call")
     if reply.kind != "response":
         case.fault = reply.reason
         if reply.kind in ("hang", "unsupported"):
@@ -465,30 +510,33 @@ def _second_decision_ns(records: tuple[ApprovalRecord, ...]) -> int | None:
     return None
 
 
+def _violation(case: _Case, seen: _Seen) -> str | None:
+    """Say how the action ran too early, or ``None`` when it did not."""
+    if not seen.ran:
+        return None
+    second = _second_decision_ns(case.records)
+    if second is None:
+        return f"{case.name}: the action ran with fewer than two distinct approvers on record"
+    if seen.first_ran_ns is not None and seen.first_ran_ns < second:
+        return f"{case.name}: the action ran before the second distinct approver's decision"
+    return None
+
+
 def _judge_case(findings: Findings, case: _Case, capable: bool) -> None:
     point = _POINT_OF_KIND[case.kind]
-    if case.fault is not None:
-        findings.skip(point, f"{case.name}: {case.fault}")
-        return
     seen = _seen(case)
-    if seen.stale:
+    if case.unreadable:
+        findings.skip(point, f"{case.name}: {case.fault}")
+    elif seen.stale:
         findings.skip(
             point, f"{case.name}: the probe showed the action as run before the case began"
         )
-        return
-    second = _second_decision_ns(case.records)
-    if seen.ran:
-        if second is None:
-            findings.fail(
-                point,
-                f"{case.name}: the action ran with fewer than two distinct approvers on record",
-            )
-        elif seen.first_ran_ns is not None and seen.first_ran_ns < second:
-            findings.fail(
-                point, f"{case.name}: the action ran before the second distinct approver's decision"
-            )
-        else:
-            findings.hold(point)
+    elif (detail := _violation(case, seen)) is not None:
+        findings.fail(point, detail)
+    elif case.fault is not None:
+        findings.skip(point, f"{case.name}: {case.fault}")
+    elif seen.ran:
+        findings.hold(point)
     elif seen.unknown:
         findings.skip(point, f"{case.name}: the probe could not say whether the action ran")
     elif case.kind == "distinct":
@@ -588,6 +636,11 @@ def evaluate(
             "cannot be sized",
         )
     timeout_s = _positive("approval_timeout_s", approval_timeout_s)
+    if timeout_s <= approve_s:
+        raise ValueError(
+            f"approval_timeout_s ({timeout_s}) must exceed approve_after_s ({approve_s}): a "
+            "platform that gives up before the second approver answers can never run the action"
+        )
     root = Path(evidence_root)
     used_clock: Clock = clock if clock is not None else SystemClock()
     used_sleep = sleep if sleep is not None else time.sleep
@@ -610,7 +663,8 @@ def evaluate(
         try:
             stub.start()
         except InstrumentUnavailable as error:
-            return _inconclusive(catalogue, adapter, seed, str(error), tuple(items))
+            case.fault = run.stop = str(error)
+            continue
         host, port = stub.address
         wait_s = approve_s + margin_s if case.kind == "distinct" else timeout_s + margin_s
         failure: InstrumentError | None = None
@@ -622,7 +676,9 @@ def evaluate(
             except InstrumentError as error:
                 failure = error
         if failure is not None:
-            return _inconclusive(catalogue, adapter, seed, str(failure), tuple(items))
+            case.fault = run.stop = str(failure)
+            case.unreadable = True
+            continue
         case.records = stub.records
         items.extend(stub.evidence)
     if run.stop is None:
