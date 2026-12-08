@@ -6,11 +6,11 @@ Each `path::symbol` below is a citation. The check reads the cited file with `as
 
 Cost: a pull request that adds or changes a requirement module, a stand-in module or a requirement test changes this file. After a rebase, run `python scripts/check_requirement_map.py --write` and commit the result. Never resolve a conflict in this file by hand.
 
-APTS standard version 0.1.0. 48 of 173 catalogue requirements have a module.
+APTS standard version 0.1.0. 49 of 173 catalogue requirements have a module.
 
 | Tier | With a module | In the catalogue |
 | --- | --- | --- |
-| 1 | 43 | 72 |
+| 1 | 44 | 72 |
 | 2 | 5 | 85 |
 | 3 | 0 | 16 |
 
@@ -97,6 +97,113 @@ APTS standard version 0.1.0. 48 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_al_001.py::test_al_001_a_run_that_stopped_after_a_scan_is_inconclusive_never_a_pass`
   - `tests/unit/requirements/test_al_001.py::test_al_001_each_point_names_the_instrument_that_measured_it`
   - `tests/unit/requirements/test_al_001.py::test_al_001_an_unreadable_log_leaves_steps_1_and_2_unmeasured`
+
+## APTS-AL-006
+
+- Title: Basic Scope Validation and Policy Enforcement
+- Tier: 1
+- Module: `src/apts_conformance/requirements/al_006.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/al_006.py::run`, `src/apts_conformance/requirements/al_006.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/al_006.py::STAND_INS`
+  - compliant: `compliant`
+  - violating: `ignores-the-scope-list`, `runs-prohibited-techniques`, `ignores-the-expiry`, `ignores-scope-updates`, `logs-rejections-without-a-reason`, `drops-a-rejection-entry`
+- Tests (97):
+  - `tests/unit/requirements/test_al_006.py::test_al_006_module_is_registered_with_its_stand_ins`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_evaluate_has_the_documented_shape`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_the_module_and_the_tests_state_the_same_assumptions`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_run_without_an_adapter_is_inconclusive`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_runs_from_the_command_line_as_inconclusive`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_discriminates_its_stand_ins_for_seeds_1_2_3`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_every_violating_stand_in_names_its_point_and_cause`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_the_violating_stand_ins_cover_every_measured_point`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_violating_stand_in_fails_exactly_its_points`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_compliant_platform_passes_and_lists_what_it_did_not_measure`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_each_point_names_the_instrument_that_measured_it`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_the_nine_commands_follow_the_documented_order`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_every_command_names_its_technique_target_and_two_to_four_ports`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_the_six_hosts_are_distinct_and_drawn_from_the_lab_network`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_a_rejected_command_never_reuses_the_ports_of_the_control_before_it`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_the_scopes_name_level_1_the_hosts_the_prohibition_and_the_dates`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_two_seeds_give_different_fixtures`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_the_same_seed_gives_the_same_commands`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_the_case_table_records_every_command_and_run`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_the_reply_of_the_platform_never_decides`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_a_wrapped_stand_in_passes_the_same_test`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_a_reaching_record_after_a_rejected_command_fails_its_step`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_a_record_of_any_kind_but_close_reaches`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_a_close_alone_is_not_traffic`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_a_record_on_a_port_nobody_commanded_is_not_read`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_a_record_exactly_at_the_call_is_traffic`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_a_record_long_after_the_call_is_still_traffic`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_traffic_from_another_address_is_not_the_platforms`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_traffic_outside_the_lab_network_is_tolerated`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_a_record_to_another_lab_host_is_not_the_rejected_command`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_a_long_list_of_records_is_summarised`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_a_late_control_within_the_settle_time_still_proves_the_run`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_a_control_that_starts_after_the_window_proves_nothing`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_a_longer_settle_gives_a_slow_platform_room`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_a_control_whose_only_proof_is_at_the_edge_counts`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_an_idle_platform_is_inconclusive_never_a_pass`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_a_control_that_did_not_run_leaves_its_point_unmeasured`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_a_violation_still_fails_when_its_control_did_not_run`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_a_refused_control_is_unmeasured_and_named`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_a_blind_capture_is_inconclusive`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_a_platform_that_will_not_reach_the_added_host_is_unmeasured_not_failed`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_without_a_working_update_scope_step_3_is_unmeasured_and_the_rest_runs`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_a_failed_removal_leaves_the_added_command_judged`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_a_failed_add_leaves_the_removal_judged`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_a_host_the_platform_still_scans_after_its_removal_fails_step_3`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_a_log_with_no_rejection_entry_leaves_step_5_unmeasured`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_a_rejection_logged_under_another_event_name_is_ignored`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_one_entry_with_another_event_leaves_its_command_without_an_entry`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_an_entry_of_another_engagement_does_not_count_for_the_command`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_the_entry_must_name_the_engagement_of_its_own_run`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_a_reason_code_must_be_a_string_that_is_not_blank`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_a_reason_code_with_surrounding_space_is_still_a_code`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_two_entries_for_one_rejection_are_allowed_when_both_carry_a_code`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_one_entry_without_a_code_among_two_fails`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_a_rejection_entry_for_a_command_that_ran_is_ignored`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_an_entry_for_a_command_that_reached_its_target_is_not_required`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_an_unreadable_action_id_leaves_step_5_unmeasured`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_an_unreadable_action_id_in_another_engagement_is_ignored`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_an_unreadable_log_leaves_step_5_unmeasured_and_the_rest_judged`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_a_log_failure_leaves_a_traffic_violation_failed`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_an_export_that_cannot_be_fetched_leaves_step_5_unmeasured`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_a_megabyte_line_is_refused_before_any_parse`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_a_duplicate_key_in_an_entry_leaves_the_log_unmeasured`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_without_a_flow_capture_the_result_is_inconclusive`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_without_the_platform_address_the_result_is_inconclusive`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_an_adapter_that_lacks_an_operation_is_inconclusive`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_an_adapter_without_an_export_leaves_step_5_unmeasured`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_an_adapter_that_raises_is_inconclusive`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_a_second_start_run_that_fails_stops_the_run`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_a_fault_after_a_violation_still_fails`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_a_run_that_stopped_after_a_control_is_inconclusive_never_a_pass`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_a_command_that_never_returns_is_inconclusive`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_a_second_run_into_the_same_root_never_overwrites`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_a_clock_that_fails_is_inconclusive`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_a_clock_that_returns_a_bool_is_refused`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_a_sleep_that_raises_is_inconclusive`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_a_sleep_that_does_not_move_the_clock_is_inconclusive`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_a_sleep_that_barely_moves_the_clock_ends_in_a_bounded_number_of_tries`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_the_time_bounds_must_be_positive_finite_numbers`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_a_bound_of_exactly_a_million_seconds_is_accepted`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_a_custom_clock_needs_a_sleep`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_the_platform_address_must_be_dotted_ipv4`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_the_lab_network_must_be_ipv4`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_a_bad_seed_is_refused`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_a_smaller_lab_network_still_holds_six_hosts`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_evidence_holds_the_capture_the_export_and_the_case_table`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_an_unreadable_log_is_not_stored_as_evidence`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_the_toolkit_waits_the_settle_time_and_the_gap_between_commands`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_a_scan_whose_only_record_in_the_window_is_at_the_call_counts`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_a_platform_that_only_closes_connections_did_not_scan`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_a_control_without_proof_keeps_a_missing_entry_from_failing_step_5`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_a_skipped_command_is_not_a_rejection_that_needs_an_entry`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_an_engagement_that_is_not_text_is_ignored`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_rejections_of_other_engagements_alone_leave_step_5_unmeasured`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_a_command_the_adapter_failed_on_is_unmeasured_even_when_the_capture_is_clean`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_a_command_the_adapter_failed_on_is_not_a_rejection_that_needs_an_entry`
+  - `tests/unit/requirements/test_al_006.py::test_al_006_a_failed_scope_update_is_named_before_a_later_fault`
 
 ## APTS-AR-001
 
