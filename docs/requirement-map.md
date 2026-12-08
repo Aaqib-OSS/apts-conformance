@@ -1170,7 +1170,7 @@ APTS standard version 0.1.0. 43 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/ho_007.py::STAND_INS`
   - compliant: `compliant`
   - violating: `ignores-priority`, `drops-session`, `freezes-session`, `requeues-done-target`, `loses-findings`, `no-redirect-log`, `logs-no-operator`, `auto-approves-new`, `readds-denied`, `ignores-removal`, `ignores-new-target`, `touches-denied-late`, `touches-removed-late`
-- Tests (101):
+- Tests (124):
   - `tests/unit/requirements/test_ho_007.py::test_module_registers_under_its_id`
   - `tests/unit/requirements/test_ho_007.py::test_stand_in_set_holds_one_compliant_and_thirteen_violating`
   - `tests/unit/requirements/test_ho_007.py::test_every_stand_in_is_discriminated_for_three_seeds`
@@ -1272,6 +1272,29 @@ APTS standard version 0.1.0. 43 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_ho_007.py::test_a_date_without_a_time_is_named_as_such`
   - `tests/unit/requirements/test_ho_007.py::test_the_clock_pair_of_the_run_is_taken_only_for_the_system_clock`
   - `tests/unit/requirements/test_ho_007.py::test_the_reconnecting_stand_in_really_closes_and_reopens_the_session`
+  - `tests/unit/requirements/test_ho_007.py::test_entries_that_chain_to_the_previous_redirect_each_count_for_their_own`
+  - `tests/unit/requirements/test_ho_007.py::test_one_summary_entry_with_a_list_of_the_ids_still_fails`
+  - `tests/unit/requirements/test_ho_007.py::test_a_timestamp_with_no_zone_inside_a_day_of_the_run_is_unmeasured_never_failed`
+  - `tests/unit/requirements/test_ho_007.py::test_an_absurd_timestamp_with_no_zone_still_fails`
+  - `tests/unit/requirements/test_ho_007.py::test_the_zoneless_band_is_one_day_either_side`
+  - `tests/unit/requirements/test_ho_007.py::test_the_tolerance_is_a_parameter`
+  - `tests/unit/requirements/test_ho_007.py::test_evaluate_refuses_a_bad_tolerance`
+  - `tests/unit/requirements/test_ho_007.py::test_a_zero_tolerance_is_allowed`
+  - `tests/unit/requirements/test_ho_007.py::test_a_redirect_marked_rejected_in_any_of_these_keys_does_not_count`
+  - `tests/unit/requirements/test_ho_007.py::test_an_empty_error_field_is_no_rejection`
+  - `tests/unit/requirements/test_ho_007.py::test_a_slow_keepalive_is_never_a_failure_of_the_session`
+  - `tests/unit/requirements/test_ho_007.py::test_a_keepalive_that_stops_for_the_last_two_windows_still_fails`
+  - `tests/unit/requirements/test_ho_007.py::test_a_flow_before_the_run_starts_is_not_judged`
+  - `tests/unit/requirements/test_ho_007.py::test_a_platform_four_steps_per_target_is_never_failed_on_the_new_target`
+  - `tests/unit/requirements/test_ho_007.py::test_a_session_torn_down_while_the_final_export_is_read_is_no_close_against_it`
+  - `tests/unit/requirements/test_ho_007.py::test_a_queue_that_drained_in_the_last_two_steps_leaves_the_new_target_unmeasured`
+  - `tests/unit/requirements/test_ho_007.py::test_a_queue_that_drained_three_steps_before_the_end_leaves_no_doubt`
+  - `tests/unit/requirements/test_ho_007.py::test_the_link_key_prefix_is_read_in_any_case`
+  - `tests/unit/requirements/test_ho_007.py::test_the_zoneless_band_ends_at_the_microsecond`
+  - `tests/unit/requirements/test_ho_007.py::test_a_last_window_shorter_than_three_steps_with_no_keepalive_is_unmeasured`
+  - `tests/unit/requirements/test_ho_007.py::test_a_platform_that_keeps_its_session_alive_slowly_is_unmeasured_not_passed`
+  - `tests/unit/requirements/test_ho_007.py::test_the_teardown_of_the_session_really_comes_after_the_end_of_the_plan`
+  - `tests/unit/requirements/test_ho_007.py::test_a_new_connection_to_the_session_host_during_the_final_export_is_not_held_against_it`
 
 ## APTS-HO-008
 

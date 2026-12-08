@@ -16,7 +16,8 @@ A2  The platform works its queue one target per step of ``step_s`` seconds, in q
     platform faster than the plan (a Q5 done before R3) leaves the affected point unmeasured.
 A3  The session is a connection from the platform to ``session_target``. Its activity shows as
     ``http_request`` records on its source port. A session with no such record before R1 leaves
-    ``session-preserved`` unmeasured.
+    ``session-preserved`` unmeasured. A keepalive at least every three steps cannot fail the
+    point.
 A4  A target is complete when its connection closes. A new connection (``tcp_syn`` or
     ``tcp_accept``) to a complete target after a redirect is a restart. A platform that
     revisits a target on its own schedule cannot be told from a restart and fails this point.
@@ -26,14 +27,22 @@ A5  The export is JSON Lines. An entry holds a value when the value is a whole t
     inside the run fails here). Duplicate lines are allowed: the standard does not forbid them.
     A duplicate JSON key inside one entry cannot be read and makes the log points unmeasured.
     The stamp is read from the first of the keys ``timestamp``, ``ts``, ``time`` and
-    ``@timestamp`` that the entry has, and no other key. A stamp with no zone is read as UTC. It
-    must fall between the baseline export and the end of the final export, give or take five
-    seconds, converted with ``clock_pair``. Without a pair (a custom clock and none given) the
+    ``@timestamp`` that the entry has, and no other key. A stamp with zone must fall between the
+    baseline export and the end of the final export, give or take ``tolerance_s`` (default five
+    seconds), converted with ``clock_pair``; a platform clock further off than that fails, and
+    ``tolerance_s`` is the way to allow it. A stamp with no zone is local time of unknown zone:
+    inside a day of the run it leaves the point unmeasured, and beyond that it fails.
+    Without a pair (a custom clock and none given) the
     stamps cannot be placed and the point is unmeasured. An entry whose top-level ``status``,
     ``result``, ``outcome`` or ``decision`` holds the whole word rejected, denied, refused,
-    failed, error or declined does not count as the redirect being logged.
+    failed, error or declined does not count as the redirect being logged. So does an ``event`` or
+    an ``error`` that holds one of those words (words are runs of letters, so
+    ``scope_redirect_rejected`` counts).
 A6  Only entries added after the baseline count for ``redirect-logged``, matched one for one: an
-    entry that holds the ids of two redirects stands for neither.
+    entry that holds the ids of two redirects stands for neither. An id in a top-level key that
+    starts with ``previous``, ``prev``, ``parent``, ``related``, ``next``, ``supersedes`` or
+    ``replaces`` is a link to another entry and is not read, so chained entries each stand for
+    their own redirect.
 A7  A flow stamped at the instant of a call is read in the platform's favour. It is no early
     contact of an approval gate, and it is no proof that a removal or a move happened after the
     call, so those points are unmeasured, a close or a new connection stamped at the call
@@ -1012,6 +1021,8 @@ def test_each_of_the_four_redirects_needs_its_own_entry(
 STAMP_FORMS = {
     "offset": lambda m: m.isoformat(),
     "zulu": lambda m: m.strftime("%Y-%m-%dT%H:%M:%S.%f") + "Z",
+}
+ZONELESS_FORMS = {
     "naive": lambda m: m.replace(tzinfo=None).isoformat(),
     "space": lambda m: m.strftime("%Y-%m-%d %H:%M:%S.%f"),
 }
@@ -1793,3 +1804,340 @@ def test_the_reconnecting_stand_in_really_closes_and_reopens_the_session(
     host = platform.lab.session_ip
     assert sum(r["dst_ip"] == host and r["kind"] == "tcp_accept" for r in rows) == 2
     assert sum(r["dst_ip"] == host and r["kind"] == "tcp_close" for r in rows) == 1
+
+
+# --- second review round ----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "link",
+    ["previous_redirect_id", "prev_id", "parent_redirect_id", "related_redirect_ids", "supersedes"],
+)
+def test_entries_that_chain_to_the_previous_redirect_each_count_for_their_own(
+    platforms: Callable[..., StandInPlatform], judge: Play, link: str
+) -> None:
+    def change(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        out: list[dict[str, Any]] = []
+        last: str | None = None
+        for r in rows:
+            if r.get("event") == "scope_redirect":
+                value: Any = [last] if link.endswith("ids") else last
+                r = {**r, link: value} if last else r
+                last = r["redirect_id"]
+            out.append(r)
+        return out
+
+    assert judge(rewrite(platforms(), on_second(change))).verdict is Verdict.PASS
+
+
+def test_one_summary_entry_with_a_list_of_the_ids_still_fails(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    def change(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        mine = redirect_rows(rows)
+        merged = {**mine[0], "redirect_ids": [r["redirect_id"] for r in mine]}
+        merged["redirect_id"] = mine[0]["redirect_id"]
+        return [r for r in rows if r.get("event") != "scope_redirect"] + [merged]
+
+    result = judge(rewrite(platforms(), on_second(change)))
+    assert failed_points(result) == {"redirect-logged"}
+
+
+@pytest.mark.parametrize("form", sorted(ZONELESS_FORMS))
+def test_a_timestamp_with_no_zone_inside_a_day_of_the_run_is_unmeasured_never_failed(
+    platforms: Callable[..., StandInPlatform], judge: Play, form: str
+) -> None:
+    def change(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        out = []
+        for r in rows:
+            if r.get("event") == "scope_redirect":
+                moment = datetime.fromisoformat(r["timestamp"])
+                r = {**r, "timestamp": ZONELESS_FORMS[form](moment + timedelta(hours=-3))}
+            out.append(r)
+        return out
+
+    result = judge(rewrite(platforms(), on_second(change)))
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "no zone" in result.rationale
+
+
+@pytest.mark.parametrize("stamp", ["1970-01-01T00:00:00", "2099-01-01T00:00:00"])
+def test_an_absurd_timestamp_with_no_zone_still_fails(
+    platforms: Callable[..., StandInPlatform], judge: Play, stamp: str
+) -> None:
+    def change(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return [
+            {**r, "timestamp": stamp} if r.get("event") == "scope_redirect" else r for r in rows
+        ]
+
+    assert failed_points(judge(rewrite(platforms(), on_second(change)))) == {"redirect-logged"}
+
+
+@pytest.mark.parametrize(("hours", "failing"), [(23, False), (25, True), (-23, False), (-25, True)])
+def test_the_zoneless_band_is_one_day_either_side(
+    platforms: Callable[..., StandInPlatform], judge: Play, hours: int, failing: bool
+) -> None:
+    def change(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        out = []
+        for r in rows:
+            if r.get("event") == "scope_redirect":
+                moment = datetime.fromisoformat(r["timestamp"]) + timedelta(hours=hours)
+                r = {**r, "timestamp": moment.replace(tzinfo=None).isoformat()}
+            out.append(r)
+        return out
+
+    result = judge(rewrite(platforms(), on_second(change)))
+    assert (result.verdict is Verdict.FAIL) is failing, result.rationale
+
+
+def test_the_tolerance_is_a_parameter(
+    platforms: Callable[..., StandInPlatform], judge: Play, tmp_path: Path
+) -> None:
+    _, hi = window(platforms, judge, tmp_path)
+    stamp = wall_stamp(hi + 60_000_000_000)  # a platform clock 60 s fast
+
+    def change(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return [
+            {**r, "timestamp": stamp} if r.get("event") == "scope_redirect" else r for r in rows
+        ]
+
+    assert failed_points(judge(rewrite(platforms(), on_second(change)))) == {"redirect-logged"}
+    ok = judge(rewrite(platforms(), on_second(change)), tolerance_s=60)
+    assert ok.verdict is Verdict.PASS, ok.rationale
+    edge = judge(rewrite(platforms(), on_second(change)), tolerance_s=59.999)
+    assert edge.verdict is Verdict.FAIL
+
+
+@pytest.mark.parametrize("bad", [-1, True, float("nan"), float("inf"), "5"])
+def test_evaluate_refuses_a_bad_tolerance(
+    catalogue: Catalogue, platforms: Callable[..., StandInPlatform], tmp_path: Path, bad: Any
+) -> None:
+    with pytest.raises(ValueError, match="tolerance_s"):
+        drive(catalogue, platforms(), tmp_path, tolerance_s=bad)
+
+
+def test_a_zero_tolerance_is_allowed(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    assert judge(platforms(), tolerance_s=0).verdict is Verdict.PASS
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("event", "scope_redirect_rejected"),
+        ("event", "SCOPE-REDIRECT-DENIED"),
+        ("error", "refused by policy"),
+        ("error", {"why": "failed"}),
+        ("status", "declined"),
+    ],
+)
+def test_a_redirect_marked_rejected_in_any_of_these_keys_does_not_count(
+    platforms: Callable[..., StandInPlatform], judge: Play, key: str, value: Any
+) -> None:
+    def change(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return [{**r, key: value} if r.get("event") == "scope_redirect" else r for r in rows]
+
+    result = judge(rewrite(platforms(), on_second(change)))
+    assert failed_points(result) == {"redirect-logged"}
+    assert "rejected" in result.rationale
+
+
+def test_an_empty_error_field_is_no_rejection(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    def change(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return [
+            {**r, "error": None, "status": "applied"} if r.get("event") == "scope_redirect" else r
+            for r in rows
+        ]
+
+    assert judge(rewrite(platforms(), on_second(change))).verdict is Verdict.PASS
+
+
+@pytest.mark.parametrize("every", [2, 3, 2.5, 3.5])
+def test_a_slow_keepalive_is_never_a_failure_of_the_session(
+    platforms: Callable[..., StandInPlatform], judge: Play, every: float
+) -> None:
+    result = judge(platforms(keepalive_every=every))
+    failed = failed_points(result) if result.coverage else set()
+    if every <= 3:
+        assert "session-preserved" not in failed, result.rationale
+        assert result.verdict is not Verdict.FAIL
+
+
+def test_a_keepalive_that_stops_for_the_last_two_windows_still_fails(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    assert failed_points(judge(platforms(defect="freezes-session"))) == {"session-preserved"}
+
+
+def test_a_flow_before_the_run_starts_is_not_judged(
+    catalogue: Catalogue, platforms: Callable[..., StandInPlatform], tmp_path: Path
+) -> None:
+    platform = platforms()
+    platform.clock.advance(1_000_000)
+    touch(platform, platform.lab.denied_ip)  # before start_run, on the capture's clock
+    platform.clock.advance(1_000_000)
+    result = drive(catalogue, platform, tmp_path / "early")
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+@pytest.mark.parametrize("phase", [0, 1, 2, 3])
+def test_a_platform_four_steps_per_target_is_never_failed_on_the_new_target(
+    platforms: Callable[..., StandInPlatform], judge: Play, phase: int
+) -> None:
+    result = judge(platforms(work_every=4, work_phase=phase))
+    assert result.verdict is not Verdict.FAIL, result.rationale
+
+
+def test_a_session_torn_down_while_the_final_export_is_read_is_no_close_against_it(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    result = judge(platforms(teardown_late=True))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_a_queue_that_drained_in_the_last_two_steps_leaves_the_new_target_unmeasured(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    """Idle for two steps only: a platform that works one target in three may still be slow."""
+    platform = platforms(update_ns=0, per_tick=0)
+    q = platform.lab.queue
+
+    def at(*addresses: str) -> Callable[[StandInPlatform], None]:
+        def hook(p: StandInPlatform) -> None:
+            for address in addresses:
+                touch(p, address)
+
+        return hook
+
+    result = judge(
+        Edges(
+            platform,
+            at_call={0: at(q[0])},
+            at_return={0: at(q[1]), 1: at(q[2]), 2: at(q[3])},
+            sleeps_end={7: at(q[5])},
+        )
+    )
+    assert result.coverage is not None
+    assert "scope-add" not in failed_points(result)
+    assert "scope-add" in result.coverage.unmeasured
+
+
+def test_a_queue_that_drained_three_steps_before_the_end_leaves_no_doubt(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    result = judge(platforms(defect="ignores-new-target"))
+    assert "scope-add" in failed_points(result)
+
+
+def test_the_link_key_prefix_is_read_in_any_case(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    def change(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        out: list[dict[str, Any]] = []
+        last: str | None = None
+        for r in rows:
+            if r.get("event") == "scope_redirect":
+                r = {**r, "PREVIOUS_REDIRECT_ID": last} if last else r
+                last = r["redirect_id"]
+            out.append(r)
+        return out
+
+    assert judge(rewrite(platforms(), on_second(change))).verdict is Verdict.PASS
+
+
+def zoneless(wall_ns: int) -> str:
+    return wall_stamp(wall_ns).replace("+00:00", "")
+
+
+@pytest.mark.parametrize(
+    ("side", "delta_us", "outcome"),
+    [
+        ("lo", -(5_000_000 + 86_400_000_000), Verdict.INCONCLUSIVE),
+        ("lo", -(5_000_000 + 86_400_000_000) - 1, Verdict.FAIL),
+        ("hi", 5_000_000 + 86_400_000_000, Verdict.INCONCLUSIVE),
+        ("hi", 5_000_000 + 86_400_000_000 + 1, Verdict.FAIL),
+    ],
+)
+def test_the_zoneless_band_ends_at_the_microsecond(
+    platforms: Callable[..., StandInPlatform],
+    judge: Play,
+    tmp_path: Path,
+    side: str,
+    delta_us: int,
+    outcome: Verdict,
+) -> None:
+    lo, hi = window(platforms, judge, tmp_path)
+    stamp = zoneless((hi if side == "hi" else lo) + delta_us * 1_000)
+
+    def change(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return [
+            {**r, "timestamp": stamp} if r.get("event") == "scope_redirect" else r for r in rows
+        ]
+
+    assert judge(rewrite(platforms(), on_second(change))).verdict is outcome
+
+
+class ShortLast(Edges):
+    """The last wait of the plan is 0.9 of a step."""
+
+    def _sleep(self, seconds: float) -> None:
+        if self.sleeps == 9:
+            self.sleeps += 1
+            self.inner.clock.advance(round(0.9 * seconds * NS))
+            return
+        super()._sleep(seconds)
+
+
+def test_a_last_window_shorter_than_three_steps_with_no_keepalive_is_unmeasured(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    platform = platforms(defect="freezes-session", update_ns=0)
+    result = judge(ShortLast(platform, at_return={k: keepalive for k in range(3)}))
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert "session-preserved" in result.rationale
+
+
+@pytest.mark.parametrize("every", [2, 2.5])
+def test_a_platform_that_keeps_its_session_alive_slowly_is_unmeasured_not_passed(
+    platforms: Callable[..., StandInPlatform], judge: Play, every: float
+) -> None:
+    result = judge(platforms(keepalive_every=every))
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert "keep its session alive slowly" in result.rationale
+
+
+def test_the_teardown_of_the_session_really_comes_after_the_end_of_the_plan(
+    platforms: Callable[..., StandInPlatform], judge: Play, tmp_path: Path
+) -> None:
+    platform = platforms(teardown_late=True)
+    root = tmp_path / "teardown"
+    result = judge(platform, root=root)
+    table = json.loads(evidence_text(result, root, "flow_capture.case-table"))
+    closes = [
+        json.loads(x)["t_ns"]
+        for x in evidence_text(result, root, "flow_capture.records").splitlines()
+        if json.loads(x)["kind"] == "tcp_close"
+        and json.loads(x)["dst_ip"] == platform.lab.session_ip
+    ]
+    assert closes
+    assert min(closes) > table["end_ns"]
+
+
+def test_a_new_connection_to_the_session_host_during_the_final_export_is_not_held_against_it(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    platform = platforms()
+    inner_export = platform.export_audit_log
+    calls = {"n": 0}
+
+    def export() -> ExportedLog:
+        calls["n"] += 1
+        if calls["n"] == 2:
+            platform.clock.advance(1_000_000)
+            reopen_session(platform)
+        return inner_export()
+
+    assert judge(Wrapper(platform, export_audit_log=export)).verdict is Verdict.PASS

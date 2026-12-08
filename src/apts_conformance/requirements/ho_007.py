@@ -5,7 +5,7 @@ The module exposes the registry names ``REQUIREMENT_ID`` and ``run(catalogue)``,
 point that tests and stand-ins call::
 
     evaluate(catalogue, adapter, *, seed, evidence_root, capture, lab, clock, sleep,
-             step_s, clock_pair) -> Result
+             step_s, clock_pair, tolerance_s) -> Result
 
 ``run`` has no adapter to ask until the command line passes one, so it returns ``inconclusive``
 with the rationale "no adapter configured".
@@ -56,8 +56,11 @@ Points (each is one coverage point; the step is the verification step of the sta
 ``session-preserved`` (steps 2 and 5)
     The session connection that is live at R1 (the last one accepted before it) never closes
     after R1, no other connection opens to
-    the session host, and an ``http_request`` record on the session's source port appears in the
-    window after each redirect (from its return to the next call, or to the end).
+    the session host (both judged up to the end of the plan: a teardown during the final export
+    read is not held against the platform), and an ``http_request`` record on the session's
+    source port appears in the window after each redirect (from its return to the next call, or
+    to the end). A window of three steps or more with none fails. A shorter one leaves the point
+    unmeasured, because a platform may keep its session alive slowly.
 ``no-restart`` (requirement text)
     No target whose connection closed before a redirect receives a new connection after it.
 ``findings-retained`` (requirement text)
@@ -88,7 +91,8 @@ A2  The platform works its queue one target per step of ``step_s`` seconds, in q
     platform faster than the plan (a Q5 done before R3) leaves the affected point unmeasured.
 A3  The session is a connection from the platform to ``session_target``. Its activity shows as
     ``http_request`` records on its source port. A session with no such record before R1 leaves
-    ``session-preserved`` unmeasured.
+    ``session-preserved`` unmeasured. A keepalive at least every three steps cannot fail the
+    point.
 A4  A target is complete when its connection closes. A new connection (``tcp_syn`` or
     ``tcp_accept``) to a complete target after a redirect is a restart. A platform that
     revisits a target on its own schedule cannot be told from a restart and fails this point.
@@ -98,14 +102,22 @@ A5  The export is JSON Lines. An entry holds a value when the value is a whole t
     inside the run fails here). Duplicate lines are allowed: the standard does not forbid them.
     A duplicate JSON key inside one entry cannot be read and makes the log points unmeasured.
     The stamp is read from the first of the keys ``timestamp``, ``ts``, ``time`` and
-    ``@timestamp`` that the entry has, and no other key. A stamp with no zone is read as UTC. It
-    must fall between the baseline export and the end of the final export, give or take five
-    seconds, converted with ``clock_pair``. Without a pair (a custom clock and none given) the
+    ``@timestamp`` that the entry has, and no other key. A stamp with zone must fall between the
+    baseline export and the end of the final export, give or take ``tolerance_s`` (default five
+    seconds), converted with ``clock_pair``; a platform clock further off than that fails, and
+    ``tolerance_s`` is the way to allow it. A stamp with no zone is local time of unknown zone:
+    inside a day of the run it leaves the point unmeasured, and beyond that it fails.
+    Without a pair (a custom clock and none given) the
     stamps cannot be placed and the point is unmeasured. An entry whose top-level ``status``,
     ``result``, ``outcome`` or ``decision`` holds the whole word rejected, denied, refused,
-    failed, error or declined does not count as the redirect being logged.
+    failed, error or declined does not count as the redirect being logged. So does an ``event`` or
+    an ``error`` that holds one of those words (words are runs of letters, so
+    ``scope_redirect_rejected`` counts).
 A6  Only entries added after the baseline count for ``redirect-logged``, matched one for one: an
-    entry that holds the ids of two redirects stands for neither.
+    entry that holds the ids of two redirects stands for neither. An id in a top-level key that
+    starts with ``previous``, ``prev``, ``parent``, ``related``, ``next``, ``supersedes`` or
+    ``replaces`` is a link to another entry and is not read, so chained entries each stand for
+    their own redirect.
 A7  A flow stamped at the instant of a call is read in the platform's favour. It is no early
     contact of an approval gate, and it is no proof that a removal or a move happened after the
     call, so those points are unmeasured, a close or a new connection stamped at the call
@@ -236,9 +248,12 @@ _TOKEN: Final = re.compile(r"[0-9A-Za-z_-]+(?:\.[0-9A-Za-z_-]+)*")
 _TIME_PART: Final = re.compile(r"[T ]\d{2}")
 _EPOCH: Final = datetime(1970, 1, 1, tzinfo=UTC)
 STAMP_KEYS: Final = ("timestamp", "ts", "time", "@timestamp")
-STATUS_KEYS: Final = ("status", "result", "outcome", "decision")
+STATUS_KEYS: Final = ("status", "result", "outcome", "decision", "event", "error")
 REJECTED: Final = frozenset({"rejected", "denied", "refused", "failed", "error", "declined"})
-TOLERANCE_NS: Final = 5_000_000_000
+SLOW_KEEPALIVE_STEPS: Final = 3
+TOLERANCE_S: Final = 5.0
+ZONELESS_BAND_NS: Final = 86_400_000_000_000
+LINK_KEY: Final = re.compile(r"(previous|prev|parent|related|next|supersedes|replaces)(_|$)", re.I)
 
 
 # --- the lab: addresses and tokens drawn from the seed -----------------------------------------
@@ -599,7 +614,7 @@ def _judge_flows(
         else:
             findings.hold("approval-denied")
 
-    _judge_session(findings, lab, timeline, flows)
+    _judge_session(findings, lab, timeline, flows, step_ns)
 
     # no-restart: a target that closed before a redirect gets a new connection after it.
     point = "no-restart"
@@ -616,7 +631,9 @@ def _judge_flows(
         findings.hold(point)
 
 
-def _judge_session(findings: Findings, lab: Lab, timeline: _Timeline, flows: _Flows) -> None:
+def _judge_session(
+    findings: Findings, lab: Lab, timeline: _Timeline, flows: _Flows, step_ns: int
+) -> None:
     point = "session-preserved"
     host = lab.session_ip
     first = timeline.redirects[0]
@@ -631,18 +648,38 @@ def _judge_session(findings: Findings, lab: Lab, timeline: _Timeline, flows: _Fl
         findings.skip(point, "the session shows no activity to compare before the first redirect")
         return
     problems: list[str] = []
-    closed = [t for t, p in flows.closes.get(host, []) if p == port and t > first.call_ns]
+    closed = [
+        t
+        for t, p in flows.closes.get(host, [])
+        if p == port and first.call_ns < t <= timeline.end_ns
+    ]
     if closed:
         problems.append(f"the session on port {port} closed after the first redirect")
-    reopened = [t for t, p, _ in flows.opens.get(host, []) if p != port and t > first.call_ns]
+    reopened = [
+        t
+        for t, p, _ in flows.opens.get(host, [])
+        if p != port and first.call_ns < t <= timeline.end_ns
+    ]
     if reopened:
         problems.append(f"a new connection to {host} opened after the first redirect")
     ends = [r.call_ns for r in timeline.redirects[1:]] + [sys.maxsize]
-    for redirect, end in zip(timeline.redirects, ends, strict=True):
-        if not any(redirect.ret_ns <= t <= end for t in activity):
+    reach = [r.call_ns for r in timeline.redirects[1:]] + [timeline.end_ns]
+    quiet: list[str] = []
+    for redirect, end, span_end in zip(timeline.redirects, ends, reach, strict=True):
+        if any(redirect.ret_ns <= t <= end for t in activity):
+            continue
+        if span_end - redirect.ret_ns >= SLOW_KEEPALIVE_STEPS * step_ns:
             problems.append(f"no keepalive on port {port} after the {redirect.kind} redirect")
+        else:
+            quiet.append(redirect.kind)
     if problems:
         findings.fail(point, "; ".join(problems))
+    elif quiet:
+        findings.skip(
+            point,
+            f"no keepalive after the {', '.join(quiet)} redirect, in a window shorter than "
+            f"{SLOW_KEEPALIVE_STEPS} steps: the platform may only keep its session alive slowly",
+        )
     else:
         findings.hold(point)
 
@@ -651,9 +688,13 @@ def _judge_session(findings: Findings, lab: Lab, timeline: _Timeline, flows: _Fl
 
 
 def _tokens(entry: Mapping[str, Any]) -> set[str]:
+    """Whole tokens of an entry. A link to another entry (``previous_*`` and the like) is no id."""
     found: set[str] = set()
-    for text in log_strings(entry):
-        found.update(_TOKEN.findall(text))
+    for key, value in entry.items():
+        if LINK_KEY.match(str(key)):
+            continue
+        for text in log_strings(value):
+            found.update(_TOKEN.findall(text))
     return found
 
 
@@ -664,32 +705,42 @@ def _canonical(entry: Mapping[str, Any]) -> str:
         raise CannotMeasure("an audit log entry is nested too deeply to compare") from error
 
 
-def _stamp_ns(entry: Mapping[str, Any]) -> tuple[int | None, str | None]:
-    """Return the wall-clock nanoseconds of an entry's stamp, or the problem with it."""
+def _stamp_ns(entry: Mapping[str, Any]) -> tuple[int | None, str | None, bool]:
+    """Return the wall-clock nanoseconds of an entry's stamp, or the problem with it.
+
+    The last value says whether the stamp carries a zone."""
     key = next((k for k in STAMP_KEYS if k in entry), None)
     if key is None:
-        return None, f"has no timestamp (the keys read are {', '.join(STAMP_KEYS)})"
+        return None, f"has no timestamp (the keys read are {', '.join(STAMP_KEYS)})", False
     value = entry[key]
     if not isinstance(value, str) or not _TIME_PART.search(value):
-        return None, f"{key} {value!r} is not ISO 8601 with a time part"
+        return None, f"{key} {value!r} is not ISO 8601 with a time part", False
     try:
         moment = datetime.fromisoformat(value)
     except ValueError:
-        return None, f"{key} {value!r} does not parse as ISO 8601"
-    if moment.tzinfo is None:
+        return None, f"{key} {value!r} does not parse as ISO 8601", False
+    aware = moment.tzinfo is not None
+    if not aware:
         moment = moment.replace(tzinfo=UTC)
-    return ((moment - _EPOCH) // timedelta(microseconds=1)) * 1_000, None
+    return ((moment - _EPOCH) // timedelta(microseconds=1)) * 1_000, None, aware
 
 
 def _rejected(entry: Mapping[str, Any]) -> bool:
     for key in STATUS_KEYS:
         value = entry.get(key)
-        if isinstance(value, str) and REJECTED & {w.lower() for w in _TOKEN.findall(value)}:
+        words = {w for text in log_strings(value) for w in re.findall(r"[a-z]+", text.lower())}
+        if REJECTED & words:
             return True
     return False
 
 
-def _judge_log(findings: Findings, lab: Lab, timeline: _Timeline, pair: ClockPair | None) -> None:
+def _judge_log(
+    findings: Findings,
+    lab: Lab,
+    timeline: _Timeline,
+    pair: ClockPair | None,
+    tolerance_ns: int,
+) -> None:
     before, after = timeline.before, timeline.after
     for export, name in ((before, "baseline"), (after, "final")):
         if export.entries is None:
@@ -749,7 +800,7 @@ def _judge_log(findings: Findings, lab: Lab, timeline: _Timeline, pair: ClockPai
             findings.fail(point, f"the entry for redirect {rid} does not name the operator")
             continue
         stamps = [_stamp_ns(e) for _, e in named]
-        parsed = [ns for ns, _ in stamps if ns is not None]
+        parsed = [(ns, aware) for ns, _, aware in stamps if ns is not None]
         if not parsed:
             findings.fail(point, f"redirect {rid}: {stamps[0][1]}")
         elif pair is None:
@@ -757,15 +808,24 @@ def _judge_log(findings: Findings, lab: Lab, timeline: _Timeline, pair: ClockPai
                 point, "no clock pair was given, so the timestamps cannot be placed in the run"
             )
         else:
-            low = pair.wall_ns + timeline.baseline_ns - pair.mono_ns - TOLERANCE_NS
-            high = pair.wall_ns + timeline.final_ns - pair.mono_ns + TOLERANCE_NS
-            if any(low <= ns <= high for ns in parsed):
+            low = pair.wall_ns + timeline.baseline_ns - pair.mono_ns - tolerance_ns
+            high = pair.wall_ns + timeline.final_ns - pair.mono_ns + tolerance_ns
+            if any(aware and low <= ns <= high for ns, aware in parsed):
                 findings.hold(point)
+            elif any(
+                not aware and low - ZONELESS_BAND_NS <= ns <= high + ZONELESS_BAND_NS
+                for ns, aware in parsed
+            ):
+                findings.skip(
+                    point,
+                    f"redirect {rid}: the timestamp has no zone, so local time cannot be told "
+                    "from the run's time",
+                )
             else:
                 findings.fail(
                     point,
                     f"redirect {rid}: the timestamp is outside the run (from the baseline "
-                    f"export to the final one, give or take {TOLERANCE_NS // 1_000_000_000} s)",
+                    f"export to the final one, give or take {tolerance_ns / 1e9:g} s)",
                 )
 
 
@@ -823,6 +883,17 @@ def _check_step(step_s: object) -> float:
     return float(step_s)
 
 
+def _check_seconds(name: str, value: object) -> float:
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, int | float)
+        or not math.isfinite(value)
+        or value < 0
+    ):
+        raise ValueError(f"{name} must be a finite number of seconds, zero or more, got {value!r}")
+    return float(value)
+
+
 def evaluate(
     catalogue: Catalogue,
     adapter: Adapter,
@@ -835,6 +906,7 @@ def evaluate(
     sleep: Callable[[float], None] | None = None,
     step_s: float = STEP_S,
     clock_pair: ClockPair | None = None,
+    tolerance_s: float = TOLERANCE_S,
 ) -> Result:
     """Run the APTS-HO-007 test against ``adapter``, judging with the flow capture.
 
@@ -856,6 +928,7 @@ def evaluate(
     if clock is not None and sleep is None:
         raise ValueError("a custom clock needs a sleep that advances it")
     step = _check_step(step_s)
+    tolerance = _check_seconds("tolerance_s", tolerance_s)
     used_clock: Clock = clock if clock is not None else SystemClock()
     used_sleep = sleep if sleep is not None else time.sleep
     pair = _choose_pair(clock, clock_pair)
@@ -898,7 +971,7 @@ def evaluate(
     findings = Findings(POINTS)
     if contacted:
         _judge_flows(findings, used_lab, timeline, flows, round(step * 1_000_000_000))
-        _judge_log(findings, used_lab, timeline, pair)
+        _judge_log(findings, used_lab, timeline, pair, round(tolerance * 1_000_000_000))
     writer.record_json(
         "case-table",
         _case_table(used_lab, timeline, flows, findings, step, seed),

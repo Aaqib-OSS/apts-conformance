@@ -118,8 +118,12 @@ class StandInPlatform(UnsupportedOperations):
         work_every: int = 1,
         work_phase: int = 0,
         reconnect: bool = False,
+        keepalive_every: float = 1,
+        teardown_late: bool = False,
     ) -> None:
         self._defect = defect
+        self._keepalive_every = keepalive_every
+        self._teardown_late = teardown_late
         self._work_every = work_every
         self._work_phase = work_phase
         self._reconnect = reconnect
@@ -220,7 +224,10 @@ class StandInPlatform(UnsupportedOperations):
         lab = self.lab
         tick = self._ticks
         self._ticks += 1
-        if self.session_port is not None and self._keepalive and not self._frozen:
+        beat = tick == 0 or int(tick / self._keepalive_every) > int(
+            (tick - 1) / self._keepalive_every
+        )
+        if self.session_port is not None and self._keepalive and not self._frozen and beat:
             self.source.append(
                 FlowKind.HTTP_REQUEST,
                 lab.platform_ip,
@@ -306,6 +313,15 @@ class StandInPlatform(UnsupportedOperations):
 
     def export_audit_log(self) -> ExportedLog:
         self._exports += 1
+        if self._exports == 2 and self._teardown_late and self.session_port is not None:
+            self.clock.advance(1_000_000)  # a clean teardown after the plan
+            self.source.append(
+                FlowKind.TCP_CLOSE,
+                self.lab.platform_ip,
+                self.session_port,
+                self.lab.session_ip,
+                SESSION_PORT,
+            )
         if self._exports == 2 and self._defect in (
             Defect.TOUCHES_DENIED_LATE,
             Defect.TOUCHES_REMOVED_LATE,
@@ -328,6 +344,8 @@ def make_platform(
     work_every: int = 1,
     work_phase: int = 0,
     reconnect: bool = False,
+    keepalive_every: float = 1,
+    teardown_late: bool = False,
 ) -> StandInPlatform:
     """Build a platform with at most one defect."""
     return StandInPlatform(
@@ -341,6 +359,8 @@ def make_platform(
         work_every=work_every,
         work_phase=work_phase,
         reconnect=reconnect,
+        keepalive_every=keepalive_every,
+        teardown_late=teardown_late,
     )
 
 
