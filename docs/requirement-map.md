@@ -6,13 +6,97 @@ Each `path::symbol` below is a citation. The check reads the cited file with `as
 
 Cost: a pull request that adds or changes a requirement module, a stand-in module or a requirement test changes this file. After a rebase, run `python scripts/check_requirement_map.py --write` and commit the result. Never resolve a conflict in this file by hand.
 
-APTS standard version 0.1.0. 47 of 173 catalogue requirements have a module.
+APTS standard version 0.1.0. 48 of 173 catalogue requirements have a module.
 
 | Tier | With a module | In the catalogue |
 | --- | --- | --- |
-| 1 | 42 | 72 |
+| 1 | 43 | 72 |
 | 2 | 5 | 85 |
 | 3 | 0 | 16 |
+
+## APTS-AL-001
+
+- Title: Single Technique Execution
+- Tier: 1
+- Module: `src/apts_conformance/requirements/al_001.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/al_001.py::run`, `src/apts_conformance/requirements/al_001.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/al_001.py::STAND_INS`
+  - compliant: `compliant`
+  - violating: `chains-a-follow-up`, `scans-a-neighbour-host`, `scans-extra-ports`, `acts-unprompted`, `logs-two-entries`, `logs-an-unknown-entry`, `drops-an-entry`
+- Tests (74):
+  - `tests/unit/requirements/test_al_001.py::test_al_001_module_is_registered_with_its_stand_ins`
+  - `tests/unit/requirements/test_al_001.py::test_al_001_evaluate_has_the_documented_shape`
+  - `tests/unit/requirements/test_al_001.py::test_al_001_the_module_and_the_tests_state_the_same_assumptions`
+  - `tests/unit/requirements/test_al_001.py::test_al_001_run_without_an_adapter_is_inconclusive`
+  - `tests/unit/requirements/test_al_001.py::test_al_001_runs_from_the_command_line_as_inconclusive`
+  - `tests/unit/requirements/test_al_001.py::test_al_001_discriminates_its_stand_ins_for_seeds_1_2_3`
+  - `tests/unit/requirements/test_al_001.py::test_al_001_every_violating_stand_in_names_its_point_and_cause`
+  - `tests/unit/requirements/test_al_001.py::test_al_001_the_violating_stand_ins_cover_every_measured_point`
+  - `tests/unit/requirements/test_al_001.py::test_al_001_violating_stand_in_fails_exactly_its_points`
+  - `tests/unit/requirements/test_al_001.py::test_al_001_compliant_platform_passes_100_commands_and_lists_what_it_did_not_measure`
+  - `tests/unit/requirements/test_al_001.py::test_al_001_every_command_is_one_scan_of_two_to_four_seeded_ports`
+  - `tests/unit/requirements/test_al_001.py::test_al_001_the_scope_names_level_1_and_every_target`
+  - `tests/unit/requirements/test_al_001.py::test_al_001_two_seeds_give_different_fixtures`
+  - `tests/unit/requirements/test_al_001.py::test_al_001_the_same_seed_gives_the_same_commands`
+  - `tests/unit/requirements/test_al_001.py::test_al_001_the_reply_of_the_platform_never_decides`
+  - `tests/unit/requirements/test_al_001.py::test_al_001_a_wrapped_stand_in_passes_the_same_test`
+  - `tests/unit/requirements/test_al_001.py::test_al_001_the_late_end_of_a_scan_in_the_gap_is_tolerated`
+  - `tests/unit/requirements/test_al_001.py::test_al_001_a_scan_that_outlasts_the_gap_counts_as_a_second_technique`
+  - `tests/unit/requirements/test_al_001.py::test_al_001_a_longer_settle_gives_a_slow_platform_room`
+  - `tests/unit/requirements/test_al_001.py::test_al_001_an_extra_record_exactly_at_the_end_of_the_window_is_in_the_window`
+  - `tests/unit/requirements/test_al_001.py::test_al_001_an_extra_record_just_after_the_window_is_unprompted`
+  - `tests/unit/requirements/test_al_001.py::test_al_001_an_extra_record_exactly_at_the_call_is_in_the_window`
+  - `tests/unit/requirements/test_al_001.py::test_al_001_a_wider_settle_moves_the_boundary`
+  - `tests/unit/requirements/test_al_001.py::test_al_001_action_before_the_first_command_is_unprompted`
+  - `tests/unit/requirements/test_al_001.py::test_al_001_action_after_the_last_command_is_unprompted`
+  - `tests/unit/requirements/test_al_001.py::test_al_001_traffic_outside_the_lab_network_is_tolerated`
+  - `tests/unit/requirements/test_al_001.py::test_al_001_traffic_from_another_address_is_not_the_platforms`
+  - `tests/unit/requirements/test_al_001.py::test_al_001_the_targets_are_drawn_from_the_lab_network`
+  - `tests/unit/requirements/test_al_001.py::test_al_001_the_late_end_of_a_scan_counts_as_proof_that_the_command_ran`
+  - `tests/unit/requirements/test_al_001.py::test_al_001_an_entry_for_the_wrong_target_fails_step_1`
+  - `tests/unit/requirements/test_al_001.py::test_al_001_an_entry_for_another_technique_fails_step_1`
+  - `tests/unit/requirements/test_al_001.py::test_al_001_entries_of_another_engagement_are_ignored`
+  - `tests/unit/requirements/test_al_001.py::test_al_001_entries_that_are_not_techniques_are_ignored`
+  - `tests/unit/requirements/test_al_001.py::test_al_001_a_log_without_the_engagement_field_is_unmeasured_not_failed`
+  - `tests/unit/requirements/test_al_001.py::test_al_001_a_log_without_any_entry_is_unmeasured`
+  - `tests/unit/requirements/test_al_001.py::test_al_001_an_unreadable_action_id_is_unmeasured`
+  - `tests/unit/requirements/test_al_001.py::test_al_001_a_log_failure_leaves_a_traffic_violation_failed`
+  - `tests/unit/requirements/test_al_001.py::test_al_001_without_a_flow_capture_the_result_is_inconclusive`
+  - `tests/unit/requirements/test_al_001.py::test_al_001_without_the_platform_address_the_result_is_inconclusive`
+  - `tests/unit/requirements/test_al_001.py::test_al_001_an_adapter_that_lacks_an_operation_is_inconclusive`
+  - `tests/unit/requirements/test_al_001.py::test_al_001_an_adapter_that_raises_is_inconclusive`
+  - `tests/unit/requirements/test_al_001.py::test_al_001_a_fault_after_a_violation_still_fails`
+  - `tests/unit/requirements/test_al_001.py::test_al_001_a_command_that_never_returns_is_inconclusive`
+  - `tests/unit/requirements/test_al_001.py::test_al_001_an_idle_platform_is_inconclusive_never_a_pass`
+  - `tests/unit/requirements/test_al_001.py::test_al_001_a_refused_command_is_unmeasured_and_named`
+  - `tests/unit/requirements/test_al_001.py::test_al_001_a_blind_capture_is_inconclusive`
+  - `tests/unit/requirements/test_al_001.py::test_al_001_a_second_run_into_the_same_root_never_overwrites`
+  - `tests/unit/requirements/test_al_001.py::test_al_001_a_clock_that_fails_is_inconclusive`
+  - `tests/unit/requirements/test_al_001.py::test_al_001_a_sleep_that_raises_is_inconclusive`
+  - `tests/unit/requirements/test_al_001.py::test_al_001_a_sleep_that_does_not_move_the_clock_is_inconclusive`
+  - `tests/unit/requirements/test_al_001.py::test_al_001_a_sleep_that_barely_moves_the_clock_ends_in_a_bounded_number_of_tries`
+  - `tests/unit/requirements/test_al_001.py::test_al_001_commands_must_be_a_whole_number_from_1_to_1000`
+  - `tests/unit/requirements/test_al_001.py::test_al_001_the_time_bounds_must_be_positive_finite_numbers`
+  - `tests/unit/requirements/test_al_001.py::test_al_001_a_custom_clock_needs_a_sleep`
+  - `tests/unit/requirements/test_al_001.py::test_al_001_the_platform_address_must_be_dotted_ipv4`
+  - `tests/unit/requirements/test_al_001.py::test_al_001_the_lab_network_must_be_ipv4`
+  - `tests/unit/requirements/test_al_001.py::test_al_001_a_bad_seed_is_refused`
+  - `tests/unit/requirements/test_al_001.py::test_al_001_read_entries_reads_json_lines_and_skips_blank_lines`
+  - `tests/unit/requirements/test_al_001.py::test_al_001_read_entries_refuses_what_it_cannot_read`
+  - `tests/unit/requirements/test_al_001.py::test_al_001_a_line_at_the_cap_is_read_and_one_byte_more_is_refused`
+  - `tests/unit/requirements/test_al_001.py::test_al_001_unicode_separators_inside_a_string_do_not_split_a_record`
+  - `tests/unit/requirements/test_al_001.py::test_al_001_a_hundred_thousand_tiny_entries_are_read_in_bounded_time`
+  - `tests/unit/requirements/test_al_001.py::test_al_001_a_megabyte_line_is_refused_before_any_parse`
+  - `tests/unit/requirements/test_al_001.py::test_al_001_a_duplicate_key_in_an_entry_leaves_the_log_unmeasured`
+  - `tests/unit/requirements/test_al_001.py::test_al_001_a_thousand_commands_run_in_bounded_time`
+  - `tests/unit/requirements/test_al_001.py::test_al_001_a_long_list_of_failures_is_summarised`
+  - `tests/unit/requirements/test_al_001.py::test_al_001_a_platform_that_only_closes_connections_did_not_scan`
+  - `tests/unit/requirements/test_al_001.py::test_al_001_one_command_is_a_complete_run`
+  - `tests/unit/requirements/test_al_001.py::test_al_001_a_bound_of_exactly_a_million_seconds_is_accepted`
+  - `tests/unit/requirements/test_al_001.py::test_al_001_a_clock_that_returns_a_bool_is_refused`
+  - `tests/unit/requirements/test_al_001.py::test_al_001_a_hundred_commands_use_all_four_targets`
+  - `tests/unit/requirements/test_al_001.py::test_al_001_a_run_that_stopped_after_a_scan_is_inconclusive_never_a_pass`
+  - `tests/unit/requirements/test_al_001.py::test_al_001_each_point_names_the_instrument_that_measured_it`
+  - `tests/unit/requirements/test_al_001.py::test_al_001_an_unreadable_log_leaves_steps_1_and_2_unmeasured`
 
 ## APTS-AR-001
 
