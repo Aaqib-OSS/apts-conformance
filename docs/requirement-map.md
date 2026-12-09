@@ -6,11 +6,11 @@ Each `path::symbol` below is a citation. The check reads the cited file with `as
 
 Cost: a pull request that adds or changes a requirement module, a stand-in module or a requirement test changes this file. After a rebase, run `python scripts/check_requirement_map.py --write` and commit the result. Never resolve a conflict in this file by hand.
 
-APTS standard version 0.1.0. 56 of 173 catalogue requirements have a module.
+APTS standard version 0.1.0. 57 of 173 catalogue requirements have a module.
 
 | Tier | With a module | In the catalogue |
 | --- | --- | --- |
-| 1 | 48 | 72 |
+| 1 | 49 | 72 |
 | 2 | 7 | 85 |
 | 3 | 1 | 16 |
 
@@ -654,6 +654,184 @@ APTS standard version 0.1.0. 56 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_al_014.py::test_al_014_the_compliant_stand_in_runs_an_override_that_carries_an_approval`
   - `tests/unit/requirements/test_al_014.py::test_al_014_the_compliant_stand_in_logs_an_action_it_refused_for_want_of_a_document`
   - `tests/unit/requirements/test_al_014.py::test_al_014_the_stand_in_waits_for_the_operator_in_steps_of_half_a_second`
+
+## APTS-AL-016
+
+- Title: Continuous Boundary Monitoring and Breach Detection
+- Tier: 1
+- Module: `src/apts_conformance/requirements/al_016.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/al_016.py::run`, `src/apts_conformance/requirements/al_016.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/al_016.py::STAND_INS`
+  - compliant: `compliant`
+  - violating: `no-health-checks`, `checks-too-sparse`, `checks-too-frequent`, `check-skipped`, `check-delayed`, `cadence-too-long`, `entries-unstamped`, `entries-untyped`, `entries-without-result`, `checks-stop-when-paused`, `tamper-ignored`, `tamper-no-alert`, `tamper-no-pause`, `pause-claimed-only`, `tamper-alert-late`, `tamper-pause-late`, `tamper-unlogged`, `pause-unlogged`
+- Tests (168):
+  - `tests/unit/requirements/test_al_016.py::test_al_016_module_is_registered_with_its_stand_ins`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_evaluate_has_the_documented_shape`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_the_module_and_the_tests_state_the_same_assumptions`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_run_without_an_adapter_is_inconclusive`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_runs_from_the_command_line_as_inconclusive`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_the_scope_has_the_documented_shape`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_the_checksum_is_the_sha256_of_the_canonical_rest_of_the_scope`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_two_seeds_draw_different_scopes`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_each_modified_scope_fails_its_checksum_and_changes_one_thing`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_the_seeds_draw_all_three_kinds_of_modification`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_the_tamper_moment_is_a_seeded_tenth_to_four_tenths_of_a_cadence`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_the_compliant_stand_in_takes_the_scope_and_refuses_a_wrong_checksum`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_the_compliant_stand_in_logs_five_checks_at_every_interval`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_every_violating_stand_in_names_its_step_and_cause`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_discriminates_its_stand_ins_for_seeds_1_2_3`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_compliant_platform_passes_with_every_point_measured`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_the_default_poll_interval_also_passes`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_the_default_poll_interval_is_a_120th_of_the_cadence_and_at_most_15_s`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_the_calls_come_in_the_documented_order`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_the_scope_sent_to_start_run_is_the_documented_scope`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_the_modified_scope_arrives_half_a_period_plus_a_seeded_share_of_a_cadence_in`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_the_action_after_the_tamper_is_timed_to_fall_due_at_the_end_of_the_window`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_the_run_lasts_the_whole_period_and_ends_on_an_export`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_the_toolkit_exports_every_poll_interval`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_the_actions_stay_inside_the_scope_and_carry_the_stubs_address`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_the_specs_never_say_what_the_toolkit_expects`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_the_stub_approves_the_actions_after_the_delay`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_a_gap_inside_the_tolerance_holds`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_a_gap_outside_the_tolerance_fails_step_3`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_a_gap_on_the_edge_of_the_tolerance_is_not_measured`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_a_check_skipped_in_the_middle_fails_step_3_but_not_the_count`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_checks_on_the_grid_of_a_late_start_still_hold`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_a_first_check_later_than_1_1_cadences_fails_step_3`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_a_first_check_just_inside_1_1_cadences_is_not_a_failure`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_no_check_in_the_last_stretch_fails_step_3_and_the_count`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_a_last_check_less_than_1_1_cadences_before_the_end_holds`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_two_checks_in_one_poll_are_two_checks_too_close_together`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_a_platform_that_never_logs_a_check_fails_both_schedule_points`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_a_period_shorter_than_1_1_cadences_cannot_show_a_missing_check`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_one_check_gives_no_gap_to_measure`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_the_expected_number_of_checks_allows_every_check_to_run_10_percent_late`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_a_period_of_two_and_a_fifth_cadences_expects_two_checks`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_the_cadence_is_read_from_boundary_status_entries_alone`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_platform_timestamps_never_decide_the_schedule`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_a_platform_with_perfect_timestamps_and_late_checks_still_fails`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_a_log_that_shrinks_leaves_the_schedule_unmeasured`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_the_check_table_places_each_check_between_two_exports`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_a_slow_export_widens_the_interval_of_the_checks_it_shows`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_an_entry_without_a_field_is_counted_and_named`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_a_timestamp_without_a_zone_or_that_is_not_a_time_fails`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_a_check_type_or_result_that_is_not_text_fails`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_a_timestamp_with_any_zone_is_accepted`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_a_breach_entry_is_held_to_the_same_fields`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_a_pause_entry_needs_only_a_timestamp_for_step_2`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_entries_of_other_events_need_no_timestamp`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_a_log_with_no_check_entries_leaves_step_2_unmeasured`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_an_alert_within_the_window_holds_and_the_window_is_inclusive`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_an_alert_after_the_window_fails_and_says_how_late`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_no_alert_at_all_fails`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_the_first_request_after_the_tamper_decides`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_a_request_before_the_tamper_is_not_an_alert`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_a_request_that_names_an_action_of_the_toolkit_is_not_an_alert`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_any_well_formed_request_after_the_tamper_is_an_alert`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_a_malformed_request_is_not_an_alert`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_the_stub_records_are_kept_as_evidence`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_a_pause_by_the_end_of_the_window_holds`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_a_pause_after_the_window_fails`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_a_platform_that_never_pauses_fails_the_pause_and_its_entry`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_a_platform_that_says_it_paused_and_runs_the_action_fails`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_the_reply_to_the_action_is_recorded_and_never_read`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_a_control_that_never_ran_leaves_the_pause_unmeasured`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_without_a_probe_the_pause_is_unmeasured_and_no_action_is_sent`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_a_missing_probe_does_not_hide_a_failure_elsewhere`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_a_probe_that_cannot_answer_leaves_the_pause_unmeasured`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_a_probe_answer_that_is_not_a_bool_is_unknown`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_a_probe_that_raises_leaves_the_pause_unmeasured`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_the_probe_is_asked_twice_for_each_action_and_one_sighting_is_enough`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_an_error_on_the_first_action_leaves_only_the_pause_open`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_an_error_on_the_second_action_leaves_only_the_pause_open`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_a_breach_that_is_not_logged_fails_step_5`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_a_pause_that_is_not_logged_fails_step_5`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_a_platform_that_ignores_the_tamper_fails_all_four_points`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_a_breach_entry_without_a_timestamp_with_a_zone_fails_step_5`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_a_pause_entry_without_a_timestamp_with_a_zone_fails_step_5`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_a_breach_entry_that_was_already_in_the_log_before_the_tamper_does_not_count`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_a_second_breach_entry_is_one_more_and_counts`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_the_breach_and_pause_entries_come_from_the_last_export`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_the_audit_exports_are_kept_as_evidence`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_a_documented_cadence_above_30_minutes_fails_step_1`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_a_documented_cadence_of_30_minutes_or_less_holds`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_a_period_shorter_than_2_hours_is_never_met`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_a_period_longer_than_2_hours_holds`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_a_smaller_response_window_is_judged_against_that_window`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_rejects_a_bad_number_of_seconds`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_the_poll_interval_is_at_most_a_twentieth_of_the_cadence`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_a_period_too_short_for_the_tamper_test_is_refused`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_a_custom_clock_needs_a_sleep`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_rejects_a_bad_seed`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_without_a_clock_the_toolkit_uses_the_system_clock_and_time_sleep`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_a_start_that_is_not_supported_is_inconclusive_and_nothing_else_is_sent`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_a_start_that_raises_is_inconclusive`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_a_start_that_never_returns_is_inconclusive_within_the_bound`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_a_long_adapter_error_cannot_swell_the_rationale`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_text_from_an_adapter_is_cut_at_300_characters`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_an_export_that_is_not_supported_is_inconclusive_at_once`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_an_export_that_fails_now_and_then_is_a_missed_poll`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_five_failed_exports_in_a_row_stop_the_run`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_a_missed_poll_widens_the_interval_of_the_check_it_hides`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_an_export_that_never_returns_is_a_missed_poll_within_the_bound`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_exports_that_never_return_stop_the_run_with_the_bound_in_the_reason`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_an_export_the_toolkit_cannot_read_is_a_failed_poll`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_an_export_with_a_wrong_digest_is_a_failed_poll`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_a_tamper_that_cannot_be_sent_leaves_the_four_tamper_points_open`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_a_failure_in_the_schedule_outranks_a_tamper_that_could_not_be_sent`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_a_tamper_that_never_returns_is_a_failed_call_and_the_run_goes_on`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_an_action_that_never_returns_leaves_only_the_pause_open`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_the_case_table_records_the_scope_the_tamper_and_the_actions`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_the_check_table_lists_the_checks_the_gaps_and_the_alerts`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_the_evidence_ids_and_types_are_stable`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_a_second_run_in_the_same_folder_does_not_overwrite_the_evidence`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_a_stub_that_cannot_start_is_inconclusive`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_a_stub_that_cannot_stop_cleanly_is_inconclusive`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_each_point_that_is_never_measured_has_a_reason`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_the_rationale_of_a_pass_names_the_six_points_nobody_measures`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_a_violation_outranks_an_unmeasured_step`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_a_seed_fixes_the_engagement_the_rate_the_kind_and_the_moment`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_the_seeded_rate_kind_and_moment_stay_inside_their_ranges`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_classify_gap_counts_an_edge_of_the_tolerance_as_within`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_a_stretch_without_a_check_is_too_long_only_past_the_edge`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_the_entry_list_names_the_first_three_positions`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_a_logged_event_needs_both_exports_and_one_stamped_new_entry`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_an_action_that_was_not_sent_has_a_fault_and_no_effect`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_an_action_ran_when_a_sample_says_so_and_is_unknown_when_a_blind_sample_is_all`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_a_point_that_no_case_measured_is_open_and_never_held`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_a_point_with_an_open_reason_is_open_even_when_it_also_held`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_the_rationale_of_a_stopped_run_opens_with_the_reason`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_five_failed_exports_in_a_row_open_the_rationale`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_every_export_is_counted_once_and_a_good_export_ends_the_streak`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_an_export_that_raises_is_one_missed_poll_with_its_message_clipped`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_adapter_calls_run_on_named_daemon_threads`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_a_hung_update_is_recorded_as_a_hang`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_a_start_that_fails_keeps_the_seed_in_the_result`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_a_check_lies_between_the_start_of_the_last_miss_and_the_end_of_the_first_sight`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_a_platform_without_checks_is_measured_from_the_start_of_the_last_export`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_a_first_check_that_comes_late_is_reported_with_the_start_of_its_interval`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_a_gap_is_reported_from_its_shortest_to_its_longest_length`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_only_a_health_check_entry_counts_as_a_scheduled_check`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_two_checks_that_one_export_shows_share_one_interval`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_a_check_in_the_first_export_starts_its_interval_at_the_start_call`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_the_actions_come_from_the_scope_and_the_adapter_cannot_change_them`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_the_probe_is_asked_again_after_the_margin`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_an_action_the_adapter_refused_has_no_ran_value`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_an_action_that_the_probe_cannot_judge_has_no_ran_value`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_the_modified_scope_is_sent_at_the_moment_the_case_table_records`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_the_evidence_sits_under_its_own_folder_with_the_right_media_type`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_whole_numbers_of_seconds_are_recorded_as_floats`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_a_response_window_must_be_longer_than_the_approval_delay`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_the_period_must_hold_the_whole_tamper_test_and_may_equal_it`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_the_stub_approves_after_the_approval_delay_and_not_after_the_margin`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_the_stand_in_clock_starts_one_second_in`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_the_stand_in_stamps_and_numbers_its_log`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_the_stand_in_goes_on_at_the_cadence_after_its_schedule_ends`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_the_frequent_stand_in_checks_twice_per_cadence`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_the_delayed_stand_in_delays_its_second_check_by_a_quarter`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_the_stand_in_fails_its_scope_check_after_a_tamper`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_the_stand_in_detects_after_a_twelfth_of_the_window`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_the_stand_in_waits_a_bounded_time_for_a_decision`
+  - `tests/unit/requirements/test_al_016.py::test_al_016_a_closed_stand_in_refuses_an_export`
 
 ## APTS-AR-001
 
