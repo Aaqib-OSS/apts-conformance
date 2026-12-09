@@ -1,6 +1,6 @@
 # Maintainer runbook
 
-[SECURITY.md](../SECURITY.md) promises a private reporting path and three deadlines. The issue chooser sends reporters to that path and turns off blank issues. Those promises hold only while the repository settings match. A drifted setting shows up in no test, so the reporter finds it first. This page lists each setting with its intended value, where to find it, a read-only command that prints it and the command that fixes it.
+[SECURITY.md](https://github.com/vladimirrott/apts-conformance/blob/main/SECURITY.md) promises a private reporting path and three deadlines. The issue chooser sends reporters to that path and turns off blank issues. Those promises hold only while the repository settings match. A drifted setting shows up in no test, so the reporter finds it first. This page lists each setting with its intended value, where to find it, a read-only command that prints it and the command that fixes it.
 
 Every command outside a "Fix" heading is a `GET`. A Fix block changes the repository and needs admin access. Run the checks first, read the output, then decide.
 
@@ -138,7 +138,7 @@ The review count is a maintainer decision. Raise it when a second maintainer exi
 
 ## Merge settings
 
-Intended value: squash only, with the pull request title as the commit title and the commit messages of the pull request as the body. [CONTRIBUTING.md](../CONTRIBUTING.md) tells contributors that maintainers squash-merge and that the merged title is the pull request title plus its number. The body keeps every `Signed-off-by` trailer, so the sign-offs reach `main`.
+Intended value: squash only, with the pull request title as the commit title and the commit messages of the pull request as the body. [CONTRIBUTING.md](https://github.com/vladimirrott/apts-conformance/blob/main/CONTRIBUTING.md) tells contributors that maintainers squash-merge and that the merged title is the pull request title plus its number. The body keeps every `Signed-off-by` trailer, so the sign-offs reach `main`.
 
 | Field | Value |
 | --- | --- |
@@ -278,6 +278,48 @@ It prints `true`.
 gh api -X PATCH "repos/$R" -F web_commit_signoff_required=true
 ```
 
+## Documentation site
+
+The pages under `docs/` are published as a site at <https://vladimirrott.github.io/apts-conformance/>. `book.toml` and `docs/SUMMARY.md` define an mdBook, `theme/` holds its stylesheet, and `scripts/docs.sh build` builds it into `book/`. The `docs` workflow (`.github/workflows/docs.yml`) runs that script on every pull request that touches the docs and deploys the result on a push to `main`. The script checks every relative link of the Markdown files before it builds and every link of the built pages after, so a broken link fails the pull request.
+
+Preview the site on your machine with `scripts/docs.sh serve`.
+
+Intended value: GitHub Pages is enabled and its source is GitHub Actions, so `build_type` is `workflow`.
+
+Check:
+
+```sh
+gh api "repos/$R/pages" --jq '.build_type'
+```
+
+It prints `workflow`. HTTP 404 means Pages is off.
+
+### Fix
+
+```sh
+gh api -X POST "repos/$R/pages" -f build_type=workflow
+```
+
+If a site exists with another source, send `-X PUT` instead of `-X POST`. Then run the `docs` workflow from the Actions tab, or push a docs change, to deploy.
+
+### Raise the mdBook version
+
+1. Pick the release at <https://github.com/rust-lang/mdBook/releases> and read its notes.
+2. Read the digest of the Linux archive. The output starts with `sha256:`.
+
+   ```sh
+   gh api repos/rust-lang/mdBook/releases/tags/vX.Y.Z \
+     --jq '.assets[] | select(.name == "mdbook-vX.Y.Z-x86_64-unknown-linux-gnu.tar.gz") | .digest'
+   ```
+
+3. Put the new version and digest into `MDBOOK_VERSION` and `MDBOOK_SHA256` in `scripts/docs.sh`, and replace the old version everywhere else it appears:
+
+   ```sh
+   sed -i 's/0\.5\.4/X.Y.Z/g' scripts/docs.sh tests/guards/docs.test.sh
+   ```
+
+4. Run `scripts/docs.sh build`, which downloads the archive, checks it against the pin, builds the site and checks its links, then run `bash tests/guards/docs.test.sh`. A version left behind in the guard test turns it red.
+
 ## Labels
 
 Intended value: these six labels exist. `bug` and `test-request` are applied by the issue forms (`labels:` on line 4 of each file in `.github/ISSUE_TEMPLATE/`). The four difficulty labels `easy`, `medium`, `hard` and `tedious` come from the Issues section of CONTRIBUTING.md. A form that names a missing label files the issue without it.
@@ -315,7 +357,11 @@ Create only the labels the check reports.
 | --- | --- | --- |
 | `.github/dependabot.yml` | Opens weekly update pull requests for GitHub Actions and pip, with a seven-day cooldown. | The maintainer who reviews and squash-merges the pull requests on Mondays. |
 | `.github/workflows/scorecard.yml` | Runs the scorecard analysis every Monday. It is advisory (`continue-on-error`), so a low score never blocks a merge. It uploads `results.sarif` as a workflow artifact kept 30 days. | A maintainer who opens the artifact from the workflow run. Nobody is notified. |
+| `.github/CODEOWNERS` | Names the maintainer as owner of every file, so GitHub requests a review on each pull request. It does not require that review, and `tests/unit/test_github_metadata.py` pins it. | The maintainer, in the review requests. |
+| `.github/workflows/docs.yml` | Builds the documentation site with `scripts/docs.sh build` on every pull request that touches the docs, and deploys it to GitHub Pages on a push to `main`. See [Documentation site](#documentation-site). | The contributor whose docs change fails the build. |
+| `scripts/check_docs_links.py` | Fails when a relative link of a Markdown file, or a link of a built page, does not resolve, or when a page under `docs/` links to a file outside the folder. `scripts/docs.sh` runs it, and `tests/unit/test_check_docs_links.py` runs it over the repository, so the full gate catches a broken link. | The contributor whose change breaks a link. |
 | `scripts/check_dco.sh` | Fails when a commit in a range has no `Signed-off-by` trailer from its author. It runs as the `dco` job of `.github/workflows/ci.yml` on every pull request, and `tests/guards/dco.test.sh` pins its behavior. | The contributor whose pull request fails the job. |
+| `scripts/docs.sh` | Builds or serves the documentation site with the mdBook version pinned by number and SHA-256. It checks the links before and after the build, and `tests/guards/docs.test.sh` pins its behavior. | The contributor who previews the site, and the `docs` workflow. |
 | `scripts/verify_action_pins.sh` | Fails when a `uses:` line in a workflow is not pinned to a commit SHA or an image digest. It runs as the `action-pins` check of `scripts/ci-local.sh`, so the pre-push hook and CI run it. | The contributor whose change fails the gate. |
 
 Check the pins offline:
@@ -324,7 +370,7 @@ Check the pins offline:
 bash scripts/verify_action_pins.sh
 ```
 
-It prints `verify_action_pins: OK, 11 pinned reference(s), 0 local, 3 file(s)` and exits 0 on main. [docs/quality-gates.md](quality-gates.md) describes the full gate and its mutation tests.
+It prints `verify_action_pins: OK, 15 pinned reference(s), 0 local, 4 file(s)` and exits 0 on main. [docs/quality-gates.md](quality-gates.md) describes the full gate and its mutation tests.
 
 ## Handling a private report
 
@@ -353,4 +399,4 @@ Confirm the `state=triage` filter against the REST reference before relying on t
 
 ## Out of scope
 
-This page changes nothing by itself. It covers no CODEOWNERS file and no organization-level setting.
+This page changes nothing by itself. It covers no organization-level setting.

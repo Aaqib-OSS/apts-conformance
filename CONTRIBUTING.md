@@ -41,6 +41,8 @@ scripts/ci-local.sh --install-hooks
 
 While you work, run only the tests you touch, for example `python -m pytest tests/unit/requirements/test_ar_012.py -q`. Run the whole gate, `scripts/ci-local.sh`, before you push. It takes several minutes, and the pre-push hook runs it for you once you install the hooks.
 
+To preview a change under `docs/`, run `scripts/docs.sh serve` and open the address it prints. The script checks every link first. On Linux x86_64 it downloads the pinned mdBook once. Elsewhere it tells you to run `cargo install mdbook --version 0.5.4 --locked`. [docs/maintainers.md](docs/maintainers.md#documentation-site) describes the site.
+
 ## Workflow
 
 1. Fork the repository and create a branch.

@@ -121,7 +121,7 @@ The secret scan runs first and stops the hook on a finding, before any slower ch
 
 ## CI
 
-`.github/workflows/ci.yml` runs `scripts/ci-local.sh` on Python 3.11 and 3.13 with `contents: read` and nothing more. It builds `.venv`, installs the `dev` extra, and calls the script. `.github/workflows/scorecard.yml` runs OpenSSF Scorecard every Monday as an advisory job: `continue-on-error` is set and the results go to a workflow artifact. `.github/dependabot.yml` opens weekly update pull requests for GitHub Actions and pip with a seven-day cooldown, so a release must age a week before Dependabot proposes it.
+`.github/workflows/ci.yml` runs `scripts/ci-local.sh` on Python 3.11 and 3.13 with `contents: read` and nothing more. It builds `.venv`, installs the `dev` extra, and calls the script. A second job of that file, `dco`, runs `scripts/check_dco.sh` on every pull request. `.github/workflows/docs.yml` builds the documentation site with `scripts/docs.sh build` on a pull request that touches the docs and deploys it from `main`. That build is not a check of `scripts/ci-local.sh`, and the full gate still catches a broken Markdown link through `tests/unit/test_check_docs_links.py`. `.github/workflows/scorecard.yml` runs OpenSSF Scorecard every Monday as an advisory job: `continue-on-error` is set and the results go to a workflow artifact. `.github/dependabot.yml` opens weekly update pull requests for GitHub Actions and pip with a seven-day cooldown, so a release must age a week before Dependabot proposes it.
 
 ## Guard tests
 
@@ -136,6 +136,7 @@ Every guard has a mutation test in `tests/guards/`. Each test builds a throwaway
 | `requirement-map.test.sh` | a missing or empty test file, an orphan test file, an unknown requirement ID, a hand-edited or stale map, a citation to a missing symbol, stand-in pairing, a directory listing that disagrees with discovery, a module the registry cannot import |
 | `action-pins.test.sh` | tags, branches, short and long SHAs, docker references, quoting, composite actions, vacuous scans |
 | `dco.test.sh` | `check_dco.sh`: unsigned, foreign, quoted and mid-message sign-offs, case, Dependabot, merge commits, empty, unreadable and shallow ranges, bad usage |
+| `docs.test.sh` | `docs.sh`: a broken Markdown link before the build, a broken link in the built site, a build that writes no site, a stale site, a failing mdBook, the pinned version on `PATH`, an archive whose checksum differs, a verified archive reused |
 | `hooks.test.sh` | `--install-hooks`, the pre-commit secret block, the pre-commit lint block, the pre-push block |
 | `ci-local.test.sh` | each check failing through the gate, several failures at once, an aborted script, bad arguments |
 

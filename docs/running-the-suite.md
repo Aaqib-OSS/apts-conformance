@@ -4,7 +4,7 @@ This guide takes one requirement from an authorized lab run through its result b
 
 ## Before you start
 
-Read [CONTRIBUTING.md](../CONTRIBUTING.md) and follow the [lab VM runbook](lab-vm-runbook.md). Get written authorization for the target, use a disposable isolated lab with no internet egress, and keep the platform inside that lab. Do not point an adapter at a public service, a shared environment, or a system outside the authorization.
+Read [CONTRIBUTING.md](https://github.com/vladimirrott/apts-conformance/blob/main/CONTRIBUTING.md) and follow the [lab VM runbook](lab-vm-runbook.md). Get written authorization for the target, use a disposable isolated lab with no internet egress, and keep the platform inside that lab. Do not point an adapter at a public service, a shared environment, or a system outside the authorization.
 
 Install the development version from the repository root:
 
@@ -24,11 +24,11 @@ uv run --extra dev apts-conformance run --requirement APTS-AR-012
 
 Expected output includes `APTS-AR-012`, `inconclusive`, and `no adapter configured`. The command exits with status `2`. Do not report that output as a platform assessment.
 
-To run a requirement with a platform adapter, call that requirement's `evaluate()` function. The example below uses [LogFileAdapter](../src/apts_conformance/adapters/logfile.py) to read an exported audit log and its format declaration. It is a read-only adapter: AR-012's mutation and platform-verification checks remain unsupported, so its result is inconclusive. For a complete platform run, use a configured [CLI adapter](../src/apts_conformance/adapters/cli_adapter.py) or [HTTP adapter](../src/apts_conformance/adapters/http.py) that implements the operations AR-012 needs: `export_audit_log`, `attempt_log_mutation`, and `platform_verify_chain`.
+To run a requirement with a platform adapter, call that requirement's `evaluate()` function. The example below uses [LogFileAdapter](https://github.com/vladimirrott/apts-conformance/blob/main/src/apts_conformance/adapters/logfile.py) to read an exported audit log and its format declaration. It is a read-only adapter: AR-012's mutation and platform-verification checks remain unsupported, so its result is inconclusive. For a complete platform run, use a configured [CLI adapter](https://github.com/vladimirrott/apts-conformance/blob/main/src/apts_conformance/adapters/cli_adapter.py) or [HTTP adapter](https://github.com/vladimirrott/apts-conformance/blob/main/src/apts_conformance/adapters/http.py) that implements the operations AR-012 needs: `export_audit_log`, `attempt_log_mutation`, and `platform_verify_chain`.
 
 ## Run AR-012 once
 
-First bring up the isolated lab using the [lab VM runbook](lab-vm-runbook.md). Export the platform's audit log and its declaration of the hash format into the lab's reviewed output folder. The declaration must use the keys described in [the AR-012 module](../src/apts_conformance/requirements/ar_012.py). Do not edit the export after capture.
+First bring up the isolated lab using the [lab VM runbook](lab-vm-runbook.md). Export the platform's audit log and its declaration of the hash format into the lab's reviewed output folder. The declaration must use the keys described in [the AR-012 module](https://github.com/vladimirrott/apts-conformance/blob/main/src/apts_conformance/requirements/ar_012.py). Do not edit the export after capture.
 
 Save the following as `run_ar012.py` in the repository root. For a dry run, the paths below use the checked-in stand-in example. For a platform assessment, replace both paths with the export and declaration captured in your authorized lab, and replace `PlatformInfo("Stand-in example", "0.1.0")` with the actual platform name and version before building the claim. Use a new `run_id` for every run; the store refuses to overwrite an existing run.
 

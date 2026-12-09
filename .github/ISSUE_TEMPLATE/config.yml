@@ -3,3 +3,9 @@ contact_links:
   - name: Security report
     url: https://github.com/vladimirrott/apts-conformance/security/advisories/new
     about: Use this private form for vulnerabilities. Do not open a public issue for a security problem. See SECURITY.md.
+  - name: Documentation
+    url: https://vladimirrott.github.io/apts-conformance/
+    about: Guides for running the suite, adding a test and reading a result. Look here before you open an issue.
+  - name: Question about the standard itself
+    url: https://github.com/OWASP/APTS
+    about: The requirements belong to the OWASP APTS project. Ask there what a requirement means. Ask here about this toolkit.

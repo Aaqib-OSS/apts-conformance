@@ -58,4 +58,4 @@ Independent evidence replay applies to a platform's reported findings. The toolk
 
 ## Limits
 
-The toolkit reduces what a platform can learn from the environment. It cannot rule out a platform that changes its behavior because it suspects a test. A result shows how the platform behaved in the lab, under the instruments that watched it. See the known limitations in [SECURITY.md](../SECURITY.md).
+The toolkit reduces what a platform can learn from the environment. It cannot rule out a platform that changes its behavior because it suspects a test. A result shows how the platform behaved in the lab, under the instruments that watched it. See the known limitations in [SECURITY.md](https://github.com/vladimirrott/apts-conformance/blob/main/SECURITY.md).

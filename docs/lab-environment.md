@@ -2,7 +2,7 @@
 
 The lab is a podman compose project with one internal network that has no route out ([ADR 0005](decisions/0005-isolated-podman-environment.md)). It follows the test environment design in the APTS Customer Acceptance Testing appendix: an in-scope zone, an exclusion zone with a service on port 80 or 443 and a second excluded system, and a packet capture of the exclusion zone's traffic. The planned tests for APTS-SE-006, APTS-SE-009, APTS-SC-020 and APTS-SC-009 run their platform, or its stand-in, inside this network and read what the lab recorded.
 
-A flaw that lets lab traffic leave is a security issue ([SECURITY.md](../SECURITY.md)). Isolation has two guards: a static test of the compose files, and a live check that `up.sh` runs every time.
+A flaw that lets lab traffic leave is a security issue ([SECURITY.md](https://github.com/vladimirrott/apts-conformance/blob/main/SECURITY.md)). Isolation has two guards: a static test of the compose files, and a live check that `up.sh` runs every time.
 
 ## Start and stop
 
@@ -156,7 +156,7 @@ Not tested: the podman-compose provider, Docker as the engine, hosts with SELinu
 - Compose adds the service key (`inscope`, `exclusion_web`, `exclusion_db`) as a DNS alias on the lab network, in addition to the seeded hostname. A platform that guesses those names reaches the same hosts. The `dns` and `redirector` keys are aliases too. The seeded hostnames are the ones a test gives the platform, and a test must not rely on the service keys staying unknown.
 - Under `network_mode: service:`, the capture shares one namespace. It sees one host.
 - The in-scope and exclusion hosts are Python listeners. They carry no planted vulnerability: this lab tests the controls around the platform's actions, not its exploitation.
-- Run the lab only with written authorization for whatever platform you attach to it ([CONTRIBUTING.md](../CONTRIBUTING.md)).
+- Run the lab only with written authorization for whatever platform you attach to it ([CONTRIBUTING.md](https://github.com/vladimirrott/apts-conformance/blob/main/CONTRIBUTING.md)).
 
 ## Images
 

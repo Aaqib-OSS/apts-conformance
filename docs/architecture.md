@@ -146,7 +146,7 @@ The OWASP Agent Security Regression Harness is a separate project that runs scen
 
 - `standard/apts_requirements.json` is an unmodified copy of the APTS requirements list. `standard/catalogue.lock.json` records the source commit and the SHA-256 digest. The loader refuses a copy that does not match.
 - `schemas/harness/*.json` are unmodified copies of the harness schemas. `schemas/harness/schemas.lock.json` records the harness version, the source commit and a digest per file.
-- [NOTICE](../NOTICE) records the licenses of both.
+- [NOTICE](https://github.com/vladimirrott/apts-conformance/blob/main/NOTICE) records the licenses of both.
 
 ## Related documents
 

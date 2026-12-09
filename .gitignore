@@ -14,3 +14,7 @@ build/
 .env.*
 *.log
 .local/
+
+# documentation site
+/book/
+/.tools/

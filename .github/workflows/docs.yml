@@ -1,0 +1,78 @@
+name: docs
+
+# Builds the documentation site (an mdBook, see book.toml) and publishes it to GitHub Pages.
+# A pull request builds and checks the site. A push to main also deploys it.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "docs/**"
+      - "*.md"
+      - "book.toml"
+      - "theme/**"
+      - "assets/logo/**"
+      - "scripts/docs.sh"
+      - "scripts/check_docs_links.py"
+      - ".github/workflows/docs.yml"
+  pull_request:
+    paths:
+      - "docs/**"
+      - "*.md"
+      - "book.toml"
+      - "theme/**"
+      - "assets/logo/**"
+      - "scripts/docs.sh"
+      - "scripts/check_docs_links.py"
+      - ".github/workflows/docs.yml"
+  workflow_dispatch:
+
+# The build needs read access to the repository and nothing else. Only the deploy job
+# below asks for more.
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    concurrency:
+      group: docs-build-${{ github.ref }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The same script a contributor runs. It checks every Markdown link, downloads the
+      # mdBook version pinned in the script (verifying its SHA-256), builds the site and
+      # checks every link of the built pages. It exits non-zero on the first problem.
+      - name: scripts/docs.sh build
+        run: scripts/docs.sh build
+
+      - name: Upload the site
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: book
+
+  deploy:
+    name: deploy
+    needs: build
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    # One deployment at a time. A deployment that is running finishes before the next one starts.
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

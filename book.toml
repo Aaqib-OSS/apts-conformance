@@ -1,0 +1,27 @@
+[book]
+title = "apts-conformance"
+description = "Executable conformance tests for the OWASP Autonomous Penetration Testing Standard (APTS)"
+authors = ["Vladimir Rotariu"]
+language = "en"
+src = "docs"
+
+[build]
+build-dir = "book"
+
+[output.html]
+site-url = "/apts-conformance/"
+git-repository-url = "https://github.com/vladimirrott/apts-conformance"
+edit-url-template = "https://github.com/vladimirrott/apts-conformance/edit/main/{path}"
+default-theme = "light"
+preferred-dark-theme = "navy"
+additional-css = ["theme/custom.css"]
+
+[output.html.fold]
+enable = true
+level = 1
+
+[output.html.search]
+limit-results = 20
+
+[output.html.print]
+enable = false

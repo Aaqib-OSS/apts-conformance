@@ -1,0 +1,114 @@
+/* apts-conformance docs: brand color on the default mdBook theme.
+   The teal of the logo (#0F8B7A) reaches 4.2:1 on white, which is short of the 4.5:1 that
+   text needs, so links and buttons use darker and lighter teals. Contrast ratios:
+   #0B6B5D on white 6.41:1, #3FC1AC on the navy page 7.88:1. */
+
+.light,
+.rust {
+  --links: #0b6b5d;
+  --sidebar-active: #0b6b5d;
+}
+
+.navy,
+.coal,
+.ayu {
+  --links: #3fc1ac;
+  --sidebar-active: #3fc1ac;
+}
+
+/* Landing page. mdBook sets the root font size to 62.5 %, so 1rem is 10 px here. */
+
+.hero {
+  text-align: center;
+  margin: 2rem 0 1.5rem;
+}
+
+.hero .logo {
+  max-width: 100%;
+  height: auto;
+}
+
+.logo-dark {
+  display: none;
+}
+
+.navy .logo-light,
+.coal .logo-light,
+.ayu .logo-light {
+  display: none;
+}
+
+.navy .logo-dark,
+.coal .logo-dark,
+.ayu .logo-dark {
+  display: inline;
+}
+
+.tagline {
+  text-align: center;
+  font-size: 1.9rem;
+  line-height: 1.5;
+  opacity: 0.85;
+  margin: 0 auto 2rem;
+  max-width: 64rem;
+}
+
+.cta-row {
+  display: flex;
+  gap: 1.2rem;
+  flex-wrap: wrap;
+  justify-content: center;
+  margin: 0 0 3rem;
+}
+
+.cta-btn {
+  display: inline-block;
+  padding: 0.8rem 1.8rem;
+  border-radius: 6px;
+  font-weight: 600;
+  font-size: 1.5rem;
+  text-decoration: none !important;
+  transition: opacity 0.15s;
+}
+
+.cta-btn:hover {
+  opacity: 0.85;
+}
+
+.cta-primary {
+  background: #0b6b5d;
+  border: 2px solid #0b6b5d;
+  color: #ffffff !important;
+}
+
+.cta-secondary {
+  background: transparent;
+  border: 2px solid #0b6b5d;
+  color: #0b6b5d !important;
+}
+
+.navy .cta-primary,
+.coal .cta-primary,
+.ayu .cta-primary {
+  background: #3fc1ac;
+  border-color: #3fc1ac;
+  color: #0d1117 !important;
+}
+
+.navy .cta-secondary,
+.coal .cta-secondary,
+.ayu .cta-secondary {
+  border-color: #3fc1ac;
+  color: #3fc1ac !important;
+}
+
+/* The generated requirement map is long; keep its code spans from forcing a sideways scroll. */
+.content code {
+  overflow-wrap: anywhere;
+}
+
+@media (min-width: 1200px) {
+  .content main {
+    max-width: 880px;
+  }
+}

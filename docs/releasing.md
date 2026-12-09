@@ -50,4 +50,4 @@ A tag that fails the rehearsal in CI leaves no release behind. Delete the tag (b
 3. Fix the cause on `main` through a pull request. Do not move a tag that anyone may have fetched: a fixed release gets the next patch number.
 4. Tell users who installed the withdrawn files, in the next release's `### Fixed` or `### Security` entry. Nothing was published to PyPI, so no index copy needs yanking.
 
-Deleting a release does not recall files already downloaded. If the bad release exposed a secret, rotate the secret first and follow [SECURITY.md](../SECURITY.md).
+Deleting a release does not recall files already downloaded. If the bad release exposed a secret, rotate the secret first and follow [SECURITY.md](https://github.com/vladimirrott/apts-conformance/blob/main/SECURITY.md).

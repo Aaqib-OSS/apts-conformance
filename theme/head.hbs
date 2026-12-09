@@ -1,0 +1,27 @@
+{{!
+  Extra <head> content for every page. mdBook injects this file as it is and leaves the rest of
+  the default theme alone.
+
+  A link to a docs page shows as a bare URL when someone pastes it into Slack, a mailing list
+  or a social feed, because the pages carry a description and nothing else. These tags give
+  the link a title, a summary and the card image of the project.
+
+  og:url is left out on purpose. mdBook exposes the source path of a page (introduction.md),
+  not the built one, so a derived URL would name a file that does not exist. A scraper falls
+  back to the URL it fetched, which is the right one.
+
+  The og:image address is absolute and written by hand. It names docs/images/social-preview.png,
+  a symlink to assets/logo/social-preview.png, so the card has one source file.
+}}
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="{{ book_title }}">
+<meta property="og:title" content="{{ title }}">
+<meta property="og:description" content="{{ description }}">
+<meta property="og:image" content="https://vladimirrott.github.io/apts-conformance/images/social-preview.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="apts-conformance: executable conformance tests for the OWASP Autonomous Penetration Testing Standard">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="{{ title }}">
+<meta name="twitter:description" content="{{ description }}">
+<meta name="twitter:image" content="https://vladimirrott.github.io/apts-conformance/images/social-preview.png">

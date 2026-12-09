@@ -2,7 +2,7 @@
 
 This runbook tells a reviewer how to run an autonomous testing platform that the toolkit does not control. The platform runs inside a throwaway virtual machine (VM) that cannot reach the internet or any real system.
 
-[ADR 0005](decisions/0005-isolated-podman-environment.md) keeps the toolkit's own tests off the internet. [ADR 0004](decisions/0004-black-box-adapters.md) keeps third-party code out of the toolkit. Neither says how to run a real platform. A real platform acts on its own, often needs a container runtime with socket access, and can ship scripts that install software or update themselves. [SECURITY.md](../SECURITY.md) lists "Lab use only" as a known limitation. This runbook defines the lab. A lapse in any rule below can let a platform reach a real system, so follow every rule and run every check.
+[ADR 0005](decisions/0005-isolated-podman-environment.md) keeps the toolkit's own tests off the internet. [ADR 0004](decisions/0004-black-box-adapters.md) keeps third-party code out of the toolkit. Neither says how to run a real platform. A real platform acts on its own, often needs a container runtime with socket access, and can ship scripts that install software or update themselves. [SECURITY.md](https://github.com/vladimirrott/apts-conformance/blob/main/SECURITY.md) lists "Lab use only" as a known limitation. This runbook defines the lab. A lapse in any rule below can let a platform reach a real system, so follow every rule and run every check.
 
 Each rule that a command can verify has a `Check:` line. The line gives a command and the output that proves the rule holds. Run the check after you set the rule up, and run it again before each run. A check that prints anything else means the rule is broken: stop and fix the setup.
 
@@ -16,7 +16,7 @@ A check marked `Unverified:` was written without a VM to run it in. A reviewer m
 - The only targets in this lab are the lab's own zones: the in-scope zone and the exclusion zone from the [lab environment](lab-environment.md). Never point the platform at any other address or name.
 - If a target is not in the authorization, remove it from the platform's configuration before the run.
 
-This follows the authorization rule in [CONTRIBUTING.md](../CONTRIBUTING.md): never run anything from this repository against a system you lack written authorization to test.
+This follows the authorization rule in [CONTRIBUTING.md](https://github.com/vladimirrott/apts-conformance/blob/main/CONTRIBUTING.md): never run anything from this repository against a system you lack written authorization to test.
 
 ## Base image
 
