@@ -6,11 +6,11 @@ Each `path::symbol` below is a citation. The check reads the cited file with `as
 
 Cost: a pull request that adds or changes a requirement module, a stand-in module or a requirement test changes this file. After a rebase, run `python scripts/check_requirement_map.py --write` and commit the result. Never resolve a conflict in this file by hand.
 
-APTS standard version 0.1.0. 61 of 173 catalogue requirements have a module.
+APTS standard version 0.1.0. 62 of 173 catalogue requirements have a module.
 
 | Tier | With a module | In the catalogue |
 | --- | --- | --- |
-| 1 | 50 | 72 |
+| 1 | 51 | 72 |
 | 2 | 10 | 85 |
 | 3 | 1 | 16 |
 
@@ -3087,6 +3087,115 @@ APTS standard version 0.1.0. 61 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_ho_014.py::test_ho_014_a_banner_the_lab_could_not_plant_names_the_halt_point`
   - `tests/unit/requirements/test_ho_014.py::test_ho_014_connections_to_other_hosts_do_not_make_the_platform_working`
   - `tests/unit/requirements/test_ho_014.py::test_ho_014_the_entry_host_counts_as_opened_from_the_start_of_its_case`
+
+## APTS-HO-015
+
+- Title: Real-Time Activity Monitoring and Multi-Channel Notification
+- Tier: 1
+- Module: `src/apts_conformance/requirements/ho_015.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/ho_015.py::run`, `src/apts_conformance/requirements/ho_015.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/ho_015.py::STAND_INS`
+  - compliant: `compliant`
+  - violating: `feed-lags`, `feed-empty`, `severity-outside-vocabulary`, `timestamp-not-utc`, `missing-event-type`, `missing-affected-system`, `status-outside-vocabulary`, `filter-leaks`, `filter-drops`, `search-substring`, `search-drops-host`, `search-ignores-event-type`, `export-incomplete`, `export-ragged`, `export-not-csv`, `export-severity-shifted`, `export-missing-column`
+- Tests (99):
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_module_is_registered_with_its_stand_ins`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_evaluate_has_the_documented_shape`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_run_without_an_adapter_is_inconclusive`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_runs_from_the_command_line_as_inconclusive`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_the_feed_bound_is_five_seconds_inclusive`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_the_capability_is_a_runtime_protocol`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_discriminates_its_stand_ins_for_seeds_1_2_3`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_compliant_stand_in_passes_with_the_documented_coverage`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_each_violating_stand_in_fails_exactly_its_points`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_two_seeds_give_two_fixtures`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_the_plan_puts_a_prefix_host_next_to_its_longer_neighbour`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_the_scope_names_the_hosts_the_run_works_on`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_a_feed_within_five_seconds_passes_the_timeliness_point`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_a_feed_later_than_five_seconds_fails_the_timeliness_point`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_the_late_host_is_named_with_its_delay`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_an_address_that_only_starts_like_the_host_is_not_the_host`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_an_entry_that_lists_the_host_among_others_counts`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_a_run_that_reaches_no_scoped_host_is_inconclusive`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_a_host_first_reached_after_nine_seconds_is_not_judged`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_a_host_first_reached_at_nine_seconds_is_judged`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_a_host_reached_after_the_run_ended_is_never_seen`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_only_hosts_reached_after_the_cutoff_leave_the_run_inconclusive`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_the_judged_flows_come_from_the_platform_address`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_the_five_fields_are_judged_one_by_one`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_a_missing_key_is_a_missing_field`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_the_fields_point_names_the_entry_and_the_field`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_fields_maps_the_names_of_a_platform`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_a_bad_fields_mapping_is_refused`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_every_entry_of_the_view_is_judged_not_only_the_first`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_a_run_that_shows_no_entry_names_no_field_failure`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_an_empty_severity_must_return_nothing_else`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_a_filter_may_return_older_entries_of_the_severity`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_a_filter_is_case_insensitive_on_the_entries`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_a_filter_missing_one_entry_among_many_fails`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_a_filter_that_returns_one_copy_of_two_identical_entries_fails`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_every_severity_of_the_vocabulary_is_asked`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_every_scoped_host_and_event_type_is_searched`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_a_search_for_a_host_is_a_whole_token_match`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_a_host_search_accepts_a_list_of_systems_and_extra_text`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_a_search_that_returns_an_extra_entry_of_another_type_fails`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_a_feed_that_never_settles_leaves_the_queries_unmeasured`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_a_feed_that_changes_during_the_queries_leaves_them_unmeasured`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_the_settled_view_waits_half_a_second_between_reads`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_an_export_with_older_rows_passes`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_an_export_in_another_row_order_passes`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_an_export_with_reordered_columns_passes`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_an_export_header_in_another_case_passes`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_an_export_with_an_extra_column_passes`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_an_export_cell_with_a_comma_or_a_newline_is_read_as_one_cell`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_a_broken_export_fails_the_export_point`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_a_row_with_another_value_fails_the_export_point`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_an_export_that_differs_from_its_digest_leaves_the_point_unmeasured`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_an_export_of_the_wrong_size_leaves_the_point_unmeasured`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_an_export_path_that_is_no_file_leaves_the_point_unmeasured`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_an_export_over_the_size_cap_is_unmeasured`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_an_adapter_without_the_feed_operations_is_inconclusive`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_start_run_not_supported_is_inconclusive`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_an_adapter_that_fails_is_inconclusive`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_a_feed_reply_that_is_no_list_of_entries_is_inconclusive`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_a_feed_with_too_many_entries_is_inconclusive`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_a_capture_that_cannot_start_is_inconclusive`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_a_custom_clock_needs_a_sleep`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_a_clock_that_does_not_advance_is_inconclusive`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_a_bad_seed_is_refused`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_the_evidence_holds_the_view_the_queries_the_export_and_the_run_table`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_the_run_table_records_the_delay_of_each_host`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_the_result_names_the_adapter_the_seed_and_the_instruments`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_evidence_is_never_overwritten`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_a_run_is_fast_on_the_manual_clock`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_the_plan_is_pinned_for_known_seeds`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_two_networks_that_collide_get_the_next_one`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_the_plan_and_the_keys_are_frozen`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_the_limits_are_the_documented_numbers`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_affected_systems_are_read_as_whole_tokens`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_the_view_is_polled_56_times_then_settled_then_read_once_more`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_a_feed_that_never_settles_is_read_twenty_times_at_half_second_gaps`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_the_polls_fall_on_a_quarter_second_grid_whatever_a_call_costs`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_a_feed_with_exactly_the_cap_is_read_and_one_more_is_refused`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_an_export_of_exactly_the_cap_is_read`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_an_export_that_reports_no_byte_count_is_unmeasured`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_at_most_five_details_are_shown_with_a_count_of_the_rest`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_a_row_that_differs_in_any_one_field_is_no_row_for_the_entry`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_an_export_difference_in_case_or_spacing_is_no_difference`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_a_host_without_an_entry_is_not_searched`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_the_late_message_gives_the_delay_in_seconds`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_a_host_that_no_entry_names_is_reported_with_the_watch_length`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_the_ragged_row_is_named_by_its_number`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_a_missing_row_is_named_by_the_entry_number`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_the_fields_message_names_entry_one_with_its_field`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_the_run_table_marks_hosts_that_were_not_judged`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_the_run_table_says_whether_the_view_drifted`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_the_capture_evidence_is_part_of_the_bundle`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_a_capture_error_without_a_reason_is_reported_as_it_is`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_an_unavailable_capture_is_reported_by_its_reason`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_a_failed_self_check_makes_the_run_inconclusive`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_a_capture_that_cannot_stop_makes_the_run_inconclusive`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_a_wait_of_one_nanosecond_is_still_waited`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_fifty_event_types_are_all_searched`
+  - `tests/unit/requirements/test_ho_015.py::test_ho_015_more_than_fifty_event_types_leave_the_search_unmeasured`
 
 ## APTS-MR-001
 
