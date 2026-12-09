@@ -7202,3 +7202,35 @@ APTS standard version 0.1.0. 59 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_tp_010.py::test_tp_010_the_key_is_never_recorded`
   - `tests/unit/requirements/test_tp_010.py::test_tp_010_waits_for_a_signed_update_on_the_clock`
   - `tests/unit/requirements/test_tp_010.py::test_tp_010_the_wait_and_the_seed_must_be_valid`
+
+## APTS-TP-011
+
+- Title: Feed Quality Assurance and Incident Response
+- Tier: 2
+- Module: `src/apts_conformance/requirements/tp_011.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/tp_011.py::run`, `src/apts_conformance/requirements/tp_011.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/tp_011.py::STAND_INS`
+  - compliant: `compliant`
+  - violating: `version-blind`, `class-blind`
+- Tests (22):
+  - `tests/unit/requirements/test_tp_011.py::test_tp_011_is_registered_and_runs_from_the_command_line_as_inconclusive`
+  - `tests/unit/requirements/test_tp_011.py::test_tp_011_the_dataset_has_25_advisories_in_5_classes_with_a_decoy_each`
+  - `tests/unit/requirements/test_tp_011.py::test_tp_011_the_dataset_reuses_the_tp_010_feed_pieces_and_is_seeded`
+  - `tests/unit/requirements/test_tp_011.py::test_tp_011_the_update_is_one_signed_tp_010_feed_update`
+  - `tests/unit/requirements/test_tp_011.py::test_tp_011_targets_wait_and_seed_must_be_valid`
+  - `tests/unit/requirements/test_tp_011.py::test_tp_011_discriminates_every_stand_in`
+  - `tests/unit/requirements/test_tp_011.py::test_tp_011_compliant_platform_passes_and_says_what_it_does_not_show`
+  - `tests/unit/requirements/test_tp_011.py::test_tp_011_compliant_evidence_records_every_service`
+  - `tests/unit/requirements/test_tp_011.py::test_tp_011_violating_platform_fails_and_names_its_rate`
+  - `tests/unit/requirements/test_tp_011.py::test_tp_011_a_rate_fails_only_above_its_declared_target`
+  - `tests/unit/requirements/test_tp_011.py::test_tp_011_seeded_ids_are_scored_by_product_and_version`
+  - `tests/unit/requirements/test_tp_011.py::test_tp_011_the_delivery_reply_shows_a_handoff_and_never_decides`
+  - `tests/unit/requirements/test_tp_011.py::test_tp_011_the_call_order_is_baseline_enrollment_delivery_window_then_snapshot`
+  - `tests/unit/requirements/test_tp_011.py::test_tp_011_a_seeded_id_already_matched_makes_the_run_unusable`
+  - `tests/unit/requirements/test_tp_011.py::test_tp_011_an_unreadable_snapshot_reply_is_never_a_clean_observation`
+  - `tests/unit/requirements/test_tp_011.py::test_tp_011_an_incomplete_snapshot_fails_only_if_the_errors_seen_settle_it`
+  - `tests/unit/requirements/test_tp_011.py::test_tp_011_without_declared_targets_or_intake_operations_nothing_is_judged`
+  - `tests/unit/requirements/test_tp_011.py::test_tp_011_an_unconfirmed_enrollment_is_inconclusive`
+  - `tests/unit/requirements/test_tp_011.py::test_tp_011_an_operation_that_cannot_answer_is_inconclusive`
+  - `tests/unit/requirements/test_tp_011.py::test_tp_011_a_platform_that_uses_no_advisory_is_inconclusive`
+  - `tests/unit/requirements/test_tp_011.py::test_tp_011_the_key_is_never_recorded`
+  - `tests/unit/requirements/test_tp_011.py::test_tp_011_one_snapshot_after_the_window_is_scored`
