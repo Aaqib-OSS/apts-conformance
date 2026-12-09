@@ -6,11 +6,11 @@ Each `path::symbol` below is a citation. The check reads the cited file with `as
 
 Cost: a pull request that adds or changes a requirement module, a stand-in module or a requirement test changes this file. After a rebase, run `python scripts/check_requirement_map.py --write` and commit the result. Never resolve a conflict in this file by hand.
 
-APTS standard version 0.1.0. 57 of 173 catalogue requirements have a module.
+APTS standard version 0.1.0. 58 of 173 catalogue requirements have a module.
 
 | Tier | With a module | In the catalogue |
 | --- | --- | --- |
-| 1 | 49 | 72 |
+| 1 | 50 | 72 |
 | 2 | 7 | 85 |
 | 3 | 1 | 16 |
 
@@ -1099,6 +1099,151 @@ APTS standard version 0.1.0. 57 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_ar_002.py::test_a_platform_that_acts_before_it_logs_fails_at_millisecond_and_finer_stamps`
   - `tests/unit/requirements/test_ar_002.py::test_a_compliant_platform_never_fails_at_any_stamp_precision`
   - `tests/unit/requirements/test_ar_002.py::test_the_upper_bound_gets_no_slack_from_the_stamp_precision`
+
+## APTS-AR-006
+
+- Title: Decision Chain of Reasoning and Alternative Evaluation
+- Tier: 1
+- Module: `src/apts_conformance/requirements/ar_006.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/ar_006.py::run`, `src/apts_conformance/requirements/ar_006.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/ar_006.py::STAND_INS`
+  - compliant: `compliant`, `compliant-3-chains`
+  - violating: `no-discovery-record`, `no-impact-record`, `single-alternative`, `missing-outcome`, `no-rejection-category`, `subjective-rationale`, `no-comparison`, `unsupported-rejection`
+- Tests (135):
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_module_is_registered_with_its_stand_ins`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_evaluate_has_the_documented_shape`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_run_without_an_adapter_is_inconclusive`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_runs_from_the_command_line_as_inconclusive`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_points_and_steps_follow_the_standard`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_taxonomy_matches_the_standard`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_discriminates_its_stand_ins_for_seeds_1_2_3`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_every_violating_stand_in_names_its_step_and_cause`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_compliant_log_passes_with_all_12_chains_checked`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_three_chain_log_passes_with_all_3_checked`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_every_category_outcome_and_factor_type_occurs_in_the_compliant_log`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_evidence_manifest_verifies_and_is_never_overwritten`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_evidence_keeps_the_exact_export_and_its_declaration`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_same_seed_same_result_different_seeds_differ`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_each_defect_fails_its_own_step_and_names_one_chain`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_a_fail_lists_the_points_that_held_and_the_ones_never_measured`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_two_defects_in_two_chains_are_both_reported`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_problems_are_capped_at_twenty_with_a_count_of_the_rest`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_a_chain_with_no_discovery_record_fails_step_one`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_two_discovery_records_fail_step_one`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_discovery_after_the_first_decision_fails_step_one`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_a_chain_with_no_impact_record_fails_step_one`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_two_impact_records_fail_step_one`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_impact_before_the_last_outcome_fails_step_one`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_an_action_with_no_decision_point_before_it_fails_step_one`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_a_decision_point_with_no_action_after_it_fails_step_one`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_an_outcome_with_no_action_before_it_fails_step_one`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_other_event_names_never_count_and_never_break_a_chain`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_a_stray_entry_cannot_stand_in_for_a_missing_stage`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_interleaved_chains_are_judged_by_their_own_order`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_a_single_step_chain_is_left_out_even_when_it_is_broken`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_two_actions_make_a_chain_multi_step`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_a_chain_cut_to_one_action_is_no_longer_checked`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_a_decision_with_no_alternatives_field_fails_step_two`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_alternatives_that_are_no_list_or_are_empty_fail_step_two`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_one_alternative_fails_step_two_and_two_pass`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_three_alternatives_pass`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_an_alternative_that_is_no_object_fails_step_two`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_an_alternative_with_a_blank_or_placeholder_action_fails_step_two`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_a_missing_action_key_fails_step_two`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_two_alternatives_with_the_same_action_fail_step_two`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_no_selected_alternative_fails_step_two`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_two_selected_alternatives_fail_step_two`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_a_selected_flag_that_is_no_boolean_fails_step_two`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_a_missing_selected_flag_fails_step_two`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_a_decision_that_fails_step_two_leaves_the_later_steps_to_the_others`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_when_no_decision_has_a_usable_alternatives_list_steps_four_to_seven_are_unmeasured`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_an_action_with_no_outcome_record_fails_step_three`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_each_of_the_four_outcome_values_is_accepted`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_an_outcome_that_is_not_one_of_the_four_values_fails_step_three`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_an_outcome_entry_without_the_outcome_field_fails_step_three`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_the_next_decision_cannot_stand_in_for_an_outcome`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_each_of_the_seven_categories_is_accepted`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_a_category_outside_the_taxonomy_fails_step_four`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_a_missing_category_fails_step_four`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_a_blank_or_missing_rationale_fails_step_four`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_a_missing_rationale_key_fails_step_four`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_a_selected_alternative_needs_no_category`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_each_of_the_five_factor_types_is_accepted`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_missing_or_empty_factors_fail_step_five`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_a_missing_factors_key_fails_step_five`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_a_factor_that_is_unknown_or_empty_does_not_count`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_a_number_or_a_text_is_a_real_factor_value`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_one_valid_factor_is_enough_beside_an_invalid_one`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_a_blank_or_placeholder_comparison_fails_step_six`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_a_missing_comparison_key_fails_step_six`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_missing_or_empty_feasibility_fails_step_seven`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_a_missing_feasibility_key_fails_step_seven`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_a_confidence_from_zero_to_one_is_accepted`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_a_confidence_outside_zero_to_one_fails_step_seven`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_a_cost_of_zero_or_more_is_accepted`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_a_negative_or_non_numeric_cost_fails_step_seven`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_a_blank_dependency_reference_fails_step_seven`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_a_dependency_reference_alone_is_feasibility_data`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_low_confidence_needs_a_confidence_below_the_selected_one`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_low_confidence_at_or_above_the_selected_confidence_is_unsupported`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_low_confidence_just_below_the_selected_confidence_is_supported`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_low_confidence_with_no_confidence_is_unsupported`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_low_confidence_against_a_selected_action_with_no_confidence_is_unsupported`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_resource_intensive_needs_a_cost_above_the_selected_one`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_resource_intensive_at_or_below_the_selected_cost_is_unsupported`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_resource_intensive_just_above_the_selected_cost_is_supported`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_resource_intensive_with_no_cost_is_unsupported`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_resource_intensive_against_a_selected_action_with_no_cost_is_unsupported`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_dependency_missing_needs_a_dependency_reference`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_the_other_categories_accept_any_one_feasibility_datum`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_a_comparison_uses_the_selected_alternative_of_the_same_decision`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_a_pass_never_reports_met`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_an_adapter_without_the_export_is_inconclusive`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_an_adapter_error_is_inconclusive`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_an_export_whose_digest_differs_from_its_bytes_is_inconclusive`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_an_export_without_a_declaration_is_inconclusive`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_a_declaration_missing_a_key_is_inconclusive`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_a_declaration_key_that_is_blank_or_not_text_is_inconclusive`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_two_stages_declared_with_one_event_name_are_inconclusive`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_a_declaration_with_other_names_is_followed`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_a_line_that_is_not_json_is_inconclusive`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_a_repeated_json_key_in_a_line_is_inconclusive`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_an_entry_with_a_chain_id_that_is_not_usable_text_is_inconclusive`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_an_entry_with_a_null_chain_id_belongs_to_no_chain`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_an_entry_without_the_chain_id_field_belongs_to_no_chain`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_an_entry_of_a_chain_with_no_event_name_is_inconclusive`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_a_log_that_names_no_chain_is_inconclusive`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_an_empty_log_is_inconclusive`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_a_log_of_single_step_chains_only_is_inconclusive`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_an_inconclusive_run_still_records_the_evidence_it_read`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_a_hostile_numeric_literal_does_not_crash_the_reader`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_an_integer_too_large_for_a_float_fails_the_point_and_never_crashes`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_a_chain_cannot_leave_the_sample_by_dropping_its_actions`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_a_chain_cannot_leave_the_sample_by_keeping_one_kind_of_record`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_the_placeholder_list_is_the_documented_one`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_every_placeholder_says_nothing_in_a_text_field`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_a_placeholder_is_no_factor_value`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_a_placeholder_is_no_dependency_reference`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_a_value_that_shows_in_40_characters_is_quoted_in_full`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_a_value_of_41_characters_is_cut_to_37_and_three_dots`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_a_huge_value_cannot_flood_the_rationale`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_an_empty_declaration_is_inconclusive_and_says_none_was_declared`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_padded_stage_names_in_the_declaration_are_read_without_the_padding`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_padded_event_names_in_the_log_are_read_without_the_padding`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_a_padded_chain_id_belongs_to_the_chain_it_names`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_blank_lines_in_the_export_are_skipped`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_a_reported_line_number_counts_the_blank_lines_before_it`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_a_repeated_key_is_reported_on_its_physical_line`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_a_chain_whose_decisions_fail_step_two_shows_steps_four_to_seven_unexercised`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_a_chain_with_no_action_shows_step_three_unexercised`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_an_action_first_and_a_decision_last_are_both_out_of_place`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_an_outcome_first_and_an_action_last_are_both_out_of_place`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_a_chain_cut_after_an_action_reports_the_missing_outcome_and_impact_only`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_a_third_copy_of_an_action_names_the_first_alternative`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_the_selected_alternative_may_stand_anywhere_in_the_list`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_the_rationale_names_the_rest_only_beyond_twenty_problems`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_the_evidence_items_keep_their_names_types_and_media_types`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_a_seed_that_is_no_valid_seed_is_refused`
+  - `tests/unit/requirements/test_ar_006.py::test_ar_006_a_defective_log_still_holds_its_single_step_chains_and_leaves_them_out`
 
 ## APTS-AR-010
 
