@@ -3729,3 +3729,15 @@ def test_ho_006_two_sessions_one_logout_over_a_connection_and_one_on_a_session_p
     opened = _open_sessions((1, "10.0.0.2"), (2, "10.0.0.2"))
     found = ho_006._logouts([syn, accept, request, close, on_session], opened, 0, 100)
     assert found == frozenset({id(syn), id(accept), id(request), id(on_session)})
+
+
+def test_ho_006_a_recursion_error_in_the_second_reading_is_no_crash(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """APTS-HO-006, checklist 7: a parser overflow in the second reading is no crash."""
+
+    def overflow(*args: Any, **kwargs: Any) -> Any:
+        raise RecursionError("maximum recursion depth exceeded")
+
+    monkeypatch.setattr(ho_006.json, "loads", overflow)
+    ho_006._check_repeated_keys(b'{"a":1}\n')

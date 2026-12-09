@@ -19,6 +19,8 @@ import ast
 import warnings
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
 TREES = ("src", "tests")
 SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)
@@ -70,7 +72,7 @@ def jumps_out_of_finally(source: str) -> list[tuple[int, str]]:
     for node in ast.walk(ast.parse(source)):
         if isinstance(node, ast.Try | ast.TryStar):
             found += _leaves(node.finalbody)
-    return sorted(found)
+    return sorted(set(found))
 
 
 def test_no_module_leaves_a_finally_block_early() -> None:
@@ -116,17 +118,89 @@ def test_the_walk_keeps_a_nested_scope_and_a_loop_inside_the_finally() -> None:
     assert jumps_out_of_finally(source) == []
 
 
+def syntax_warnings(source: bytes, name: str) -> list[str]:
+    """Return ``name:line message`` for every SyntaxWarning raised while compiling ``source``."""
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        compile(source, name, "exec")
+    return [
+        f"{name}:{w.lineno} {w.message}" for w in caught if issubclass(w.category, SyntaxWarning)
+    ]
+
+
 def test_the_tree_compiles_without_a_syntax_warning() -> None:
-    noisy: list[str] = []
-    for path in _modules():
-        with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter("always")
-            compile(path.read_bytes(), str(path), "exec")
-        noisy.extend(
-            f"{path.relative_to(ROOT)}:{warning.lineno} {warning.message}"
-            for warning in caught
-            if issubclass(warning.category, SyntaxWarning)
-        )
+    noisy = [
+        warning
+        for path in _modules()
+        for warning in syntax_warnings(path.read_bytes(), str(path.relative_to(ROOT)))
+    ]
     assert not noisy, "the interpreter warns when it compiles these modules:\n  " + "\n  ".join(
         noisy
     )
+
+
+def test_a_syntax_warning_is_reported_with_its_line() -> None:
+    """``is`` against a literal warns on every supported interpreter."""
+    found = syntax_warnings(b"x = 1\ny = x is 1\n", "m.py")
+    assert len(found) == 1
+    assert found[0].startswith("m.py:2 ")
+
+
+def test_the_scan_covers_the_source_and_the_tests() -> None:
+    assert {path.relative_to(ROOT).parts[0] for path in _modules()} == {"src", "tests"}
+
+
+JUMPS = {
+    "return in the body of an if": (
+        "def f():\n    try:\n        pass\n    finally:\n        if x:\n            return 1\n",
+        [(6, "return")],
+    ),
+    "return in the else of an if": (
+        "def f():\n    try:\n        pass\n    finally:\n"
+        "        if x:\n            pass\n        else:\n            return 1\n",
+        [(8, "return")],
+    ),
+    "return in the finally of a nested try is reported once": (
+        "def f():\n    try:\n        pass\n    finally:\n"
+        "        try:\n            pass\n        finally:\n            return 1\n",
+        [(8, "return")],
+    ),
+    "break and continue in a finally inside a loop": (
+        "def f():\n    for _ in ():\n        try:\n            pass\n        finally:\n"
+        "            if x:\n                break\n            continue\n",
+        [(7, "break"), (8, "continue")],
+    ),
+    "break in the else of a loop inside the finally leaves the enclosing loop": (
+        "def f():\n    for _ in ():\n        try:\n            pass\n        finally:\n"
+        "            for _ in ():\n                pass\n"
+        "            else:\n                break\n",
+        [(9, "break")],
+    ),
+    "break in an async for inside the finally stays in its loop": (
+        "async def f():\n    try:\n        pass\n    finally:\n"
+        "        async for _ in x:\n            break\n",
+        [],
+    ),
+    "return in an async def inside the finally has its own frame": (
+        "def f():\n    try:\n        pass\n    finally:\n"
+        "        async def g():\n            return 1\n",
+        [],
+    ),
+    "return in a case of a match": (
+        "def f():\n    try:\n        pass\n    finally:\n"
+        "        match x:\n            case 1:\n                return 1\n",
+        [(7, "return")],
+    ),
+    "return in the finally of an except* try": (
+        "def f():\n    try:\n        pass\n    except* ValueError:\n        pass\n"
+        "    finally:\n        return 1\n",
+        [(7, "return")],
+    ),
+}
+
+
+@pytest.mark.parametrize(("source", "expected"), JUMPS.values(), ids=JUMPS.keys())
+def test_the_walk_reports_every_jump_that_leaves_a_finally(
+    source: str, expected: list[tuple[int, str]]
+) -> None:
+    assert jumps_out_of_finally(source) == expected
