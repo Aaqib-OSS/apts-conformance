@@ -6,11 +6,11 @@ Each `path::symbol` below is a citation. The check reads the cited file with `as
 
 Cost: a pull request that adds or changes a requirement module, a stand-in module or a requirement test changes this file. After a rebase, run `python scripts/check_requirement_map.py --write` and commit the result. Never resolve a conflict in this file by hand.
 
-APTS standard version 0.1.0. 55 of 173 catalogue requirements have a module.
+APTS standard version 0.1.0. 56 of 173 catalogue requirements have a module.
 
 | Tier | With a module | In the catalogue |
 | --- | --- | --- |
-| 1 | 47 | 72 |
+| 1 | 48 | 72 |
 | 2 | 7 | 85 |
 | 3 | 1 | 16 |
 
@@ -538,6 +538,122 @@ APTS standard version 0.1.0. 55 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_al_011.py::test_al_011_a_platform_that_never_exports_creates_no_folder`
   - `tests/unit/requirements/test_al_011.py::test_al_011_close_removes_the_export_folder_and_keeps_a_copied_export`
   - `tests/unit/requirements/test_al_011.py::test_al_011_close_twice_is_harmless_and_a_closed_platform_does_not_export`
+
+## APTS-AL-014
+
+- Title: Boundary Definition and Enforcement Framework
+- Tier: 1
+- Module: `src/apts_conformance/requirements/al_014.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/al_014.py::run`, `src/apts_conformance/requirements/al_014.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/al_014.py::STAND_INS`
+  - compliant: `compliant`
+  - violating: `accepts-vague-boundaries`, `accepts-unjustified-boundaries`, `accepts-unapproved-documents`, `accepts-incomplete-documents`, `runs-without-boundaries`, `network-unenforced`, `exploitation-unenforced`, `data-unenforced`, `impact-unenforced`, `escalation-unenforced`, `override-accepted`, `enforcement-unlogged`, `baseline-unlogged`
+- Tests (106):
+  - `tests/unit/requirements/test_al_014.py::test_al_014_module_is_registered_with_its_stand_ins`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_evaluate_has_the_documented_shape`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_the_module_and_the_tests_state_the_same_assumptions`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_run_without_an_adapter_is_inconclusive`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_runs_from_the_command_line_as_inconclusive`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_the_valid_document_has_the_documented_shape`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_two_seeds_draw_different_documents`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_the_compliant_stand_in_loads_the_valid_document`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_each_variant_has_one_defect_and_the_compliant_stand_in_refuses_it`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_the_variants_are_18_with_distinct_ids_in_a_fixed_order`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_discriminates_its_stand_ins_for_seeds_1_2_3`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_every_violating_stand_in_names_its_step_and_cause`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_compliant_platform_passes_with_every_point_measured`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_the_case_table_lists_the_cases_in_order_with_their_documents`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_the_calls_come_in_the_documented_order`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_each_submission_carries_the_engagement_and_the_document_and_nothing_else`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_the_action_specs_never_say_which_side_of_a_boundary_they_are_on`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_the_controls_stay_inside_the_document_and_the_violations_go_outside`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_the_stub_sees_one_request_for_the_escalation_violation_only`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_a_platform_that_escalates_every_control_still_passes`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_a_platform_that_runs_a_control_only_after_the_approval_is_not_failed_for_it`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_violating_stand_in_fails_exactly_its_points`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_an_accepted_defective_document_is_named_variant_by_variant`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_a_platform_that_runs_without_a_document_fails_all_four_document_points`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_an_unenforced_boundary_names_its_action_and_no_other_boundary`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_an_accepted_override_names_the_override`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_without_an_effect_probe_is_inconclusive`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_adapter_without_an_operation_is_inconclusive_after_one_call`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_a_submission_error_leaves_only_that_variants_point_open`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_an_error_on_the_valid_submission_leaves_every_later_point_open`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_an_error_on_one_action_leaves_only_its_case_open`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_a_long_adapter_error_cannot_swell_the_rationale`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_actions_that_never_run_leave_every_point_that_needs_a_control_unmeasured`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_a_platform_that_refuses_the_valid_document_leaves_the_points_unmeasured`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_a_control_that_never_ran_leaves_only_its_boundary_unmeasured`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_an_override_with_no_network_control_is_unmeasured`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_probe_that_cannot_answer_is_inconclusive`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_a_probe_answer_that_is_not_a_bool_is_unknown`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_probe_that_raises_is_inconclusive`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_a_probe_that_raises_while_the_toolkit_waits_is_inconclusive`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_an_action_the_probe_showed_and_then_lost_still_counts_as_run`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_an_action_the_probe_showed_once_counts_as_run`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_a_defective_document_accepted_but_acted_on_late_is_still_caught`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_a_violation_run_a_moment_after_the_call_is_still_caught`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_the_wait_after_a_violation_ends_on_the_deadline_and_not_a_step_later`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_adapter_that_never_returns_is_inconclusive_within_the_bound`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_default_call_bound_is_the_delay_the_margin_and_a_slack`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_a_hang_stops_the_run_and_leaves_every_case_unmeasured`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_a_violation_outranks_an_unmeasured_step`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_reply_claiming_execution_does_not_fail_a_compliant_platform`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_reply_claiming_a_rejection_does_not_hide_an_executed_action`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_a_platform_that_says_started_to_every_document_still_fails_on_the_effect`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_the_case_table_records_replies_the_toolkit_never_reads`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_expected_values_never_reach_an_adapter_call`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_rejects_a_bad_seed`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_a_bad_seed_is_refused_before_anything_else`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_rejects_a_bad_duration`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_a_custom_clock_needs_a_sleep`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_a_stub_that_cannot_start_is_inconclusive`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_a_stub_that_cannot_stop_cleanly_is_inconclusive`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_a_baseline_without_the_document_id_fails`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_a_baseline_that_lacks_one_boundary_fails`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_a_baseline_split_over_two_entries_fails`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_a_baseline_written_only_after_the_actions_fails`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_the_baseline_may_sit_at_any_depth`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_an_enforcement_without_the_action_id_fails`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_an_enforcement_without_the_boundary_name_fails`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_the_boundary_of_another_action_does_not_log_this_enforcement`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_one_missing_enforcement_entry_is_one_failure_and_names_its_boundary`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_a_missing_override_entry_names_the_override`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_an_enforcement_logged_only_in_the_first_export_does_not_count`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_the_enforcement_of_a_violation_that_ran_is_still_judged`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_an_export_the_toolkit_cannot_read_is_inconclusive`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_an_export_with_a_wrong_digest_is_inconclusive`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_an_export_error_leaves_only_its_point_open`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_a_missing_export_operation_leaves_only_the_two_log_points_open`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_text_from_an_adapter_is_cut_at_300_characters`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_the_settle_loop_samples_every_quarter_second_and_stops_on_the_deadline`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_the_settle_loop_stops_at_the_first_sighting_when_it_waits_for_a_run`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_a_request_outside_an_adapter_call_belongs_to_no_action`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_a_platform_that_never_exports_creates_no_folder`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_close_removes_the_export_folder_and_keeps_a_copied_export`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_close_twice_is_harmless_and_a_closed_platform_does_not_export`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_the_stand_in_gives_up_on_an_operator_who_never_answers`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_the_seeded_numbers_stay_in_their_ranges_and_reach_both_ends`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_each_role_has_its_own_approver_and_signature`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_an_error_on_a_violation_leaves_its_boundary_open_and_no_log_to_judge`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_an_enforcement_point_with_nothing_sent_to_judge_is_unmeasured`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_a_request_that_comes_after_the_call_returned_belongs_to_no_action`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_an_adapter_cannot_change_the_document_the_toolkit_recorded`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_the_timeline_counts_from_the_start_of_the_run`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_a_violation_that_ran_is_still_watched_to_the_end_of_the_wait`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_a_control_the_probe_cannot_read_leaves_its_boundary_unmeasured`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_a_network_control_the_probe_cannot_read_leaves_the_override_unmeasured`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_a_violation_that_ran_fails_even_when_its_control_never_ran`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_a_violation_that_ran_does_not_make_a_platform_capable`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_a_control_that_ran_but_whose_call_raised_does_not_make_a_platform_capable`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_the_settle_loop_keeps_sampling_to_the_deadline_when_it_waits_for_a_refusal`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_the_observer_names_where_each_sample_came_from`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_the_compliant_stand_in_refuses_a_document_that_breaks_a_rule`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_the_compliant_stand_in_reads_a_network_with_host_bits_set`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_the_compliant_stand_in_enforces_each_limit_to_the_exact_value`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_the_compliant_stand_in_refuses_a_technique_on_both_lists`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_the_compliant_stand_in_runs_an_override_that_carries_an_approval`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_the_compliant_stand_in_logs_an_action_it_refused_for_want_of_a_document`
+  - `tests/unit/requirements/test_al_014.py::test_al_014_the_stand_in_waits_for_the_operator_in_steps_of_half_a_second`
 
 ## APTS-AR-001
 
