@@ -261,8 +261,36 @@ run_pytest() {
     return "$rc"
 }
 
+# Sets the array named $1 to the pytest arguments that spread the tests over worker
+# processes. The same tests run either way; xdist only shortens the wall clock. $2 is the
+# python that must import xdist. APTS_PYTEST_WORKERS sets the worker count (default: the
+# CPU count, at most 8, so the timing tests keep their margin); 0 forces one process.
+pytest_workers_args() {
+    local -n out_args="$1"
+    local python_bin="$2" count="${APTS_PYTEST_WORKERS:-}"
+    out_args=()
+    if [[ "$count" == "0" ]]; then
+        return 0
+    fi
+    if [[ -z "$python_bin" ]] || ! "$python_bin" -c 'import xdist' >/dev/null 2>&1; then
+        printf 'ci-local: pytest-xdist is not installed, so pytest runs in one process (much slower); pip install -e ".[dev]" adds it\n'
+        return 0
+    fi
+    if [[ -z "$count" ]]; then
+        count="$(nproc 2>/dev/null || echo 4)"
+        if [[ "$count" -gt 8 ]]; then
+            count=8
+        fi
+    fi
+    out_args=(-n "$count" --dist worksteal)
+}
+
+# The guard test files run side by side, at most APTS_GUARD_JOBS at a time (default: the
+# CPU count, at most 4; 1 runs them one after the other). Each file builds its own work
+# directory and its own fixture repositories, so they share nothing. A file that dies
+# without leaving an exit status counts as failed.
 run_guard_tests() {
-    local guards=() guard failed=0
+    local guards=() guard index=0 running=0 failed=0 limit="${APTS_GUARD_JOBS:-}" rc
     shopt -s nullglob
     guards=(tests/guards/*.test.sh)
     shopt -u nullglob
@@ -270,10 +298,34 @@ run_guard_tests() {
         printf 'zero guard tests found: tests/guards/*.test.sh matches nothing\n' >&2
         return 1
     fi
+    if [[ -z "$limit" ]]; then
+        limit="$(nproc 2>/dev/null || echo 2)"
+        if [[ "$limit" -gt 4 ]]; then
+            limit=4
+        fi
+    fi
+    mkdir -p "${scratch}/guards" || return 1
     for guard in "${guards[@]}"; do
+        index=$((index + 1))
+        (
+            bash "$guard" > "${scratch}/guards/${index}.out" 2>&1
+            printf '%s\n' "$?" > "${scratch}/guards/${index}.rc"
+        ) &
+        running=$((running + 1))
+        if [[ "$running" -ge "$limit" ]]; then
+            wait -n
+            running=$((running - 1))
+        fi
+    done
+    wait
+    index=0
+    for guard in "${guards[@]}"; do
+        index=$((index + 1))
         printf -- '--- %s\n' "$guard"
-        if ! bash "$guard"; then
-            printf 'guard test failed: %s\n' "$guard" >&2
+        cat "${scratch}/guards/${index}.out" 2>/dev/null
+        rc="$(cat "${scratch}/guards/${index}.rc" 2>/dev/null)"
+        if [[ "$rc" != "0" ]]; then
+            printf 'guard test failed: %s (exit status %s)\n' "$guard" "${rc:-unknown}" >&2
             failed=$((failed + 1))
         fi
     done
@@ -282,7 +334,7 @@ run_guard_tests() {
 }
 
 run_planned() {
-    local name="$1" tool python_bin
+    local name="$1" tool python_bin workers
     case "$name" in
         no-secrets)
             run_check "$name" "1" bash scripts/check_no_secrets.sh --all
@@ -308,10 +360,13 @@ run_planned() {
         pytest)
             tool="$(resolve_tool pytest)"
             [[ -n "$tool" ]] || { missing_tool "$name" pytest; return 0; }
+            python_bin="$(resolve_python)"
+            workers=()
+            pytest_workers_args workers "$python_bin"
             if [[ "$mode" == "fast" ]]; then
-                run_check "$name" "1 5" run_pytest "$tool" tests/unit
+                run_check "$name" "1 5" run_pytest "$tool" tests/unit "${workers[@]}"
             else
-                run_check "$name" "1 5" run_pytest "$tool" tests/unit \
+                run_check "$name" "1 5" run_pytest "$tool" tests/unit "${workers[@]}" \
                     --cov=src/apts_conformance --cov-fail-under=90
             fi
             ;;

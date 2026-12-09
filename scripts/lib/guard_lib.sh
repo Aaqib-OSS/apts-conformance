@@ -17,6 +17,10 @@ for guard_var in $(compgen -e | /usr/bin/grep '^GIT_'); do
 done
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_CONFIG_NOSYSTEM=1
 
+# The fixture runs of scripts/ci-local.sh test the gate's logic on one-test projects, where
+# worker processes only add start-up time. tests/guards/speed.test.sh sets its own value.
+export APTS_PYTEST_WORKERS=0
+
 guard_work="$(mktemp -d "${TMPDIR:-/tmp}/apts-guard.XXXXXX")" || {
     printf 'guard %s: cannot create a work directory\n' "$guard_name" >&2
     exit 2

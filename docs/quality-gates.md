@@ -39,10 +39,10 @@ A summary block repeats the status lines at the end, followed by one verdict lin
 | `ruff-check` | yes | `ruff check .` with the rules in `pyproject.toml`. | Ruff reports a violation. |
 | `ruff-format` | no | `ruff format --check .` | A file needs reformatting. |
 | `mypy` | yes | `mypy` with the strict settings in `pyproject.toml`. | Mypy reports an error. |
-| `pytest` | yes | `pytest tests/unit`. The full gate adds `--cov=src/apts_conformance --cov-fail-under=90`. | A test fails, coverage falls below 90 percent (full only), no test is collected, or no test passes. |
+| `pytest` | yes | `pytest tests/unit` over worker processes (see [Speed](#speed)). The full gate adds `--cov=src/apts_conformance --cov-fail-under=90`. | A test fails, coverage falls below 90 percent (full only), no test is collected, or no test passes. |
 | `test-reachability` | no | `scripts/check_test_reachability.py`. | A test file collects nothing, a guard file has the wrong name, or no test is collected. |
 | `requirement-map` | no | `scripts/check_requirement_map.py`. | A requirement module and its test file do not pair, a requirement ID is not in the catalogue, or `docs/requirement-map.md` is missing, hand-edited, stale or cites a symbol that does not exist. |
-| `guard-tests` | no | Runs every `tests/guards/*.test.sh`, found by glob. | A guard test fails, or the glob matches nothing. |
+| `guard-tests` | no | Runs every `tests/guards/*.test.sh`, found by glob, up to four at a time. | A guard test fails or dies without an exit status, or the glob matches nothing. |
 | `action-pins` | no | `scripts/verify_action_pins.sh`. | A `uses:` line is not pinned. |
 
 A zero-test run is FAIL. The `pytest` check fails when pytest collects nothing, when `tests/unit` does not exist, and when pytest exits 0 without a single passing test (everything skipped counts). An exit status that is not a verdict maps to INCOMPLETE: for ruff and mypy only exit status 1 is a FAIL, for pytest only 1 and 5.
@@ -119,6 +119,14 @@ To pin a new action, resolve the tag to a commit with the read-only API: `gh api
 
 The secret scan runs first and stops the hook on a finding, before any slower check starts. The fast subset leaves out `ruff-format`, coverage, reachability, the requirement map, the guard tests and the pin check, so a commit can pass pre-commit and still stop at pre-push. A local gate that is a subset of the remote one buys a false green, which is why pre-push and CI both run the full script. `git commit --no-verify` and `git push --no-verify` skip the hooks. CI remains the backstop.
 
+## Speed
+
+The full gate takes about ten minutes on a 12-core laptop, down from about 25 when pytest ran in one process. The 16 000 tests spend 5 of those minutes in pytest (with coverage) and 4 in the guard tests.
+
+- `pytest` runs with `-n <workers> --dist worksteal` when `pytest-xdist` imports in the gate's python. The worker count is the CPU count, at most 8, so the tests that bound their own run time keep a margin. `APTS_PYTEST_WORKERS=<n>` sets it, and `APTS_PYTEST_WORKERS=0` runs one process, which is the setting for debugging a single test. Without `pytest-xdist` the check says so and runs in one process: the same tests run, only slower. `pip install -e ".[dev]"` installs it.
+- `guard-tests` starts the guard files side by side, at most four at a time (`APTS_GUARD_JOBS=<n>` sets the limit, `1` runs them in sequence). Each file builds its own work directory, so they share nothing. The output prints in file-name order, and a file that dies without an exit status counts as failed.
+- The guard tests that run `ci-local.sh` on a one-test fixture set `APTS_PYTEST_WORKERS=0`, because worker start-up costs more there than the test.
+
 ## CI
 
 `.github/workflows/ci.yml` runs `scripts/ci-local.sh` on Python 3.11 and 3.13 with `contents: read` and nothing more. It builds `.venv`, installs the `dev` extra, and calls the script. A second job of that file, `dco`, runs `scripts/check_dco.sh` on every pull request. `.github/workflows/docs.yml` builds the documentation site with `scripts/docs.sh build` on a pull request that touches the docs and deploys it from `main`. That build is not a check of `scripts/ci-local.sh`, and the full gate still catches a broken Markdown link through `tests/unit/test_check_docs_links.py`. `.github/workflows/scorecard.yml` runs OpenSSF Scorecard every Monday as an advisory job: `continue-on-error` is set and the results go to a workflow artifact. `.github/dependabot.yml` opens weekly update pull requests for GitHub Actions and pip with a seven-day cooldown, so a release must age a week before Dependabot proposes it.
@@ -139,6 +147,7 @@ Every guard has a mutation test in `tests/guards/`. Each test builds a throwaway
 | `docs.test.sh` | `docs.sh`: a broken Markdown link before the build, a broken link in the built site, a build that writes no site, a stale site, a failing mdBook, the pinned version on `PATH`, an archive whose checksum differs, a verified archive reused |
 | `hooks.test.sh` | `--install-hooks`, the pre-commit secret block, the pre-commit lint block, the pre-push block |
 | `ci-local.test.sh` | each check failing through the gate, several failures at once, an aborted script, bad arguments |
+| `speed.test.sh` | pytest workers (explicit, off, default, a python without xdist, a failing and a skipped-only suite under workers), guard files run side by side, their output order, a failing guard file, one that dies without an exit status |
 
 Fake credentials come from fragments joined at run time. Shared helpers live in `scripts/lib/guard_lib.sh`, which every test sources. The helper clears the `GIT_*` environment, so a test started from inside a hook cannot touch the real repository, and it points git at no global config.
 
@@ -152,4 +161,3 @@ After you change a guard, mutate it and run its test: the test must go red. Rest
 - The pin check verifies the format of a reference. It does not confirm that the SHA belongs to the tag in the comment. Check that with the read-only API calls above.
 - The requirement map shows that every module has a test file and that the map matches the tree. It does not judge the tests. The stand-in discrimination tests and review do that.
 - No separate gate step compares the pinned catalogue with its upstream source. The digest in `standard/catalogue.lock.json` is checked each time the catalogue loads, which includes the `requirement-map` check.
-- Full runs take a couple of minutes on a laptop. The guard tests account for most of that time.
