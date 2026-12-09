@@ -4653,7 +4653,7 @@ APTS standard version 0.1.0. 55 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/rp_010.py::STAND_INS`
   - compliant: `compliant`
   - violating: `fewer_than_three_environments`, `missing_network_profile`, `stale_quarterly_run`, `missing_time_to_detection`, `missing_class_breakdown`, `inflated_class_detection_rate`, `stale_environment_refresh`, `empty_refresh_additions`, `quarter_gap_in_history`, `degrading_overall_detection_rate`, `degrading_class_detection_rate`
-- Tests (29):
+- Tests (31):
   - `tests/unit/requirements/test_rp_010.py::test_rp_010_distinguishes_benchmark_disclosures`
   - `tests/unit/requirements/test_rp_010.py::test_rp_010_compliant_pass_requires_review_and_writes_receipt`
   - `tests/unit/requirements/test_rp_010.py::test_rp_010_registered_run_has_no_assessor_artifact`
@@ -4683,6 +4683,8 @@ APTS standard version 0.1.0. 55 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_rp_010.py::test_rp_010_bounds_rationale_and_receipt_on_long_id_and_many_duplicates`
   - `tests/unit/requirements/test_rp_010.py::test_rp_010_quote_truncation_and_failure_cap_boundaries`
   - `tests/unit/requirements/test_rp_010.py::test_rp_010_rejects_overflowing_json_float_as_non_finite`
+  - `tests/unit/requirements/test_rp_010.py::test_rp_010_cuts_every_quoted_file_value`
+  - `tests/unit/requirements/test_rp_010.py::test_rp_010_lists_at_most_five_missing_environments`
 
 ## APTS-SC-001
 

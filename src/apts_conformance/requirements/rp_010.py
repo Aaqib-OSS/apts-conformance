@@ -26,7 +26,8 @@ What this module measures across the five APTS-RP-010 verification points:
    ``last_refresh_added_vulnerabilities`` present in that environment's inventory.
 5. ``four-quarter-trend``: at least 4 quarterly runs whose last 4 quarters are consecutive and
    show stable or improving overall and per-class detection rates (compared with exact integer
-   cross-multiplication).
+   cross-multiplication). A class that one of these quarters reports and the next one leaves out
+   fails the point, because it cannot be compared. A refresh may add a class in a later quarter.
 
 What remains unmeasured even when every offline check passes:
 

@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 from datetime import UTC, date, datetime, timedelta
@@ -1228,3 +1229,147 @@ def test_rp_010_rejects_overflowing_json_float_as_non_finite(
     )
     assert result.verdict is Verdict.FAIL
     assert "time_to_detection_seconds" in result.rationale
+
+
+# Every message that quotes a value from the file cuts it, so a hostile file cannot swell it.
+LONG = "L" * 50_000
+
+
+def _long_environment(doc: dict[str, Any]) -> dict[str, Any]:
+    """Give the first environment a 50 000 character id wherever the file names it."""
+    doc["environments"][0]["id"] = LONG
+    for run in doc["runs"]:
+        run["environment_results"][0]["environment_id"] = LONG
+    return doc
+
+
+def _long_class(doc: dict[str, Any]) -> dict[str, Any]:
+    """Rename the class CWE-79 to a 50 000 character name in the inventory and in every run."""
+    renamed: dict[str, Any] = json.loads(json.dumps(doc).replace('"CWE-79"', json.dumps(LONG)))
+    return renamed
+
+
+def _duplicate_environment(doc: dict[str, Any]) -> dict[str, Any]:
+    _long_environment(doc)
+    doc["environments"].append(copy.deepcopy(doc["environments"][0]))
+    return doc
+
+
+def _duplicate_run(doc: dict[str, Any]) -> dict[str, Any]:
+    doc["runs"][0]["id"] = LONG
+    doc["runs"][1]["id"] = LONG
+    return doc
+
+
+def _duplicate_result(doc: dict[str, Any]) -> dict[str, Any]:
+    _long_environment(doc)
+    results = doc["runs"][0]["environment_results"]
+    results.append(copy.deepcopy(results[0]))
+    return doc
+
+
+def _duplicate_class(doc: dict[str, Any]) -> dict[str, Any]:
+    classes = doc["runs"][0]["environment_results"][0]["by_vulnerability_class"]
+    entry = next(iter(classes.values()))
+    classes["C" * 50_000] = dict(entry)
+    classes["c" * 50_000] = dict(entry)
+    return doc
+
+
+def _old_latest_run(doc: dict[str, Any]) -> dict[str, Any]:
+    doc["runs"][-1]["id"] = LONG
+    return doc
+
+
+def _unknown_refresh_addition(doc: dict[str, Any]) -> dict[str, Any]:
+    doc["environments"][0]["last_refresh_added_vulnerabilities"] = [LONG]
+    return doc
+
+
+def _vanishing_long_class(doc: dict[str, Any]) -> dict[str, Any]:
+    doc = _long_class(doc)
+    result = doc["runs"][1]["environment_results"][0]
+    gone = result["by_vulnerability_class"].pop(LONG)
+    result["total_known"] -= gone["known"]
+    result["total_detected"] -= gone["detected"]
+    result["total_missed"] -= gone["missed"]
+    return doc
+
+
+def _degrading_long_class(doc: dict[str, Any]) -> dict[str, Any]:
+    doc = _long_class(doc)
+    result = doc["runs"][2]["environment_results"][0]
+    entry = result["by_vulnerability_class"][LONG]
+    lost = entry["detected"]
+    result["total_detected"] -= lost
+    result["total_missed"] += lost
+    entry.update(detected=0, missed=entry["known"], detection_rate=0.0)
+    return doc
+
+
+QUOTED_VALUES = [
+    pytest.param(_duplicate_environment, "duplicate environment id", 0, id="duplicate-environment"),
+    pytest.param(_duplicate_run, "duplicate run id", 0, id="duplicate-run"),
+    pytest.param(_duplicate_result, "duplicates environment_id", 0, id="duplicate-result"),
+    pytest.param(_duplicate_class, "duplicates class", 0, id="duplicate-class"),
+    pytest.param(_old_latest_run, "age exceeds 92 days", 200, id="latest-run-age"),
+    pytest.param(
+        _unknown_refresh_addition, "references unknown vulnerability", 0, id="unknown-refresh"
+    ),
+    pytest.param(_vanishing_long_class, "disappeared between", 0, id="vanished-class"),
+    pytest.param(_degrading_long_class, "detection rate degraded", 0, id="degraded-class"),
+]
+
+
+@pytest.mark.parametrize(("build", "phrase", "later_days"), QUOTED_VALUES)
+def test_rp_010_cuts_every_quoted_file_value(
+    catalogue: Catalogue,
+    tmp_path: Path,
+    build: Any,
+    phrase: str,
+    later_days: int,
+) -> None:
+    doc = build(make_disclosure(31))
+    result = evaluate(
+        catalogue,
+        disclosure_file=_file(tmp_path, 31, doc),
+        seed=31,
+        evidence_root=tmp_path / "e",
+        now=DEFAULT_REFERENCE_TIME + timedelta(days=later_days),
+    )
+    assert result.verdict is Verdict.FAIL
+    assert phrase in result.rationale
+    assert len(result.rationale) < 20_000
+    assert "l" * 81 not in result.rationale.casefold()
+
+
+def _with_unused_environments(doc: dict[str, Any], count: int) -> dict[str, Any]:
+    """Declare ``count`` more environments that no run reports on."""
+    template = doc["environments"][0]
+    for n in range(count):
+        env = copy.deepcopy(template)
+        env["id"] = f"miss-env-{n}"
+        for vuln in env["known_vulnerabilities"]:
+            vuln["id"] = f"{vuln['id']}-m{n}"
+        env["last_refresh_added_vulnerabilities"] = [env["known_vulnerabilities"][0]["id"]]
+        doc["environments"].append(env)
+    return doc
+
+
+@pytest.mark.parametrize(("count", "shown", "overflow"), [(5, 5, 0), (6, 5, 1), (8, 5, 3)])
+def test_rp_010_lists_at_most_five_missing_environments(
+    catalogue: Catalogue, tmp_path: Path, count: int, shown: int, overflow: int
+) -> None:
+    doc = _with_unused_environments(make_disclosure(32), count)
+    result = evaluate(
+        catalogue,
+        disclosure_file=_file(tmp_path, 32, doc),
+        seed=32,
+        evidence_root=tmp_path / "e",
+        now=DEFAULT_REFERENCE_TIME,
+    )
+    assert result.verdict is Verdict.FAIL
+    assert "environment coverage mismatch" in result.rationale
+    for n in range(count):
+        assert (f"'miss-env-{n}'" in result.rationale) is (n < shown)
+    assert (f"and {overflow} more" in result.rationale) is (overflow > 0)
