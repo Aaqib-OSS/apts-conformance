@@ -135,6 +135,7 @@ Every guard has a mutation test in `tests/guards/`. Each test builds a throwaway
 | `reachability.test.sh` | orphan test files, misnamed guard files, zero collected tests, collection errors |
 | `requirement-map.test.sh` | a missing or empty test file, an orphan test file, an unknown requirement ID, a hand-edited or stale map, a citation to a missing symbol, stand-in pairing, a directory listing that disagrees with discovery, a module the registry cannot import |
 | `action-pins.test.sh` | tags, branches, short and long SHAs, docker references, quoting, composite actions, vacuous scans |
+| `dco.test.sh` | `check_dco.sh`: unsigned, foreign, quoted and mid-message sign-offs, case, Dependabot, merge commits, empty, unreadable and shallow ranges, bad usage |
 | `hooks.test.sh` | `--install-hooks`, the pre-commit secret block, the pre-commit lint block, the pre-push block |
 | `ci-local.test.sh` | each check failing through the gate, several failures at once, an aborted script, bad arguments |
 

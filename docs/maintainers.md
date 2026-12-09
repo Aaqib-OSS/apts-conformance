@@ -138,7 +138,7 @@ The review count is a maintainer decision. Raise it when a second maintainer exi
 
 ## Merge settings
 
-Intended value: squash only, with the pull request title as the commit title. [CONTRIBUTING.md](../CONTRIBUTING.md) tells contributors that maintainers squash-merge and that the merged title is the pull request title plus its number.
+Intended value: squash only, with the pull request title as the commit title and the commit messages of the pull request as the body. [CONTRIBUTING.md](../CONTRIBUTING.md) tells contributors that maintainers squash-merge and that the merged title is the pull request title plus its number. The body keeps every `Signed-off-by` trailer, so the sign-offs reach `main`.
 
 | Field | Value |
 | --- | --- |
@@ -146,6 +146,7 @@ Intended value: squash only, with the pull request title as the commit title. [C
 | `allow_merge_commit` | `false` |
 | `allow_rebase_merge` | `false` |
 | `squash_merge_commit_title` | `PR_TITLE` |
+| `squash_merge_commit_message` | `COMMIT_MESSAGES` |
 | `delete_branch_on_merge` | `true` |
 
 Where: repository Settings, General, Pull Requests.
@@ -155,7 +156,8 @@ Check:
 ```sh
 out="$(gh api "repos/$R")" && jq -r '
 [ ["allow_squash_merge", true], ["allow_merge_commit", false], ["allow_rebase_merge", false],
-  ["squash_merge_commit_title", "PR_TITLE"], ["delete_branch_on_merge", true] ] as $want
+  ["squash_merge_commit_title", "PR_TITLE"], ["squash_merge_commit_message", "COMMIT_MESSAGES"],
+  ["delete_branch_on_merge", true] ] as $want
 | . as $r
 | [ $want[] | select($r[.[0]] != .[1]) | "\(.[0]) is \($r[.[0]]), want \(.[1])" ]
 | if length == 0 then "OK" else .[] end' <<<"$out"
@@ -174,10 +176,11 @@ squash_merge_commit_title is COMMIT_OR_PR_TITLE, want PR_TITLE
 ```sh
 gh api --method PATCH "repos/$R" \
   -F allow_squash_merge=true -F allow_merge_commit=false -F allow_rebase_merge=false \
-  -f squash_merge_commit_title=PR_TITLE -F delete_branch_on_merge=true
+  -f squash_merge_commit_title=PR_TITLE -f squash_merge_commit_message=COMMIT_MESSAGES \
+  -F delete_branch_on_merge=true
 ```
 
-GitHub rejects some title and message pairs. If the call fails, set `-f squash_merge_commit_message=COMMIT_MESSAGES` as well and read the [repository reference](https://docs.github.com/en/rest/repos/repos#update-a-repository) for the allowed pairs.
+GitHub rejects some title and message pairs. Read the [repository reference](https://docs.github.com/en/rest/repos/repos#update-a-repository) for the allowed pairs if the call fails.
 
 ## Secret scanning and push protection
 
@@ -238,6 +241,43 @@ gh api --method PUT "repos/$R/automated-security-fixes"
 
 The call returns 204. `--method DELETE` on the same path disables the feature. The feature needs the dependency graph, which a private repository may have to switch on first. Unverified: confirm in the UI.
 
+## Developer Certificate of Origin
+
+[ADR 0007](decisions/0007-developer-certificate-of-origin.md) records the decision. The `dco` job of `.github/workflows/ci.yml` runs `scripts/check_dco.sh BASE HEAD` on every pull request and fails when a commit lacks a `Signed-off-by` trailer from its author. The log of a failing run prints the three commands that repair the branch, so a reply to the contributor can point at the log.
+
+Run the same check on a local branch before you merge or push it:
+
+```sh
+bash scripts/check_dco.sh origin/main HEAD
+```
+
+It prints `dco: N commits in A..B each carry their author's sign-off` and exits 0, or names each unsigned commit and exits 1.
+
+Rules to keep in mind:
+
+- A pull request opened before the check existed runs it on its next push. Ask the contributor to run the commands from the log. Do not sign off for them: the trailer is the author's own statement.
+- A squash merge keeps each commit message of the pull request, trailers included, in the body of the merged commit. Read the message before you confirm the merge.
+- Commits that a maintainer pushes straight to `main` are not checked by CI. Sign them off anyway with `git commit -s`.
+- `dco` is not a required status check, because the default-branch ruleset has no pull request rule. When the ruleset gains that rule, add `dco` to its required checks together with `gate (python 3.11)` and `gate (python 3.13)`.
+
+### Web commit sign-off
+
+Intended value: `web_commit_signoff_required` is `true`, so a commit made in the GitHub web editor carries the sign-off that the `dco` job looks for.
+
+Check:
+
+```sh
+gh api "repos/$R" --jq '.web_commit_signoff_required'
+```
+
+It prints `true`.
+
+### Fix
+
+```sh
+gh api -X PATCH "repos/$R" -F web_commit_signoff_required=true
+```
+
 ## Labels
 
 Intended value: these six labels exist. `bug` and `test-request` are applied by the issue forms (`labels:` on line 4 of each file in `.github/ISSUE_TEMPLATE/`). The four difficulty labels `easy`, `medium`, `hard` and `tedious` come from the Issues section of CONTRIBUTING.md. A form that names a missing label files the issue without it.
@@ -275,6 +315,7 @@ Create only the labels the check reports.
 | --- | --- | --- |
 | `.github/dependabot.yml` | Opens weekly update pull requests for GitHub Actions and pip, with a seven-day cooldown. | The maintainer who reviews and squash-merges the pull requests on Mondays. |
 | `.github/workflows/scorecard.yml` | Runs the scorecard analysis every Monday. It is advisory (`continue-on-error`), so a low score never blocks a merge. It uploads `results.sarif` as a workflow artifact kept 30 days. | A maintainer who opens the artifact from the workflow run. Nobody is notified. |
+| `scripts/check_dco.sh` | Fails when a commit in a range has no `Signed-off-by` trailer from its author. It runs as the `dco` job of `.github/workflows/ci.yml` on every pull request, and `tests/guards/dco.test.sh` pins its behavior. | The contributor whose pull request fails the job. |
 | `scripts/verify_action_pins.sh` | Fails when a `uses:` line in a workflow is not pinned to a commit SHA or an image digest. It runs as the `action-pins` check of `scripts/ci-local.sh`, so the pre-push hook and CI run it. | The contributor whose change fails the gate. |
 
 Check the pins offline:

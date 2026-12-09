@@ -40,3 +40,24 @@ jobs:
       # The same script the pre-push hook runs. It exits 0 only when every check is PASS.
       - name: scripts/ci-local.sh
         run: scripts/ci-local.sh
+
+  dco:
+    # Every commit a pull request adds must carry its author's Signed-off-by trailer,
+    # which certifies the Developer Certificate of Origin. CONTRIBUTING.md tells a
+    # contributor how to sign off, and the script prints the commands that repair a
+    # branch that lacks it.
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The whole history, so both ends of the pull request's range resolve.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check that every commit is signed off by its author
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: bash scripts/check_dco.sh "$BASE_SHA" "$HEAD_SHA"

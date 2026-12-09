@@ -52,6 +52,7 @@ If you used AI assistance:
 ## Checklist
 
 - [ ] The pull request title follows Conventional Commits.
+- [ ] Every commit carries a `Signed-off-by` line (`git commit -s`, see `CONTRIBUTING.md`).
 - [ ] I did the self-review and can explain every line I added.
 - [ ] Every test names a requirement ID that exists in the pinned catalogue.
 - [ ] Expected values stay in the toolkit process and every name or address in a test comes from the run seed (see `docs/test-integrity.md`).
