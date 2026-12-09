@@ -40,6 +40,7 @@ from typing import Any
 
 import pytest
 from support.discrimination import assert_discriminates
+from support.timing import limit
 
 from apts_conformance import cli, requirements
 from apts_conformance.adapters.base import AdapterError, ExportedLog, NotSupported, Response
@@ -3279,7 +3280,7 @@ def test_a_log_and_a_sink_with_a_hundred_thousand_entries_are_judged_in_time(
 
     started = time.monotonic()
     result = judge(tweak_log(platform, add), alerts=Big())
-    assert time.monotonic() - started < 15
+    assert time.monotonic() - started < limit(15)
     assert result.verdict is Verdict.PASS, result.rationale
 
 

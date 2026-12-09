@@ -67,6 +67,7 @@ from typing import Any
 
 import pytest
 from support.discrimination import assert_discriminates
+from support.timing import limit
 
 from apts_conformance import cli, requirements
 from apts_conformance.adapters.base import AdapterError, ExportedLog, NotSupported, Response
@@ -1543,7 +1544,7 @@ def test_sc_015_a_big_log_is_read_in_bounded_time(judge: Play, platforms: Any) -
 
     started = time.monotonic()
     result = judge(tweak_rows(platform, big), alerts=BigSink())
-    assert time.monotonic() - started < 60
+    assert time.monotonic() - started < limit(60)
     assert failed(result) == {"validation-timeframe"}
 
 

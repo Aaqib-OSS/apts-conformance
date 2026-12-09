@@ -40,6 +40,9 @@ jobs:
       # The same script the pre-push hook runs. It exits 0 only when every check is PASS.
       - name: scripts/ci-local.sh
         run: scripts/ci-local.sh
+        env:
+          # The runner traces coverage on four cores. Timing tests scale their limits by this.
+          APTS_TIME_SCALE: "6"
 
   dco:
     # Every commit a pull request adds must carry its author's Signed-off-by trailer,
