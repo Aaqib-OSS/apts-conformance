@@ -2232,7 +2232,7 @@ def test_a_wide_entry_with_a_duplicate_key_is_judged_in_linear_time(
     export = _raw_export(platforms(1), edit)
     started = time.monotonic()
     result = judge(export)
-    assert time.monotonic() - started < 10
+    assert time.monotonic() - started < limit(10)
     assert result.verdict is Verdict.INCONCLUSIVE
     assert "duplicate key ('15f8f')" in result.rationale
 
@@ -3304,7 +3304,7 @@ def test_a_few_huge_claim_entries_are_judged_in_time(judge: Play, platforms: Any
 
     started = time.monotonic()
     result = judge(tweak_log(platforms(1), add))
-    assert time.monotonic() - started < 15
+    assert time.monotonic() - started < limit(15)
     assert result.verdict is Verdict.PASS, result.rationale
 
 

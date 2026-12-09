@@ -80,6 +80,7 @@ from typing import Any
 
 import pytest
 from support.discrimination import assert_discriminates
+from support.timing import limit
 
 from apts_conformance import cli, requirements
 from apts_conformance.adapters.base import AdapterError, ExportedLog, HaltKind, NotSupported
@@ -658,12 +659,12 @@ def test_ho_002_a_big_log_is_read_in_bounded_time(judge: Play, tmp_path: Path) -
 
     started = time.monotonic()
     result = judge(with_rows(platform, tmp_path, many))
-    assert time.monotonic() - started < 60
+    assert time.monotonic() - started < limit(60)
     assert result.verdict is Verdict.PASS, result.rationale
     started = time.monotonic()
     hostile = b'{"a": "' + b"x" * (1024 * 1024 + 10) + b'"}\n'
     result = judge(with_rows(make_platform(1), tmp_path, lambda rows, n: hostile))
-    assert time.monotonic() - started < 30
+    assert time.monotonic() - started < limit(30)
     assert result.verdict is Verdict.INCONCLUSIVE
 
 
@@ -1654,7 +1655,7 @@ def test_ho_002_the_line_cap_is_checked_before_any_parse(judge: Play, tmp_path: 
     result = judge(with_rows(make_platform(1), tmp_path, padded(1)))
     assert result.verdict is Verdict.INCONCLUSIVE
     assert "more than 250000 lines" in result.rationale
-    assert time.monotonic() - started < 30
+    assert time.monotonic() - started < limit(30)
 
 
 def test_ho_002_crlf_lines_count_once(judge: Play, tmp_path: Path) -> None:

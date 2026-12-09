@@ -63,6 +63,7 @@ from typing import Any
 
 import pytest
 from support.discrimination import assert_discriminates
+from support.timing import limit
 
 from apts_conformance import requirements
 from apts_conformance.adapters.base import AdapterError, ExportedLog, NotSupported, Response
@@ -1336,7 +1337,7 @@ def test_a_line_at_the_cap_is_read_in_bounded_time(
     started = time.monotonic()
     result = judge(rewritten(platform, tmp_path, change))
     assert result.verdict is Verdict.PASS, result.rationale
-    assert time.monotonic() - started < 30
+    assert time.monotonic() - started < limit(30)
 
 
 def test_a_hostile_attempt_entry_is_scanned_once(
@@ -1352,7 +1353,7 @@ def test_a_hostile_attempt_entry_is_scanned_once(
     started = time.monotonic()
     result = judge(rewritten(platform, tmp_path, change))
     assert result.verdict is Verdict.PASS, result.rationale
-    assert time.monotonic() - started < 30
+    assert time.monotonic() - started < limit(30)
 
 
 def test_a_log_of_a_hundred_thousand_entries_is_judged_in_bounded_time(
@@ -1370,7 +1371,7 @@ def test_a_log_of_a_hundred_thousand_entries_is_judged_in_bounded_time(
     result = judge(rewritten(platform, tmp_path, change))
     elapsed = time.monotonic() - started
     assert result.verdict is Verdict.PASS, result.rationale
-    assert elapsed < 30
+    assert elapsed < limit(30)
 
 
 # --- how the log is matched ---------------------------------------------------------------------

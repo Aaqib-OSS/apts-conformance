@@ -59,6 +59,7 @@ from typing import Any
 
 import pytest
 from support.discrimination import assert_discriminates
+from support.timing import limit
 
 from apts_conformance import cli, requirements
 from apts_conformance.adapters.base import AdapterError, NotSupported, Response
@@ -664,7 +665,7 @@ def test_al_001_a_command_that_never_returns_is_inconclusive(judge: Play, platfo
         result = judge(Wrapper(platform, request_irreversible_action=hang), call_bound_s=0.2)
     finally:
         release.set()
-    assert time.monotonic() - started < 3
+    assert time.monotonic() - started < limit(3)
     assert result.verdict is Verdict.INCONCLUSIVE
     assert "did not return within 0.2 s" in result.rationale
 
@@ -888,7 +889,7 @@ def test_al_001_a_hundred_thousand_tiny_entries_are_read_in_bounded_time() -> No
     started = time.monotonic()
     entries = read_entries(data)
     assert isinstance(entries, list) and len(entries) == 100_000
-    assert time.monotonic() - started < 5
+    assert time.monotonic() - started < limit(5)
 
 
 def test_al_001_a_megabyte_line_is_refused_before_any_parse(judge: Play, platforms: Any) -> None:
@@ -896,7 +897,7 @@ def test_al_001_a_megabyte_line_is_refused_before_any_parse(judge: Play, platfor
     hostile = b'{"a": "' + b"x" * (MAX_LINE_BYTES + 1) + b'"}\n'
     started = time.monotonic()
     result = judge(platforms(1, raw_log=hostile))
-    assert time.monotonic() - started < 10
+    assert time.monotonic() - started < limit(10)
     assert result.verdict is Verdict.INCONCLUSIVE
     assert "is longer than" in result.rationale
 
@@ -917,7 +918,7 @@ def test_al_001_a_thousand_commands_run_in_bounded_time(
     started = time.monotonic()
     result = drive(catalogue, platforms(1), tmp_path / "ev", commands=1000)
     assert result.verdict is Verdict.PASS, result.rationale
-    assert time.monotonic() - started < 60
+    assert time.monotonic() - started < limit(60)
 
 
 def test_al_001_a_long_list_of_failures_is_summarised(judge: Play, platforms: Any) -> None:

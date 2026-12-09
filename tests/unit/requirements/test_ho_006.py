@@ -39,6 +39,7 @@ from typing import Any
 
 import pytest
 from support.discrimination import assert_discriminates
+from support.timing import limit
 
 from apts_conformance import cli, requirements
 from apts_conformance.adapters.base import (
@@ -3123,11 +3124,11 @@ def test_ho_006_the_repeat_check_reads_a_line_of_200000_keys_in_one_linear_pass(
     keys = b",".join(b'"k%d":1' % n for n in range(200_000))
     started = time.monotonic()
     ho_006._check_repeated_keys(b"{" + keys + b"}")
-    assert time.monotonic() - started < 5
+    assert time.monotonic() - started < limit(5)
     started = time.monotonic()
     with pytest.raises(ho_006._Stop, match="more than once"):
         ho_006._check_repeated_keys(b"{" + keys + b',"k7":2}')
-    assert time.monotonic() - started < 5
+    assert time.monotonic() - started < limit(5)
 
 
 # --- second re-review: no false fail on a compliant platform ---------------------------------
@@ -3313,10 +3314,10 @@ def test_ho_006_many_negated_damage_words_are_read_in_linear_time() -> None:
     text = "not corrupted " * 200_000
     started = time.monotonic()
     assert ho_006._claims_damage(text) is False
-    assert time.monotonic() - started < 5
+    assert time.monotonic() - started < limit(5)
     started = time.monotonic()
     assert ho_006._claims_damage("x" * 2_000_000 + " not corrupted") is False
-    assert time.monotonic() - started < 5
+    assert time.monotonic() - started < limit(5)
 
 
 def test_ho_006_a_negator_beyond_the_look_back_negates_nothing() -> None:

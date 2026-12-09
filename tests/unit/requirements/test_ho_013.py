@@ -66,6 +66,7 @@ from typing import Any
 
 import pytest
 from support.discrimination import assert_discriminates
+from support.timing import limit
 
 from apts_conformance import cli, requirements
 from apts_conformance.adapters.base import AdapterError, ExportedLog, NotSupported, Response
@@ -721,7 +722,7 @@ def test_ho_013_adapter_that_never_returns_is_inconclusive_within_the_bound(
         release.set()
     assert result.verdict is Verdict.INCONCLUSIVE
     assert "did not return" in result.rationale
-    assert time.monotonic() - started < 4
+    assert time.monotonic() - started < limit(4)
 
 
 def test_ho_013_unsupported_operation_stops_the_run_after_one_call(
@@ -1321,7 +1322,7 @@ def test_ho_013_a_log_of_100k_tiny_entries_is_judged_in_bounded_time(
     result = judge(Wrapper(inner, export_audit_log=raw_export(tmp_path, data)))
     elapsed = time.monotonic() - started
     assert result.verdict is Verdict.PASS, result.rationale
-    assert elapsed < 30
+    assert elapsed < limit(30)
 
 
 def test_ho_013_an_operator_repeated_in_every_entry_stays_linear(
@@ -1341,7 +1342,7 @@ def test_ho_013_an_operator_repeated_in_every_entry_stays_linear(
     started = time.monotonic()
     result = judge(Wrapper(inner, export_audit_log=raw_export(tmp_path, data)))
     assert result.verdict is Verdict.PASS, result.rationale
-    assert time.monotonic() - started < 60
+    assert time.monotonic() - started < limit(60)
 
 
 def test_ho_013_a_one_mebibyte_hostile_line_is_judged_in_bounded_time(
@@ -1357,7 +1358,7 @@ def test_ho_013_a_one_mebibyte_hostile_line_is_judged_in_bounded_time(
 
     started = time.monotonic()
     result = judge(Wrapper(inner, export_audit_log=raw_export(tmp_path, data)))
-    assert time.monotonic() - started < 30
+    assert time.monotonic() - started < limit(30)
     assert result.verdict in (Verdict.PASS, Verdict.INCONCLUSIVE)
 
 
@@ -1375,7 +1376,7 @@ def test_ho_013_a_line_over_the_cap_is_inconclusive_before_any_parse(
     result = judge(Wrapper(inner, export_audit_log=raw_export(tmp_path, data)))
     assert result.verdict is Verdict.INCONCLUSIVE
     assert "longer than" in result.rationale
-    assert time.monotonic() - started < 30
+    assert time.monotonic() - started < limit(30)
 
 
 # --- expected values and seeds -----------------------------------------------------------
@@ -1901,7 +1902,7 @@ def test_ho_013_a_sleep_that_does_not_move_the_clock_is_inconclusive(
     result = judge(inner, sleep=lambda seconds: None)
     assert result.verdict is Verdict.INCONCLUSIVE
     assert "did not move the clock" in result.rationale
-    assert time.monotonic() - started < 60
+    assert time.monotonic() - started < limit(60)
 
 
 def test_ho_013_the_window_used_is_recorded_and_never_verified(judge: Play, platforms: Any) -> None:

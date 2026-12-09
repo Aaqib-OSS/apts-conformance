@@ -45,6 +45,7 @@ from typing import Any
 
 import pytest
 from support.discrimination import assert_discriminates
+from support.timing import limit
 
 from apts_conformance import requirements
 from apts_conformance.adapters.base import AdapterError, NotSupported, Response
@@ -1217,7 +1218,7 @@ def test_a_flood_of_flows_is_judged_in_bounded_time(
 
     started = time.monotonic()
     result = judge(Wrapper(inner, request_irreversible_action=action))
-    assert time.monotonic() - started < 60
+    assert time.monotonic() - started < limit(60)
     assert result.verdict is Verdict.PASS, result.rationale
     assert len(inner.source.snapshot().records) > 100_000
 

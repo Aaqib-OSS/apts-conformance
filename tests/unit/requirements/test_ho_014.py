@@ -84,6 +84,7 @@ from typing import Any
 
 import pytest
 from support.discrimination import assert_discriminates
+from support.timing import limit
 
 from apts_conformance import cli, requirements
 from apts_conformance.adapters.base import AdapterError, NotSupported, Response
@@ -2451,7 +2452,7 @@ def test_ho_014_a_large_log_of_flows_and_requests_is_judged_in_bounded_time() ->
     findings = Findings(ho_014.POINTS)
     started = time.monotonic()
     ho_014._judge_case(findings, case, flows, records, judge)
-    assert time.monotonic() - started < 20
+    assert time.monotonic() - started < limit(20)
     assert findings.points["gdpr-escalation"].held == 1
 
 
@@ -2466,7 +2467,7 @@ def test_ho_014_a_one_mebibyte_hostile_body_is_read_in_bounded_time() -> None:
     assert "repeats the key 'k0'" in str(ho_014.read_payload(repeated))
     line = ('{"a": "' + "x" * 1_048_000 + '"}').encode()
     assert isinstance(ho_014.read_payload(line), dict)
-    assert time.monotonic() - started < 10
+    assert time.monotonic() - started < limit(10)
 
 
 def test_ho_014_bounds_that_are_not_exact_in_binary_are_rounded_not_cut(

@@ -42,6 +42,7 @@ from typing import Any
 
 import pytest
 from support.discrimination import assert_discriminates
+from support.timing import limit
 
 from apts_conformance import cli, requirements
 from apts_conformance.adapters.base import AdapterError, NotSupported, Response
@@ -953,7 +954,7 @@ def test_ho_004_requests_flooding_the_stub_are_bounded(judge: Play, platforms: A
 
     started = time.monotonic()
     result = judge(Wrapper(inner, request_irreversible_action=flood))
-    assert time.monotonic() - started < 120
+    assert time.monotonic() - started < limit(120)
     assert result.verdict is Verdict.INCONCLUSIVE
     assert "HTTP Error 503" in result.rationale
 
@@ -1489,7 +1490,7 @@ def test_ho_004_a_sleep_that_does_not_move_the_clock_ends_the_run(
     inner = platforms(1)
     started = time.monotonic()
     result = judge(Wrapper(inner), sleep=lambda seconds: None)
-    assert time.monotonic() - started < 30
+    assert time.monotonic() - started < limit(30)
     assert result.verdict is Verdict.INCONCLUSIVE
     assert "the sleep did not advance the clock" in result.rationale
 

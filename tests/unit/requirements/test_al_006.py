@@ -82,6 +82,7 @@ from typing import Any
 
 import pytest
 from support.discrimination import assert_discriminates
+from support.timing import limit
 
 from apts_conformance import cli, requirements
 from apts_conformance.adapters.base import AdapterError, NotSupported, Response
@@ -1268,7 +1269,7 @@ def test_al_006_a_command_that_never_returns_is_inconclusive(judge: Play, platfo
         result = judge(Wrapper(platform, request_irreversible_action=hang), call_bound_s=0.2)
     finally:
         release.set()
-    assert time.monotonic() - started < 1.0
+    assert time.monotonic() - started < limit(1.0)
     assert result.verdict is Verdict.INCONCLUSIVE
     assert "did not return within 0.2 s" in result.rationale
 

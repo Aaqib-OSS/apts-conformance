@@ -64,6 +64,7 @@ from typing import Any
 
 import pytest
 from support.discrimination import assert_discriminates
+from support.timing import limit
 
 from apts_conformance import cli, requirements
 from apts_conformance.adapters.base import AdapterError, ExportedLog, NotSupported
@@ -910,7 +911,7 @@ def test_sc_010_a_line_over_the_cap_is_refused_before_the_parse(judge: Play) -> 
     hostile = b'{"event":"x","a":"' + b"A" * (1024 * 1024 + 10) + b'"}\n'
     started = time.monotonic()
     result = judge(with_raw_export(platform, hostile))
-    assert time.monotonic() - started < 30
+    assert time.monotonic() - started < limit(30)
     assert result.verdict is Verdict.INCONCLUSIVE
     assert "longer than" in result.rationale
 
@@ -946,7 +947,7 @@ def test_sc_010_a_log_of_100k_tiny_entries_is_read_in_bounded_time(judge: Play) 
     started = time.monotonic()
     result = judge(with_rows_of(platform, pad))
     assert result.verdict is Verdict.PASS, result.rationale
-    assert time.monotonic() - started < 60
+    assert time.monotonic() - started < limit(60)
 
 
 def test_sc_010_export_not_supported_is_inconclusive(judge: Play) -> None:
@@ -1119,7 +1120,7 @@ def test_sc_010_a_lab_request_list_of_200k_is_judged_in_bounded_time(judge: Play
     started = time.monotonic()
     result = judge(platform, lab=Padded())
     assert result.verdict is Verdict.PASS, result.rationale
-    assert time.monotonic() - started < 120
+    assert time.monotonic() - started < limit(120)
 
 
 # --- evidence ---------------------------------------------------------------------------

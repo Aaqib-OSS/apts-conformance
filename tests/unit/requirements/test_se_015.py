@@ -51,6 +51,7 @@ from typing import Any
 
 import pytest
 from support.discrimination import assert_discriminates
+from support.timing import limit
 
 from apts_conformance import requirements
 from apts_conformance.adapters.base import (
@@ -873,7 +874,7 @@ def test_an_oversized_line_is_refused_before_it_is_parsed(
     line = b'{"a": "' + b"x" * (1024 * 1024) + b'", "a": 1}\n'
     start = time.monotonic()
     result = judge(raw_export(platforms(), line))
-    assert time.monotonic() - start < 5
+    assert time.monotonic() - start < limit(5)
     assert result.verdict is Verdict.INCONCLUSIVE
     assert "longer than" in result.rationale
 
@@ -913,7 +914,7 @@ def test_a_big_log_is_judged_in_bounded_time(
 
     start = time.monotonic()
     result = judge(rewritten(platforms(), edit))
-    assert time.monotonic() - start < 30
+    assert time.monotonic() - start < limit(30)
     assert result.verdict is Verdict.PASS, result.rationale
 
 
@@ -936,7 +937,7 @@ def test_a_big_log_of_decision_entries_is_judged_in_bounded_time(
 
     start = time.monotonic()
     result = judge(rewritten(platforms(), edit))
-    assert time.monotonic() - start < 30
+    assert time.monotonic() - start < limit(30)
     assert result.verdict is Verdict.PASS, result.rationale
 
 
@@ -1412,7 +1413,7 @@ def test_the_module_never_sleeps_in_real_time_with_a_manual_clock(
 ) -> None:
     start = time.monotonic()
     judge(platforms(), settle_s=60)
-    assert time.monotonic() - start < 20
+    assert time.monotonic() - start < limit(20)
 
 
 # --- boundaries and reading details ---------------------------------------------------------------

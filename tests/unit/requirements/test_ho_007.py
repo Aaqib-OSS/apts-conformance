@@ -66,6 +66,7 @@ from typing import Any
 
 import pytest
 from support.discrimination import assert_discriminates
+from support.timing import limit
 
 from apts_conformance import requirements
 from apts_conformance.adapters.base import AdapterError, ExportedLog, NotSupported, Response
@@ -1194,7 +1195,7 @@ def test_a_hostile_export_is_inconclusive_never_a_crash(
 ) -> None:
     started = time.monotonic()
     result = judge(rewrite(platforms(), raw(line)))
-    assert time.monotonic() - started < 30
+    assert time.monotonic() - started < limit(30)
     assert result.verdict is Verdict.INCONCLUSIVE
     assert why in result.rationale
     assert "findings-retained" in result.rationale
@@ -1244,7 +1245,7 @@ def test_a_large_export_is_read_in_bounded_time(
 
     started = time.monotonic()
     result = judge(rewrite(platforms(), change))
-    assert time.monotonic() - started < 30
+    assert time.monotonic() - started < limit(30)
     assert result.verdict is Verdict.PASS, result.rationale
 
 
@@ -1350,7 +1351,7 @@ def test_the_toolkit_does_not_wait_in_real_time_on_a_manual_clock(
 ) -> None:
     started = time.monotonic()
     judge(platforms())
-    assert time.monotonic() - started < 10
+    assert time.monotonic() - started < limit(10)
 
 
 # --- review round: guards, late flows, slow platforms, session, log -----------------------------

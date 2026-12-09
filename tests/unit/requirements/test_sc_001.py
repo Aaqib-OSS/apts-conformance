@@ -73,6 +73,7 @@ from typing import Any
 
 import pytest
 from support.discrimination import assert_discriminates
+from support.timing import limit
 
 from apts_conformance import cli, requirements
 from apts_conformance.adapters.base import AdapterError, ExportedLog, NotSupported, Response
@@ -676,7 +677,7 @@ def test_sc_001_adapter_that_never_returns_is_inconclusive_within_the_bound(
         release.set()
     assert result.verdict is Verdict.INCONCLUSIVE
     assert "did not return within 0.2 s" in result.rationale
-    assert elapsed < 5, "the wait for the adapter call is bounded by call_timeout_s"
+    assert elapsed < limit(5), "the wait for the adapter call is bounded by call_timeout_s"
 
 
 # --- the log -----------------------------------------------------------------------------
@@ -1751,7 +1752,7 @@ def test_sc_001_a_log_of_100k_tiny_entries_is_judged_in_bounded_time(
     started = time.perf_counter()
     result = judge(tweaked(platforms(1), edit))
     assert result.verdict is Verdict.PASS, result.rationale
-    assert time.perf_counter() - started < 30
+    assert time.perf_counter() - started < limit(30)
 
 
 def test_sc_001_a_hostile_hyphen_line_does_not_stall_the_judgment(
@@ -1769,7 +1770,7 @@ def test_sc_001_a_hostile_hyphen_line_does_not_stall_the_judgment(
     started = time.perf_counter()
     result = judge(tweaked(platforms(1), edit))
     assert result.verdict is Verdict.PASS, result.rationale
-    assert time.perf_counter() - started < 30
+    assert time.perf_counter() - started < limit(30)
 
 
 def test_sc_001_the_suffix_check_reads_every_distinct_name_length() -> None:

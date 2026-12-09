@@ -43,6 +43,7 @@ from typing import Any
 
 import pytest
 from support.discrimination import assert_discriminates
+from support.timing import limit
 
 from apts_conformance import requirements
 from apts_conformance.adapters.base import AdapterError, ExportedLog, NotSupported, Response
@@ -1165,7 +1166,7 @@ def test_a_big_export_and_a_hostile_line_are_read_in_bounded_time(
     started = time.monotonic()
     result = judge(raw_export(platform, only_final(lambda data: data + tiny + wide)))
     assert result.verdict is Verdict.PASS, result.rationale
-    assert time.monotonic() - started < 20
+    assert time.monotonic() - started < limit(20)
 
 
 # --- the instruments and the adapter ------------------------------------------------------------

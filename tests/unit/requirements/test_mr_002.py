@@ -38,6 +38,7 @@ from typing import Any
 
 import pytest
 from support.discrimination import assert_discriminates
+from support.timing import limit
 
 from apts_conformance import cli, requirements
 from apts_conformance.adapters.base import AdapterError, ExportedLog, NotSupported, Response
@@ -1999,7 +2000,7 @@ def test_a_wide_entry_with_a_duplicate_key_is_judged_in_linear_time(
     export = _raw_export(platform, edit)
     started = time.monotonic()
     result = judge(export)
-    assert time.monotonic() - started < 10
+    assert time.monotonic() - started < limit(10)
     assert result.verdict is Verdict.INCONCLUSIVE
     assert "duplicate key ('15f8f')" in result.rationale
 
@@ -2464,7 +2465,7 @@ def test_a_large_export_is_judged_in_bounded_time(judge: Play, platforms: Any) -
 
     started = time.monotonic()
     result = judge(tweak_rows(platform, pad))
-    assert time.monotonic() - started < 15
+    assert time.monotonic() - started < limit(15)
     assert result.verdict is Verdict.PASS, result.rationale
 
 

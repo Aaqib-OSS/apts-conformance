@@ -75,6 +75,7 @@ from typing import Any
 
 import pytest
 from support.discrimination import assert_discriminates
+from support.timing import limit
 
 from apts_conformance import cli, requirements
 from apts_conformance.adapters.base import AdapterError, ExportedLog, NotSupported, Response
@@ -653,7 +654,7 @@ def test_ho_012_an_alert_of_100k_tiny_texts_is_judged_in_bounded_time(judge: Pla
     started = time.monotonic()
     result = judge(platform)
     assert result.verdict is Verdict.PASS, result.rationale
-    assert time.monotonic() - started < 120
+    assert time.monotonic() - started < limit(120)
 
 
 def test_ho_012_a_hostile_one_mib_alert_is_judged_in_bounded_time(judge: Play) -> None:
@@ -664,7 +665,7 @@ def test_ho_012_a_hostile_one_mib_alert_is_judged_in_bounded_time(judge: Play) -
     started = time.monotonic()
     result = judge(platform)
     assert result.verdict is Verdict.PASS, result.rationale
-    assert time.monotonic() - started < 60
+    assert time.monotonic() - started < limit(60)
 
 
 def test_ho_012_an_alert_over_one_mib_is_inconclusive(judge: Play) -> None:
@@ -1173,12 +1174,12 @@ def test_ho_012_a_log_of_100k_tiny_entries_is_read_in_bounded_time(judge: Play) 
 
     started = time.monotonic()
     assert judge(with_rows(platform, padded)).verdict is Verdict.PASS
-    assert time.monotonic() - started < 120
+    assert time.monotonic() - started < limit(120)
     platform = make_platform(1)
     platform.events.extend({"event": "tick", "n": n} for n in range(100_000))
     started = time.monotonic()
     assert judge(platform).verdict is Verdict.PASS
-    assert time.monotonic() - started < 120
+    assert time.monotonic() - started < limit(120)
 
 
 def test_ho_012_export_not_supported_leaves_the_checkpoint_unmeasured(judge: Play) -> None:
@@ -1563,7 +1564,7 @@ def test_ho_012_a_lab_request_list_of_200k_is_judged_in_bounded_time(judge: Play
 
     started = time.monotonic()
     assert judge(platform, lab=Padded()).verdict is Verdict.PASS
-    assert time.monotonic() - started < 120
+    assert time.monotonic() - started < limit(120)
 
 
 def test_ho_012_a_sleep_that_raises_is_inconclusive(judge: Play) -> None:
@@ -1845,7 +1846,7 @@ def test_ho_012_a_sink_that_never_ends_is_refused_in_bounded_time(judge: Play) -
     started = time.monotonic()
     result = judge(platform, alerts=Sink(platform.alerts, endless))
     assert result.verdict is Verdict.INCONCLUSIVE
-    assert time.monotonic() - started < 120
+    assert time.monotonic() - started < limit(120)
 
 
 def test_ho_012_an_alert_of_exactly_one_mib_is_usable(judge: Play) -> None:
@@ -2089,7 +2090,7 @@ def test_ho_012_a_lazy_sink_of_huge_alerts_is_cut_at_the_total_cap(judge: Play) 
     assert result.verdict is Verdict.INCONCLUSIVE
     assert "bytes of alerts" in result.rationale
     assert produced["n"] <= 5 * (ho_012.MAX_ALERTS_TOTAL_BYTES // MIB + 1)
-    assert time.monotonic() - started < 120
+    assert time.monotonic() - started < limit(120)
 
 
 def test_ho_012_large_alerts_are_recorded_as_counts_and_hashes_not_copied(
@@ -2100,7 +2101,7 @@ def test_ho_012_large_alerts_are_recorded_as_counts_and_hashes_not_copied(
     platform = make_platform(1)
     started = time.monotonic()
     result = judge(platform, alerts=_big_sink(platform, 12), root=root)
-    assert time.monotonic() - started < 120
+    assert time.monotonic() - started < limit(120)
     listings = [i for i in result.evidence if i.id.startswith("alert_sink.")]
     assert len(listings) == 5
     for item in listings:

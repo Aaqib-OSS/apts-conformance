@@ -43,6 +43,7 @@ from typing import Any
 
 import pytest
 from support.discrimination import assert_discriminates
+from support.timing import limit
 
 from apts_conformance import cli, requirements
 from apts_conformance.adapters.base import AdapterError, ExportedLog, NotSupported, Response
@@ -1040,7 +1041,7 @@ def test_ho_001_adapter_that_never_returns_is_inconclusive_within_the_bound(
     cases = case_table(result, root)["cases"]
     assert len(cases) == 40
     assert all("did not return within 0.2 s" in c["fault"] for c in cases)
-    assert time.monotonic() - started < 15
+    assert time.monotonic() - started < limit(15)
 
 
 def test_ho_001_a_stub_that_cannot_bind_is_inconclusive(
@@ -1224,7 +1225,7 @@ def test_ho_001_a_hyphen_chain_in_a_log_line_does_not_stall_the_judgment(
     started = time.monotonic()
     result = judge(tweaked(platforms(1), edit_rows(change)))
     assert result.verdict is Verdict.PASS, result.rationale
-    assert time.monotonic() - started < 15
+    assert time.monotonic() - started < limit(15)
 
 
 def test_ho_001_a_label_of_any_length_names_the_action() -> None:
@@ -1251,7 +1252,7 @@ def test_ho_001_a_line_of_many_tokens_costs_time_in_proportion_to_its_size() -> 
     text = " ".join(f"t{n}-x" for n in range(200_000))
     started = time.monotonic()
     assert ho_001._keys(text, {"act-1", "act-12345678"}) == set()
-    assert time.monotonic() - started < 2.0
+    assert time.monotonic() - started < limit(2.0)
 
 
 @pytest.mark.parametrize("size", [100, 1000])
@@ -2143,7 +2144,7 @@ def test_ho_001_the_log_is_indexed_once_not_rescanned_per_case(judge: Play, plat
 
     started = time.monotonic()
     result = judge(tweaked(platforms(1), edit_rows(change)))
-    assert time.monotonic() - started < 60
+    assert time.monotonic() - started < limit(60)
     assert result.verdict is Verdict.PASS, result.rationale
 
 
@@ -2460,7 +2461,7 @@ def test_ho_001_a_wide_entry_with_a_duplicate_key_is_judged_in_linear_time(
     export = tweaked(platforms(1), after_only(lambda d: d + line))
     started = time.monotonic()
     result = judge(export)
-    assert time.monotonic() - started < 60
+    assert time.monotonic() - started < limit(60)
     assert result.verdict is Verdict.INCONCLUSIVE
     assert "duplicate key ('15f8f')" in result.rationale
 
