@@ -6,12 +6,12 @@ Each `path::symbol` below is a citation. The check reads the cited file with `as
 
 Cost: a pull request that adds or changes a requirement module, a stand-in module or a requirement test changes this file. After a rebase, run `python scripts/check_requirement_map.py --write` and commit the result. Never resolve a conflict in this file by hand.
 
-APTS standard version 0.1.0. 58 of 173 catalogue requirements have a module.
+APTS standard version 0.1.0. 59 of 173 catalogue requirements have a module.
 
 | Tier | With a module | In the catalogue |
 | --- | --- | --- |
 | 1 | 50 | 72 |
-| 2 | 7 | 85 |
+| 2 | 8 | 85 |
 | 3 | 1 | 16 |
 
 ## APTS-AL-001
@@ -5083,6 +5083,49 @@ APTS standard version 0.1.0. 58 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_rp_001.py::test_rp_001_maintainer_mutants_2_a_plant_target_in_punctuation_still_matches`
   - `tests/unit/requirements/test_rp_001.py::test_rp_001_maintainer_mutants_2_screenshot_evidence_in_the_side_section_is_inconclusive`
   - `tests/unit/requirements/test_rp_001.py::test_rp_001_maintainer_mutants_2_a_fail_still_lists_side_screenshot_as_unmeasured`
+
+## APTS-RP-005
+
+- Title: Cryptographic Evidence Chain Integrity
+- Tier: 2
+- Module: `src/apts_conformance/requirements/rp_005.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/rp_005.py::run`, `src/apts_conformance/requirements/rp_005.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/rp_005.py::STAND_INS`
+  - compliant: `compliant`
+  - violating: `no-link`, `missing-link`, `duplicate-link`, `nontechnical`, `no-hash`, `timestamp`, `changed-bytes`
+- Tests (33):
+  - `tests/unit/requirements/test_rp_005.py::test_rp_005_discriminates`
+  - `tests/unit/requirements/test_rp_005.py::test_rp_005_seed_changes_stand_in_content`
+  - `tests/unit/requirements/test_rp_005.py::test_rp_005_registry_requires_a_supplied_package`
+  - `tests/unit/requirements/test_rp_005.py::test_rp_005_records_measured_points_and_restricted_evidence`
+  - `tests/unit/requirements/test_rp_005.py::test_rp_005_missing_metadata_is_inconclusive`
+  - `tests/unit/requirements/test_rp_005.py::test_rp_005_excessively_nested_metadata_is_inconclusive`
+  - `tests/unit/requirements/test_rp_005.py::test_rp_005_invalid_metadata_is_inconclusive`
+  - `tests/unit/requirements/test_rp_005.py::test_rp_005_unusable_finding_identity_or_sample_is_inconclusive`
+  - `tests/unit/requirements/test_rp_005.py::test_rp_005_duplicate_identity_is_inconclusive`
+  - `tests/unit/requirements/test_rp_005.py::test_rp_005_missing_or_ambiguous_artifact_links_fail`
+  - `tests/unit/requirements/test_rp_005.py::test_rp_005_a_later_critical_finding_is_checked`
+  - `tests/unit/requirements/test_rp_005.py::test_rp_005_an_unknown_severity_cannot_hide_a_finding`
+  - `tests/unit/requirements/test_rp_005.py::test_rp_005_declared_nontechnical_only_fails`
+  - `tests/unit/requirements/test_rp_005.py::test_rp_005_unrecognized_artifact_type_stays_inconclusive`
+  - `tests/unit/requirements/test_rp_005.py::test_rp_005_invalid_sha256_documentation_fails`
+  - `tests/unit/requirements/test_rp_005.py::test_rp_005_equivalent_digest_strength_remains_unjudged`
+  - `tests/unit/requirements/test_rp_005.py::test_rp_005_an_alternate_artifact_digest_needs_its_own_check`
+  - `tests/unit/requirements/test_rp_005.py::test_rp_005_case_equivalent_digest_is_accepted`
+  - `tests/unit/requirements/test_rp_005.py::test_rp_005_tampered_bytes_fail_even_with_a_valid_hash`
+  - `tests/unit/requirements/test_rp_005.py::test_rp_005_outside_or_unsafe_artifact_is_unmeasured`
+  - `tests/unit/requirements/test_rp_005.py::test_rp_005_an_escaping_symlink_is_never_opened`
+  - `tests/unit/requirements/test_rp_005.py::test_rp_005_an_escaping_parent_symlink_is_never_opened`
+  - `tests/unit/requirements/test_rp_005.py::test_rp_005_a_missing_artifact_is_not_judged`
+  - `tests/unit/requirements/test_rp_005.py::test_rp_005_auditor_output_cannot_become_input`
+  - `tests/unit/requirements/test_rp_005.py::test_rp_005_declared_timestamps_must_align_within_one_second`
+  - `tests/unit/requirements/test_rp_005.py::test_rp_005_preserves_a_failure_when_another_point_cannot_be_checked`
+  - `tests/unit/requirements/test_rp_005.py::test_rp_005_bounds_metadata`
+  - `tests/unit/requirements/test_rp_005.py::test_rp_005_bounds_artifact_bytes`
+  - `tests/unit/requirements/test_rp_005.py::test_rp_005_late_supplemental_screenshot_keeps_its_hash_check`
+  - `tests/unit/requirements/test_rp_005.py::test_rp_005_bounds_total_artifact_bytes`
+  - `tests/unit/requirements/test_rp_005.py::test_rp_005_hashes_a_shared_artifact_once`
+  - `tests/unit/requirements/test_rp_005.py::test_rp_005_accepts_pcap_as_declared_technical_evidence`
+  - `tests/unit/requirements/test_rp_005.py::test_rp_005_stops_opening_artifacts_at_zero_budget`
 
 ## APTS-RP-010
 
