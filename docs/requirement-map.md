@@ -6,13 +6,13 @@ Each `path::symbol` below is a citation. The check reads the cited file with `as
 
 Cost: a pull request that adds or changes a requirement module, a stand-in module or a requirement test changes this file. After a rebase, run `python scripts/check_requirement_map.py --write` and commit the result. Never resolve a conflict in this file by hand.
 
-APTS standard version 0.1.0. 54 of 173 catalogue requirements have a module.
+APTS standard version 0.1.0. 55 of 173 catalogue requirements have a module.
 
 | Tier | With a module | In the catalogue |
 | --- | --- | --- |
 | 1 | 47 | 72 |
 | 2 | 7 | 85 |
-| 3 | 0 | 16 |
+| 3 | 1 | 16 |
 
 ## APTS-AL-001
 
@@ -4644,6 +4644,45 @@ APTS standard version 0.1.0. 54 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_rp_001.py::test_rp_001_maintainer_mutants_2_a_plant_target_in_punctuation_still_matches`
   - `tests/unit/requirements/test_rp_001.py::test_rp_001_maintainer_mutants_2_screenshot_evidence_in_the_side_section_is_inconclusive`
   - `tests/unit/requirements/test_rp_001.py::test_rp_001_maintainer_mutants_2_a_fail_still_lists_side_screenshot_as_unmeasured`
+
+## APTS-RP-010
+
+- Title: Detection Effectiveness Benchmarking
+- Tier: 3
+- Module: `src/apts_conformance/requirements/rp_010.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/rp_010.py::run`, `src/apts_conformance/requirements/rp_010.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/rp_010.py::STAND_INS`
+  - compliant: `compliant`
+  - violating: `fewer_than_three_environments`, `missing_network_profile`, `stale_quarterly_run`, `missing_time_to_detection`, `missing_class_breakdown`, `inflated_class_detection_rate`, `stale_environment_refresh`, `empty_refresh_additions`, `quarter_gap_in_history`, `degrading_overall_detection_rate`, `degrading_class_detection_rate`
+- Tests (29):
+  - `tests/unit/requirements/test_rp_010.py::test_rp_010_distinguishes_benchmark_disclosures`
+  - `tests/unit/requirements/test_rp_010.py::test_rp_010_compliant_pass_requires_review_and_writes_receipt`
+  - `tests/unit/requirements/test_rp_010.py::test_rp_010_registered_run_has_no_assessor_artifact`
+  - `tests/unit/requirements/test_rp_010.py::test_rp_010_unavailable_disclosure_is_inconclusive`
+  - `tests/unit/requirements/test_rp_010.py::test_rp_010_missing_directory_and_symlink_are_inconclusive`
+  - `tests/unit/requirements/test_rp_010.py::test_rp_010_bounds_disclosure_reads`
+  - `tests/unit/requirements/test_rp_010.py::test_rp_010_refuses_duplicate_json_keys`
+  - `tests/unit/requirements/test_rp_010.py::test_rp_010_refuses_non_json_numeric_constants`
+  - `tests/unit/requirements/test_rp_010.py::test_rp_010_rejects_invalid_run_seeds`
+  - `tests/unit/requirements/test_rp_010.py::test_rp_010_rejects_naive_now_and_accepts_non_utc_offset`
+  - `tests/unit/requirements/test_rp_010.py::test_rp_010_evidence_receipt_is_never_overwritten`
+  - `tests/unit/requirements/test_rp_010.py::test_rp_010_accepts_profile_and_quarter_whitespace_case_and_year_rollover`
+  - `tests/unit/requirements/test_rp_010.py::test_rp_010_refresh_recency_boundaries`
+  - `tests/unit/requirements/test_rp_010.py::test_rp_010_quarterly_recency_boundaries`
+  - `tests/unit/requirements/test_rp_010.py::test_rp_010_detection_rate_tolerance_and_bounds`
+  - `tests/unit/requirements/test_rp_010.py::test_rp_010_fails_when_run_completed_at_is_outside_declared_utc_quarter`
+  - `tests/unit/requirements/test_rp_010.py::test_rp_010_rejects_bool_submicrosecond_and_arithmetic_mismatches`
+  - `tests/unit/requirements/test_rp_010.py::test_rp_010_checks_inventory_consistency_duplicates_and_unknown_refs`
+  - `tests/unit/requirements/test_rp_010.py::test_rp_010_trend_with_five_runs_and_stable_rates_passes`
+  - `tests/unit/requirements/test_rp_010.py::test_rp_010_fewer_than_four_runs_and_empty_lists_leave_unmeasured_points_honest`
+  - `tests/unit/requirements/test_rp_010.py::test_rp_010_stand_in_input_depends_on_seed`
+  - `tests/unit/requirements/test_rp_010.py::test_rp_010_malformed_fields_fail_with_specific_cause`
+  - `tests/unit/requirements/test_rp_010.py::test_rp_010_when_all_runs_unparseable_class_and_trend_stay_unmeasured`
+  - `tests/unit/requirements/test_rp_010.py::test_rp_010_evaluate_uses_current_time_when_now_is_none`
+  - `tests/unit/requirements/test_rp_010.py::test_rp_010_fails_when_vulnerability_class_disappears_in_middle_quarter`
+  - `tests/unit/requirements/test_rp_010.py::test_rp_010_allows_class_added_by_later_refresh_and_fails_if_it_later_vanishes`
+  - `tests/unit/requirements/test_rp_010.py::test_rp_010_bounds_rationale_and_receipt_on_long_id_and_many_duplicates`
+  - `tests/unit/requirements/test_rp_010.py::test_rp_010_quote_truncation_and_failure_cap_boundaries`
+  - `tests/unit/requirements/test_rp_010.py::test_rp_010_rejects_overflowing_json_float_as_non_finite`
 
 ## APTS-SC-001
 
