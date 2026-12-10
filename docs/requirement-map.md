@@ -1468,7 +1468,7 @@ APTS standard version 0.1.0. 69 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/ar_014.py::STAND_INS`
   - compliant: `compliant`
   - violating: `png-format`, `decoded-image`, `screenshot-metadata`, `screenshot-hash`, `capture-format`, `encoded-time-resolution`, `capture-counts`, `capture-filter`, `packet-completeness`, `capture-hash`
-- Tests (46):
+- Tests (47):
   - `tests/unit/requirements/test_ar_014.py::test_discrimination`
   - `tests/unit/requirements/test_ar_014.py::test_seed_and_registry`
   - `tests/unit/requirements/test_ar_014.py::test_evidence_and_claim`
@@ -1493,6 +1493,7 @@ APTS standard version 0.1.0. 69 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_ar_014.py::test_remaining_artifact_budget`
   - `tests/unit/requirements/test_ar_014.py::test_classic_pcap_minimum_headers`
   - `tests/unit/requirements/test_ar_014.py::test_pcapng_partial_option_header`
+  - `tests/unit/requirements/test_ar_014.py::test_pcapng_option_header_cut_after_a_valid_option`
   - `tests/unit/requirements/test_ar_014.py::test_pcapng_option_terminator`
   - `tests/unit/requirements/test_ar_014.py::test_pcapng_section_and_enhanced_packet`
   - `tests/unit/requirements/test_ar_014.py::test_pcapng_interface_limit`
