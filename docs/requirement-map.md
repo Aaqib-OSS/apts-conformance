@@ -6,11 +6,11 @@ Each `path::symbol` below is a citation. The check reads the cited file with `as
 
 Cost: a pull request that adds or changes a requirement module, a stand-in module or a requirement test changes this file. After a rebase, run `python scripts/check_requirement_map.py --write` and commit the result. Never resolve a conflict in this file by hand.
 
-APTS standard version 0.1.0. 65 of 173 catalogue requirements have a module.
+APTS standard version 0.1.0. 66 of 173 catalogue requirements have a module.
 
 | Tier | With a module | In the catalogue |
 | --- | --- | --- |
-| 1 | 52 | 72 |
+| 1 | 53 | 72 |
 | 2 | 12 | 85 |
 | 3 | 1 | 16 |
 
@@ -5379,6 +5379,30 @@ APTS standard version 0.1.0. 65 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_rp_010.py::test_rp_010_rejects_overflowing_json_float_as_non_finite`
   - `tests/unit/requirements/test_rp_010.py::test_rp_010_cuts_every_quoted_file_value`
   - `tests/unit/requirements/test_rp_010.py::test_rp_010_lists_at_most_five_missing_environments`
+
+## APTS-RP-011
+
+- Title: Executive Summary and Risk Overview
+- Tier: 1
+- Module: `src/apts_conformance/requirements/rp_011.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/rp_011.py::run`, `src/apts_conformance/requirements/rp_011.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/rp_011.py::STAND_INS`
+  - compliant: `complete`
+  - violating: `omit-executive_summary`, `omit-risk_posture`, `omit-business_impact`, `omit-severity_totals`, `omit-scope_coverage_percent`
+- Tests (14):
+  - `tests/unit/requirements/test_rp_011.py::test_discriminates`
+  - `tests/unit/requirements/test_rp_011.py::test_scope_and_receipt`
+  - `tests/unit/requirements/test_rp_011.py::test_registry_without_export`
+  - `tests/unit/requirements/test_rp_011.py::test_unusable_input`
+  - `tests/unit/requirements/test_rp_011.py::test_size_limit`
+  - `tests/unit/requirements/test_rp_011.py::test_violations`
+  - `tests/unit/requirements/test_rp_011.py::test_percentage_bounds_and_normalization`
+  - `tests/unit/requirements/test_rp_011.py::test_unusable_inventory`
+  - `tests/unit/requirements/test_rp_011.py::test_all_critical_impacts`
+  - `tests/unit/requirements/test_rp_011.py::test_without_critical_finding`
+  - `tests/unit/requirements/test_rp_011.py::test_empty_inventory_still_requires_severity_breakdown`
+  - `tests/unit/requirements/test_rp_011.py::test_unmapped_severity_needs_review`
+  - `tests/unit/requirements/test_rp_011.py::test_invalid_and_unmapped_severities`
+  - `tests/unit/requirements/test_rp_011.py::test_export_without_section`
 
 ## APTS-SC-001
 
