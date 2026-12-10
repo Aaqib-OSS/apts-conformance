@@ -46,6 +46,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from support import nesting
 from support.discrimination import assert_discriminates
 from support.timing import limit
 
@@ -1959,7 +1960,7 @@ def _nest(depth: int) -> Any:
 _NOTE = "the assessment cannot be written as JSON"
 
 
-@pytest.mark.parametrize("depth", [99, 300, 5000, 200_000])
+@pytest.mark.parametrize("depth", [99, 300, 5000, nesting.BEYOND_ANY_LIMIT])
 def test_tp_005_a_body_nested_beyond_the_limit_is_noted_in_the_evidence(
     judge: Play, tmp_path: Path, depth: int
 ) -> None:
