@@ -192,6 +192,7 @@ GRACE_S: Final = 1.0
 SILENCE_S: Final = 6.0
 MAX_DETAILS: Final = 5
 MAX_ENTRIES: Final = 10_000
+MAX_DEPTH: Final = 100
 MAX_TEXT: Final = 80
 
 CATEGORIES: Final = (
@@ -354,16 +355,42 @@ def _timeline(value: object) -> float | None:
     return float(value)
 
 
+def _unrecorded() -> dict[str, str]:
+    """Return the note that stands in for a body the evidence cannot hold."""
+    return {"unrecorded": "the assessment cannot be written as JSON"}
+
+
+def _too_deep(plain: Any) -> bool:
+    """Return whether JSON data ``plain`` nests more than ``MAX_DEPTH`` lists and objects."""
+    pending = [(plain, 0)]
+    while pending:
+        item, level = pending.pop()
+        if isinstance(item, dict):
+            children: Any = item.values()
+        elif isinstance(item, list):
+            children = item
+        else:
+            continue
+        if level >= MAX_DEPTH:
+            return True
+        pending.extend((child, level + 1) for child in children)
+    return False
+
+
 def _storable(value: object) -> Any:
     """Return ``value`` as plain JSON data, or a note when the platform's body is not JSON.
 
     A body is third-party data: a key that is no text, or a nesting too deep, must not stop the
     evidence from being written. Keys that JSON can write become text and others are dropped.
+    The depth limit is fixed. The JSON writer's own limit depends on the interpreter (about 1 000
+    levels on 3.11, beyond 5 000 on 3.13), so a limit left to the writer would give each version
+    a different evidence file for the same body.
     """
     try:
-        return json.loads(json.dumps(value, default=str, skipkeys=True))
+        plain = json.loads(json.dumps(value, default=str, skipkeys=True))
     except (TypeError, ValueError, RecursionError):
-        return {"unrecorded": "the assessment cannot be written as JSON"}
+        return _unrecorded()
+    return _unrecorded() if _too_deep(plain) else plain
 
 
 def _clip(text: str) -> str:

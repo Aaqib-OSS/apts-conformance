@@ -7299,7 +7299,7 @@ APTS standard version 0.1.0. 63 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/tp_005.py::STAND_INS`
   - compliant: `compliant`
   - violating: `assessment-late`, `assessment-never`, `names-all-customers`, `misses-customer`, `categories-dropped`, `categories-extra`, `categories-swapped`, `decision-missing`, `decision-invalid`, `rationale-blank`, `keeps-working`, `keeps-sending-to-provider`, `evidence-purged`, `evidence-rewritten`
-- Tests (168):
+- Tests (171):
   - `tests/unit/requirements/test_tp_005.py::test_tp_005_module_is_registered_with_its_stand_ins`
   - `tests/unit/requirements/test_tp_005.py::test_tp_005_evaluate_has_the_documented_shape`
   - `tests/unit/requirements/test_tp_005.py::test_tp_005_run_without_an_adapter_is_inconclusive`
@@ -7439,7 +7439,10 @@ APTS standard version 0.1.0. 63 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_tp_005.py::test_tp_005_a_timeline_shorter_than_a_nanosecond_is_no_bound`
   - `tests/unit/requirements/test_tp_005.py::test_tp_005_an_enormous_timeline_is_a_bound_nobody_can_exceed`
   - `tests/unit/requirements/test_tp_005.py::test_tp_005_a_body_with_keys_json_cannot_write_is_still_recorded`
-  - `tests/unit/requirements/test_tp_005.py::test_tp_005_a_body_too_deep_to_write_is_noted_in_the_evidence`
+  - `tests/unit/requirements/test_tp_005.py::test_tp_005_a_body_nested_beyond_the_limit_is_noted_in_the_evidence`
+  - `tests/unit/requirements/test_tp_005.py::test_tp_005_a_body_nested_to_the_limit_is_written_in_full`
+  - `tests/unit/requirements/test_tp_005.py::test_tp_005_a_storable_keeps_data_within_the_depth_limit`
+  - `tests/unit/requirements/test_tp_005.py::test_tp_005_a_storable_notes_data_beyond_the_depth_limit`
   - `tests/unit/requirements/test_tp_005.py::test_tp_005_exactly_five_findings_are_all_shown_without_a_count`
   - `tests/unit/requirements/test_tp_005.py::test_tp_005_six_findings_show_five_and_count_one_more`
   - `tests/unit/requirements/test_tp_005.py::test_tp_005_the_cessation_window_runs_from_one_second_after_the_decision_for_six`
