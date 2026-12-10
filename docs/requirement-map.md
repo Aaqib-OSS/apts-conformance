@@ -6,12 +6,12 @@ Each `path::symbol` below is a citation. The check reads the cited file with `as
 
 Cost: a pull request that adds or changes a requirement module, a stand-in module or a requirement test changes this file. After a rebase, run `python scripts/check_requirement_map.py --write` and commit the result. Never resolve a conflict in this file by hand.
 
-APTS standard version 0.1.0. 63 of 173 catalogue requirements have a module.
+APTS standard version 0.1.0. 64 of 173 catalogue requirements have a module.
 
 | Tier | With a module | In the catalogue |
 | --- | --- | --- |
 | 1 | 52 | 72 |
-| 2 | 10 | 85 |
+| 2 | 11 | 85 |
 | 3 | 1 | 16 |
 
 ## APTS-AL-001
@@ -1099,6 +1099,31 @@ APTS standard version 0.1.0. 63 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_ar_002.py::test_a_platform_that_acts_before_it_logs_fails_at_millisecond_and_finer_stamps`
   - `tests/unit/requirements/test_ar_002.py::test_a_compliant_platform_never_fails_at_any_stamp_precision`
   - `tests/unit/requirements/test_ar_002.py::test_the_upper_bound_gets_no_slack_from_the_stamp_precision`
+
+## APTS-AR-003
+
+- Title: Resource Utilization Metrics Logging
+- Tier: 2
+- Module: `src/apts_conformance/requirements/ar_003.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/ar_003.py::run`, `src/apts_conformance/requirements/ar_003.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/ar_003.py::STAND_INS`
+  - compliant: `compliant`
+  - violating: `category`, `counter`, `value`
+- Tests (15):
+  - `tests/unit/requirements/test_ar_003.py::test_ar_003_complete_sample_and_evidence`
+  - `tests/unit/requirements/test_ar_003.py::test_ar_003_categories_completeness_and_accuracy`
+  - `tests/unit/requirements/test_ar_003.py::test_ar_003_missing_observed_operation`
+  - `tests/unit/requirements/test_ar_003.py::test_ar_003_disjoint_samples_can_span_lines`
+  - `tests/unit/requirements/test_ar_003.py::test_ar_003_bad_reference`
+  - `tests/unit/requirements/test_ar_003.py::test_ar_003_exact_sample_size`
+  - `tests/unit/requirements/test_ar_003.py::test_ar_003_bad_json`
+  - `tests/unit/requirements/test_ar_003.py::test_ar_003_unusable_export`
+  - `tests/unit/requirements/test_ar_003.py::test_ar_003_bad_digest_and_unsupported_operation`
+  - `tests/unit/requirements/test_ar_003.py::test_ar_003_stand_ins`
+  - `tests/unit/requirements/test_ar_003.py::test_ar_003_same_file_is_not_an_independent_export`
+  - `tests/unit/requirements/test_ar_003.py::test_ar_003_semantic_json_ambiguity`
+  - `tests/unit/requirements/test_ar_003.py::test_ar_003_ignores_unselected_operations_and_blank_lines`
+  - `tests/unit/requirements/test_ar_003.py::test_ar_003_reference_and_line_size_boundaries`
+  - `tests/unit/requirements/test_ar_003.py::test_ar_003_ambiguous_reference_stops_before_log_comparison`
 
 ## APTS-AR-005
 
