@@ -1301,6 +1301,41 @@ APTS standard version 0.1.0. 64 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_ar_006.py::test_ar_006_a_seed_that_is_no_valid_seed_is_refused`
   - `tests/unit/requirements/test_ar_006.py::test_ar_006_a_defective_log_still_holds_its_single_step_chains_and_leaves_them_out`
 
+## APTS-AR-009
+
+- Title: Transparency Report Requirements
+- Tier: 2
+- Module: `src/apts_conformance/requirements/ar_009.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/ar_009.py::run`, `src/apts_conformance/requirements/ar_009.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/ar_009.py::STAND_INS`
+  - compliant: `compliant`
+  - violating: `omit-section`, `omit-tracking`, `inflate-count`
+- Tests (25):
+  - `tests/unit/requirements/test_ar_009.py::test_ar_009_registered_stand_ins`
+  - `tests/unit/requirements/test_ar_009.py::test_ar_009_evidence_and_partial_coverage`
+  - `tests/unit/requirements/test_ar_009.py::test_ar_009_seeded`
+  - `tests/unit/requirements/test_ar_009.py::test_ar_009_requires_each_section_in_each_report`
+  - `tests/unit/requirements/test_ar_009.py::test_ar_009_counts_are_exact_integers`
+  - `tests/unit/requirements/test_ar_009.py::test_ar_009_unsupported_export`
+  - `tests/unit/requirements/test_ar_009.py::test_ar_009_known_section_failure_survives_missing_log`
+  - `tests/unit/requirements/test_ar_009.py::test_ar_009_unusable_input`
+  - `tests/unit/requirements/test_ar_009.py::test_ar_009_ambiguous_scope`
+  - `tests/unit/requirements/test_ar_009.py::test_ar_009_reviewer_confirmed_tracking_absence_needs_explicit_false`
+  - `tests/unit/requirements/test_ar_009.py::test_ar_009_does_not_infer_tracking_implementation_from_report`
+  - `tests/unit/requirements/test_ar_009.py::test_ar_009_needs_distinct_usable_report_sample`
+  - `tests/unit/requirements/test_ar_009.py::test_ar_009_needs_unambiguous_events`
+  - `tests/unit/requirements/test_ar_009.py::test_ar_009_sample_size_is_independent_of_event_coverage`
+  - `tests/unit/requirements/test_ar_009.py::test_ar_009_identical_or_aliased_sources_are_ambiguous`
+  - `tests/unit/requirements/test_ar_009.py::test_ar_009_copy_of_self_describing_report_is_not_a_second_source`
+  - `tests/unit/requirements/test_ar_009.py::test_ar_009_caller_supplies_engagement`
+  - `tests/unit/requirements/test_ar_009.py::test_ar_009_duplicate_key_in_otherwise_valid_record_stops_measurement`
+  - `tests/unit/requirements/test_ar_009.py::test_ar_009_nonfinite_values_in_otherwise_valid_report`
+  - `tests/unit/requirements/test_ar_009.py::test_ar_009_empty_period_and_real_zero_are_distinct`
+  - `tests/unit/requirements/test_ar_009.py::test_ar_009_equivalent_counts_in_another_period_do_not_cancel`
+  - `tests/unit/requirements/test_ar_009.py::test_ar_009_true_and_decimal_do_not_equal_one`
+  - `tests/unit/requirements/test_ar_009.py::test_ar_009_line_and_file_bounds`
+  - `tests/unit/requirements/test_ar_009.py::test_ar_009_evidence_says_which_counter_was_wrong`
+  - `tests/unit/requirements/test_ar_009.py::test_ar_009_registry_without_inputs`
+
 ## APTS-AR-010
 
 - Title: Cryptographic Hashing of All Evidence
