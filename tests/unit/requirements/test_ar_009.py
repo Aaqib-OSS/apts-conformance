@@ -350,3 +350,20 @@ def test_ar_009_evidence_says_which_counter_was_wrong(assess, sample, tmp_path):
 
 def test_ar_009_registry_without_inputs(catalogue):
     assert ar_009.run(catalogue).verdict is Verdict.INCONCLUSIVE
+
+
+@pytest.mark.parametrize("period", ["", " p", "p ", 7])
+def test_ar_009_period_identifier_is_exact_text(assess, sample, period):
+    reports = rows(sample.reports_path)
+    reports[0]["period_id"] = period
+    result = assess(reports=encoded(reports))
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "missing or ambiguous period_id" in result.rationale
+
+
+def test_ar_009_input_error_counts_lines_from_one(assess, sample):
+    events = sample.events_path.read_bytes().splitlines()
+    events[1] = b"{"
+    result = assess(events=b"\n".join(events) + b"\n")
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "invalid JSON at line 2" in result.rationale

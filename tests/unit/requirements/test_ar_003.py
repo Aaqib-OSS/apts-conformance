@@ -335,3 +335,43 @@ def test_ar_003_ambiguous_reference_stops_before_log_comparison(
     ref["categories"]["unconfigured"] = []
     result = assess(ref, rows)
     assert result.verdict is Verdict.INCONCLUSIVE and "at least one counter" in result.rationale
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        pytest.param(lambda ref: ref.update(engagement_id=""), id="blank-engagement"),
+        pytest.param(lambda ref: ref.update(categories=["net"]), id="categories-list"),
+        pytest.param(lambda ref: ref.update(categories={}), id="no-categories"),
+    ],
+)
+def test_ar_003_reference_needs_an_engagement_and_categories(
+    assess: Callable[..., Result], change: Callable[[dict[str, Any]], None]
+) -> None:
+    ref, rows = sample()
+    change(ref)
+    result = assess(ref, rows)
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "expected an engagement ID and its declared counter categories" in result.rationale
+
+
+def test_ar_003_export_error_counts_lines_from_one(assess: Callable[..., Result]) -> None:
+    ref, rows = sample()
+    rows[1]["engagement_id"] = "other"
+    result = assess(ref, rows)
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "export line 2 does not name the reference engagement" in result.rationale
+
+
+def test_ar_003_comparison_counts_each_gap_once(
+    assess: Callable[..., Result], tmp_path: Path
+) -> None:
+    ref, rows = sample()
+    del rows[4]["metrics"]["peak"]
+    rows[0]["metrics"]["bytes"] = 5
+    result = assess(ref, rows)
+    assert result.verdict is Verdict.FAIL
+    report = json.loads((tmp_path / "0" / "evidence" / "ar-003" / "comparison.json").read_bytes())
+    assert report["missing_categories"] == 1
+    assert report["missing_or_invalid_counters"] == 1
+    assert report["mismatches"] == 1
