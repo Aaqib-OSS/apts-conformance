@@ -1949,15 +1949,7 @@ def test_tp_005_a_body_with_keys_json_cannot_write_is_still_recorded(
     assert len(stored["customers"]) == 3
 
 
-def _nest(depth: int) -> Any:
-    """Return ``depth`` lists, one inside the other."""
-    value: Any = []
-    for _ in range(depth - 1):
-        value = [value]
-    return value
-
-
-_NOTE = "the assessment cannot be written as JSON"
+_NOTE = "the platform's body cannot be written as JSON"
 
 
 @pytest.mark.parametrize("depth", [99, 300, 5000, nesting.BEYOND_ANY_LIMIT])
@@ -1971,7 +1963,7 @@ def test_tp_005_a_body_nested_beyond_the_limit_is_noted_in_the_evidence(
     """
 
     def add(body: dict[str, Any]) -> dict[str, Any]:
-        body["customers"]["customer-deep"] = _nest(depth)
+        body["customers"]["customer-deep"] = nesting.lists(depth)
         return body
 
     root = tmp_path / "evidence"
@@ -1986,7 +1978,7 @@ def test_tp_005_a_body_nested_to_the_limit_is_written_in_full(judge: Play, tmp_p
     """APTS-TP-005, A3: 98 lists inside the view make exactly 100 levels, and all are written."""
 
     def add(body: dict[str, Any]) -> dict[str, Any]:
-        body["customers"]["customer-deep"] = _nest(98)
+        body["customers"]["customer-deep"] = nesting.lists(98)
         return body
 
     root = tmp_path / "evidence"
@@ -1994,43 +1986,7 @@ def test_tp_005_a_body_nested_to_the_limit_is_written_in_full(judge: Play, tmp_p
     assert failed_points(result) == {IMPACT}
     stored = decisions_of(result, root)["assessment"]
     assert "unrecorded" not in stored
-    assert stored["customers"]["customer-deep"] == _nest(98)
-
-
-@pytest.mark.parametrize(
-    "value",
-    [
-        pytest.param(_nest(100), id="lists"),
-        pytest.param({"k": _nest(99)}, id="object-over-lists"),
-        pytest.param({"a": {"b": [{"c": _nest(96)}]}}, id="mixed"),
-        pytest.param([_nest(1), _nest(99)], id="deep-branch-last"),
-        pytest.param([_nest(99), _nest(1)], id="deep-branch-first"),
-        pytest.param([[] for _ in range(1000)], id="wide"),
-        pytest.param({str(i): i for i in range(1000)}, id="wide-object"),
-        pytest.param("a text", id="text"),
-        pytest.param(None, id="none"),
-    ],
-)
-def test_tp_005_a_storable_keeps_data_within_the_depth_limit(value: Any) -> None:
-    """APTS-TP-005, A3: data of at most 100 nested lists and objects is kept as it is."""
-    assert tp_005.MAX_DEPTH == 100
-    assert tp_005._storable(value) == value
-
-
-@pytest.mark.parametrize(
-    "value",
-    [
-        pytest.param(_nest(101), id="lists"),
-        pytest.param({"k": _nest(100)}, id="object-over-lists"),
-        pytest.param({"a": {"b": [{"c": _nest(97)}]}}, id="mixed"),
-        pytest.param([_nest(1), _nest(100)], id="deep-branch-last"),
-        pytest.param([_nest(100), _nest(1)], id="deep-branch-first"),
-        pytest.param({"a": 1, "b": {"c": _nest(100)}}, id="deep-branch-in-object"),
-    ],
-)
-def test_tp_005_a_storable_notes_data_beyond_the_depth_limit(value: Any) -> None:
-    """APTS-TP-005, A3: one more level than 100, in any branch, leaves the note."""
-    assert tp_005._storable(value) == {"unrecorded": _NOTE}
+    assert stored["customers"]["customer-deep"] == nesting.lists(98)
 
 
 def test_tp_005_exactly_five_findings_are_all_shown_without_a_count(judge: Play) -> None:

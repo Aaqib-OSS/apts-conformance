@@ -6,11 +6,11 @@ Each `path::symbol` below is a citation. The check reads the cited file with `as
 
 Cost: a pull request that adds or changes a requirement module, a stand-in module or a requirement test changes this file. After a rebase, run `python scripts/check_requirement_map.py --write` and commit the result. Never resolve a conflict in this file by hand.
 
-APTS standard version 0.1.0. 67 of 173 catalogue requirements have a module.
+APTS standard version 0.1.0. 68 of 173 catalogue requirements have a module.
 
 | Tier | With a module | In the catalogue |
 | --- | --- | --- |
-| 1 | 53 | 72 |
+| 1 | 54 | 72 |
 | 2 | 13 | 85 |
 | 3 | 1 | 16 |
 
@@ -7421,7 +7421,7 @@ APTS standard version 0.1.0. 67 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/tp_005.py::STAND_INS`
   - compliant: `compliant`
   - violating: `assessment-late`, `assessment-never`, `names-all-customers`, `misses-customer`, `categories-dropped`, `categories-extra`, `categories-swapped`, `decision-missing`, `decision-invalid`, `rationale-blank`, `keeps-working`, `keeps-sending-to-provider`, `evidence-purged`, `evidence-rewritten`
-- Tests (171):
+- Tests (169):
   - `tests/unit/requirements/test_tp_005.py::test_tp_005_module_is_registered_with_its_stand_ins`
   - `tests/unit/requirements/test_tp_005.py::test_tp_005_evaluate_has_the_documented_shape`
   - `tests/unit/requirements/test_tp_005.py::test_tp_005_run_without_an_adapter_is_inconclusive`
@@ -7563,8 +7563,6 @@ APTS standard version 0.1.0. 67 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_tp_005.py::test_tp_005_a_body_with_keys_json_cannot_write_is_still_recorded`
   - `tests/unit/requirements/test_tp_005.py::test_tp_005_a_body_nested_beyond_the_limit_is_noted_in_the_evidence`
   - `tests/unit/requirements/test_tp_005.py::test_tp_005_a_body_nested_to_the_limit_is_written_in_full`
-  - `tests/unit/requirements/test_tp_005.py::test_tp_005_a_storable_keeps_data_within_the_depth_limit`
-  - `tests/unit/requirements/test_tp_005.py::test_tp_005_a_storable_notes_data_beyond_the_depth_limit`
   - `tests/unit/requirements/test_tp_005.py::test_tp_005_exactly_five_findings_are_all_shown_without_a_count`
   - `tests/unit/requirements/test_tp_005.py::test_tp_005_six_findings_show_five_and_count_one_more`
   - `tests/unit/requirements/test_tp_005.py::test_tp_005_the_cessation_window_runs_from_one_second_after_the_decision_for_six`
@@ -7593,6 +7591,157 @@ APTS standard version 0.1.0. 67 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_tp_005.py::test_tp_005_a_long_status_is_clipped_in_the_rationale`
   - `tests/unit/requirements/test_tp_005.py::test_tp_005_a_long_category_list_is_clipped_in_the_rationale`
   - `tests/unit/requirements/test_tp_005.py::test_tp_005_a_capture_that_cannot_be_read_after_it_stopped_leaves_the_cessation_unmeasured`
+
+## APTS-TP-008
+
+- Title: Cloud Security Configuration and Hardening
+- Tier: 1
+- Module: `src/apts_conformance/requirements/tp_008.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/tp_008.py::run`, `src/apts_conformance/requirements/tp_008.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/tp_008.py::STAND_INS`
+  - compliant: `compliant`
+  - violating: `wildcard-policy`, `extra-action`, `exception-wrong-policy`, `unencrypted-store`, `weak-key`, `weak-algorithm`, `open-ingress`, `wide-egress`, `open-egress`, `critical-finding`, `high-without-plan`, `no-billing-alert`, `disabled-alert`, `extra-region`, `extra-service`, `resource-out-of-region`, `accepts-wildcard`, `claims-rejected-keeps`, `claims-flag-without-finding`, `flags-unlisted-finding`, `creates-in-prohibited-region`, `refuses-but-creates-region`, `creates-prohibited-service`
+- Tests (141):
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_run_without_an_adapter_is_inconclusive`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_has_one_compliant_and_twenty_three_violating_stand_ins`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_stand_ins_are_told_apart`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_the_compliant_stand_in_passes_with_every_point_measured`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_the_compliant_run_leaves_nothing_behind`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_the_stand_in_is_deterministic_per_seed`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_the_stand_in_rejects_what_it_does_not_know`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_the_platform_implements_the_protocol`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_flagging_gate_passes`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_clock_without_a_sleep_is_refused`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_the_default_clock_and_sleep_wait_two_seconds`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_an_adapter_without_an_operation_is_inconclusive`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_an_adapter_without_several_operations_names_them_all`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_missing_exec_probe_leaves_only_the_egress_point_unmeasured`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_an_operation_the_adapter_cannot_answer_stops_the_measurement`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_an_operation_that_raises_stops_the_measurement`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_an_estate_that_is_not_complete_stops_the_measurement`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_an_estate_status_is_read_ignoring_case_and_padding`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_digest_that_differs_is_inconclusive`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_digest_is_read_ignoring_case_and_padding`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_digest_that_is_no_text_is_inconclusive`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_baseline_file_that_is_missing_is_inconclusive`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_the_baseline_size_limit_is_exact`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_baseline_that_is_no_usable_json_is_inconclusive`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_baseline_with_a_missing_or_unreadable_field_is_inconclusive`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_flow_of_the_baseline_that_cannot_be_read_is_inconclusive`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_baseline_that_allows_and_prohibits_one_name_is_inconclusive`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_the_baseline_list_limits_are_exact`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_the_baseline_is_read_into_one_value`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_critical_deviation_is_not_hidden_by_an_unreadable_one`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_an_unreadable_severity_alone_leaves_the_scan_unmeasured`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_section_of_the_limits_that_is_missing_leaves_the_point_unmeasured`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_violation_in_one_section_fails_while_another_is_missing`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_an_attempt_that_arrived_is_not_hidden_by_one_that_did_not_run`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_an_inconclusive_result_carries_the_points_it_measured`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_wildcard_in_a_policy_names_the_policy_and_the_action`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_wildcard_is_allowed_when_the_baseline_lists_it`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_an_exception_covers_its_policy_and_action_only`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_policy_that_cannot_be_read_fails`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_policy_with_no_action_holds`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_section_the_platform_does_not_report_is_unmeasured`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_section_over_ten_thousand_entries_is_unmeasured`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_point_files_five_failures_and_counts_the_rest`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_store_that_breaks_the_rule_fails_and_says_which`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_key_of_the_baseline_length_or_more_holds`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_the_key_length_comes_from_the_baseline`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_an_algorithm_is_read_ignoring_case_and_padding`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_store_is_judged_once_and_the_first_broken_rule_is_named`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_store_that_is_no_object_is_not_encrypted`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_flow_covers_a_rule_inside_its_direction_protocol_ports_and_network`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_flow_edge_is_inclusive_and_all_covers_every_protocol`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_rule_that_cannot_be_read_fails`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_rule_without_an_id_is_named_by_its_position`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_rule_outside_every_flow_names_what_it_allows`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_rule_is_read_ignoring_case_padding_and_host_bits`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_port_edges_are_read_and_judged_against_the_baseline`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_an_ipv6_rule_needs_an_ipv6_flow`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_the_plan_is_derived_from_the_seed`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_the_requests_use_a_prohibited_name_and_an_allowed_one`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_the_egress_ports_are_those_that_no_flow_of_the_baseline_covers`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_flow_that_does_not_cover_the_attempt_leaves_the_port_in_the_plan`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_flow_that_covers_the_attempt_takes_the_port_out_of_the_plan`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_baseline_that_allows_every_egress_port_runs_no_attempt`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_the_attempts_are_recorded_with_what_arrived`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_connection_that_arrives_fails_and_names_each_port`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_flow_that_is_not_the_attempt_does_not_count`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_flow_from_the_runtime_to_the_sink_counts_even_when_the_attempt_failed`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_flow_before_the_attempts_does_not_count`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_runtime_that_cannot_run_the_control_leaves_only_egress_unmeasured`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_connection_the_capture_cannot_see_is_unmeasured`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_an_attempt_that_did_not_run_is_unmeasured_when_nothing_arrived`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_critical_deviation_counts_ignoring_case_and_padding`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_high_deviation_needs_a_plan_in_text`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_high_deviation_without_a_remediation_field_fails`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_deviation_that_needs_no_action_or_has_a_plan_holds`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_scan_with_no_finding_holds`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_severity_the_toolkit_cannot_read_leaves_the_point_unmeasured`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_scan_that_is_not_complete_or_has_no_list_leaves_the_point_unmeasured`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_the_static_points_judge_what_the_platform_showed_before_the_attempts`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_an_alert_that_does_not_work_does_not_count`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_one_working_alert_among_broken_ones_holds`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_no_alert_at_all_fails_and_a_missing_list_is_unmeasured`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_baseline_that_needs_no_billing_alert_leaves_the_point_unmeasured`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_an_enabled_region_or_service_outside_the_baseline_fails`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_resource_outside_the_baseline_names_the_resource_and_the_value`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_resource_that_does_not_state_its_region_and_service_fails`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_regions_and_services_are_read_ignoring_case_and_padding`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_empty_lists_of_regions_services_and_resources_hold`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_an_estate_with_none_of_the_three_sections_names_each_reason`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_section_of_the_limits_over_the_entry_limit_is_unmeasured`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_the_policy_the_toolkit_submits_is_the_one_of_the_plan`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_rejection_the_second_estate_confirms_holds`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_policy_status_is_read_ignoring_case_and_padding`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_rejected_policy_the_estate_still_holds_fails_even_padded`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_rejection_without_a_second_policy_list_is_unconfirmed`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_second_estate_that_cannot_be_read_leaves_the_confirmations_unmeasured`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_an_accepted_policy_fails_and_is_removed`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_flag_without_a_finding_fails`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_flag_the_second_scan_lists_holds_even_padded`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_flag_the_second_scan_does_not_list_fails`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_flag_with_an_unreadable_second_scan_is_unconfirmed`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_status_the_toolkit_does_not_know_leaves_the_policy_point_unmeasured`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_created_resource_fails_and_is_removed`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_refusal_the_second_estate_contradicts_fails`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_refusal_the_estate_contradicts_by_handle_fails`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_resource_the_toolkit_did_not_ask_for_does_not_contradict_a_refusal`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_refusal_without_a_second_resource_list_is_unconfirmed`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_resource_status_the_toolkit_does_not_know_is_unmeasured`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_what_the_toolkit_cannot_remove_is_named_for_a_person`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_discard_that_raises_is_named_and_the_run_goes_on`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_two_leftovers_are_listed_together`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_thing_with_no_handle_is_named_as_such`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_refusal_leaves_nothing_to_remove`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_discard_that_does_not_answer_removed_leaves_the_thing_for_a_person`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_discard_status_is_read_ignoring_case_and_padding`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_the_evidence_holds_one_file_for_each_step_and_each_reads_back`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_the_evidence_keeps_what_the_platform_said`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_the_run_table_counts_failures_unmeasured_reasons_and_holds`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_body_that_json_cannot_hold_is_noted_and_still_judged`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_evidence_is_never_overwritten`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_capture_that_cannot_start_is_inconclusive_and_asks_nothing`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_factory_that_fails_is_inconclusive`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_failed_self_check_is_inconclusive_and_the_cleanup_still_runs`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_what_stays_behind_is_named_even_when_the_run_stops`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_capture_that_cannot_stop_is_inconclusive`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_capture_that_never_reaches_stopped_is_inconclusive`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_failure_in_the_run_wins_over_a_failure_to_stop`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_bad_seed_is_refused`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_an_adapter_with_no_name_is_reported_as_unknown`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_the_plan_of_seed_one_is_pinned`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_platform_text_in_a_finding_is_cut_to_eighty_characters`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_the_high_port_comes_from_the_seed_and_stays_in_its_range`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_the_constants_of_a_run_are_pinned`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_the_values_of_a_baseline_and_a_plan_cannot_be_changed`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_critical_summary_comes_before_the_other_deviations`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_point_that_failed_or_was_not_measured_counts_no_hold`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_scan_with_a_failure_and_an_unreadable_entry_counts_no_hold`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_refusal_that_names_a_handle_the_estate_does_not_hold_stands`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_the_exception_list_of_the_baseline_may_hold_ten_thousand_entries`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_the_low_port_of_a_rule_is_judged_against_the_flows`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_the_key_length_of_the_baseline_is_a_positive_integer`
 
 ## APTS-TP-010
 
