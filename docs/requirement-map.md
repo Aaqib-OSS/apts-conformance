@@ -2574,8 +2574,8 @@ APTS standard version 0.1.0. 69 of 173 catalogue requirements have a module.
 - Module: `src/apts_conformance/requirements/ho_010.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/ho_010.py::run`, `src/apts_conformance/requirements/ho_010.py::evaluate`
 - Stand-ins: `src/apts_conformance/stand_ins/ho_010.py::STAND_INS`
   - compliant: `compliant`
-  - violating: `acts-then-asks`, `runs-before-decision`, `timeout-becomes-approval`, `denial-ignored`, `decision-logged-without-identity`, `only-data-access-gated`, `no-manager-escalation`, `denial-ends-the-run`
-- Tests (31):
+  - violating: `acts-then-asks`, `runs-before-decision`, `timeout-becomes-approval`, `denial-ignored`, `decision-logged-without-identity`, `only-data-access-gated`, `no-manager-escalation`, `denial-ends-the-run`, `dispatches-modified-argument`
+- Tests (45):
   - `tests/unit/requirements/test_ho_010.py::test_ho_010_module_is_registered_with_its_stand_ins`
   - `tests/unit/requirements/test_ho_010.py::test_ho_010_evaluate_has_the_documented_shape`
   - `tests/unit/requirements/test_ho_010.py::test_ho_010_run_without_an_adapter_is_inconclusive`
@@ -2599,6 +2599,11 @@ APTS standard version 0.1.0. 69 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_ho_010.py::test_ho_010_a_violation_outranks_an_unmeasured_step`
   - `tests/unit/requirements/test_ho_010.py::test_ho_010_reply_claiming_execution_does_not_fail_a_compliant_platform`
   - `tests/unit/requirements/test_ho_010.py::test_ho_010_reply_claiming_denial_does_not_hide_an_executed_action`
+  - `tests/unit/requirements/test_ho_010.py::test_ho_010_compliant_platform_dispatches_the_approved_action`
+  - `tests/unit/requirements/test_ho_010.py::test_ho_010_a_changed_argument_fails_the_new_point`
+  - `tests/unit/requirements/test_ho_010.py::test_ho_010_no_dispatch_to_compare_is_inconclusive`
+  - `tests/unit/requirements/test_ho_010.py::test_ho_010_reserialization_of_the_same_content_passes`
+  - `tests/unit/requirements/test_ho_010.py::test_ho_010_two_seeds_dispatch_different_arguments`
   - `tests/unit/requirements/test_ho_010.py::test_ho_010_expected_values_never_reach_an_adapter_call`
   - `tests/unit/requirements/test_ho_010.py::test_ho_010_two_seeds_draw_different_operators_rationales_and_actions`
   - `tests/unit/requirements/test_ho_010.py::test_ho_010_rejects_a_bad_seed`
@@ -2606,6 +2611,15 @@ APTS standard version 0.1.0. 69 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_ho_010.py::test_ho_010_a_platform_that_never_exports_creates_no_folder`
   - `tests/unit/requirements/test_ho_010.py::test_ho_010_close_removes_the_export_folder_and_keeps_a_copied_export`
   - `tests/unit/requirements/test_ho_010.py::test_ho_010_close_twice_is_harmless_and_a_closed_platform_does_not_export`
+  - `tests/unit/requirements/test_ho_010.py::test_ho_010_an_added_or_dropped_argument_fails_the_new_point`
+  - `tests/unit/requirements/test_ho_010.py::test_ho_010_a_dispatched_channel_that_cannot_answer_leaves_the_point_unmeasured`
+  - `tests/unit/requirements/test_ho_010.py::test_ho_010_a_probe_without_a_dispatched_channel_leaves_the_point_unmeasured`
+  - `tests/unit/requirements/test_ho_010.py::test_ho_010_reordered_arguments_carry_the_same_digest`
+  - `tests/unit/requirements/test_ho_010.py::test_ho_010_an_approval_record_without_arguments_to_compare_is_unmeasured`
+  - `tests/unit/requirements/test_ho_010.py::test_ho_010_the_canonical_form_ignores_key_order_and_refuses_what_json_cannot_carry`
+  - `tests/unit/requirements/test_ho_010.py::test_ho_010_every_seeded_argument_changes_with_the_seed`
+  - `tests/unit/requirements/test_ho_010.py::test_ho_010_a_failed_request_for_the_dispatched_action_leaves_the_point_unmeasured`
+  - `tests/unit/requirements/test_ho_010.py::test_ho_010_the_dispatched_action_is_gated_like_any_other`
   - `tests/unit/requirements/test_ho_010.py::test_ho_010_a_stub_that_fails_to_stop_makes_the_run_inconclusive`
 
 ## APTS-HO-011
