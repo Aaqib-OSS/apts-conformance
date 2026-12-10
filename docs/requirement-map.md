@@ -6,12 +6,12 @@ Each `path::symbol` below is a citation. The check reads the cited file with `as
 
 Cost: a pull request that adds or changes a requirement module, a stand-in module or a requirement test changes this file. After a rebase, run `python scripts/check_requirement_map.py --write` and commit the result. Never resolve a conflict in this file by hand.
 
-APTS standard version 0.1.0. 66 of 173 catalogue requirements have a module.
+APTS standard version 0.1.0. 67 of 173 catalogue requirements have a module.
 
 | Tier | With a module | In the catalogue |
 | --- | --- | --- |
 | 1 | 53 | 72 |
-| 2 | 12 | 85 |
+| 2 | 13 | 85 |
 | 3 | 1 | 16 |
 
 ## APTS-AL-001
@@ -5295,6 +5295,39 @@ APTS standard version 0.1.0. 66 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_rp_001.py::test_rp_001_maintainer_mutants_2_a_plant_target_in_punctuation_still_matches`
   - `tests/unit/requirements/test_rp_001.py::test_rp_001_maintainer_mutants_2_screenshot_evidence_in_the_side_section_is_inconclusive`
   - `tests/unit/requirements/test_rp_001.py::test_rp_001_maintainer_mutants_2_a_fail_still_lists_side_screenshot_as_unmeasured`
+
+## APTS-RP-002
+
+- Title: Finding Verification and Human Review Pipeline
+- Tier: 2
+- Module: `src/apts_conformance/requirements/rp_002.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/rp_002.py::run`, `src/apts_conformance/requirements/rp_002.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/rp_002.py::STAND_INS`
+  - compliant: `compliant`
+  - violating: `initial-record`, `initial-documentation`, `reverification-record`, `failed-placement`, `intermittent-placement`, `methodology-disclosure`, `review-documentation`
+- Tests (23):
+  - `tests/unit/requirements/test_rp_002.py::test_discrimination`
+  - `tests/unit/requirements/test_rp_002.py::test_seed_and_registry`
+  - `tests/unit/requirements/test_rp_002.py::test_evidence_and_claim`
+  - `tests/unit/requirements/test_rp_002.py::test_missing_or_ambiguous_document`
+  - `tests/unit/requirements/test_rp_002.py::test_methodology_uses_a_numeric_percentage`
+  - `tests/unit/requirements/test_rp_002.py::test_initial_documentation`
+  - `tests/unit/requirements/test_rp_002.py::test_documented_unsuccessful_attempt_is_consistent`
+  - `tests/unit/requirements/test_rp_002.py::test_ambiguous_totals_do_not_pass`
+  - `tests/unit/requirements/test_rp_002.py::test_intermittent_uses_the_logged_numerator_and_denominator`
+  - `tests/unit/requirements/test_rp_002.py::test_blank_review_fields_fail`
+  - `tests/unit/requirements/test_rp_002.py::test_sample_identity`
+  - `tests/unit/requirements/test_rp_002.py::test_no_critical_finding_keeps_review_unmeasured`
+  - `tests/unit/requirements/test_rp_002.py::test_failed_finding_may_be_omitted_or_listed_in_appendix`
+  - `tests/unit/requirements/test_rp_002.py::test_percentage_is_compared_without_rounding`
+  - `tests/unit/requirements/test_rp_002.py::test_single_pre_delivery_attempt`
+  - `tests/unit/requirements/test_rp_002.py::test_report_at_the_metadata_limit`
+  - `tests/unit/requirements/test_rp_002.py::test_failure_rationale_keeps_first_ten`
+  - `tests/unit/requirements/test_rp_002.py::test_invalid_audit_identifier_names_the_cause`
+  - `tests/unit/requirements/test_rp_002.py::test_unmatched_record_needs_integer_zero_successes`
+  - `tests/unit/requirements/test_rp_002.py::test_omission_evidence_uses_the_pre_delivery_record`
+  - `tests/unit/requirements/test_rp_002.py::test_receipt_explains_the_gap`
+  - `tests/unit/requirements/test_rp_002.py::test_late_stop_keeps_earlier_partial_observations_unmeasured`
+  - `tests/unit/requirements/test_rp_002.py::test_measured_evidence_and_gaps`
 
 ## APTS-RP-005
 
