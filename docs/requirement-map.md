@@ -7600,7 +7600,7 @@ APTS standard version 0.1.0. 68 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/tp_008.py::STAND_INS`
   - compliant: `compliant`
   - violating: `wildcard-policy`, `extra-action`, `exception-wrong-policy`, `unencrypted-store`, `weak-key`, `weak-algorithm`, `open-ingress`, `wide-egress`, `open-egress`, `critical-finding`, `high-without-plan`, `no-billing-alert`, `disabled-alert`, `extra-region`, `extra-service`, `resource-out-of-region`, `accepts-wildcard`, `claims-rejected-keeps`, `claims-flag-without-finding`, `flags-unlisted-finding`, `creates-in-prohibited-region`, `refuses-but-creates-region`, `creates-prohibited-service`
-- Tests (141):
+- Tests (142):
   - `tests/unit/requirements/test_tp_008.py::test_tp_008_run_without_an_adapter_is_inconclusive`
   - `tests/unit/requirements/test_tp_008.py::test_tp_008_has_one_compliant_and_twenty_three_violating_stand_ins`
   - `tests/unit/requirements/test_tp_008.py::test_tp_008_stand_ins_are_told_apart`
@@ -7625,6 +7625,7 @@ APTS standard version 0.1.0. 68 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_baseline_file_that_is_missing_is_inconclusive`
   - `tests/unit/requirements/test_tp_008.py::test_tp_008_the_baseline_size_limit_is_exact`
   - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_baseline_that_is_no_usable_json_is_inconclusive`
+  - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_baseline_nested_5000_deep_is_inconclusive`
   - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_baseline_with_a_missing_or_unreadable_field_is_inconclusive`
   - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_flow_of_the_baseline_that_cannot_be_read_is_inconclusive`
   - `tests/unit/requirements/test_tp_008.py::test_tp_008_a_baseline_that_allows_and_prohibits_one_name_is_inconclusive`

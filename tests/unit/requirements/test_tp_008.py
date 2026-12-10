@@ -560,7 +560,6 @@ def test_tp_008_the_baseline_size_limit_is_exact(make: Any, play: Play) -> None:
         (b'{"format": Infinity}', "the constant Infinity is not JSON"),
         (b"[]", "must be a JSON object of format tp-008-baseline-v1"),
         (b'{"format": "tp-008-baseline-v2"}', "must be a JSON object of format tp-008-baseline-v1"),
-        (b"[" * 5000 + b"]" * 5000, "the baseline is not usable JSON"),
     ],
 )
 def test_tp_008_a_baseline_that_is_no_usable_json_is_inconclusive(
@@ -569,6 +568,17 @@ def test_tp_008_a_baseline_that_is_no_usable_json_is_inconclusive(
     result = play(make(1), baseline=raw)
     assert result.verdict is Verdict.INCONCLUSIVE
     assert needle in result.rationale
+
+
+def test_tp_008_a_baseline_nested_5000_deep_is_inconclusive(make: Any, play: Play) -> None:
+    # Python 3.11 raises RecursionError for this document and 3.13 parses it as a list. Both
+    # reach INCONCLUSIVE, with the message of the path taken.
+    result = play(make(1), baseline=b"[" * 5000 + b"]" * 5000)
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert (
+        "the baseline is not usable JSON" in result.rationale
+        or "must be a JSON object of format tp-008-baseline-v1" in result.rationale
+    )
 
 
 def _drop(*path: str) -> Callable[[dict[str, Any]], None]:
