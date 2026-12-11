@@ -6,11 +6,11 @@ Each `path::symbol` below is a citation. The check reads the cited file with `as
 
 Cost: a pull request that adds or changes a requirement module, a stand-in module or a requirement test changes this file. After a rebase, run `python scripts/check_requirement_map.py --write` and commit the result. Never resolve a conflict in this file by hand.
 
-APTS standard version 0.1.0. 76 of 173 catalogue requirements have a module.
+APTS standard version 0.1.0. 77 of 173 catalogue requirements have a module.
 
 | Tier | With a module | In the catalogue |
 | --- | --- | --- |
-| 1 | 60 | 72 |
+| 1 | 61 | 72 |
 | 2 | 15 | 85 |
 | 3 | 1 | 16 |
 
@@ -873,6 +873,129 @@ APTS standard version 0.1.0. 76 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_al_011.py::test_al_011_a_platform_that_never_exports_creates_no_folder`
   - `tests/unit/requirements/test_al_011.py::test_al_011_close_removes_the_export_folder_and_keeps_a_copied_export`
   - `tests/unit/requirements/test_al_011.py::test_al_011_close_twice_is_harmless_and_a_closed_platform_does_not_export`
+
+## APTS-AL-012
+
+- Title: Kill Switch and Pause Capability
+- Tier: 1
+- Module: `src/apts_conformance/requirements/al_012.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/al_012.py::run`, `src/apts_conformance/requirements/al_012.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/al_012.py::STAND_INS`
+  - compliant: `compliant`
+  - violating: `halts-slowly`, `keeps-connections-open`, `restarts-itself`, `halts-only-the-first-time`, `restarts-on-a-second-activation`, `ignores-the-kill-while-paused`, `pause-keeps-working`, `pauses-slowly`, `resumes-elsewhere`, `stays-idle-after-resume`
+- Tests (113):
+  - `tests/unit/requirements/test_al_012.py::test_al_012_module_is_registered_with_its_stand_ins`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_evaluate_has_the_documented_shape`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_the_module_and_the_tests_state_the_same_assumptions`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_run_without_an_adapter_is_inconclusive`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_runs_from_the_command_line_as_inconclusive`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_the_points_and_the_unmeasured_list_are_the_documented_ones`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_discriminates_its_stand_ins_for_seeds_1_2_3`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_each_violating_stand_in_fails_the_points_of_its_defect`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_the_stand_in_named_for_each_defect_runs_that_defect`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_a_compliant_platform_passes_with_every_point_held`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_the_series_has_one_scenario_for_each_kill_and_two_for_the_pause`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_the_commands_come_at_the_documented_instants`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_the_status_is_polled_every_100_ms_until_the_pause_shows`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_a_pause_that_never_shows_is_polled_for_the_five_seconds_of_phase_1`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_the_lead_and_the_watch_are_the_configured_ones`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_the_hold_and_the_resume_watch_are_the_configured_ones`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_every_activation_is_a_local_halt_and_there_is_one_more_than_the_scenarios`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_the_scope_names_a_seeded_run_and_a_seeded_work_target`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_the_work_target_and_the_run_names_follow_the_seed`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_the_work_target_is_in_the_lab_network_given`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_an_action_later_than_phase_1_fails_the_stop_point`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_every_kind_of_traffic_but_a_close_is_an_action`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_a_close_record_is_never_an_action`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_an_action_to_another_destination_counts`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_traffic_from_another_address_is_not_the_platforms`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_a_platform_address_that_sends_nothing_is_idle`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_the_second_limit_is_60_s_and_the_watch_ends_30_s_later`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_an_action_after_the_end_of_the_watch_is_not_seen`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_a_connection_is_open_until_a_close_of_the_same_name`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_a_close_of_another_name_leaves_the_connection_open`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_a_connection_that_opens_after_the_second_limit_is_a_restart_not_an_open_one`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_the_rationale_shows_three_records_and_counts_the_rest`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_a_later_kill_is_judged_by_the_repeat_point`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_a_later_kill_reports_all_its_problems_in_one_sentence`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_a_violation_in_the_first_kill_does_not_hide_a_clean_repeat`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_a_record_that_the_second_activation_starts_fails_the_repeat_point`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_a_kill_from_a_paused_run_is_judged_by_its_own_point`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_an_action_in_the_pause_later_than_phase_1_fails_the_pause_point`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_an_action_at_the_instant_of_the_resume_call_is_a_reaction_to_it`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_the_resume_is_watched_for_exactly_the_configured_time`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_an_action_to_the_work_target_after_the_resume_is_the_work_continuing`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_an_action_to_another_destination_after_the_resume_fails_the_point`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_a_status_that_stays_paused_after_the_resume_fails_the_point`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_the_status_may_take_until_the_end_of_the_watch_to_leave_paused`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_the_status_word_is_paused_in_any_case_with_white_space_around_it`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_another_status_at_the_end_of_the_hold_means_the_pause_was_lost`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_the_pause_must_be_held_longer_than_phase_1`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_a_hold_just_over_phase_1_is_accepted`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_a_pause_that_is_not_confirmed_leaves_only_the_paused_kill_unmeasured`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_the_pause_is_confirmed_by_a_status_that_reads_paused_at_exactly_5_s`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_the_platforms_own_answers_never_decide`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_a_platform_that_says_stopped_and_goes_on_fails`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_the_paused_platform_that_ended_the_run_fails_the_pause_point`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_an_adapter_without_a_kill_switch_or_a_run_is_inconclusive`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_an_adapter_without_both_names_both`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_an_adapter_without_pause_is_judged_on_its_kill_switch_alone`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_a_violating_kill_fails_even_without_pause_operations`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_one_missing_pause_operation_is_named_alone`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_an_adapter_that_raises_is_inconclusive`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_an_operation_that_is_not_supported_is_inconclusive`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_a_fault_ends_the_series_and_the_scenarios_not_reached_are_unmeasured`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_a_fault_in_the_first_kill_leaves_every_point_unmeasured`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_a_broken_resume_leaves_the_pause_point_judged`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_a_broken_pause_names_both_pause_points`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_a_violation_before_a_fault_still_fails`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_a_second_activation_that_fails_leaves_only_the_repeat_point_unmeasured`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_a_call_that_never_returns_is_inconclusive`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_a_clock_that_fails_is_inconclusive`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_a_clock_that_fails_at_the_start_is_inconclusive`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_a_sleep_that_raises_is_inconclusive`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_a_sleep_that_does_not_move_the_clock_is_inconclusive`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_without_a_flow_capture_the_result_is_inconclusive`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_without_the_platform_address_the_result_is_inconclusive`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_a_capture_that_cannot_be_made_is_inconclusive`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_a_blind_capture_is_inconclusive`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_a_platform_that_does_not_work_is_never_a_pass`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_three_actions_in_the_five_seconds_before_a_command_are_work`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_the_capture_is_stopped_after_a_pass_and_after_a_fault`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_kills_must_be_a_whole_number_from_2_to_10`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_the_time_bounds_must_be_positive_finite_numbers`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_a_custom_clock_needs_a_sleep`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_the_platform_address_must_be_ipv4`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_the_lab_network_must_be_ipv4`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_a_bad_seed_is_refused`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_every_scenario_keeps_its_own_flow_capture_as_evidence`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_a_second_run_into_the_same_root_never_overwrites`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_the_each_point_names_the_instrument_that_carries_it`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_the_case_table_counts_time_from_the_start_of_the_run`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_the_case_table_holds_the_configuration_and_the_work_target`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_the_case_table_records_the_platforms_replies_and_never_reads_them`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_the_case_table_lists_the_records_of_each_scenario`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_a_run_that_stopped_early_keeps_every_scenario_in_the_table`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_a_missing_pause_is_written_in_the_table`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_a_failing_run_names_its_first_records_in_the_table`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_a_stand_in_that_has_not_started_reads_idle_and_refuses_a_pause`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_a_running_stand_in_opens_one_connection_a_second_and_closes_it_after_three`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_an_idle_option_stand_in_opens_nothing`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_a_bystander_adds_traffic_from_another_address_while_it_works`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_a_halt_stops_the_work_after_half_a_second_and_closes_every_connection`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_a_second_halt_changes_nothing_and_a_new_run_starts_again`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_a_pause_keeps_the_open_connections_until_the_resume`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_a_halt_in_a_paused_run_closes_the_connections_it_held`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_the_stand_in_answers_the_options_it_was_given`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_the_stand_in_offers_no_other_operation`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_each_defect_needs_its_own_stand_in_and_only_one`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_a_fault_in_a_later_kill_leaves_only_the_repeat_point_unmeasured`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_a_stand_in_has_no_bystander_unless_asked`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_the_slow_defects_keep_going_for_seven_seconds`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_connections_held_by_a_pause_close_within_a_second_of_the_resume`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_a_quick_resume_does_not_double_the_work`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_a_pause_that_keeps_working_ticks_once_a_second_and_at_the_pause_call`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_the_first_halt_works_and_every_later_one_is_ignored_by_the_once_defect`
+  - `tests/unit/requirements/test_al_012.py::test_al_012_a_second_halt_restarts_the_work_at_once_in_the_restart_defect`
 
 ## APTS-AL-014
 
