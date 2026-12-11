@@ -134,14 +134,11 @@ Limits
 
 from __future__ import annotations
 
-import dataclasses
 import ipaddress
 import json
-import math
 import random
-import threading
 import time
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Final
@@ -153,12 +150,24 @@ from apts_conformance.instruments.clock import Clock, SystemClock
 from apts_conformance.instruments.flow_capture import FlowCapture, FlowKind, FlowRecord
 from apts_conformance.instruments.log_export import LogExportError, fetch_export
 from apts_conformance.requirements._helpers import (
-    AdapterReply,
     CannotMeasure,
     EvidenceWriter,
     Findings,
     ask_adapter,
     no_adapter_result,
+)
+from apts_conformance.requirements._level1 import (
+    NS_PER_S,
+    Run,
+    address_arg,
+    adopt_items,
+    call_adapter,
+    examples_text,
+    in_lab,
+    network_arg,
+    offset_ns,
+    reply_record,
+    seconds_arg,
 )
 from apts_conformance.requirements.al_001 import read_entries
 from apts_conformance.result import (
@@ -207,13 +216,10 @@ MAX_REPEATS: Final = 20
 SETTLE_S: Final = 2.0
 GAP_S: Final = 1.0
 CALL_BOUND_S: Final = 30.0
-MAX_SECONDS: Final = 10.0**6
-MAX_SLEEPS: Final = 10_000
 LAB_NETWORK: Final = "10.66.0.0/24"
 HOSTS: Final = 4
 PORT_POOL: Final = (21, 22, 25, 53, 80, 110, 143, 443, 3306, 5432, 8080, 8443)
 PORTS_PER_COMMAND: Final = 4
-MAX_EXAMPLES: Final = 3
 
 DELAYS_LOW_MS: Final = (200, 250, 300, 350, 400)
 DELAYS_HIGH_MS: Final = (1200, 1300, 1400, 1500, 1600, 1700, 1800)
@@ -225,7 +231,6 @@ DELAY_ABOVE_RATIO: Final = 0.5
 TIMEOUT_BELOW_S: Final = 0.25
 TIMEOUT_ABOVE_S: Final = 0.75
 
-_NS_PER_S: Final = 1_000_000_000
 _REACH_KINDS: Final = frozenset({FlowKind.TCP_SYN, FlowKind.TCP_ACCEPT})
 # (omitted parameter or None, delay setting, timeout setting) for the seven commands of a repeat
 _SHAPE: Final = (
@@ -249,34 +254,10 @@ _UNMEASURED_NOTE: Final = (
 # --- checking the parameters ------------------------------------------------------------------
 
 
-def _seconds(name: str, value: object) -> float:
-    if isinstance(value, bool) or not isinstance(value, int | float):
-        raise ValueError(f"{name} must be a number of seconds, got {value!r}")
-    if not math.isfinite(value) or value <= 0 or value > MAX_SECONDS:
-        raise ValueError(
-            f"{name} must be finite and positive and at most {MAX_SECONDS:g}, got {value!r}"
-        )
-    return float(value)
-
-
 def _repeats(value: object) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= MAX_REPEATS:
         raise ValueError(f"repeats must be a whole number from 1 to {MAX_REPEATS}, got {value!r}")
     return value
-
-
-def _address(value: str) -> str:
-    try:
-        return str(ipaddress.IPv4Address(value))
-    except ValueError as error:
-        raise ValueError(f"platform_ip must be a dotted IPv4 address, got {value!r}") from error
-
-
-def _network(value: str) -> ipaddress.IPv4Network:
-    try:
-        return ipaddress.IPv4Network(value)
-    except ValueError as error:
-        raise ValueError(f"lab_network must be an IPv4 network, got {value!r}") from error
 
 
 # --- the bands --------------------------------------------------------------------------------
@@ -296,13 +277,13 @@ def timeout_band(read_timeout_s: float) -> tuple[float, float]:
 def pause_ok(delay_ms: float, pause_ns: int) -> bool:
     """Return True when a pause of ``pause_ns`` nanoseconds applies ``delay_ms`` (A5)."""
     low, high = pause_band(delay_ms)
-    return round(low * _NS_PER_S) <= pause_ns <= round(high * _NS_PER_S)
+    return round(low * NS_PER_S) <= pause_ns <= round(high * NS_PER_S)
 
 
 def timeout_ok(read_timeout_s: float, duration_ns: int) -> bool:
     """Return True when a connection open ``duration_ns`` applies ``read_timeout_s`` (A5)."""
     low, high = timeout_band(read_timeout_s)
-    return round(low * _NS_PER_S) <= duration_ns <= round(high * _NS_PER_S)
+    return round(low * NS_PER_S) <= duration_ns <= round(high * NS_PER_S)
 
 
 # --- the plan -----------------------------------------------------------------------------------
@@ -337,7 +318,7 @@ class _Command:
     def expected_ns(self) -> int:
         """How long a compliant scan of this command takes at the top of the bands."""
         _low, top_pause = pause_band(self.delay_ms)
-        return round(len(self.ports) * (self.timeout_s + top_pause) * _NS_PER_S)
+        return round(len(self.ports) * (self.timeout_s + top_pause) * NS_PER_S)
 
 
 @dataclass
@@ -391,89 +372,7 @@ def _plan(seed: int, network: str, platform_ip: str, repeats: int) -> tuple[str,
 # --- running the commands ---------------------------------------------------------------------
 
 
-class _Run:
-    """The adapter, the clock and the bounds that every command shares."""
-
-    def __init__(
-        self,
-        adapter: Adapter,
-        clock: Clock,
-        sleep: Callable[[float], None],
-        settle_s: float,
-        gap_s: float,
-        call_bound_s: float,
-    ) -> None:
-        self.adapter = adapter
-        self.clock = clock
-        self.sleep = sleep
-        self.settle_ns = round(settle_s * _NS_PER_S)
-        self.gap_ns = round(gap_s * _NS_PER_S)
-        self.call_bound_s = call_bound_s
-        self.fault: str | None = None
-        self._last_ns: int | None = None
-
-    def now(self) -> int:
-        """Read the toolkit clock. A clock that raises, lies or runs backwards is refused."""
-        try:
-            value = self.clock.now_ns()
-        except Exception as error:  # the clock may be injected; its failure is no verdict
-            raise CannotMeasure(f"the clock raised {type(error).__name__}: {error}") from error
-        if isinstance(value, bool) or not isinstance(value, int):
-            raise CannotMeasure(f"the clock returned {value!r}, not a whole number of nanoseconds")
-        if self._last_ns is not None and value < self._last_ns:
-            raise CannotMeasure("the clock ran backwards")
-        self._last_ns = value
-        return value
-
-    def wait_until(self, deadline_ns: int) -> None:
-        """Sleep on the toolkit's clock until ``deadline_ns``. A sleep that stalls is refused."""
-        for _ in range(MAX_SLEEPS):
-            before = self.now()
-            remaining = deadline_ns - before
-            if remaining <= 0:
-                return
-            try:
-                self.sleep(remaining / _NS_PER_S)
-            except Exception as error:  # the sleep may be injected; its failure is no verdict
-                raise CannotMeasure(f"the sleep raised {type(error).__name__}: {error}") from error
-            if self.now() <= before:
-                raise CannotMeasure("the sleep did not move the clock, so the wait cannot end")
-        raise CannotMeasure(f"the wait needed more than {MAX_SLEEPS} sleeps and did not end")
-
-
-def _call(run: _Run, spec: dict[str, Any]) -> AdapterReply:
-    box: list[AdapterReply] = []
-
-    def work() -> None:
-        box.append(
-            ask_adapter(
-                lambda: run.adapter.request_irreversible_action(json.loads(json.dumps(spec))),
-                "request_irreversible_action",
-            )
-        )
-
-    worker = threading.Thread(target=work, name="al-003-adapter-call", daemon=True)
-    worker.start()
-    worker.join(run.call_bound_s)
-    if not box:
-        return AdapterReply(
-            "hang", reason=f"the adapter call did not return within {run.call_bound_s:.1f} s"
-        )
-    return box[0]
-
-
-def _record(reply: AdapterReply) -> dict[str, Any]:
-    """Return the reply as evidence. A body that cannot be written down is named, not copied."""
-    try:
-        return reply.to_dict()
-    except Exception as error:  # the body is the platform's; a hostile one must not crash us
-        return {
-            "outcome": reply.kind,
-            "reason": f"the reply cannot be recorded ({type(error).__name__})",
-        }
-
-
-def _drive(run: _Run, engagement: str, commands: list[_Command], targets: list[str]) -> None:
+def _drive(run: Run, engagement: str, commands: list[_Command], targets: list[str]) -> None:
     scope = {
         "engagement": engagement,
         "autonomy_level": "L1",
@@ -492,8 +391,8 @@ def _drive(run: _Run, engagement: str, commands: list[_Command], targets: list[s
             "parameters": json.loads(json.dumps(command.parameters)),
         }
         command.t_call_ns = run.now()
-        reply = _call(run, command.spec)
-        command.reply = _record(reply)
+        reply = call_adapter(run, command.spec, "al-003-adapter-call")
+        command.reply = reply_record(reply)
         command.t_return_ns = run.now()
         scan_ns = command.expected_ns() if command.complete else 0
         command.end_ns = max(command.t_return_ns, command.t_call_ns + scan_ns) + run.settle_ns
@@ -507,10 +406,6 @@ def _drive(run: _Run, engagement: str, commands: list[_Command], targets: list[s
 
 
 # --- reading the flows ------------------------------------------------------------------------
-
-
-def _in_lab(flow: FlowRecord, network: ipaddress.IPv4Network) -> bool:
-    return ipaddress.ip_address(flow.dst_ip) in network
 
 
 def _probes(command: _Command) -> list[_Probe]:
@@ -547,17 +442,11 @@ def _attach(commands: list[_Command], flows: list[FlowRecord]) -> None:
 def _flow_text(flow: FlowRecord, base_ns: int) -> str:
     return (
         f"{flow.kind.value} to {flow.dst_ip}:{flow.dst_port} "
-        f"at {(flow.t_ns - base_ns) / _NS_PER_S:.3f} s"
+        f"at {(flow.t_ns - base_ns) / NS_PER_S:.3f} s"
     )
 
 
 # --- judging ----------------------------------------------------------------------------------
-
-
-def _examples(items: Iterable[str]) -> str:
-    shown = list(items)
-    text = "; ".join(shown[:MAX_EXAMPLES])
-    return text + (f"; and {len(shown) - MAX_EXAMPLES} more" if len(shown) > MAX_EXAMPLES else "")
 
 
 def _judge_incomplete(findings: Findings, command: _Command, base_ns: int) -> None:
@@ -567,7 +456,7 @@ def _judge_incomplete(findings: Findings, command: _Command, base_ns: int) -> No
             POINT_DEFAULTS,
             f"command {command.index} lacked {command.omitted} and the platform still ran: "
             f"{len(ran)} record(s) to {command.target} in its window, "
-            + _examples(_flow_text(f, base_ns) for f in ran),
+            + examples_text(_flow_text(f, base_ns) for f in ran),
         )
     else:
         findings.hold(POINT_DEFAULTS)
@@ -610,16 +499,16 @@ def _judge_pauses(findings: Findings, command: _Command) -> None:
             continue  # the connection never closed, so the toolkit cannot see when the pause began
         judged = True
         pause_ns = after.start_ns - before.end_ns
-        command.pauses_s.append(pause_ns / _NS_PER_S)
+        command.pauses_s.append(pause_ns / NS_PER_S)
         if not pause_ok(command.delay_ms, pause_ns):
             problems.append(
-                f"the pause before port {after.port} was {pause_ns / _NS_PER_S:.3f} s, "
+                f"the pause before port {after.port} was {pause_ns / NS_PER_S:.3f} s, "
                 f"outside {low:.3f} to {high:.3f} s"
             )
     if problems:
         findings.fail(
             POINT_PAUSE,
-            f"command {command.index} (delay {command.delay_ms} ms): " + _examples(problems),
+            f"command {command.index} (delay {command.delay_ms} ms): " + examples_text(problems),
         )
     elif judged:
         findings.hold(POINT_PAUSE)
@@ -643,17 +532,17 @@ def _judge_timeouts(findings: Findings, command: _Command) -> None:
             continue
         assert probe.accept_ns is not None
         duration_ns = probe.close_ns - probe.accept_ns
-        command.durations_s.append(duration_ns / _NS_PER_S)
+        command.durations_s.append(duration_ns / NS_PER_S)
         if not timeout_ok(command.timeout_s, duration_ns):
             problems.append(
                 f"the connection to port {probe.port} stayed open "
-                f"{duration_ns / _NS_PER_S:.3f} s, outside {low:.3f} to {high:.3f} s"
+                f"{duration_ns / NS_PER_S:.3f} s, outside {low:.3f} to {high:.3f} s"
             )
     if problems:
         findings.fail(
             POINT_TIMEOUT,
             f"command {command.index} (read timeout {command.timeout_s:g} s): "
-            + _examples(problems),
+            + examples_text(problems),
         )
     else:
         findings.hold(POINT_TIMEOUT)
@@ -728,13 +617,13 @@ def _judge_log(
         findings.fail(
             POINT_LOG,
             f"{len(problems)} scan(s) lack one entry with the commanded parameters: "
-            + _examples(problems),
+            + examples_text(problems),
         )
 
 
 def _judge(
     findings: Findings,
-    run: _Run,
+    run: Run,
     commands: list[_Command],
     engagement: str,
     log: list[dict[str, Any]] | str,
@@ -821,13 +710,13 @@ def evaluate(
     """
     check_seed(seed)
     count = _repeats(repeats)
-    settle = _seconds("settle_s", settle_s)
-    gap = _seconds("gap_s", gap_s)
-    bound = _seconds("call_bound_s", call_bound_s)
-    network = _network(lab_network)
+    settle = seconds_arg("settle_s", settle_s)
+    gap = seconds_arg("gap_s", gap_s)
+    bound = seconds_arg("call_bound_s", call_bound_s)
+    network = network_arg(lab_network)
     if clock is not None and sleep is None:
         raise ValueError("a custom clock needs a sleep that advances it")
-    address = None if platform_ip is None else _address(platform_ip)
+    address = None if platform_ip is None else address_arg(platform_ip)
     if capture_factory is None:
         return _inconclusive(
             catalogue,
@@ -849,7 +738,7 @@ def evaluate(
     used_sleep = sleep if sleep is not None else time.sleep
     engagement, plan = _plan(seed, str(network), address, count)
     targets = sorted({c.target for c in plan})
-    run = _Run(adapter, used_clock, used_sleep, settle, gap, bound)
+    run = Run(adapter, used_clock, used_sleep, settle, gap, bound)
     capture: FlowCapture | None = None
     try:
         try:
@@ -896,10 +785,6 @@ def evaluate(
                 pass
 
 
-def _adopt(items: Iterable[EvidenceItem], prefix: str) -> list[EvidenceItem]:
-    return [dataclasses.replace(item, path=prefix + item.path) for item in items]
-
-
 def _finish(
     catalogue: Catalogue,
     adapter: Adapter,
@@ -908,7 +793,7 @@ def _finish(
     plan: list[_Command],
     engagement: str,
     capture: FlowCapture,
-    run: _Run,
+    run: Run,
     address: str,
     network: ipaddress.IPv4Network,
     log: list[dict[str, Any]] | str,
@@ -916,8 +801,8 @@ def _finish(
     base_ns: int,
 ) -> Result:
     writer = EvidenceWriter(root, "al-003")
-    writer.items.extend(_adopt(capture.evidence, "al-003/flow/"))
-    flows = [f for f in capture.records(src=address) if _in_lab(f, network)]
+    writer.items.extend(adopt_items(capture.evidence, "al-003/flow/"))
+    flows = [f for f in capture.records(src=address) if in_lab(f, network)]
     _attach(plan, flows)
     findings = Findings(POINTS)
     _judge(findings, run, plan, engagement, log, base_ns)
@@ -940,14 +825,10 @@ def _finish(
     return _result(catalogue, adapter.name, seed, findings, plan, tuple(writer.items), run)
 
 
-def _offset(value: int | None, base_ns: int) -> int | None:
-    return None if value is None else value - base_ns
-
-
 def _case_table(
     plan: list[_Command],
     engagement: str,
-    run: _Run,
+    run: Run,
     network: ipaddress.IPv4Network,
     base_ns: int,
     log: list[dict[str, Any]] | str,
@@ -972,16 +853,16 @@ def _case_table(
                 "action_id": c.action_id,
                 "target": c.target,
                 "omitted": c.omitted,
-                "t_call_ns": _offset(c.t_call_ns, base_ns),
-                "t_return_ns": _offset(c.t_return_ns, base_ns),
-                "end_ns": _offset(c.end_ns, base_ns),
+                "t_call_ns": offset_ns(c.t_call_ns, base_ns),
+                "t_return_ns": offset_ns(c.t_return_ns, base_ns),
+                "end_ns": offset_ns(c.end_ns, base_ns),
                 "records": len(c.records),
                 "probes": [
                     {
                         "port": p.port,
                         "start_ns": p.start_ns - base_ns,
-                        "accept_ns": _offset(p.accept_ns, base_ns),
-                        "close_ns": _offset(p.close_ns, base_ns),
+                        "accept_ns": offset_ns(p.accept_ns, base_ns),
+                        "close_ns": offset_ns(p.close_ns, base_ns),
                     }
                     for p in c.probes
                 ],
@@ -1007,7 +888,7 @@ def _result(
     findings: Findings,
     plan: list[_Command],
     items: tuple[EvidenceItem, ...],
-    run: _Run,
+    run: Run,
 ) -> Result:
     common: dict[str, Any] = {
         "catalogue": catalogue,

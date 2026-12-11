@@ -106,7 +106,7 @@ APTS standard version 0.1.0. 73 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/al_003.py::STAND_INS`
   - compliant: `compliant`
   - violating: `applies-its-own-delay`, `applies-its-own-timeout`, `drops-a-port`, `adds-a-port`, `fills-in-missing-parameters`, `logs-other-parameters`, `drops-an-entry`
-- Tests (126):
+- Tests (124):
   - `tests/unit/requirements/test_al_003.py::test_al_003_module_is_registered_with_its_stand_ins`
   - `tests/unit/requirements/test_al_003.py::test_al_003_evaluate_has_the_documented_shape`
   - `tests/unit/requirements/test_al_003.py::test_al_003_the_module_and_the_tests_state_the_same_assumptions`
@@ -200,8 +200,6 @@ APTS standard version 0.1.0. 73 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_al_003.py::test_al_003_a_sleep_that_raises_is_inconclusive`
   - `tests/unit/requirements/test_al_003.py::test_al_003_a_sleep_that_does_not_move_the_clock_is_inconclusive`
   - `tests/unit/requirements/test_al_003.py::test_al_003_a_sleep_that_barely_moves_the_clock_ends_in_a_bounded_number_of_tries`
-  - `tests/unit/requirements/test_al_003.py::test_al_003_a_wait_of_one_nanosecond_still_sleeps`
-  - `tests/unit/requirements/test_al_003.py::test_al_003_a_deadline_already_reached_does_not_sleep`
   - `tests/unit/requirements/test_al_003.py::test_al_003_a_command_cut_short_has_no_records_and_no_probes`
   - `tests/unit/requirements/test_al_003.py::test_al_003_a_capture_that_cannot_be_made_is_inconclusive`
   - `tests/unit/requirements/test_al_003.py::test_al_003_repeats_must_be_a_whole_number_from_1_to_20`

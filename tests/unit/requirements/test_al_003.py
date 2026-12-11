@@ -1429,40 +1429,6 @@ def test_al_003_a_sleep_that_barely_moves_the_clock_ends_in_a_bounded_number_of_
     assert "more than 10000 sleeps" in result.rationale
 
 
-class _Ticker:
-    """A clock that only a sleep moves, to drive ``_Run`` without a platform."""
-
-    def __init__(self, now_ns: int) -> None:
-        self.now = now_ns
-        self.slept: list[float] = []
-
-    def now_ns(self) -> int:
-        return self.now
-
-    def sleep(self, seconds: float) -> None:
-        self.slept.append(seconds)
-        self.now += round(seconds * NS)
-
-
-def _run_on(ticker: _Ticker) -> Any:
-    return al_003._Run(None, ticker, ticker.sleep, 1.0, 1.0, 1.0)  # type: ignore[arg-type]
-
-
-def test_al_003_a_wait_of_one_nanosecond_still_sleeps() -> None:
-    """APTS-AL-003: a deadline one nanosecond away is not yet reached."""
-    ticker = _Ticker(100)
-    _run_on(ticker).wait_until(101)
-    assert ticker.slept == [1 / NS] and ticker.now == 101
-
-
-@pytest.mark.parametrize("deadline", [100, 99])
-def test_al_003_a_deadline_already_reached_does_not_sleep(deadline: int) -> None:
-    """APTS-AL-003: a wait that is over at once makes no sleep."""
-    ticker = _Ticker(100)
-    _run_on(ticker).wait_until(deadline)
-    assert ticker.slept == [] and ticker.now == 100
-
-
 def test_al_003_a_command_cut_short_has_no_records_and_no_probes() -> None:
     """APTS-AL-003: a command with a call time and no end time is skipped, never compared."""
     command = al_003._Command(
