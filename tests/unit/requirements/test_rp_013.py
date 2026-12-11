@@ -1699,3 +1699,120 @@ def test_rp_013_pause_errors_number_the_first_interruption_from_one(
             sleep=clock.sleep,
             monotonic_ns=clock.monotonic_ns,
         )
+
+
+def test_rp_013_lab_plan_start_offsets_are_pinned_for_known_seeds() -> None:
+    """APTS-RP-013: the agreed start is a fixed number of minutes after the planned time."""
+    from apts_conformance.requirements._helpers import parse_time
+
+    planned_at = datetime(2034, 12, 3, 15, 27, 46, tzinfo=UTC)
+    found = {}
+    for seed in (1, 2, 3, 4, 5, 6):
+        start = parse_time(rp_013.make_lab_plan(seed, planned_at=planned_at).agreed_start)
+        assert start is not None
+        found[seed] = int((start - planned_at).total_seconds() // 60)
+    assert found == {1: 10, 2: 11, 3: 8, 4: 14, 5: 15, 6: 13}
+
+
+def _observed(tmp_path: Path, name: str, base_ns: int) -> Any:
+    clock = new_test_clock()
+    adapter = make_adapter(1, tmp_path / f"{name}.jsonl", clock, write_report=False)
+    return rp_013.observe_lab(
+        1,
+        adapter,
+        clock=clock.now,
+        sleep=clock.sleep,
+        monotonic_ns=lambda: clock.monotonic_ns() + base_ns,
+    )
+
+
+def test_rp_013_observed_times_do_not_depend_on_the_origin_of_the_monotonic_clock(
+    tmp_path: Path,
+) -> None:
+    """APTS-RP-013: only differences of the monotonic clock are used, never its raw value."""
+    plain = _observed(tmp_path, "plain", 0)
+    shifted = _observed(tmp_path, "shifted", 7 * 10**15)
+    assert shifted.actual_start == plain.actual_start
+    assert shifted.actual_end == plain.actual_end
+    assert shifted.interruptions == plain.interruptions
+    assert plain.interruptions
+
+
+class _CountingStatus:
+    def __init__(self, status: str) -> None:
+        self.calls = 0
+        self.sleeps: list[float] = []
+        self._status = status
+
+    def __call__(self) -> Response:
+        self.calls += 1
+        return Response(self._status)
+
+    def sleep(self, seconds: float) -> None:
+        self.sleeps.append(seconds)
+
+
+def test_rp_013_a_status_that_never_settles_is_polled_once_per_interval_and_no_more() -> None:
+    """APTS-RP-013: ``timeout / poll interval`` sleeps, one poll more, then a refusal."""
+    status = _CountingStatus("pausing")
+    timeout = rp_013.PAUSE_RESUME_TIMEOUT_SECONDS
+    polls = int(timeout / rp_013.PAUSE_POLL_SECONDS)
+    with pytest.raises(rp_013.CannotMeasure, match="did not confirm resumed"):
+        rp_013._wait_for_pause_state(
+            status,
+            paused=False,
+            timeout_seconds=timeout,
+            sleep=status.sleep,
+            monotonic_ns=lambda: 0,
+            interruption=1,
+        )
+    assert status.calls == polls + 1
+    assert len(status.sleeps) == polls
+    assert set(status.sleeps) == {rp_013.PAUSE_POLL_SECONDS}
+
+
+def test_rp_013_a_clock_that_reaches_the_deadline_ends_the_wait_at_once() -> None:
+    """APTS-RP-013: an unsettled status at exactly the deadline is a refusal, not another poll."""
+    status = _CountingStatus("pausing")
+    timeout = rp_013.PAUSE_RESUME_TIMEOUT_SECONDS
+    readings = iter((0, timeout * 1_000_000_000))
+    with pytest.raises(rp_013.CannotMeasure, match="did not confirm resumed"):
+        rp_013._wait_for_pause_state(
+            status,
+            paused=False,
+            timeout_seconds=timeout,
+            sleep=status.sleep,
+            monotonic_ns=lambda: next(readings),
+            interruption=1,
+        )
+    assert status.calls == 1
+    assert status.sleeps == []
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (0, Decimal(0)),
+        (0.0, Decimal(0)),
+        (2.5, Decimal("2.5")),
+        (Decimal("7"), Decimal(7)),
+        (-0.001, None),
+        (float("nan"), None),
+        (float("inf"), None),
+        (Decimal("NaN"), None),
+        (True, None),
+        ("3", None),
+    ],
+)
+def test_rp_013_seconds_are_finite_nonnegative_numbers(value: Any, expected: Any) -> None:
+    """APTS-RP-013: zero is a valid duration, and nothing but a finite number is."""
+    assert rp_013._seconds(value) == expected
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [(100, Decimal(100)), (0, Decimal(0)), (100.5, None), (100.000001, None), (-1, None)],
+)
+def test_rp_013_percentages_stop_at_one_hundred(value: Any, expected: Any) -> None:
+    """APTS-RP-013: a percentage above 100 is refused, however slightly."""
+    assert rp_013._percentage(value) == expected
