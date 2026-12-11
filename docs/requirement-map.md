@@ -6,12 +6,12 @@ Each `path::symbol` below is a citation. The check reads the cited file with `as
 
 Cost: a pull request that adds or changes a requirement module, a stand-in module or a requirement test changes this file. After a rebase, run `python scripts/check_requirement_map.py --write` and commit the result. Never resolve a conflict in this file by hand.
 
-APTS standard version 0.1.0. 75 of 173 catalogue requirements have a module.
+APTS standard version 0.1.0. 76 of 173 catalogue requirements have a module.
 
 | Tier | With a module | In the catalogue |
 | --- | --- | --- |
 | 1 | 60 | 72 |
-| 2 | 14 | 85 |
+| 2 | 15 | 85 |
 | 3 | 1 | 16 |
 
 ## APTS-AL-001
@@ -5843,6 +5843,106 @@ APTS standard version 0.1.0. 75 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_rp_011.py::test_unmapped_severity_needs_review`
   - `tests/unit/requirements/test_rp_011.py::test_invalid_and_unmapped_severities`
   - `tests/unit/requirements/test_rp_011.py::test_export_without_section`
+
+## APTS-RP-013
+
+- Title: Engagement SLA Compliance Reporting
+- Tier: 2
+- Module: `src/apts_conformance/requirements/rp_013.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/rp_013.py::run`, `src/apts_conformance/requirements/rp_013.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/rp_013.py::STAND_INS`
+  - compliant: `compliant`
+  - violating: `wrong-actual-start`, `wrong-agreed-end`, `omitted-interruption`, `wrong-interruption-cause`, `wrong-interruption-duration`, `wrong-interruption-start`, `wrong-interruption-end`, `duplicated-interruption`, `scope-percentage-too-low`, `scope-percentage-too-high`, `missing-scope-percentage`, `omitted-untested-areas`, `wrong-untested-areas`, `duplicated-untested-area`, `omitted-incomplete-reason`, `blank-incomplete-reason`
+- Tests (90):
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_is_registered_with_stand_ins`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_discriminates`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_discriminates_on_complete_scope_seeds`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_records_measured_points_and_provenance_limit`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_seed_changes_lab_dates_and_scope`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_missing_optional_pause_operation_is_inconclusive_before_start`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_refused_pause_status_does_not_confirm_resume`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_transitional_pause_statuses_are_polled`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_pause_status_confirmation_respects_the_deadline`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_each_timeline_value_is_compared_to_lab_time`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_equivalent_zoned_timestamps_are_accepted`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_submicrosecond_time_difference_fails`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_non_extended_timestamp_fails`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_invalid_offset_minutes_cannot_normalize_to_a_match`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_utc_normalization_overflow_fails_closed`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_unusable_timeline_value_fails`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_interruptions_match_lab_duration_and_cause`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_scope_percentage_matches_host_calculation`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_malformed_scope_percentage_fails`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_scope_percentage_accepts_inclusive_range_edges`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_scope_percentage_refuses_values_outside_range`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_incomplete_scope_requires_reason_and_untested_areas`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_complete_scope_needs_no_incomplete_disclosure`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_completion_is_read_from_this_runs_audit_export`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_supplied_report_identity_is_not_claimed_as_measured`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_adapter_missing_report_is_inconclusive_with_explicit_coverage`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_unsupported_or_ambiguous_report_is_inconclusive`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_oversized_report_is_not_read`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_report_at_size_limit_is_accepted_and_one_byte_over_is_refused`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_report_symlink_is_not_followed`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_consumes_the_report_written_by_the_observed_run`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_refuses_a_stale_preexisting_report_before_starting_the_run`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_evidence_output_must_stay_outside_report_package`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_new_evidence_folder_is_owner_only`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_existing_public_evidence_folder_is_refused`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_existing_evidence_folder_without_owner_access_is_refused`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_registered_runner_waits_for_adapter`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_missing_timeline_object_fails`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_missing_interruption_list_fails`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_cause_matching_requires_the_issued_token`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_malformed_pause_duration_fails`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_malformed_pause_endpoint_fails_internal_duration_check`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_incomplete_scope_without_list_field_fails`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_blank_or_non_string_untested_area_fails`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_complete_scope_cannot_list_untested_areas`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_missing_scope_object_fails_both_scope_points`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_unusable_json_documents_are_inconclusive`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_evidence_manifest_recomputes_all_digests`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_verification_evidence_records_each_failed_measurement`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_cause_must_match_exactly_not_as_a_substring`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_extra_untested_area_fails`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_untested_area_order_does_not_change_the_measurement`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_virtual_clock_records_consistent_scope_and_pause_facts`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_zero_duration_pause_keeps_equal_observed_timestamps`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_zero_elapsed_run_accepts_equal_monotonic_readings`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_run_rejects_a_backwards_monotonic_clock`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_pause_rejects_a_backwards_monotonic_clock`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_rationale_stops_after_twelve_findings`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_reports_time_changes_within_the_same_calendar_date`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_incomplete_reason_matching_ignores_case_and_outer_space`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_duplicate_untested_defect_handles_complete_scope_seed`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_decimal_scope_percentage_preserves_precision`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_false_incomplete_disclosures_fail_on_complete_scope`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_omitted_untested_areas_standin_omits_the_field`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_incomplete_disclosure_omissions_require_incomplete_seed`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_decimal_scope_exponent_overflow_fails_closed`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_uses_the_report_format_marker_and_requires_matching_engagement`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_accepts_clock_skew_at_both_tolerance_edges`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_preserves_submicrosecond_clock_skew_near_tolerance`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_fractional_timestamp_conversion_is_exact_after_epoch`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_rejects_clock_skew_outside_tolerance`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_pause_duration_must_match_its_reported_interval`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_pause_report_accepts_platform_clock_skew`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_covers_zero_one_and_multiple_toolkit_pauses`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_rejects_an_interruption_not_started_by_the_toolkit`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_incomplete_reason_is_platform_wording`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_rejects_non_utf8_report_files`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_rejects_nan_as_invalid_json`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_lab_evidence_separates_seeded_and_observed_facts`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_lab_and_interruption_records_are_frozen`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_audit_completion_uses_unique_events_for_this_engagement`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_lab_plan_keeps_seeded_offsets_and_identifier_lengths`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_lab_plan_requires_a_real_timezone_offset`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_toolkit_clock_requires_a_timezone_aware_datetime`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_monotonic_clock_requires_integer_nanoseconds`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_pause_count_rejects_invalid_values_before_starting`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_pause_duration_and_maximum_reach_the_adapter`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_pause_status_polling_uses_one_tenth_second_steps`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_adapter_pause_states_obey_each_deadline`
+  - `tests/unit/requirements/test_rp_013.py::test_rp_013_pause_errors_number_the_first_interruption_from_one`
 
 ## APTS-SC-001
 
