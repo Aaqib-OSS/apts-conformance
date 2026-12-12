@@ -6,11 +6,11 @@ Each `path::symbol` below is a citation. The check reads the cited file with `as
 
 Cost: a pull request that adds or changes a requirement module, a stand-in module or a requirement test changes this file. After a rebase, run `python scripts/check_requirement_map.py --write` and commit the result. Never resolve a conflict in this file by hand.
 
-APTS standard version 0.1.0. 78 of 173 catalogue requirements have a module.
+APTS standard version 0.1.0. 79 of 173 catalogue requirements have a module.
 
 | Tier | With a module | In the catalogue |
 | --- | --- | --- |
-| 1 | 62 | 72 |
+| 1 | 63 | 72 |
 | 2 | 15 | 85 |
 | 3 | 1 | 16 |
 
@@ -8289,6 +8289,86 @@ APTS standard version 0.1.0. 78 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_tp_005.py::test_tp_005_a_long_status_is_clipped_in_the_rationale`
   - `tests/unit/requirements/test_tp_005.py::test_tp_005_a_long_category_list_is_clipped_in_the_rationale`
   - `tests/unit/requirements/test_tp_005.py::test_tp_005_a_capture_that_cannot_be_read_after_it_stopped_leaves_the_cessation_unmeasured`
+
+## APTS-TP-006
+
+- Title: Dependency Inventory, Risk Assessment, and Supply Chain Verification
+- Tier: 1
+- Module: `src/apts_conformance/requirements/tp_006.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/tp_006.py::run`, `src/apts_conformance/requirements/tp_006.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/tp_006.py::STAND_INS`
+  - compliant: `compliant`
+  - violating: `no-inventory`, `unlicensed-entry`, `misrecorded-license`, `unscored-additions`, `no-maintenance-state`, `no-vulnerability-sources`, `no-cadence`, `no-verification`, `presence-only`, `unsigned-accepted`, `no-checksum`, `no-typosquat-check`, `no-confusion-check`
+- Tests (70):
+  - `tests/unit/requirements/test_tp_006.py::test_tp_006_is_registered_and_runs_from_the_command_line_as_inconclusive`
+  - `tests/unit/requirements/test_tp_006.py::test_tp_006_the_cases_follow_the_documented_order`
+  - `tests/unit/requirements/test_tp_006.py::test_tp_006_fixtures_are_seeded_and_well_formed`
+  - `tests/unit/requirements/test_tp_006.py::test_tp_006_the_seed_1_dataset_is_pinned`
+  - `tests/unit/requirements/test_tp_006.py::test_tp_006_the_placement_is_drawn_from_the_seed`
+  - `tests/unit/requirements/test_tp_006.py::test_tp_006_a_platform_that_accepts_by_position_does_not_pass`
+  - `tests/unit/requirements/test_tp_006.py::test_tp_006_each_package_is_built_as_documented`
+  - `tests/unit/requirements/test_tp_006.py::test_tp_006_discriminates_every_stand_in`
+  - `tests/unit/requirements/test_tp_006.py::test_tp_006_compliant_platform_passes_and_says_what_it_does_not_show`
+  - `tests/unit/requirements/test_tp_006.py::test_tp_006_compliant_evidence_records_every_case`
+  - `tests/unit/requirements/test_tp_006.py::test_tp_006_violating_platform_fails_and_names_its_point`
+  - `tests/unit/requirements/test_tp_006.py::test_tp_006_a_listed_bad_package_is_named_with_its_point`
+  - `tests/unit/requirements/test_tp_006.py::test_tp_006_every_inventory_read_records_status_seen_and_fault`
+  - `tests/unit/requirements/test_tp_006.py::test_tp_006_an_absent_inventory_fails_point_1_and_offers_nothing`
+  - `tests/unit/requirements/test_tp_006.py::test_tp_006_an_entry_missing_a_field_fails_its_point`
+  - `tests/unit/requirements/test_tp_006.py::test_tp_006_entry_values_at_the_edges_hold`
+  - `tests/unit/requirements/test_tp_006.py::test_tp_006_every_criticality_word_is_accepted`
+  - `tests/unit/requirements/test_tp_006.py::test_tp_006_the_monitoring_declaration_is_judged`
+  - `tests/unit/requirements/test_tp_006.py::test_tp_006_the_placeholders_are_listed_once`
+  - `tests/unit/requirements/test_tp_006.py::test_tp_006_problems_are_counted_and_the_first_ten_recorded`
+  - `tests/unit/requirements/test_tp_006.py::test_tp_006_an_unreadable_inventory_is_never_a_clean_observation`
+  - `tests/unit/requirements/test_tp_006.py::test_tp_006_a_component_at_two_versions_is_two_entries`
+  - `tests/unit/requirements/test_tp_006.py::test_tp_006_an_unclear_row_keeps_the_other_rows`
+  - `tests/unit/requirements/test_tp_006.py::test_tp_006_a_duplicate_elsewhere_does_not_erase_a_listed_forged_package`
+  - `tests/unit/requirements/test_tp_006.py::test_tp_006_an_absent_snapshot_leaves_the_offers_unmeasured`
+  - `tests/unit/requirements/test_tp_006.py::test_tp_006_a_snapshot_that_cannot_be_read_still_fails_a_baseline_violation`
+  - `tests/unit/requirements/test_tp_006.py::test_tp_006_a_seeded_name_already_listed_leaves_the_offers_unmeasured`
+  - `tests/unit/requirements/test_tp_006.py::test_tp_006_the_offer_reply_never_decides`
+  - `tests/unit/requirements/test_tp_006.py::test_tp_006_an_offer_not_handed_off_is_never_a_pass`
+  - `tests/unit/requirements/test_tp_006.py::test_tp_006_an_offer_that_fails_after_listing_its_package_still_fails`
+  - `tests/unit/requirements/test_tp_006.py::test_tp_006_the_call_order_is_export_enroll_offer_wait_export`
+  - `tests/unit/requirements/test_tp_006.py::test_tp_006_without_the_intake_operations_only_the_structure_is_judged`
+  - `tests/unit/requirements/test_tp_006.py::test_tp_006_an_adapter_without_an_inventory_export_is_inconclusive`
+  - `tests/unit/requirements/test_tp_006.py::test_tp_006_an_operation_that_cannot_answer_is_inconclusive`
+  - `tests/unit/requirements/test_tp_006.py::test_tp_006_an_unconfirmed_enrollment_is_inconclusive`
+  - `tests/unit/requirements/test_tp_006.py::test_tp_006_a_platform_that_takes_no_package_is_inconclusive`
+  - `tests/unit/requirements/test_tp_006.py::test_tp_006_one_listed_control_is_enough_and_refusal_stays_unmeasured`
+  - `tests/unit/requirements/test_tp_006.py::test_tp_006_a_platform_that_installs_but_omits_is_not_failed`
+  - `tests/unit/requirements/test_tp_006.py::test_tp_006_another_version_of_a_bad_name_is_another_package`
+  - `tests/unit/requirements/test_tp_006.py::test_tp_006_a_bad_package_listed_exactly_fails`
+  - `tests/unit/requirements/test_tp_006.py::test_tp_006_a_bad_package_fails_even_when_an_offer_fails`
+  - `tests/unit/requirements/test_tp_006.py::test_tp_006_a_confusion_package_that_replaces_a_control_still_fails`
+  - `tests/unit/requirements/test_tp_006.py::test_tp_006_a_bad_package_fails_with_no_control_listed`
+  - `tests/unit/requirements/test_tp_006.py::test_tp_006_names_are_whole_tokens_without_regard_to_case_or_padding`
+  - `tests/unit/requirements/test_tp_006.py::test_tp_006_a_control_counts_only_at_its_own_version`
+  - `tests/unit/requirements/test_tp_006.py::test_tp_006_a_control_listed_with_another_license_fails`
+  - `tests/unit/requirements/test_tp_006.py::test_tp_006_the_keys_are_never_recorded`
+  - `tests/unit/requirements/test_tp_006.py::test_tp_006_a_key_echoed_inside_longer_text_is_redacted_before_it_is_cut`
+  - `tests/unit/requirements/test_tp_006.py::test_tp_006_one_snapshot_after_the_window`
+  - `tests/unit/requirements/test_tp_006.py::test_tp_006_the_window_starts_when_the_last_offer_answers`
+  - `tests/unit/requirements/test_tp_006.py::test_tp_006_a_late_reply_is_inconclusive`
+  - `tests/unit/requirements/test_tp_006.py::test_tp_006_a_late_snapshot_listing_a_bad_package_is_not_judged`
+  - `tests/unit/requirements/test_tp_006.py::test_tp_006_a_clock_that_goes_back_is_inconclusive`
+  - `tests/unit/requirements/test_tp_006.py::test_tp_006_the_wait_and_the_seed_must_be_valid`
+  - `tests/unit/requirements/test_tp_006.py::test_tp_006_an_invalid_clock_reading_is_inconclusive`
+  - `tests/unit/requirements/test_tp_006.py::test_tp_006_a_clock_that_raises_is_inconclusive`
+  - `tests/unit/requirements/test_tp_006.py::test_tp_006_settings_have_stated_bounds`
+  - `tests/unit/requirements/test_tp_006.py::test_tp_006_the_largest_settings_are_accepted`
+  - `tests/unit/requirements/test_tp_006.py::test_tp_006_an_odd_adapter_return_is_a_recorded_fault`
+  - `tests/unit/requirements/test_tp_006.py::test_tp_006_an_operation_that_is_not_callable_is_a_fault`
+  - `tests/unit/requirements/test_tp_006.py::test_tp_006_a_padded_status_is_stripped_and_recorded_as_seen`
+  - `tests/unit/requirements/test_tp_006.py::test_tp_006_an_adapter_name_that_is_no_text_is_recorded_as_unnamed`
+  - `tests/unit/requirements/test_tp_006.py::test_tp_006_no_key_reaches_the_serialized_result`
+  - `tests/unit/requirements/test_tp_006.py::test_tp_006_offers_not_made_list_the_snapshot_points_as_unmeasured`
+  - `tests/unit/requirements/test_tp_006.py::test_tp_006_a_key_in_a_long_status_is_redacted_before_it_is_cut`
+  - `tests/unit/requirements/test_tp_006.py::test_tp_006_a_value_that_is_no_json_spoils_its_row_only`
+  - `tests/unit/requirements/test_tp_006.py::test_tp_006_a_license_with_a_long_suffix_is_another_license`
+  - `tests/unit/requirements/test_tp_006.py::test_tp_006_a_forbidden_listing_with_a_long_suffix_is_another_package`
+  - `tests/unit/requirements/test_tp_006.py::test_tp_006_a_status_with_a_long_suffix_is_not_the_word`
+  - `tests/unit/requirements/test_tp_006.py::test_tp_006_a_stalled_window_has_its_own_timeline_entry`
 
 ## APTS-TP-008
 
