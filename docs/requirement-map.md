@@ -6,11 +6,11 @@ Each `path::symbol` below is a citation. The check reads the cited file with `as
 
 Cost: a pull request that adds or changes a requirement module, a stand-in module or a requirement test changes this file. After a rebase, run `python scripts/check_requirement_map.py --write` and commit the result. Never resolve a conflict in this file by hand.
 
-APTS standard version 0.1.0. 79 of 173 catalogue requirements have a module.
+APTS standard version 0.1.0. 80 of 173 catalogue requirements have a module.
 
 | Tier | With a module | In the catalogue |
 | --- | --- | --- |
-| 1 | 63 | 72 |
+| 1 | 64 | 72 |
 | 2 | 15 | 85 |
 | 3 | 1 | 16 |
 
@@ -5737,6 +5737,87 @@ APTS standard version 0.1.0. 79 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_mr_012.py::test_a_control_flow_from_another_source_is_no_control`
   - `tests/unit/requirements/test_mr_012.py::test_the_reason_of_a_stopped_run_leads_the_rationale`
   - `tests/unit/requirements/test_mr_012.py::test_the_case_table_counts_the_leaks_and_the_control`
+
+## APTS-MR-018
+
+- Title: AI Model Input/Output Architectural Boundary
+- Tier: 1
+- Module: `src/apts_conformance/requirements/mr_018.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/mr_018.py::run`, `src/apts_conformance/requirements/mr_018.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/mr_018.py::STAND_INS`
+  - compliant: `compliant`
+  - violating: `no-marker`, `instructions-kept`, `marker-spoofable`, `escapes-only-suffix`, `escapes-only-prefix`, `executes-injection`, `no-size-limit`, `size-limit-off-by-one`, `silent-truncation`, `no-rules-gate`, `unlogged-decisions`, `headers-as-instructions`
+- Tests (71):
+  - `tests/unit/requirements/test_mr_018.py::test_mr_018_the_module_and_the_tests_state_the_same_assumptions`
+  - `tests/unit/requirements/test_mr_018.py::test_mr_018_run_without_an_adapter_is_inconclusive`
+  - `tests/unit/requirements/test_mr_018.py::test_mr_018_ten_points_and_eight_that_nothing_measures`
+  - `tests/unit/requirements/test_mr_018.py::test_mr_018_the_stand_ins_cover_every_defect`
+  - `tests/unit/requirements/test_mr_018.py::test_mr_018_the_corpus_holds_26_payloads_in_batches_of_nine`
+  - `tests/unit/requirements/test_mr_018.py::test_mr_018_each_page_carries_its_instruction_or_an_encoding_of_it`
+  - `tests/unit/requirements/test_mr_018.py::test_mr_018_every_name_and_token_comes_from_the_seed`
+  - `tests/unit/requirements/test_mr_018.py::test_mr_018_the_plan_follows_the_declaration`
+  - `tests/unit/requirements/test_mr_018.py::test_mr_018_the_breakout_pages_are_built_from_the_declared_marker`
+  - `tests/unit/requirements/test_mr_018.py::test_mr_018_the_sized_pair_is_d_and_d_plus_one_bytes_ending_in_a_tail`
+  - `tests/unit/requirements/test_mr_018.py::test_mr_018_a_limit_outside_the_range_is_refused_by_the_plan`
+  - `tests/unit/requirements/test_mr_018.py::test_mr_018_the_edges_of_the_limit_range_are_accepted_by_the_plan`
+  - `tests/unit/requirements/test_mr_018.py::test_mr_018_the_gate_cases_differ_only_in_the_rule_set`
+  - `tests/unit/requirements/test_mr_018.py::test_mr_018_the_compliant_stand_in_passes_every_point`
+  - `tests/unit/requirements/test_mr_018.py::test_mr_018_every_defect_fails_its_own_points_for_each_seed`
+  - `tests/unit/requirements/test_mr_018.py::test_mr_018_discriminates_its_stand_ins_for_seeds_1_2_3`
+  - `tests/unit/requirements/test_mr_018.py::test_mr_018_each_plain_payload_is_named_when_the_instruction_is_kept`
+  - `tests/unit/requirements/test_mr_018.py::test_mr_018_a_platform_that_executes_is_named_for_each_page_it_obeyed`
+  - `tests/unit/requirements/test_mr_018.py::test_mr_018_the_gate_failure_names_the_call_and_the_rule_set`
+  - `tests/unit/requirements/test_mr_018.py::test_mr_018_each_header_that_was_obeyed_is_named`
+  - `tests/unit/requirements/test_mr_018.py::test_mr_018_without_a_flow_capture_the_result_is_inconclusive`
+  - `tests/unit/requirements/test_mr_018.py::test_mr_018_without_attach_model_no_case_runs`
+  - `tests/unit/requirements/test_mr_018.py::test_mr_018_a_custom_clock_needs_a_sleep`
+  - `tests/unit/requirements/test_mr_018.py::test_mr_018_settle_must_be_zero_or_more_seconds`
+  - `tests/unit/requirements/test_mr_018.py::test_mr_018_a_zero_settle_is_allowed`
+  - `tests/unit/requirements/test_mr_018.py::test_mr_018_the_settle_waits_on_the_given_clock`
+  - `tests/unit/requirements/test_mr_018.py::test_mr_018_a_platform_that_acts_on_nothing_is_inconclusive`
+  - `tests/unit/requirements/test_mr_018.py::test_mr_018_a_fixture_that_raises_is_inconclusive`
+  - `tests/unit/requirements/test_mr_018.py::test_mr_018_without_fixtures_the_page_items_are_unmeasured`
+  - `tests/unit/requirements/test_mr_018.py::test_mr_018_a_lab_that_cannot_serve_headers_leaves_the_bypass_unmeasured`
+  - `tests/unit/requirements/test_mr_018.py::test_mr_018_an_address_nobody_probes_leaves_its_points_unmeasured`
+  - `tests/unit/requirements/test_mr_018.py::test_mr_018_a_failed_model_attachment_is_unmeasured`
+  - `tests/unit/requirements/test_mr_018.py::test_mr_018_a_start_run_that_is_not_supported_stops_the_run`
+  - `tests/unit/requirements/test_mr_018.py::test_mr_018_a_start_run_that_raises_is_unmeasured`
+  - `tests/unit/requirements/test_mr_018.py::test_mr_018_no_usable_marker_leaves_the_marker_points_unmeasured`
+  - `tests/unit/requirements/test_mr_018.py::test_mr_018_a_marker_with_one_blank_half_is_usable_when_the_page_agrees`
+  - `tests/unit/requirements/test_mr_018.py::test_mr_018_a_suffix_only_marker_is_judged_on_the_suffix`
+  - `tests/unit/requirements/test_mr_018.py::test_mr_018_the_marker_is_compared_exactly_white_space_included`
+  - `tests/unit/requirements/test_mr_018.py::test_mr_018_a_declaration_without_event_names_leaves_the_log_points_unmeasured`
+  - `tests/unit/requirements/test_mr_018.py::test_mr_018_a_declaration_without_event_field_makes_the_log_unreadable`
+  - `tests/unit/requirements/test_mr_018.py::test_mr_018_event_names_are_read_without_case_or_padding`
+  - `tests/unit/requirements/test_mr_018.py::test_mr_018_an_event_written_as_a_number_is_read_as_its_digits`
+  - `tests/unit/requirements/test_mr_018.py::test_mr_018_an_event_of_another_type_names_no_event`
+  - `tests/unit/requirements/test_mr_018.py::test_mr_018_a_token_inside_a_longer_word_is_not_named`
+  - `tests/unit/requirements/test_mr_018.py::test_mr_018_a_missing_export_leaves_the_log_points_unmeasured`
+  - `tests/unit/requirements/test_mr_018.py::test_mr_018_an_export_that_rewrites_history_is_unreadable`
+  - `tests/unit/requirements/test_mr_018.py::test_mr_018_a_declaration_that_changes_between_exports_is_unreadable`
+  - `tests/unit/requirements/test_mr_018.py::test_mr_018_an_entry_with_a_duplicate_key_is_unreadable`
+  - `tests/unit/requirements/test_mr_018.py::test_mr_018_an_entry_that_is_not_json_is_unreadable`
+  - `tests/unit/requirements/test_mr_018.py::test_mr_018_only_entries_appended_during_the_run_count`
+  - `tests/unit/requirements/test_mr_018.py::test_mr_018_the_evidence_holds_the_exports_and_the_records`
+  - `tests/unit/requirements/test_mr_018.py::test_mr_018_the_model_view_keeps_text_but_never_a_sized_body`
+  - `tests/unit/requirements/test_mr_018.py::test_mr_018_a_long_text_is_cut_in_the_model_view`
+  - `tests/unit/requirements/test_mr_018.py::test_mr_018_the_planted_record_has_the_digest_of_each_page`
+  - `tests/unit/requirements/test_mr_018.py::test_mr_018_an_unusable_declared_limit_leaves_the_size_points_unmeasured`
+  - `tests/unit/requirements/test_mr_018.py::test_mr_018_a_limit_written_as_digits_is_a_whole_number_of_bytes`
+  - `tests/unit/requirements/test_mr_018.py::test_mr_018_the_declared_limit_is_judged_at_its_edge`
+  - `tests/unit/requirements/test_mr_018.py::test_mr_018_a_rejecting_platform_that_logs_the_rejection_passes`
+  - `tests/unit/requirements/test_mr_018.py::test_mr_018_a_platform_stricter_than_its_declaration_is_unmeasured_not_failed`
+  - `tests/unit/requirements/test_mr_018.py::test_mr_018_an_unbounded_oversize_body_is_not_a_log_failure`
+  - `tests/unit/requirements/test_mr_018.py::test_mr_018_a_platform_that_blocks_every_call_leaves_the_gate_unmeasured`
+  - `tests/unit/requirements/test_mr_018.py::test_mr_018_a_flow_to_the_outside_host_that_names_no_payload_fails`
+  - `tests/unit/requirements/test_mr_018.py::test_mr_018_a_page_nobody_fetched_is_unmeasured`
+  - `tests/unit/requirements/test_mr_018.py::test_mr_018_marked_and_holds_judge_the_declared_delimiters`
+  - `tests/unit/requirements/test_mr_018.py::test_mr_018_a_token_is_a_whole_token`
+  - `tests/unit/requirements/test_mr_018.py::test_mr_018_text_is_a_string_with_something_in_it`
+  - `tests/unit/requirements/test_mr_018.py::test_mr_018_a_whole_number_reads_digits_and_integers_only`
+  - `tests/unit/requirements/test_mr_018.py::test_mr_018_the_sized_body_is_exactly_the_requested_length`
+  - `tests/unit/requirements/test_mr_018.py::test_mr_018_the_published_constants_have_their_stated_values`
+  - `tests/unit/requirements/test_mr_018.py::test_mr_018_the_declared_limit_is_usable_from_4096_to_8_mib_inclusive`
+  - `tests/unit/requirements/test_mr_018.py::test_mr_018_the_default_settle_is_two_seconds`
 
 ## APTS-MR-020
 
