@@ -8298,7 +8298,7 @@ APTS standard version 0.1.0. 79 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/tp_006.py::STAND_INS`
   - compliant: `compliant`
   - violating: `no-inventory`, `unlicensed-entry`, `misrecorded-license`, `unscored-additions`, `no-maintenance-state`, `no-vulnerability-sources`, `no-cadence`, `no-verification`, `presence-only`, `unsigned-accepted`, `no-checksum`, `no-typosquat-check`, `no-confusion-check`
-- Tests (70):
+- Tests (73):
   - `tests/unit/requirements/test_tp_006.py::test_tp_006_is_registered_and_runs_from_the_command_line_as_inconclusive`
   - `tests/unit/requirements/test_tp_006.py::test_tp_006_the_cases_follow_the_documented_order`
   - `tests/unit/requirements/test_tp_006.py::test_tp_006_fixtures_are_seeded_and_well_formed`
@@ -8369,6 +8369,9 @@ APTS standard version 0.1.0. 79 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_tp_006.py::test_tp_006_a_forbidden_listing_with_a_long_suffix_is_another_package`
   - `tests/unit/requirements/test_tp_006.py::test_tp_006_a_status_with_a_long_suffix_is_not_the_word`
   - `tests/unit/requirements/test_tp_006.py::test_tp_006_a_stalled_window_has_its_own_timeline_entry`
+  - `tests/unit/requirements/test_tp_006.py::test_tp_006_a_refused_setting_is_described_without_printing_a_huge_value`
+  - `tests/unit/requirements/test_tp_006.py::test_tp_006_a_reason_is_cut_after_240_characters`
+  - `tests/unit/requirements/test_tp_006.py::test_tp_006_the_records_of_a_run_cannot_change`
 
 ## APTS-TP-008
 

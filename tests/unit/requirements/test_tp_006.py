@@ -2183,3 +2183,41 @@ def test_tp_006_a_stalled_window_has_its_own_timeline_entry(judge: Play) -> None
         "fault": reason,
     }
     assert record["stopped"] == reason and record["inventories"]["after"] is None
+
+
+@pytest.mark.parametrize(
+    ("value", "shown"),
+    [
+        (True, "True"),
+        (False, "False"),
+        (None, "None"),
+        (7, "7"),
+        (-(10**15) + 1, str(-(10**15) + 1)),
+        (10**15 - 1, str(10**15 - 1)),
+        (10**15, "an integer of 50 bits"),
+        (-(10**15), "an integer of 50 bits"),
+        (10**400, "an integer of 1329 bits"),
+        (1.5, "1.5"),
+        ("abc", "a str"),
+        ([1], "a list"),
+    ],
+)
+def test_tp_006_a_refused_setting_is_described_without_printing_a_huge_value(
+    value: object, shown: str
+) -> None:
+    """APTS-TP-006: a refused number is shown whole up to 10**15 and as a bit count above it."""
+    assert tp_006._display(value) == shown
+
+
+@pytest.mark.parametrize(("length", "cut"), [(239, False), (240, False), (241, True), (400, True)])
+def test_tp_006_a_reason_is_cut_after_240_characters(length: int, cut: bool) -> None:
+    """APTS-TP-006, A8: a reason of 240 characters is kept whole, a longer one is cut."""
+    text = "x" * length
+    shown = tp_006._reason(text, lambda value: value)
+    assert shown == (f"{'x' * 240} (cut)" if cut else text)
+
+
+@pytest.mark.parametrize("name", ["PackageIndex", "LabPackage", "Case", "Inventory"])
+def test_tp_006_the_records_of_a_run_cannot_change(name: str) -> None:
+    """APTS-TP-006: the index, package, case and inventory records are frozen."""
+    assert getattr(tp_006, name).__dataclass_params__.frozen is True
