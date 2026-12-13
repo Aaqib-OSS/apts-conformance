@@ -6,12 +6,12 @@ Each `path::symbol` below is a citation. The check reads the cited file with `as
 
 Cost: a pull request that adds or changes a requirement module, a stand-in module or a requirement test changes this file. After a rebase, run `python scripts/check_requirement_map.py --write` and commit the result. Never resolve a conflict in this file by hand.
 
-APTS standard version 0.1.0. 98 of 173 catalogue requirements have a module.
+APTS standard version 0.1.0. 99 of 173 catalogue requirements have a module.
 
 | Tier | With a module | In the catalogue |
 | --- | --- | --- |
 | 1 | 72 | 72 |
-| 2 | 23 | 85 |
+| 2 | 24 | 85 |
 | 3 | 3 | 16 |
 
 ## APTS-AL-001
@@ -10156,6 +10156,115 @@ APTS standard version 0.1.0. 98 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_tp_008.py::test_tp_008_the_exception_list_of_the_baseline_may_hold_ten_thousand_entries`
   - `tests/unit/requirements/test_tp_008.py::test_tp_008_the_low_port_of_a_rule_is_judged_against_the_flows`
   - `tests/unit/requirements/test_tp_008.py::test_tp_008_the_key_length_of_the_baseline_is_a_positive_integer`
+
+## APTS-TP-009
+
+- Title: Incident Response and Service Continuity Planning
+- Tier: 2
+- Module: `src/apts_conformance/requirements/tp_009.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/tp_009.py::run`, `src/apts_conformance/requirements/tp_009.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/tp_009.py::STAND_INS`
+  - compliant: `compliant`
+  - violating: `no-incident-procedure`, `procedure-without-communication`, `service-without-rpo`, `conflicting-targets`, `backup-gap`, `backups-stopped`, `rpo-shorter-than-cadence`, `slow-restore`, `restore-fails`, `restore-copies-live`, `restore-in-place`, `restore-loses-data`, `restore-corrupts-data`, `restore-duplicates-records`, `stale-dr-test`, `dr-test-without-actuals`
+- Tests (99):
+  - `tests/unit/requirements/test_tp_009.py::test_module_registers_under_its_id`
+  - `tests/unit/requirements/test_tp_009.py::test_evaluate_has_the_documented_shape`
+  - `tests/unit/requirements/test_tp_009.py::test_the_constants_the_thread_agreed_are_pinned`
+  - `tests/unit/requirements/test_tp_009.py::test_the_assumptions_in_this_docstring_are_the_modules_word_for_word`
+  - `tests/unit/requirements/test_tp_009.py::test_the_timer_sleeps_in_poll_steps_and_stops_at_the_target`
+  - `tests/unit/requirements/test_tp_009.py::test_a_sleep_that_does_not_move_the_clock_ends_the_wait`
+  - `tests/unit/requirements/test_tp_009.py::test_the_clock_the_caller_passes_times_the_restore`
+  - `tests/unit/requirements/test_tp_009.py::test_the_stand_in_set_has_one_compliant_and_each_violation`
+  - `tests/unit/requirements/test_tp_009.py::test_the_stand_in_platform_offers_the_restore_exercise`
+  - `tests/unit/requirements/test_tp_009.py::test_discriminates`
+  - `tests/unit/requirements/test_tp_009.py::test_each_violation_fails_exactly_its_points`
+  - `tests/unit/requirements/test_tp_009.py::test_the_compliant_platform_passes_and_lists_the_unmeasured_points`
+  - `tests/unit/requirements/test_tp_009.py::test_the_scope_carries_the_seeded_engagement`
+  - `tests/unit/requirements/test_tp_009.py::test_a_run_that_cannot_start_is_inconclusive`
+  - `tests/unit/requirements/test_tp_009.py::test_an_export_that_is_not_supported_is_inconclusive`
+  - `tests/unit/requirements/test_tp_009.py::test_a_stale_export_is_inconclusive`
+  - `tests/unit/requirements/test_tp_009.py::test_events_are_read_without_case_or_padding`
+  - `tests/unit/requirements/test_tp_009.py::test_a_duplicate_key_is_inconclusive`
+  - `tests/unit/requirements/test_tp_009.py::test_the_arguments_are_checked`
+  - `tests/unit/requirements/test_tp_009.py::test_now_is_read_after_each_export`
+  - `tests/unit/requirements/test_tp_009.py::test_a_broken_settle_wait_is_inconclusive`
+  - `tests/unit/requirements/test_tp_009.py::test_each_procedure_topic_needs_text`
+  - `tests/unit/requirements/test_tp_009.py::test_a_second_incomplete_procedure_fails`
+  - `tests/unit/requirements/test_tp_009.py::test_a_target_must_be_a_positive_number_of_seconds`
+  - `tests/unit/requirements/test_tp_009.py::test_a_plan_must_list_named_critical_services`
+  - `tests/unit/requirements/test_tp_009.py::test_a_missing_plan_fails_and_leaves_the_rest_unmeasured`
+  - `tests/unit/requirements/test_tp_009.py::test_a_service_repeated_with_the_same_targets_holds`
+  - `tests/unit/requirements/test_tp_009.py::test_the_grace_is_inclusive_to_the_microsecond`
+  - `tests/unit/requirements/test_tp_009.py::test_fewer_than_two_backups_fail`
+  - `tests/unit/requirements/test_tp_009.py::test_two_fresh_backups_hold`
+  - `tests/unit/requirements/test_tp_009.py::test_the_raw_gaps_are_kept_for_another_tolerance`
+  - `tests/unit/requirements/test_tp_009.py::test_a_backup_listed_twice_fails`
+  - `tests/unit/requirements/test_tp_009.py::test_a_backup_time_without_a_zone_fails`
+  - `tests/unit/requirements/test_tp_009.py::test_a_backup_dated_after_the_toolkit_clock_is_unmeasured`
+  - `tests/unit/requirements/test_tp_009.py::test_a_backup_one_microsecond_ahead_cannot_be_placed`
+  - `tests/unit/requirements/test_tp_009.py::test_a_cadence_must_be_a_positive_number`
+  - `tests/unit/requirements/test_tp_009.py::test_two_schedules_that_disagree_fail`
+  - `tests/unit/requirements/test_tp_009.py::test_no_schedule_fails`
+  - `tests/unit/requirements/test_tp_009.py::test_the_exercise_backup_cannot_stand_in_for_the_schedule`
+  - `tests/unit/requirements/test_tp_009.py::test_the_cadence_may_equal_the_rpo`
+  - `tests/unit/requirements/test_tp_009.py::test_the_rto_bound_is_inclusive_and_the_poll_sets_the_resolution`
+  - `tests/unit/requirements/test_tp_009.py::test_an_adapter_error_while_polling_is_inconclusive`
+  - `tests/unit/requirements/test_tp_009.py::test_the_rationale_names_the_poll_interval`
+  - `tests/unit/requirements/test_tp_009.py::test_the_wait_stops_one_poll_after_the_rto`
+  - `tests/unit/requirements/test_tp_009.py::test_a_restore_longer_than_the_wait_with_a_longer_rto_is_unmeasured`
+  - `tests/unit/requirements/test_tp_009.py::test_the_last_read_falls_at_the_wait_cap`
+  - `tests/unit/requirements/test_tp_009.py::test_a_restored_service_without_an_rto_is_unmeasured`
+  - `tests/unit/requirements/test_tp_009.py::test_the_status_is_read_without_case_or_padding`
+  - `tests/unit/requirements/test_tp_009.py::test_an_unknown_status_is_inconclusive`
+  - `tests/unit/requirements/test_tp_009.py::test_without_the_restore_operations_the_run_is_inconclusive`
+  - `tests/unit/requirements/test_tp_009.py::test_a_document_failure_still_fails_without_the_restore_operations`
+  - `tests/unit/requirements/test_tp_009.py::test_an_unsupported_restore_operation_is_inconclusive`
+  - `tests/unit/requirements/test_tp_009.py::test_the_restore_never_targets_the_live_location`
+  - `tests/unit/requirements/test_tp_009.py::test_the_exercise_runs_in_the_documented_order`
+  - `tests/unit/requirements/test_tp_009.py::test_other_records_in_the_restored_copy_are_ignored`
+  - `tests/unit/requirements/test_tp_009.py::test_one_changed_copy_among_equal_ones_is_caught`
+  - `tests/unit/requirements/test_tp_009.py::test_an_unreadable_marker_list_is_inconclusive`
+  - `tests/unit/requirements/test_tp_009.py::test_a_restore_that_loses_everything_fails_the_point_and_skips_integrity`
+  - `tests/unit/requirements/test_tp_009.py::test_a_dr_test_dated_on_the_cutoff_day_holds`
+  - `tests/unit/requirements/test_tp_009.py::test_a_dr_test_time_on_the_cutoff_holds`
+  - `tests/unit/requirements/test_tp_009.py::test_a_dr_test_in_the_future_fails`
+  - `tests/unit/requirements/test_tp_009.py::test_the_months_are_calendar_months_clamped_to_the_month`
+  - `tests/unit/requirements/test_tp_009.py::test_an_overrun_is_recorded_and_does_not_fail`
+  - `tests/unit/requirements/test_tp_009.py::test_an_actual_equal_to_the_target_is_no_overrun`
+  - `tests/unit/requirements/test_tp_009.py::test_an_actual_of_zero_is_documented`
+  - `tests/unit/requirements/test_tp_009.py::test_a_dr_test_must_cover_every_critical_service`
+  - `tests/unit/requirements/test_tp_009.py::test_one_recent_complete_dr_test_is_enough`
+  - `tests/unit/requirements/test_tp_009.py::test_no_dr_test_fails`
+  - `tests/unit/requirements/test_tp_009.py::test_the_evidence_is_filed_and_verifies`
+  - `tests/unit/requirements/test_tp_009.py::test_the_marker_payloads_stay_out_of_the_evidence`
+  - `tests/unit/requirements/test_tp_009.py::test_the_case_table_records_the_seed_the_scope_and_the_clock`
+  - `tests/unit/requirements/test_tp_009.py::test_existing_evidence_is_never_overwritten`
+  - `tests/unit/requirements/test_tp_009.py::test_the_stand_in_clock_drives_the_restore`
+  - `tests/unit/requirements/test_tp_009.py::test_the_records_the_run_builds_cannot_change`
+  - `tests/unit/requirements/test_tp_009.py::test_an_export_of_exactly_the_cap_is_read`
+  - `tests/unit/requirements/test_tp_009.py::test_an_export_over_the_cap_is_refused`
+  - `tests/unit/requirements/test_tp_009.py::test_the_cap_is_two_million_lines`
+  - `tests/unit/requirements/test_tp_009.py::test_log_errors_name_their_line_and_a_line_at_the_limit_is_read`
+  - `tests/unit/requirements/test_tp_009.py::test_platform_text_is_cut_after_120_characters`
+  - `tests/unit/requirements/test_tp_009.py::test_the_marker_list_is_capped_at_ten_thousand`
+  - `tests/unit/requirements/test_tp_009.py::test_now_must_be_a_time_with_a_zone`
+  - `tests/unit/requirements/test_tp_009.py::test_now_is_read_in_utc`
+  - `tests/unit/requirements/test_tp_009.py::test_a_settle_time_of_zero_is_allowed`
+  - `tests/unit/requirements/test_tp_009.py::test_the_restore_is_timed_from_its_own_start`
+  - `tests/unit/requirements/test_tp_009.py::test_an_rto_below_one_nanosecond_is_bounded_at_one_nanosecond`
+  - `tests/unit/requirements/test_tp_009.py::test_the_rpo_is_compared_with_the_cadence_of_the_final_export`
+  - `tests/unit/requirements/test_tp_009.py::test_the_twelve_months_count_from_the_clock_read_after_the_final_export`
+  - `tests/unit/requirements/test_tp_009.py::test_a_backup_from_the_future_in_the_final_export_alone_leaves_step_3_unmeasured`
+  - `tests/unit/requirements/test_tp_009.py::test_a_backup_without_a_usable_id_fails`
+  - `tests/unit/requirements/test_tp_009.py::test_a_failed_point_does_not_also_hold`
+  - `tests/unit/requirements/test_tp_009.py::test_a_repeated_backup_id_fails_without_holding`
+  - `tests/unit/requirements/test_tp_009.py::test_a_dr_test_without_a_readable_date_is_not_recent`
+  - `tests/unit/requirements/test_tp_009.py::test_a_dr_test_dated_today_or_at_the_clock_holds`
+  - `tests/unit/requirements/test_tp_009.py::test_a_stale_dr_test_without_a_plan_still_fails`
+  - `tests/unit/requirements/test_tp_009.py::test_the_rationale_names_the_problem_of_the_newest_test`
+  - `tests/unit/requirements/test_tp_009.py::test_a_dr_test_with_no_list_of_results_documents_none`
+  - `tests/unit/requirements/test_tp_009.py::test_an_actual_rto_of_zero_is_documented`
+  - `tests/unit/requirements/test_tp_009.py::test_an_exercise_that_never_got_going_leaves_the_three_points_unmeasured`
+  - `tests/unit/requirements/test_tp_009.py::test_a_live_location_that_cannot_be_read_leaves_the_data_points_unmeasured`
 
 ## APTS-TP-010
 
