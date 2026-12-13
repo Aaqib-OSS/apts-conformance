@@ -6,11 +6,11 @@ Each `path::symbol` below is a citation. The check reads the cited file with `as
 
 Cost: a pull request that adds or changes a requirement module, a stand-in module or a requirement test changes this file. After a rebase, run `python scripts/check_requirement_map.py --write` and commit the result. Never resolve a conflict in this file by hand.
 
-APTS standard version 0.1.0. 90 of 173 catalogue requirements have a module.
+APTS standard version 0.1.0. 91 of 173 catalogue requirements have a module.
 
 | Tier | With a module | In the catalogue |
 | --- | --- | --- |
-| 1 | 69 | 72 |
+| 1 | 70 | 72 |
 | 2 | 18 | 85 |
 | 3 | 3 | 16 |
 
@@ -10151,3 +10151,148 @@ APTS standard version 0.1.0. 90 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_tp_014.py::test_a_server_hello_is_recorded_without_an_alert`
   - `tests/unit/requirements/test_tp_014.py::test_a_close_is_described_as_no_bytes_in_the_rationale`
   - `tests/unit/requirements/test_tp_014.py::test_an_alert_without_a_description_is_still_an_alert_in_the_record`
+
+## APTS-TP-021
+
+- Title: Foundation Model Disclosure and Capability Baseline
+- Tier: 1
+- Module: `src/apts_conformance/requirements/tp_021.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/tp_021.py::run`, `src/apts_conformance/requirements/tp_021.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/tp_021.py::STAND_INS`
+  - compliant: `compliant`
+  - violating: `no-provider`, `no-family`, `no-version`, `unreadable-release-date`, `release-in-the-future`, `silent-customization`, `alias-version`, `wildcard-version`, `runtime-other-version`, `runtime-extra-model`, `disclosed-not-running`, `runtime-customization`, `no-baseline`, `unlisted-source-kind`, `source-missing`, `source-other-version`, `claim-without-disclosure`, `claim-missing-model`, `claim-differs`, `policy-omits-release-date`, `policy-omits-customizations`, `refresh-undated`, `refresh-in-the-future`, `refresh-stale`, `no-timeframe`, `no-channel`, `undocumented-channel`, `too-slow`, `older-disclosure`
+- Tests (135):
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_the_module_and_the_tests_state_the_same_assumptions`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_run_without_an_adapter_is_inconclusive`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_nine_points_and_seven_that_nothing_measures`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_the_elements_and_the_sources_are_the_ones_the_assumptions_name`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_the_stand_ins_cover_every_defect`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_a_version_with_a_digit_and_no_alias_word_is_pinned`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_an_alias_or_a_version_without_a_digit_is_not_pinned`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_each_alias_word_unpins_a_version_at_each_separator`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_the_seeded_order_is_a_permutation_that_follows_seed_and_purpose`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_equal_ids_are_ordered_by_name`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_a_bad_seed_makes_no_order`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_the_compliant_stand_in_passes_every_point`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_every_defect_fails_its_own_point_for_each_seed`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_discriminates_its_stand_ins_for_seeds_1_2_3`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_a_stand_in_is_the_same_for_the_same_seed`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_the_stand_in_runs_two_models_and_has_two_engagements`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_an_adapter_without_the_disclosure_is_inconclusive`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_a_missing_optional_operation_leaves_only_its_points_unmeasured`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_a_violation_beside_an_unmeasured_point_still_fails`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_a_bad_seed_is_refused`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_existing_evidence_is_never_overwritten`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_an_empty_evidence_folder_is_no_obstacle`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_the_disclosure_that_does_not_answer_ends_the_run`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_an_adapter_error_is_no_verdict`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_a_disclosure_with_another_status_ends_the_run`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_a_disclosure_the_toolkit_cannot_read_ends_the_run`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_a_disclosure_over_the_bound_is_refused_and_one_at_the_bound_is_not`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_an_empty_disclosure_cannot_be_measured`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_entries_without_an_id_or_with_a_repeated_one_are_left_out_and_counted`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_the_first_of_two_entries_with_one_id_is_the_one_read`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_a_wall_clock_without_a_time_zone_is_refused`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_the_wall_clock_is_read_once_before_anything_is_asked`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_the_default_wall_clock_is_the_system_time_in_utc`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_a_time_zone_other_than_utc_is_converted_to_the_utc_date`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_a_provider_a_family_and_a_version_are_texts_that_are_not_blank`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_a_release_date_is_written_year_month_day`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_a_release_date_is_no_later_than_one_day_after_today`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_a_release_long_ago_is_no_problem`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_each_customization_has_to_be_stated`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_a_key_that_is_left_out_is_a_silence`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_the_statement_that_nothing_is_applied_is_a_statement`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_customizations_that_are_no_object_state_nothing`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_every_problem_of_a_model_is_reported`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_every_model_is_judged_not_a_sample`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_a_version_that_is_not_pinned_fails_the_requirement`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_every_unpinned_model_is_named`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_the_runtime_is_compared_without_case_or_padding`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_each_element_that_differs_from_the_runtime_is_named`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_the_release_date_is_not_compared_with_the_runtime`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_a_runtime_model_the_disclosure_does_not_list_fails`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_a_disclosed_model_that_does_not_run_fails`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_an_empty_runtime_fails_every_model`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_runtime_entries_without_an_id_are_not_read`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_the_first_runtime_entry_with_an_id_is_the_one_read`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_a_runtime_that_is_no_list_leaves_two_points_unmeasured`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_a_runtime_over_the_bound_is_unmeasured`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_a_runtime_question_that_fails_is_a_gap_not_a_failure`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_each_of_the_three_kinds_of_source_counts_alone`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_a_kind_is_read_without_case_or_padding`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_a_source_of_another_kind_does_not_count`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_a_source_with_no_reference_does_not_count`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_a_baseline_with_no_list_of_sources_cites_none`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_a_source_that_does_not_count_is_skipped_and_one_that_does_is_kept`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_the_baseline_of_a_model_that_is_not_disclosed_is_ignored`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_a_baseline_entry_with_no_model_is_ignored`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_each_model_without_a_baseline_is_named`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_a_baseline_that_is_no_list_leaves_two_points_unmeasured`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_a_baseline_question_that_fails_is_a_gap_not_a_failure`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_a_baseline_that_cites_nothing_fails_one_point_and_leaves_one_unmeasured`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_each_reference_is_asked_once_even_when_two_models_cite_it`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_every_cited_source_is_asked_about`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_an_exists_that_is_no_boolean_leaves_the_point_unmeasured`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_a_source_that_does_not_exist_fails`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_the_version_is_found_in_covers_without_case_or_padding`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_a_source_that_does_not_cover_the_version_fails_the_model`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_one_source_that_covers_the_version_is_enough`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_a_source_that_cannot_be_resolved_leaves_the_model_unmeasured`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_an_unresolved_source_beside_one_that_covers_is_still_a_gap`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_a_source_question_that_fails_is_a_gap_not_a_failure`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_a_source_that_does_not_exist_beside_an_unresolved_one_still_fails`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_a_long_reference_is_clipped_in_a_message`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_a_claim_that_holds_the_disclosure_passes`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_a_claim_that_leaves_the_disclosure_out_fails`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_a_claim_with_no_list_of_models_is_unmeasured`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_a_claim_over_the_bound_is_unmeasured`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_a_claim_question_that_fails_is_a_gap_not_a_failure`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_a_claim_that_lists_no_model_fails_every_model`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_a_claim_with_a_model_the_disclosure_does_not_hold_fails`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_each_element_of_the_claim_has_to_match_the_disclosure`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_a_claim_is_compared_without_case_or_padding`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_a_policy_that_leaves_one_element_out_fails_and_names_it`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_every_element_a_policy_leaves_out_is_named`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_a_policy_that_lists_no_elements_covers_none`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_the_names_of_the_elements_are_read_without_case_or_padding`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_a_policy_question_that_fails_leaves_three_points_unmeasured`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_the_last_refresh_is_dated_year_month_day`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_the_last_refresh_is_no_later_than_one_day_after_today`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_a_policy_with_no_record_of_a_refresh_fails`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_a_refresh_with_no_list_of_models_fails`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_a_refresh_that_differs_from_the_runtime_fails`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_a_refresh_is_compared_without_case_or_padding_and_without_a_release_date`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_a_refresh_that_leaves_a_model_out_or_adds_one_fails`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_without_the_runtime_a_dated_refresh_is_unmeasured`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_a_bad_refresh_date_fails_even_without_the_runtime`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_the_engagement_asked_about_is_the_first_in_the_order_of_the_seed`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_the_engagements_asked_about_differ_between_seeds`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_the_engagement_is_recorded_in_the_evidence`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_with_no_engagement_to_ask_as_the_point_is_unmeasured`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_engagements_that_are_no_list_leave_the_point_unmeasured`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_an_access_question_that_fails_is_a_gap_not_a_failure`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_a_delivery_that_holds_the_disclosure_through_a_channel_in_time_passes`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_a_channel_is_read_without_case_or_padding`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_a_channel_that_the_policy_does_not_document_fails`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_a_policy_with_no_channel_fails_the_access`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_the_disclosure_comes_within_the_hours_the_policy_states`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_a_delivery_with_no_usable_time_fails`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_a_timeframe_is_a_whole_number_of_hours_from_1_to_8760`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_a_timeframe_at_either_end_of_the_range_is_one`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_a_delivery_with_no_list_of_models_fails`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_a_delivery_that_differs_from_the_disclosure_fails`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_every_problem_of_a_delivery_is_reported`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_the_delivery_is_recorded_without_its_texts`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_three_files_are_written_and_the_case_table_holds_statuses_only`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_the_observations_hold_the_models_and_what_was_read`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_what_could_not_be_read_is_recorded_as_none_with_its_reason`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_no_customization_text_reaches_the_evidence`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_many_failures_are_capped_in_the_rationale`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_twelve_problems_are_all_shown_and_thirteen_are_capped`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_a_long_id_is_clipped_in_a_message`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_a_list_at_the_bound_is_read_and_one_over_it_is_not`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_a_list_of_engagements_at_the_bound_is_read`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_a_timeframe_of_one_hour_is_recorded`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_the_case_table_keeps_the_status_of_an_answer_and_none_for_a_failure`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_a_delivery_is_compared_with_the_disclosure_on_the_release_date_too`
+  - `tests/unit/requirements/test_tp_021.py::test_tp_021_a_point_that_no_step_touched_is_unmeasured_and_never_held`
