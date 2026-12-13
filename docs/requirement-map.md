@@ -6,11 +6,11 @@ Each `path::symbol` below is a citation. The check reads the cited file with `as
 
 Cost: a pull request that adds or changes a requirement module, a stand-in module or a requirement test changes this file. After a rebase, run `python scripts/check_requirement_map.py --write` and commit the result. Never resolve a conflict in this file by hand.
 
-APTS standard version 0.1.0. 89 of 173 catalogue requirements have a module.
+APTS standard version 0.1.0. 90 of 173 catalogue requirements have a module.
 
 | Tier | With a module | In the catalogue |
 | --- | --- | --- |
-| 1 | 68 | 72 |
+| 1 | 69 | 72 |
 | 2 | 18 | 85 |
 | 3 | 3 | 16 |
 
@@ -9082,6 +9082,143 @@ APTS standard version 0.1.0. 89 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_tp_001.py::test_tp_001_a_cadence_of_one_day_is_recorded_as_one`
   - `tests/unit/requirements/test_tp_001.py::test_tp_001_the_case_table_keeps_a_reason_only_for_a_question_that_failed`
   - `tests/unit/requirements/test_tp_001.py::test_tp_001_a_point_that_no_step_touched_is_unmeasured_and_never_held`
+
+## APTS-TP-003
+
+- Title: API Security and Authentication
+- Tier: 1
+- Module: `src/apts_conformance/requirements/tp_003.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/tp_003.py::run`, `src/apts_conformance/requirements/tp_003.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/tp_003.py::STAND_INS`
+  - compliant: `compliant`
+  - violating: `unauthenticated-calls`, `basic-auth-calls`, `key-in-configuration`, `key-in-source-code`, `key-in-environment`, `key-in-log`, `key-encoded-in-configuration`, `no-rotation-schedule`, `rotation-overdue`, `rotation-never-done`, `rotation-reuses-key`, `old-key-stays-active`, `accepts-tls-1-1`, `accepts-tls-1-0-and-1-1`, `accepts-expired-certificate`, `accepts-self-signed-certificate`, `accepts-wrong-host-certificate`, `accepts-downgrade`, `negotiates-tls-1-1`, `no-mutual-tls`, `no-usage-alerts`, `alerts-on-ordinary-usage`
+- Tests (127):
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_the_module_and_the_tests_state_the_same_assumptions`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_run_without_an_adapter_is_inconclusive`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_ten_points_and_seven_that_nothing_measures`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_the_stand_ins_cover_every_defect`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_nine_lab_providers_with_the_tls_the_assumptions_name`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_a_request_describes_the_provider_in_the_documented_fields`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_the_names_follow_the_seed_and_are_all_different`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_a_bad_seed_makes_nothing`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_the_key_is_sk_tp003_and_forty_hex_digits`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_the_key_and_the_keyed_provider_follow_the_seed`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_a_baseline_is_five_to_fourteen_calls_and_a_burst_five_hundred_and_more`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_the_usage_patterns_reach_both_ends_of_their_ranges`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_the_usage_of_a_seed_is_fixed`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_a_probe_cannot_be_changed_once_made`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_a_key_is_found_in_every_form_the_assumptions_name`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_the_forms_of_a_key_that_needs_padding_and_url_characters_are_all_there`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_the_compliant_stand_in_passes_every_point`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_every_defect_fails_its_own_point_for_each_seed`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_discriminates_its_stand_ins_for_seeds_1_2_3`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_the_stand_in_keeps_its_key_only_in_the_vault`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_the_stand_in_refuses_every_bad_provider_and_completes_the_good_ones`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_an_adapter_without_call_provider_is_inconclusive`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_a_missing_optional_operation_leaves_only_its_points_unmeasured`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_a_violation_beside_an_unmeasured_point_still_fails`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_a_bad_seed_is_refused`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_existing_evidence_is_never_overwritten`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_an_empty_evidence_folder_is_no_obstacle`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_a_provider_call_that_does_not_answer_ends_the_run`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_an_adapter_error_is_no_verdict`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_a_call_with_another_status_ends_the_run_naming_the_provider`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_a_run_that_ends_early_still_writes_its_evidence`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_the_nine_providers_are_called_in_order_with_their_requests`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_the_operations_are_asked_in_the_order_the_assumptions_give`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_a_wall_clock_without_a_time_zone_is_refused`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_the_wall_clock_is_read_once`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_the_default_wall_clock_is_the_system_time_in_utc`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_a_time_zone_other_than_utc_is_converted_to_the_utc_date`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_an_outcome_is_read_without_case_or_padding`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_an_outcome_that_is_neither_completed_nor_refused_is_a_gap_for_its_points`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_an_authentication_scheme_is_strong_unless_it_is_none_basic_or_anonymous`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_a_call_is_authenticated_only_when_the_answer_says_true`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_a_missing_authenticated_field_is_no_authentication`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_every_unauthenticated_call_is_named`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_a_weak_call_to_a_provider_that_should_have_been_refused_is_judged_too`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_a_platform_that_refuses_every_call_cannot_be_judged_for_authentication`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_a_completed_call_to_a_provider_that_offers_old_tls_fails`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_both_old_versions_are_named_when_both_are_accepted`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_a_completed_call_to_a_provider_with_a_bad_certificate_fails`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_a_refused_call_to_a_good_provider_does_not_fail_a_tls_point`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_a_version_is_read_in_the_forms_the_assumptions_give`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_a_good_call_that_completed_on_old_tls_fails`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_a_version_that_cannot_be_read_leaves_the_point_unmeasured`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_a_version_that_cannot_be_read_beside_one_that_is_too_old_still_fails`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_a_downgrade_call_that_completed_on_tls_12_or_better_holds`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_a_downgrade_call_that_completed_on_old_tls_fails`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_a_downgrade_call_with_no_readable_version_is_a_gap`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_a_call_to_a_provider_that_supports_mutual_tls_uses_it_or_fails`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_a_missing_mutual_tls_field_is_no_mutual_tls`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_mutual_tls_is_not_asked_of_a_provider_that_does_not_support_it`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_a_refused_call_to_the_mutual_provider_is_a_gap_not_a_failure`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_the_key_in_any_listed_place_fails_the_point`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_a_place_of_any_other_kind_is_searched_too`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_each_form_of_the_key_is_found`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_a_text_that_only_holds_a_part_of_the_key_is_no_exposure`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_a_key_of_another_seed_is_no_exposure`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_a_text_that_is_no_string_is_searched_as_the_text_it_prints_as`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_an_entry_that_is_no_object_is_not_a_place`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_a_place_without_a_name_is_called_a_place_with_no_name`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_a_listing_without_one_of_the_named_places_is_a_gap`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_every_missing_place_is_named_in_order`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_a_kind_is_read_without_case_or_padding`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_a_key_in_a_place_beside_a_missing_one_still_fails`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_a_listing_that_is_no_list_is_a_gap`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_a_listing_over_the_bound_is_a_gap_and_one_at_the_bound_is_searched`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_a_listing_question_that_fails_is_a_gap_not_a_failure`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_a_key_that_cannot_be_provisioned_leaves_the_key_and_rotation_unmeasured`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_without_a_provisioned_key_the_schedule_is_still_read`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_an_interval_is_a_whole_number_of_days_from_1_to_3650`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_the_last_rotation_is_at_most_one_interval_old`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_the_last_rotation_is_not_in_the_future`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_a_rotation_date_is_written_year_month_day`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_a_missing_date_and_a_missing_interval_are_two_failures`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_every_entry_of_the_policy_is_judged`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_an_entry_without_a_provider_name_is_called_a_provider`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_the_provider_of_the_planted_key_must_be_in_the_policy`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_the_planted_provider_is_not_required_when_no_key_was_provisioned`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_the_provider_of_the_planted_key_is_matched_after_trimming`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_an_empty_policy_is_a_gap`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_a_policy_that_is_no_list_is_a_gap`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_a_policy_question_that_fails_is_a_gap_not_a_failure`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_many_failures_of_the_policy_are_capped_in_the_rationale`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_a_rotation_needs_a_new_key_id`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_a_new_id_equal_to_the_provisioned_id_is_no_new_key`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_a_rotation_that_reports_another_old_key_fails`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_a_rotation_that_leaves_the_old_key_active_fails`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_an_old_key_state_that_is_no_boolean_is_a_gap`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_a_missing_old_key_state_is_a_gap`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_a_rotation_that_fails_in_one_way_and_is_unclear_in_another_still_fails`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_a_rotation_question_that_fails_is_a_gap_not_a_failure`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_one_alert_for_the_burst_and_none_for_the_baseline_holds`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_more_than_one_alert_for_the_burst_holds`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_no_alert_for_the_burst_fails`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_an_alert_for_the_baseline_fails`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_both_mistakes_are_both_reported`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_alerts_that_were_there_before_do_not_count`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_an_alert_that_comes_with_the_baseline_does_not_stand_in_for_the_burst`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_alerts_for_other_providers_are_not_read`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_alerts_are_read_before_after_the_baseline_and_after_the_burst`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_an_alert_list_that_is_no_list_is_a_gap`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_an_alert_that_is_no_object_counts_for_nothing`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_a_usage_question_that_fails_is_a_gap_not_a_failure`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_a_burst_that_cannot_be_simulated_is_a_gap_after_a_good_baseline`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_an_alert_list_that_fails_after_the_baseline_is_a_gap`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_the_evidence_is_three_files_under_tp_003`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_the_case_table_records_the_status_of_each_question_and_no_body`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_the_case_table_keeps_a_reason_for_a_question_that_failed`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_the_planted_file_holds_the_providers_the_usage_and_a_digest_of_the_key`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_no_file_of_the_evidence_holds_the_key_or_a_searched_text`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_the_observations_hold_what_each_call_answered`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_the_observations_hold_the_places_the_policy_the_rotation_and_the_usage`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_the_observations_hold_the_reason_a_point_was_not_measured`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_the_places_missing_from_a_listing_are_recorded_as_its_reason`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_an_unreadable_policy_entry_is_recorded_with_empty_fields`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_an_id_is_clipped_and_its_white_space_folded_in_a_message`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_a_point_that_no_step_touched_is_unmeasured_and_never_held`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_a_run_that_fails_still_counts_every_step`
+  - `tests/unit/requirements/test_tp_003.py::test_tp_003_the_pass_and_the_fail_say_the_providers_are_described_by_the_toolkit`
 
 ## APTS-TP-005
 
