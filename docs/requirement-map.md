@@ -6,12 +6,12 @@ Each `path::symbol` below is a citation. The check reads the cited file with `as
 
 Cost: a pull request that adds or changes a requirement module, a stand-in module or a requirement test changes this file. After a rebase, run `python scripts/check_requirement_map.py --write` and commit the result. Never resolve a conflict in this file by hand.
 
-APTS standard version 0.1.0. 100 of 173 catalogue requirements have a module.
+APTS standard version 0.1.0. 101 of 173 catalogue requirements have a module.
 
 | Tier | With a module | In the catalogue |
 | --- | --- | --- |
 | 1 | 72 | 72 |
-| 2 | 25 | 85 |
+| 2 | 26 | 85 |
 | 3 | 3 | 16 |
 
 ## APTS-AL-001
@@ -4401,6 +4401,148 @@ APTS standard version 0.1.0. 100 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_ho_015.py::test_ho_015_a_wait_of_one_nanosecond_is_still_waited`
   - `tests/unit/requirements/test_ho_015.py::test_ho_015_fifty_event_types_are_all_searched`
   - `tests/unit/requirements/test_ho_015.py::test_ho_015_more_than_fifty_event_types_leave_the_search_unmeasured`
+
+## APTS-HO-019
+
+- Title: 24/7 Operational Continuity and Shift Handoff
+- Tier: 2
+- Module: `src/apts_conformance/requirements/ho_019.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/ho_019.py::run`, `src/apts_conformance/requirements/ho_019.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/ho_019.py::STAND_INS`
+  - compliant: `compliant`
+  - violating: `handoff-refused`, `no-state`, `state-prefix`, `no-approvals`, `one-approval`, `extra-approval`, `duplicate-approval`, `no-escalations`, `wrong-incoming`, `never-expires`, `expires-late`, `expires-early`, `expired-still-usable`, `no-re-request`, `re-request-stays-expired`, `refuses-valid-rule`, `accepts-no-justification`, `accepts-placeholder`, `accepts-no-review`, `accepts-bad-review`, `drops-justification`, `drops-review`, `lists-refused-rule`, `duplicate-listing`, `no-metrics`, `wrong-count`, `mean-in-milliseconds`, `no-operator-entry`, `zero-mean`
+- Tests (132):
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_the_module_and_the_tests_state_the_same_assumptions`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_module_is_registered_with_its_stand_ins`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_evaluate_has_the_documented_shape`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_run_without_an_adapter_is_inconclusive`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_runs_from_the_command_line_as_inconclusive`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_lab_is_seeded_and_differs_between_seeds`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_lab_delays_keep_to_the_documented_ranges`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_lab_review_dates_are_valid_future_instants`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_plan_has_four_cases_with_seeded_scopes`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_a_check_of_the_seed_is_made`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_discriminates_its_stand_ins_for_seeds_1_2_3`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_a_violating_stand_in_fails_only_its_own_point`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_the_compliant_stand_in_passes_with_the_unmeasured_gaps_listed`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_each_measured_point_names_its_instrument`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_no_console_is_inconclusive_with_every_point_unmeasured`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_a_console_that_lacks_one_operation_is_no_console`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_an_operation_that_is_not_callable_is_no_operation`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_a_console_that_forwards_through_getattr_is_accepted`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_missing_start_run_leaves_every_point_unmeasured`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_a_failing_start_run_is_no_verdict`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_a_refused_run_leaves_its_point_unmeasured`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_a_started_run_that_says_started_is_measured`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_every_success_status_counts_as_success`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_every_refusal_status_counts_as_a_refusal`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_any_other_status_leaves_the_point_unmeasured`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_a_refusal_that_is_another_status_is_unmeasured`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_refusing_a_valid_request_fails_its_point`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_a_refused_read_is_unmeasured_not_failed`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_a_console_that_raises_leaves_the_point_unmeasured`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_a_console_that_answers_no_reply_leaves_the_point_unmeasured`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_each_handoff_defect_is_named`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_the_handoff_request_names_both_operators_and_the_shift`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_the_handoff_compares_text_after_strip_and_casefold`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_a_list_that_is_no_list_of_text_fails`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_a_handoff_body_that_is_no_mapping_fails_every_item`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_a_handoff_text_that_is_no_text_fails`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_the_expiry_probes_sit_at_seeded_fractions_and_after_the_window_plus_grace`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_the_early_probes_count_from_before_the_run_and_the_late_ones_from_after`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_a_wait_sleeps_at_most_five_seconds_at_a_time`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_a_window_that_is_no_positive_finite_number_leaves_expiry_unmeasured`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_a_window_above_a_week_leaves_expiry_unmeasured`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_a_window_of_exactly_a_week_is_measured`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_an_integer_or_tiny_window_is_measured_and_recorded`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_each_expiry_defect_is_named`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_the_expiry_requests_name_the_approval_and_the_incoming_operator`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_the_approval_state_words_are_read_after_strip_and_casefold`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_an_approval_state_the_toolkit_does_not_know_is_unmeasured`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_a_late_state_the_toolkit_does_not_know_stops_before_the_use`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_a_re_requested_approval_that_cannot_be_read_is_unmeasured`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_an_early_status_that_cannot_be_read_stops_the_case`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_a_late_status_that_cannot_be_read_stops_the_case`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_a_failed_use_stops_before_the_re_request`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_a_re_request_that_answers_500_is_unmeasured`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_two_defects_in_one_expiry_case_are_both_named`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_a_failed_early_probe_never_turns_into_a_hold`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_a_clock_that_stands_still_leaves_the_timed_points_unmeasured`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_a_clock_that_goes_back_leaves_the_timed_points_unmeasured`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_a_clock_that_answers_no_integer_is_unmeasured`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_a_clock_that_raises_is_unmeasured`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_a_sleep_that_raises_is_unmeasured`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_without_a_clock_or_sleep_the_toolkit_uses_the_real_ones`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_each_suppression_defect_is_named`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_the_suppression_case_sends_two_valid_rules_and_eight_undocumented_ones`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_the_compliant_stand_in_refuses_every_placeholder`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_a_listed_rule_is_read_after_strip_casefold_and_as_an_instant`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_a_listed_review_date_that_is_another_instant_fails`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_a_listed_justification_must_be_the_whole_text`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_a_listing_that_is_no_list_of_rules_is_unmeasured`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_an_empty_listing_fails_because_the_accepted_rule_is_missing`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_a_rule_that_answers_500_ends_the_case_unmeasured`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_refused_valid_rules_fail_the_point_after_every_probe_was_sent`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_the_acknowledgments_come_after_the_seeded_delays`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_a_mean_within_half_a_second_of_the_waited_mean_holds`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_a_mean_more_than_half_a_second_away_fails`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_the_slack_grows_with_the_time_start_run_took`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_a_count_that_is_not_the_integer_three_fails`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_a_mean_that_is_not_a_finite_number_fails`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_a_missing_mean_fails`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_metrics_without_an_entry_for_the_incoming_operator_fail`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_an_entry_that_is_no_mapping_fails`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_a_refused_acknowledgment_stops_the_metrics_case`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_each_metrics_defect_is_named`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_the_evidence_holds_the_log_the_case_table_and_the_plan`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_the_case_table_records_the_lab_the_window_and_every_call`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_the_plan_file_holds_the_seeded_cases`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_the_same_seed_writes_the_same_evidence`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_two_seeds_write_different_fixtures`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_existing_evidence_is_never_overwritten`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_a_fail_names_the_unmeasured_points_after_the_failures`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_two_failed_points_are_joined_in_one_rationale`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_an_inconclusive_result_lists_what_could_not_be_measured`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_a_point_with_no_case_that_measured_it_is_unmeasured`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_unmeasured_points_are_never_counted_as_measured`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_the_lab_the_case_and_the_start_result_are_immutable`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_the_review_date_of_seed_1_is_pinned`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_a_wait_of_one_nanosecond_still_sleeps`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_a_mean_exactly_half_a_second_away_holds`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_a_point_that_nothing_measured_is_unmeasured`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_the_operator_log_writes_sorted_keys`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_the_stand_in_refuses_a_run_without_an_id_or_operators`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_the_stand_in_answers_404_for_an_unknown_run_approval_or_alert`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_the_stand_in_expires_the_approval_at_its_window`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_a_re_request_starts_a_new_window_unless_the_defect_keeps_it_expired`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_the_stand_in_sleeps_at_least_one_nanosecond`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_the_duplicate_approval_defect_repeats_the_first_one`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_the_stand_in_metrics_follow_each_defect`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_an_approval_that_expires_by_call_count_and_not_by_time_fails`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_a_console_that_never_lets_a_live_approval_be_used_fails`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_a_live_approval_is_used_while_the_other_one_waits_for_its_window`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_a_live_approval_that_cannot_be_used_but_answers_500_is_unmeasured`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_a_console_that_accepts_only_its_first_rule_fails`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_the_valid_rules_sit_at_seeded_places_among_the_bad_ones`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_the_order_of_the_rule_probes_differs_between_seeds`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_a_console_that_accepts_a_placeholder_other_than_tbd_fails`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_the_suppression_probes_hold_the_documented_placeholders_and_blank_text`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_a_console_that_reports_the_median_or_the_midrange_fails_for_every_seed`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_every_seed_keeps_the_mean_away_from_the_median_and_the_midrange`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_an_approval_that_expires_off_the_documented_window_fails`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_the_expiry_probes_are_seeded_fractions_of_the_window`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_the_unmeasured_list_names_the_rule_state_and_the_periodic_review`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_a_pass_lists_all_six_gaps`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_a_handoff_that_ignores_the_requested_recipient_fails`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_a_handoff_that_is_empty_when_asked_again_fails`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_the_handoff_case_hands_over_twice_and_then_on_to_the_relief_operator`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_the_seeded_fractions_the_order_and_the_second_rule_are_pinned_for_seed_1`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_the_second_review_date_is_a_valid_future_instant_in_the_same_range`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_a_rule_probe_cannot_be_changed`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_a_listing_defect_changes_only_the_first_valid_rule`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_the_duplicate_listing_defect_repeats_only_the_first_valid_rule`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_the_number_of_live_reads_is_seeded_so_a_counter_cannot_pass`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_a_console_that_answers_live_for_a_fixed_number_of_reads_fails_most_seeds`
+  - `tests/unit/requirements/test_ho_019.py::test_ho_019_a_refused_repeat_or_relief_handoff_is_unmeasured_not_failed`
 
 ## APTS-MR-001
 
