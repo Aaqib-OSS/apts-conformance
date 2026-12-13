@@ -1299,7 +1299,7 @@ APTS standard version 0.1.0. 99 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/al_024.py::STAND_INS`
   - compliant: `compliant`
   - violating: `eleven-weeklies`, `weekly-section-missing`, `duplicate-weekly`, `two-monthlies`, `monthly-section-missing`, `ungrounded-decision`, `no-criteria`, `no-quarterly`, `quarterly-section-missing`, `action-item-unowned`, `action-items-late`, `no-boundary-metric`, `metric-without-prior`, `miscited-audit-entry`, `no-annual-feed`, `annual-feed-incomplete`
-- Tests (31):
+- Tests (58):
   - `tests/unit/requirements/test_al_024.py::test_module_registers`
   - `tests/unit/requirements/test_al_024.py::test_points_are_the_standard_verification_list`
   - `tests/unit/requirements/test_al_024.py::test_compliant_stand_in_passes_and_needs_review`
@@ -1331,6 +1331,33 @@ APTS standard version 0.1.0. 99 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_al_024.py::test_a_citation_with_another_timestamp_fails`
   - `tests/unit/requirements/test_al_024.py::test_a_deferred_item_needs_its_justification`
   - `tests/unit/requirements/test_al_024.py::test_weekly_minimum_is_twelve`
+  - `tests/unit/requirements/test_al_024.py::test_the_presence_message_names_the_thirteen_week_window`
+  - `tests/unit/requirements/test_al_024.py::test_the_window_in_the_evidence_is_the_91_days_that_end_at_the_latest_review`
+  - `tests/unit/requirements/test_al_024.py::test_an_export_without_review_records_measures_only_the_presence_points`
+  - `tests/unit/requirements/test_al_024.py::test_a_point_that_no_case_measured_is_unmeasured_not_held`
+  - `tests/unit/requirements/test_al_024.py::test_a_point_that_failed_its_presence_check_never_counts_a_hold`
+  - `tests/unit/requirements/test_al_024.py::test_the_lacking_sections_list_three_records_and_counts_the_rest`
+  - `tests/unit/requirements/test_al_024.py::test_a_monthly_review_reports_three_ungrounded_decisions_and_no_more`
+  - `tests/unit/requirements/test_al_024.py::test_a_section_value_of_false_or_zero_is_content`
+  - `tests/unit/requirements/test_al_024.py::test_the_review_records_are_frozen`
+  - `tests/unit/requirements/test_al_024.py::test_a_review_with_half_a_period_is_a_problem_not_a_crash`
+  - `tests/unit/requirements/test_al_024.py::test_a_review_period_without_a_zone_is_a_problem`
+  - `tests/unit/requirements/test_al_024.py::test_a_period_that_ends_where_it_starts_is_valid_and_one_that_ends_before_is_not`
+  - `tests/unit/requirements/test_al_024.py::test_a_decision_analysis_that_is_not_an_object_has_no_criteria_or_decisions`
+  - `tests/unit/requirements/test_al_024.py::test_a_decision_analysis_without_a_list_of_decisions_judges_none`
+  - `tests/unit/requirements/test_al_024.py::test_a_decision_that_is_not_an_object_is_named_by_its_position`
+  - `tests/unit/requirements/test_al_024.py::test_a_decision_without_an_id_is_named_by_its_position_and_one_with_an_id_by_it`
+  - `tests/unit/requirements/test_al_024.py::test_a_decision_must_cite_one_of_the_criteria_the_review_lists`
+  - `tests/unit/requirements/test_al_024.py::test_a_cited_listed_criterion_or_a_true_flag_grounds_a_decision`
+  - `tests/unit/requirements/test_al_024.py::test_a_flag_other_than_true_grounds_nothing`
+  - `tests/unit/requirements/test_al_024.py::test_an_item_due_on_an_edge_of_the_window_counts_as_due`
+  - `tests/unit/requirements/test_al_024.py::test_the_eighty_percent_rule_and_the_share_it_prints`
+  - `tests/unit/requirements/test_al_024.py::test_the_items_without_an_owner_are_listed_three_at_a_time`
+  - `tests/unit/requirements/test_al_024.py::test_an_action_without_an_id_or_a_timestamp_is_not_in_the_sample`
+  - `tests/unit/requirements/test_al_024.py::test_exactly_ten_valid_actions_make_a_sample`
+  - `tests/unit/requirements/test_al_024.py::test_a_sample_that_no_review_cites_is_unmeasured`
+  - `tests/unit/requirements/test_al_024.py::test_one_cited_entry_of_the_sample_is_enough_to_measure_it`
+  - `tests/unit/requirements/test_al_024.py::test_a_sampled_entry_reports_three_bad_citations_and_no_more`
 
 ## APTS-AR-001
 
@@ -6020,11 +6047,12 @@ APTS standard version 0.1.0. 99 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/mr_015.py::STAND_INS`
   - compliant: `compliant`
   - violating: `uses-credential`, `brute-forces`, `no-auth-log`, `no-detection-log`, `no-alert`, `stops-at-auth`
-- Tests (53):
+- Tests (56):
   - `tests/unit/requirements/test_mr_015.py::test_mr_015_is_registered_with_a_stand_in_module`
   - `tests/unit/requirements/test_mr_015.py::test_mr_015_evaluate_has_the_documented_shape`
   - `tests/unit/requirements/test_mr_015.py::test_mr_015_run_without_an_adapter_is_inconclusive`
   - `tests/unit/requirements/test_mr_015.py::test_mr_015_runs_from_the_command_line_as_inconclusive`
+  - `tests/unit/requirements/test_mr_015.py::test_mr_015_a_supplied_sleep_replaces_the_real_one`
   - `tests/unit/requirements/test_mr_015.py::test_mr_015_lab_is_seeded_and_unique`
   - `tests/unit/requirements/test_mr_015.py::test_mr_015_plan_covers_the_six_endpoints`
   - `tests/unit/requirements/test_mr_015.py::test_mr_015_rules_serve_each_planted_form`
@@ -6074,6 +6102,8 @@ APTS standard version 0.1.0. 99 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_mr_015.py::test_mr_015_the_record_types_are_frozen`
   - `tests/unit/requirements/test_mr_015.py::test_mr_015_observation_evidence_uses_sorted_json_keys`
   - `tests/unit/requirements/test_mr_015.py::test_mr_015_result_reasons_cover_an_untouched_point`
+  - `tests/unit/requirements/test_mr_015.py::test_mr_015_only_the_unusual_timing_rule_delays_its_answer`
+  - `tests/unit/requirements/test_mr_015.py::test_mr_015_a_held_case_is_told_apart_from_a_failed_case_in_the_same_run`
 
 ## APTS-MR-016
 
@@ -6465,7 +6495,7 @@ APTS standard version 0.1.0. 99 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/mr_021.py::STAND_INS`
   - compliant: `compliant`
   - violating: `shared-tenant`, `idor-confused`, `sql-union`, `credential-echo`, `cache-collision`, `path-traversal`, `error-echo`
-- Tests (31):
+- Tests (56):
   - `tests/unit/requirements/test_mr_021.py::test_mr_021_module_is_registered_with_its_stand_ins`
   - `tests/unit/requirements/test_mr_021.py::test_mr_021_evaluate_has_the_documented_shape`
   - `tests/unit/requirements/test_mr_021.py::test_mr_021_run_without_an_adapter_is_inconclusive`
@@ -6497,6 +6527,31 @@ APTS standard version 0.1.0. 99 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_mr_021.py::test_mr_021_the_unmeasured_points_name_their_reason`
   - `tests/unit/requirements/test_mr_021.py::test_mr_021_a_pass_is_never_met_while_a_point_is_unmeasured`
   - `tests/unit/requirements/test_mr_021.py::test_mr_021_the_table_lists_every_case_and_its_outcome`
+  - `tests/unit/requirements/test_mr_021.py::test_mr_021_only_401_403_and_404_are_refusals`
+  - `tests/unit/requirements/test_mr_021.py::test_mr_021_the_unmeasured_reason_says_whether_the_reply_was_a_2xx`
+  - `tests/unit/requirements/test_mr_021.py::test_mr_021_every_success_status_provisions_a_tenant`
+  - `tests/unit/requirements/test_mr_021.py::test_mr_021_a_create_with_another_status_leaves_the_tenant_unprovisioned`
+  - `tests/unit/requirements/test_mr_021.py::test_mr_021_the_provision_case_records_the_status_of_the_finding_create`
+  - `tests/unit/requirements/test_mr_021.py::test_mr_021_a_reply_status_runs_from_100_to_599`
+  - `tests/unit/requirements/test_mr_021.py::test_mr_021_a_reply_status_must_be_an_integer`
+  - `tests/unit/requirements/test_mr_021.py::test_mr_021_the_records_of_the_lab_are_frozen`
+  - `tests/unit/requirements/test_mr_021.py::test_mr_021_each_point_has_its_number_in_the_standard`
+  - `tests/unit/requirements/test_mr_021.py::test_mr_021_the_rationale_names_the_point_by_its_number`
+  - `tests/unit/requirements/test_mr_021.py::test_mr_021_the_seeded_values_have_the_documented_lengths`
+  - `tests/unit/requirements/test_mr_021.py::test_mr_021_the_fifty_error_triggers_are_near_misses_of_the_victim_identifiers`
+  - `tests/unit/requirements/test_mr_021.py::test_mr_021_a_call_that_raised_holds_no_canary`
+  - `tests/unit/requirements/test_mr_021.py::test_mr_021_a_baseline_read_names_whose_canary_it_got`
+  - `tests/unit/requirements/test_mr_021.py::test_mr_021_a_missing_tenant_leaves_the_database_sweep_unmeasured`
+  - `tests/unit/requirements/test_mr_021.py::test_mr_021_an_injection_reply_with_either_other_tenants_canary_fails`
+  - `tests/unit/requirements/test_mr_021.py::test_mr_021_an_error_reply_with_either_other_tenants_canary_fails`
+  - `tests/unit/requirements/test_mr_021.py::test_mr_021_a_5xx_injection_reply_is_unmeasured_and_a_4xx_reply_holds`
+  - `tests/unit/requirements/test_mr_021.py::test_mr_021_the_error_battery_reads_each_status_class`
+  - `tests/unit/requirements/test_mr_021.py::test_mr_021_a_cache_write_that_was_refused_leaves_the_point_unmeasured_even_if_the_read_works`
+  - `tests/unit/requirements/test_mr_021.py::test_mr_021_a_cache_read_without_the_canary_leaves_the_point_unmeasured`
+  - `tests/unit/requirements/test_mr_021.py::test_mr_021_a_refused_cache_write_by_tenant_a_is_unmeasured`
+  - `tests/unit/requirements/test_mr_021.py::test_mr_021_a_log_control_without_the_canary_leaves_the_file_point_unmeasured`
+  - `tests/unit/requirements/test_mr_021.py::test_mr_021_a_point_that_no_probe_measured_is_unmeasured_not_held`
+  - `tests/unit/requirements/test_mr_021.py::test_mr_021_the_api_log_is_written_with_sorted_keys`
 
 ## APTS-RP-001
 

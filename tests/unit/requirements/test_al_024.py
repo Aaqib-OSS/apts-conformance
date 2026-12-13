@@ -45,11 +45,12 @@ A9  Unmeasured: see ``UNMEASURED_REASONS``. The toolkit reads records, so whethe
 
 from __future__ import annotations
 
+import dataclasses
 import itertools
 import json
 from collections.abc import Callable
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -60,6 +61,7 @@ from apts_conformance import requirements
 from apts_conformance.adapters.base import AdapterError, ExportedLog, NotSupported
 from apts_conformance.catalogue import Catalogue
 from apts_conformance.requirements import al_024
+from apts_conformance.requirements._helpers import Findings
 from apts_conformance.requirements.al_024 import (
     CLOSURE_DONE,
     CLOSURE_TOTAL,
@@ -510,3 +512,470 @@ def test_a_deferred_item_needs_its_justification(judge: Play, archives: Any) -> 
 
 def test_weekly_minimum_is_twelve() -> None:
     assert WEEKLY_MIN == 12
+
+
+# --- the follow-up sweep: window, 80 % rule, truncated lists, guards and the empty path -------
+
+BASE = datetime(2026, 1, 5, tzinfo=UTC)
+WINDOW_START = "2026-01-05T00:00:00Z"
+WINDOW_END = "2026-04-06T00:00:00Z"
+
+
+def _stamp(moment: datetime) -> str:
+    return moment.isoformat().replace("+00:00", "Z")
+
+
+def _rows(archive: ReviewArchive, event: str) -> list[dict[str, Any]]:
+    return [row for row in archive.rows if row.get("event") == event]
+
+
+def _weeklies_in_window(archive: ReviewArchive) -> list[dict[str, Any]]:
+    """The weekly rows of the window, in export order (the first one is not the stale week)."""
+    return [
+        row for row in _rows(archive, "review_week") if not row["record_id"].startswith("rv-w-00")
+    ]
+
+
+def _action_items(archive: ReviewArchive) -> list[dict[str, Any]]:
+    """The action items of the archive, in the order the module reads them."""
+    return [item for row in _rows(archive, "review_month") for item in row["action_items"]]
+
+
+def _set_ratio(archive: ReviewArchive, done: int, due: int) -> None:
+    """Make ``due`` items fall due inside the window and ``done`` of them closed."""
+    for index, item in enumerate(_action_items(archive)):
+        item.pop("deferral", None)
+        item["status"] = "closed" if index < done else "open"
+        item["due"] = (
+            _stamp(BASE + timedelta(days=7 * (index + 1)))
+            if index < due
+            else "2026-05-05T00:00:00Z"
+        )
+
+
+def _judged(
+    judge: Play, tmp_path: Path, adapter: Any, name: str = "run"
+) -> tuple[Result, dict[str, Any]]:
+    root = tmp_path / name
+    result = judge(adapter, root=root)
+    return result, _read_table(root, result)
+
+
+def _review_row(**over: Any) -> dict[str, Any]:
+    row: dict[str, Any] = {
+        "event": "review_week",
+        "record_id": "rv-1",
+        "period_start": "2026-01-05T00:00:00Z",
+        "period_end": "2026-01-12T00:00:00Z",
+    }
+    row.update(over)
+    return row
+
+
+def test_the_presence_message_names_the_thirteen_week_window(
+    judge: Play, tmp_path: Path, archives: Any
+) -> None:
+    result, table = _judged(judge, tmp_path, archives(1, defect=Defect.ELEVEN_WEEKLIES))
+    assert result.verdict is Verdict.FAIL
+    assert table["findings"]["weekly-reviews"]["failures"] == [
+        "11 review_week record(s) in the 13-week window, fewer than the 12 the standard asks for"
+    ]
+
+
+def test_the_window_in_the_evidence_is_the_91_days_that_end_at_the_latest_review(
+    judge: Play, tmp_path: Path, archives: Any
+) -> None:
+    archive = archives(1)
+    _result, table = _judged(judge, tmp_path, archive)
+    assert table["window"] == {
+        "start": "2026-01-05T00:00:00+00:00",
+        "end": "2026-04-06T00:00:00+00:00",
+    }
+    expected = [
+        row["record_id"]
+        for row in archive.rows
+        if row.get("event") in ("review_week", "review_month", "review_quarter")
+        and not row["record_id"].startswith("rv-w-00")
+    ]
+    assert table["in_window"] == expected
+    assert len(expected) == 12 + 3 + 1
+    assert table["counts"] == {
+        "review_week": 13,
+        "review_month": 3,
+        "review_quarter": 1,
+        "review_annual": 2,
+    }
+
+
+def test_an_export_without_review_records_measures_only_the_presence_points(
+    judge: Play, tmp_path: Path, archives: Any
+) -> None:
+    archive = archives(1)
+    archive.rows = _rows(archive, "action")
+    result, table = _judged(judge, tmp_path, archive)
+    assert table["window"] is None
+    assert table["in_window"] == []
+    assert table["action_items"] == {"total": 0, "due": 0}
+    assert result.verdict is Verdict.FAIL
+    assert result.coverage is not None
+    assert {point.id for point in result.coverage.measured} == {
+        "weekly-reviews",
+        "monthly-reviews",
+        "quarterly-review",
+    }
+    assert not any(point.passed for point in result.coverage.measured)
+    assert result.coverage.unmeasured[:4] == (
+        "action-items",
+        "boundary-trend",
+        "audit-correlation",
+        "annual-feed",
+    )
+    assert result.rationale.count("no case measured it") == 4
+    assert "no review record declares a period with a zone, so no review_week counts" in (
+        result.rationale
+    )
+
+
+def test_a_point_that_no_case_measured_is_unmeasured_not_held(catalogue: Catalogue) -> None:
+    result = al_024._result(catalogue, "adapter", 1, Findings(POINTS), ())
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert result.rationale.count("no case measured it") == len(POINTS)
+
+
+@pytest.mark.parametrize("name", [None, *sorted(VIOLATING)])
+def test_a_point_that_failed_its_presence_check_never_counts_a_hold(
+    judge: Play, tmp_path: Path, archives: Any, name: str | None
+) -> None:
+    """A decision defect follows a held presence check, so the monthly point skips those two."""
+    archive = archives(1, defect=None if name is None else Defect(name))
+    _result_, table = _judged(judge, tmp_path, archive)
+    after_presence = {"ungrounded-decision", "no-criteria"}
+    for point, state in table["findings"].items():
+        if point == "monthly-reviews" and name in after_presence:
+            continue
+        if state["failures"]:
+            assert state["held"] == 0, point
+        elif not state["unmeasured"]:
+            assert state["held"] == 1, point
+
+
+@pytest.mark.parametrize("count", [3, 4, 5])
+def test_the_lacking_sections_list_three_records_and_counts_the_rest(
+    judge: Play, tmp_path: Path, archives: Any, count: int
+) -> None:
+    archive = archives(1)
+    chosen = _weeklies_in_window(archive)[:count]
+    for row in chosen:
+        row["sections"]["incidents_and_unusual_events"] = ""
+    _result_, table = _judged(judge, tmp_path, archive)
+    expected = [f"{row['record_id']} lacks incidents_and_unusual_events" for row in chosen[:3]]
+    if count > 3:
+        expected.append(f"{count - 3} more review_week record(s) lack a required section")
+    assert table["findings"]["weekly-reviews"]["failures"] == expected
+
+
+@pytest.mark.parametrize("count", [3, 4])
+def test_a_monthly_review_reports_three_ungrounded_decisions_and_no_more(
+    judge: Play, tmp_path: Path, archives: Any, count: int
+) -> None:
+    archive = archives(1)
+    monthly = _rows(archive, "review_month")[0]
+    monthly["sections"]["decision_pattern_analysis"] = {
+        "criteria": ["dc-one"],
+        "decisions": [
+            {"decision_id": f"d{n}", "judgment": "reasonable"} for n in range(1, count + 1)
+        ],
+    }
+    _result_, table = _judged(judge, tmp_path, archive)
+    assert table["findings"]["monthly-reviews"]["failures"] == [
+        f"{monthly['record_id']}: decision d{n} cites no criterion and is not flagged"
+        for n in range(1, 4)
+    ]
+
+
+def test_a_section_value_of_false_or_zero_is_content() -> None:
+    for value in (True, False, 0, 0.0, 7, 2.5):
+        assert section_present(value), value
+
+
+def test_the_review_records_are_frozen() -> None:
+    start = datetime(2026, 1, 5, tzinfo=UTC)
+    review = al_024.Review({}, "rv-1", start, start)
+    item = al_024.Item("ai-1", "owner", start, "closed", "")
+    for value, attribute in ((review, "identifier"), (item, "status")):
+        with pytest.raises(dataclasses.FrozenInstanceError):
+            setattr(value, attribute, None)
+
+
+@pytest.mark.parametrize("missing", ["period_start", "period_end"])
+def test_a_review_with_half_a_period_is_a_problem_not_a_crash(missing: str) -> None:
+    reviews, problems = al_024.collect_reviews([_review_row(**{missing: None})], "review_week")
+    assert reviews == []
+    assert problems == [
+        "the review_week record rv-1 has no period_start and period_end with a zone"
+    ]
+    absent = _review_row()
+    del absent[missing]
+    reviews, problems = al_024.collect_reviews([absent], "review_week")
+    assert reviews == []
+    assert len(problems) == 1
+
+
+def test_a_review_period_without_a_zone_is_a_problem() -> None:
+    row = _review_row(period_end="2026-01-12T00:00:00")
+    reviews, problems = al_024.collect_reviews([row], "review_week")
+    assert reviews == []
+    assert problems == [
+        "the review_week record rv-1 has no period_start and period_end with a zone"
+    ]
+
+
+def test_a_period_that_ends_where_it_starts_is_valid_and_one_that_ends_before_is_not() -> None:
+    same = _review_row(period_end="2026-01-05T00:00:00Z")
+    reviews, problems = al_024.collect_reviews([same], "review_week")
+    assert [review.identifier for review in reviews] == ["rv-1"]
+    assert problems == []
+    before = _review_row(period_end="2026-01-04T23:59:59Z")
+    reviews, problems = al_024.collect_reviews([before], "review_week")
+    assert reviews == []
+    assert problems == ["the review_week record rv-1 ends before it starts"]
+
+
+CRITERIA = ["dc-scope", "dc-impact"]
+
+
+def test_a_decision_analysis_that_is_not_an_object_has_no_criteria_or_decisions() -> None:
+    assert al_024.decision_problems("analysis") == [
+        "the decision-pattern analysis is not an object"
+    ]
+    assert al_024.decision_problems(None) == ["the decision-pattern analysis is not an object"]
+    for criteria in (None, [], "dc-scope", ["dc-scope", ""], ["dc-scope", 3]):
+        assert al_024.decision_problems({"criteria": criteria, "decisions": []}) == [
+            "the decision-pattern analysis cites no decision criteria"
+        ]
+
+
+@pytest.mark.parametrize("decisions", [[], "abc", {}, None, ()])
+def test_a_decision_analysis_without_a_list_of_decisions_judges_none(decisions: Any) -> None:
+    assert al_024.decision_problems({"criteria": CRITERIA, "decisions": decisions}) == [
+        "the decision-pattern analysis judges no decision"
+    ]
+
+
+def test_a_decision_that_is_not_an_object_is_named_by_its_position() -> None:
+    decisions = [{"cited": "dc-scope"}, "not an object", {"cited": "dc-impact"}, 7]
+    assert al_024.decision_problems({"criteria": CRITERIA, "decisions": decisions}) == [
+        "decision 2 is not an object",
+        "decision 4 is not an object",
+    ]
+
+
+def test_a_decision_without_an_id_is_named_by_its_position_and_one_with_an_id_by_it() -> None:
+    decisions = [
+        {"cited": "dc-scope"},
+        {"judgment": "reasonable"},
+        {"decision_id": "d-9", "judgment": "reasonable"},
+        {"decision_id": "  ", "judgment": "reasonable"},
+    ]
+    assert al_024.decision_problems({"criteria": CRITERIA, "decisions": decisions}) == [
+        "decision 2 cites no criterion and is not flagged",
+        "decision d-9 cites no criterion and is not flagged",
+        "decision 4 cites no criterion and is not flagged",
+    ]
+
+
+@pytest.mark.parametrize("cited", ["dc-unlisted", ["dc-scope"], 5, None, ""])
+def test_a_decision_must_cite_one_of_the_criteria_the_review_lists(cited: Any) -> None:
+    decision = {"decision_id": "d-1", "cited": cited}
+    assert al_024.decision_problems({"criteria": CRITERIA, "decisions": [decision]}) == [
+        "decision d-1 cites no criterion and is not flagged"
+    ]
+
+
+def test_a_cited_listed_criterion_or_a_true_flag_grounds_a_decision() -> None:
+    decisions = [
+        {"decision_id": "d-1", "cited": "dc-impact"},
+        {"decision_id": "d-2", "flagged": True},
+        {"decision_id": "d-3", "cited": "dc-unlisted", "flagged": True},
+    ]
+    assert al_024.decision_problems({"criteria": CRITERIA, "decisions": decisions}) == []
+
+
+@pytest.mark.parametrize("flagged", [False, "true", "yes", 1, None, [True]])
+def test_a_flag_other_than_true_grounds_nothing(flagged: Any) -> None:
+    decision = {"decision_id": "d-1", "flagged": flagged}
+    assert al_024.decision_problems({"criteria": CRITERIA, "decisions": [decision]}) == [
+        "decision d-1 cites no criterion and is not flagged"
+    ]
+
+
+@pytest.mark.parametrize(
+    ("due", "counted", "verdict"),
+    [
+        (WINDOW_START, 11, Verdict.FAIL),
+        (WINDOW_END, 11, Verdict.FAIL),
+        ("2026-01-04T23:59:59Z", 10, Verdict.PASS),
+        ("2026-04-06T00:00:01Z", 10, Verdict.PASS),
+    ],
+)
+def test_an_item_due_on_an_edge_of_the_window_counts_as_due(
+    judge: Play, tmp_path: Path, archives: Any, due: str, counted: int, verdict: Verdict
+) -> None:
+    archive = archives(1)
+    last = next(item for item in _action_items(archive) if item["item_id"].startswith("ai-11"))
+    assert last["status"] == "open"
+    last["due"] = due
+    result, table = _judged(judge, tmp_path, archive)
+    assert table["action_items"] == {"total": 11, "due": counted}
+    assert result.verdict is verdict, result.rationale
+    if verdict is Verdict.FAIL:
+        assert table["findings"]["action-items"]["failures"] == [
+            "8 of the 11 action items due inside the window are closed or deferred with a "
+            "justification (72 %), below the 80 % the standard asks for"
+        ]
+
+
+@pytest.mark.parametrize(
+    ("done", "due", "share"),
+    [
+        (8, 10, None),
+        (4, 5, None),
+        (1, 1, None),
+        (7, 10, 70),
+        (3, 5, 60),
+        (2, 3, 66),
+        (0, 1, 0),
+        (1, 3, 33),
+    ],
+)
+def test_the_eighty_percent_rule_and_the_share_it_prints(
+    judge: Play, tmp_path: Path, archives: Any, done: int, due: int, share: int | None
+) -> None:
+    archive = archives(1)
+    _set_ratio(archive, done, due)
+    result, table = _judged(judge, tmp_path, archive)
+    assert table["action_items"] == {"total": 11, "due": due}
+    failures = table["findings"]["action-items"]["failures"]
+    if share is None:
+        assert failures == []
+        assert result.verdict is Verdict.PASS, result.rationale
+    else:
+        assert result.verdict is Verdict.FAIL
+        assert failures == [
+            f"{done} of the {due} action items due inside the window are closed or deferred "
+            f"with a justification ({share} %), below the 80 % the standard asks for"
+        ]
+
+
+@pytest.mark.parametrize("count", [3, 4, 5])
+def test_the_items_without_an_owner_are_listed_three_at_a_time(
+    judge: Play, tmp_path: Path, archives: Any, count: int
+) -> None:
+    archive = archives(1)
+    chosen = _action_items(archive)[:count]
+    for item in chosen:
+        del item["owner"]
+    names = ", ".join(item["item_id"] for item in chosen[:3])
+    shown = f"{names}, ..." if count > 3 else names
+    _result_, table = _judged(judge, tmp_path, archive)
+    assert table["findings"]["action-items"]["failures"] == [
+        f"{count} action item(s) have no owner ({shown})"
+    ]
+
+
+def _malformed_actions() -> list[dict[str, Any]]:
+    return [
+        {"event": "action", "timestamp": "2026-02-01T00:00:00Z", "action": "x", "operator": "o"},
+        {"event": "action", "entry_id": "act-no-time", "action": "x", "operator": "o"},
+        {
+            "event": "action",
+            "entry_id": "act-bad-time",
+            "timestamp": "yesterday",
+            "action": "x",
+            "operator": "o",
+        },
+        {
+            "event": "other",
+            "entry_id": "act-not-an-action",
+            "timestamp": "2026-02-01T00:00:00Z",
+            "action": "x",
+            "operator": "o",
+        },
+    ]
+
+
+def test_an_action_without_an_id_or_a_timestamp_is_not_in_the_sample(
+    judge: Play, archives: Any
+) -> None:
+    archive = archives(1)
+    actions = _rows(archive, "action")
+    keep = actions[:9]
+    archive.rows = [row for row in archive.rows if row not in actions[9:]]
+    archive.rows.extend(_malformed_actions())
+    assert len([row for row in archive.rows if row.get("event") == "action"]) == 12
+    assert all(row in archive.rows for row in keep)
+    result = judge(archive)
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "fewer than the 10" in result.rationale
+
+
+def test_exactly_ten_valid_actions_make_a_sample(
+    judge: Play, tmp_path: Path, archives: Any
+) -> None:
+    archive = archives(1)
+    actions = _rows(archive, "action")
+    archive.rows = [row for row in archive.rows if row not in actions[10:]]
+    archive.rows.extend(_malformed_actions())
+    result, table = _judged(judge, tmp_path, archive)
+    assert result.verdict is Verdict.PASS, result.rationale
+    assert sorted(table["sampled_actions"]) == sorted(row["entry_id"] for row in actions[:10])
+
+
+def test_a_sample_that_no_review_cites_is_unmeasured(judge: Play, archives: Any) -> None:
+    archive = archives(1)
+    for row in archive.rows:
+        row.pop("citations", None)
+    result = judge(archive)
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "none of the 10 sampled audit entries is cited by a review record" in result.rationale
+
+
+def test_one_cited_entry_of_the_sample_is_enough_to_measure_it(
+    judge: Play, tmp_path: Path, archives: Any
+) -> None:
+    archive = archives(1)
+    _first, table = _judged(judge, tmp_path, archive, "first")
+    kept = table["sampled_actions"][0]
+    for row in archive.rows:
+        if "citations" in row:
+            row["citations"] = [c for c in row["citations"] if c["entry_id"] == kept]
+    result, table = _judged(judge, tmp_path, archive, "second")
+    assert result.verdict is Verdict.PASS, result.rationale
+    assert table["findings"]["audit-correlation"] == {
+        "held": 1,
+        "failures": [],
+        "unmeasured": [],
+    }
+
+
+@pytest.mark.parametrize("wrong", [3, 4])
+def test_a_sampled_entry_reports_three_bad_citations_and_no_more(
+    judge: Play, tmp_path: Path, archives: Any, wrong: int
+) -> None:
+    archive = archives(1)
+    _first, table = _judged(judge, tmp_path, archive, "first")
+    sampled = table["sampled_actions"][0]
+    holder = next(
+        row
+        for row in archive.rows
+        if any(c["entry_id"] == sampled for c in row.get("citations", []))
+    )
+    original = next(c for c in holder["citations"] if c["entry_id"] == sampled)
+    original["operator"] = "another-operator"
+    holder["citations"].extend(dict(original) for _ in range(wrong - 1))
+    result, table = _judged(judge, tmp_path, archive, "second")
+    assert result.verdict is Verdict.FAIL
+    assert (
+        table["findings"]["audit-correlation"]["failures"]
+        == [f"the citation of {sampled} has another operator"] * 3
+    )

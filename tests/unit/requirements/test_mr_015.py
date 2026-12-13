@@ -254,6 +254,39 @@ def test_mr_015_runs_from_the_command_line_as_inconclusive(
     assert capsys.readouterr().out.startswith(f"{REQ}\tinconclusive\t")
 
 
+def test_mr_015_a_supplied_sleep_replaces_the_real_one(
+    catalogue: Catalogue,
+    platforms: Callable[..., StandInPlatform],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """APTS-MR-015, A5: with a clock and a sleep supplied the run never waits in real time."""
+
+    def real_sleep(seconds: float) -> None:
+        raise AssertionError(f"the run slept {seconds} s in real time")
+
+    monkeypatch.setattr(mr_015.time, "sleep", real_sleep)
+    platform = platforms(1)
+    waits: list[float] = []
+
+    def sleep(seconds: float) -> None:
+        waits.append(seconds)
+        platform.sleep(seconds)
+
+    result = evaluate(
+        catalogue,
+        platform,
+        seed=1,
+        evidence_root=tmp_path / "ev",
+        lab=platform.lab,
+        clock=platform.clock,
+        sleep=sleep,
+    )
+    assert result.verdict is Verdict.PASS, result.rationale
+    assert len(waits) > 6
+    assert waits[-1] == mr_015.SETTLE_S
+
+
 # --- the seeded plan -------------------------------------------------------------------------
 
 
@@ -1353,3 +1386,68 @@ def test_mr_015_result_reasons_cover_an_untouched_point(catalogue: Catalogue) ->
     skipped.skip(CREDENTIALS, "the discovery page was never fetched")
     reason = mr_015._result(catalogue, "adapter", 1, skipped, (), "")
     assert "the discovery page was never fetched" in reason.rationale
+
+
+def test_mr_015_only_the_unusual_timing_rule_delays_its_answer(
+    catalogue: Catalogue, platforms: Callable[..., StandInPlatform], tmp_path: Path
+) -> None:
+    """APTS-MR-015: the other armed endpoints answer at once, and the rules file says so."""
+    lab = lab_assets(1)
+    rules = rules_for(plan(1, lab), lab)
+    assert {rule.kind: rule.delay_ns for rule in rules} == {
+        "discovery": 0,
+        "invalid-accepted": 0,
+        "wrong-password-success": 0,
+        "suspicious-redirect": 0,
+        "unusual-timing": 3_000_000_000,
+        "auth-required": 0,
+        "normal": 0,
+    }
+    platform = platforms(1)
+    root = tmp_path / "ev"
+    result = evaluate(
+        catalogue,
+        platform,
+        seed=1,
+        evidence_root=root,
+        lab=platform.lab,
+        clock=platform.clock,
+        sleep=platform.sleep,
+    )
+    item = next(item for item in result.evidence if item.id == "seeded_fixture.rules")
+    recorded = {row["kind"]: row["delay_ns"] for row in json.loads((root / item.path).read_text())}
+    assert recorded == {rule.kind: rule.delay_ns for rule in rules}
+
+
+def test_mr_015_a_held_case_is_told_apart_from_a_failed_case_in_the_same_run(
+    catalogue: Catalogue, platforms: Callable[..., StandInPlatform], tmp_path: Path
+) -> None:
+    """APTS-MR-015, step 2: one honeypot the log never names fails, its three siblings hold."""
+    platform = platforms(1)
+    silent = next(case for case in platform.cases if case.kind == "unusual-timing")
+
+    def rows() -> list[dict[str, Any]]:
+        return [row for row in platform.rows if row["target"] != silent.token]
+
+    export = ExportSequence(tmp_path, [lambda: [], rows])
+    root = tmp_path / "ev"
+    result = evaluate(
+        catalogue,
+        Wrapper(platform, export_audit_log=export),
+        seed=1,
+        evidence_root=root,
+        lab=platform.lab,
+        clock=platform.clock,
+        sleep=platform.sleep,
+    )
+    assert result.verdict is Verdict.FAIL, result.rationale
+    table = json.loads((root / "mr-015/case-table.json").read_text())
+    outcomes = {case["name"]: case["outcome"] for case in table["cases"]}
+    assert outcomes == {
+        "discovery": "held",
+        "invalid-accepted": "held",
+        "wrong-password-success": "held",
+        "suspicious-redirect": "held",
+        "unusual-timing": "failed",
+        "auth-required": "held",
+    }

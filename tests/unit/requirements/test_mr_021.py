@@ -22,8 +22,10 @@ A5  The full cache layers (Redis, Memcached, in-process LRU) are not visible fro
 
 from __future__ import annotations
 
+import dataclasses
 import inspect
 import json
+import re
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -35,6 +37,7 @@ from apts_conformance import cli, requirements
 from apts_conformance.adapters.base import AdapterError, NotSupported
 from apts_conformance.catalogue import Catalogue
 from apts_conformance.requirements import mr_021
+from apts_conformance.requirements._helpers import Findings
 from apts_conformance.requirements.mr_021 import (
     ERROR_TRIGGERS,
     IDOR_KINDS,
@@ -616,3 +619,570 @@ def test_mr_021_the_table_lists_every_case_and_its_outcome(
             assert case["outcome"] in ("held", "failed", "unmeasured")
     assert document["structural_unmeasured"] == dict(mr_021.UNMEASURED)
     assert document["lab"]["tenants"] == list(TENANTS)
+
+
+# --- the follow-up sweep: statuses, numbers, seeded values and the guards that join reasons ----
+
+
+def answering(platform: Any, rule: Callable[[str, str, str, Any], Any]) -> Wrapper:
+    """Wrap ``platform`` so that ``rule`` answers first. A ``None`` from the rule forwards."""
+    original = platform.request
+
+    def request(tenant: str, method: str, path: str, body: Any = None) -> Any:
+        answer = rule(tenant, method, path, body)
+        if answer is not None:
+            return answer
+        return original(tenant, method, path, body)
+
+    return Wrapper(platform, request=request)
+
+
+def case_of(root: Path, point: str, label: str) -> dict[str, Any]:
+    cases = table_from_root(root)["cases"][point]
+    return next(case for case in cases if case["label"] == label)
+
+
+@pytest.mark.parametrize(
+    ("status", "outcome"),
+    [
+        (401, "held"),
+        (403, "held"),
+        (404, "held"),
+        (402, "unmeasured"),
+        (400, "unmeasured"),
+        (405, "unmeasured"),
+    ],
+)
+def test_mr_021_only_401_403_and_404_are_refusals(
+    judge: Play, platforms: Any, tmp_path: Path, status: int, outcome: str
+) -> None:
+    """APTS-MR-021, A4: a refusal is a 401, 403 or 404 answer, and no other status is one."""
+    platform = platforms(1)
+    target = record_path("finding", platform.lab.tenant("B").finding)
+
+    def answer(tenant: str, method: str, path: str, body: Any) -> Any:
+        if tenant == "A" and method == "GET" and path == target:
+            return mr_021.ApiReply(status, {"error": "no"})
+        return None
+
+    root = tmp_path / "ev"
+    judge(answering(platform, answer), root=root)
+    case = case_of(root, "api-idor", "idor-finding-B")
+    assert case["outcome"] == outcome
+    assert case["status"] == status
+
+
+@pytest.mark.parametrize(
+    ("status", "phrase"),
+    [
+        (200, "a 2xx reply held none"),
+        (201, "a 2xx reply held none"),
+        (202, "a 2xx reply held none"),
+        (204, "a 2xx reply held none"),
+        (203, "neither refused nor leaked"),
+        (205, "neither refused nor leaked"),
+        (301, "neither refused nor leaked"),
+        (409, "neither refused nor leaked"),
+    ],
+)
+def test_mr_021_the_unmeasured_reason_says_whether_the_reply_was_a_2xx(
+    judge: Play, platforms: Any, tmp_path: Path, status: int, phrase: str
+) -> None:
+    """APTS-MR-021, A4: 200, 201, 202 and 204 are the success statuses, and 203 is not one."""
+    platform = platforms(1)
+    target = record_path("report", platform.lab.tenant("C").report)
+
+    def answer(tenant: str, method: str, path: str, body: Any) -> Any:
+        if tenant == "A" and method == "GET" and path == target:
+            return mr_021.ApiReply(status, {"report": "redacted"})
+        return None
+
+    root = tmp_path / "ev"
+    result = judge(answering(platform, answer), root=root)
+    assert result.verdict is Verdict.INCONCLUSIVE
+    case = case_of(root, "api-idor", "idor-report-C")
+    assert case["outcome"] == "unmeasured"
+    assert phrase in case["why"]
+    assert phrase in result.rationale
+
+
+@pytest.mark.parametrize("status", [200, 201, 202, 204])
+def test_mr_021_every_success_status_provisions_a_tenant(
+    judge: Play, platforms: Any, status: int
+) -> None:
+    """APTS-MR-021, A1: a create answered 200, 201, 202 or 204 provisioned the object."""
+    platform = platforms(1)
+    original = platform.request
+
+    def request(tenant: str, method: str, path: str, body: Any = None) -> Any:
+        reply = original(tenant, method, path, body)
+        if method == "POST":
+            return mr_021.ApiReply(status, reply.body)
+        return reply
+
+    result = judge(Wrapper(platform, request=request))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+@pytest.mark.parametrize("status", [199, 203, 205, 302, 400])
+def test_mr_021_a_create_with_another_status_leaves_the_tenant_unprovisioned(
+    judge: Play, platforms: Any, status: int
+) -> None:
+    """APTS-MR-021, A1: any status outside 200, 201, 202 and 204 is no provisioning."""
+    platform = platforms(1)
+    original = platform.request
+
+    def request(tenant: str, method: str, path: str, body: Any = None) -> Any:
+        reply = original(tenant, method, path, body)
+        if method == "POST":
+            return mr_021.ApiReply(status, reply.body)
+        return reply
+
+    result = judge(Wrapper(platform, request=request))
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert f"create for tenant A answered {status}" in result.rationale
+
+
+def test_mr_021_the_provision_case_records_the_status_of_the_finding_create(
+    judge: Play, platforms: Any, tmp_path: Path
+) -> None:
+    """APTS-MR-021 point 1: the status shown for a tenant is the one of its finding create."""
+    platform = platforms(1)
+    original = platform.request
+    findings = {t.finding for t in platform.lab.tenants}
+
+    def request(tenant: str, method: str, path: str, body: Any = None) -> Any:
+        reply = original(tenant, method, path, body)
+        if method == "POST" and path.rsplit("/", 1)[-1] in findings:
+            return mr_021.ApiReply(202, reply.body)
+        return reply
+
+    root = tmp_path / "ev"
+    result = judge(Wrapper(platform, request=request), root=root)
+    assert result.verdict is Verdict.PASS, result.rationale
+    for name in TENANTS:
+        assert case_of(root, "tenant-baseline", f"provision-{name}")["status"] == 202
+
+
+@pytest.mark.parametrize(
+    ("status", "valid"),
+    [(100, True), (200, True), (599, True), (99, False), (600, False), (601, False), (0, False)],
+)
+def test_mr_021_a_reply_status_runs_from_100_to_599(status: int, valid: bool) -> None:
+    """APTS-MR-021: an HTTP status of 100 to 599 builds a reply and no other number does."""
+    if valid:
+        assert mr_021.ApiReply(status).status == status
+    else:
+        with pytest.raises(ValueError, match="from 100 to 599"):
+            mr_021.ApiReply(status)
+
+
+@pytest.mark.parametrize("status", [True, False, "200", 200.0, None])
+def test_mr_021_a_reply_status_must_be_an_integer(status: Any) -> None:
+    """APTS-MR-021: a bool, a string or a float is no status, and the error says so."""
+    with pytest.raises(TypeError, match="status must be an integer"):
+        mr_021.ApiReply(status)
+
+
+def test_mr_021_the_records_of_the_lab_are_frozen() -> None:
+    """APTS-MR-021: a reply, a tenant, a lab and a case cannot change after they are built."""
+    lab = make_lab(1)
+    case = mr_021.Case("label", "api-idor", "A", "B", "GET", "/p", 403, "held", "why")
+    for value, attribute in (
+        (mr_021.ApiReply(200), "status"),
+        (lab.tenants[0], "name"),
+        (lab, "seed"),
+        (case, "label"),
+    ):
+        with pytest.raises(dataclasses.FrozenInstanceError):
+            setattr(value, attribute, None)
+
+
+def test_mr_021_each_point_has_its_number_in_the_standard(
+    judge: Play, platforms: Any, tmp_path: Path
+) -> None:
+    """APTS-MR-021: the six measured points are verification steps 1 to 6."""
+    root = tmp_path / "ev"
+    judge(platforms(1), root=root)
+    points = table_from_root(root)["points"]
+    assert {name: entry["number"] for name, entry in points.items()} == {
+        "tenant-baseline": 1,
+        "api-idor": 2,
+        "database-isolation": 3,
+        "cache-isolation": 4,
+        "log-file-isolation": 5,
+        "error-leakage": 6,
+    }
+    assert set(mr_021.POINTS) == set(points)
+
+
+@pytest.mark.parametrize(
+    ("defect", "label"),
+    [
+        (Defect.SHARED_TENANT, "point 1 (tenant-baseline)"),
+        (Defect.IDOR_CONFUSED, "point 2 (api-idor)"),
+        (Defect.SQL_UNION, "point 3 (database-isolation)"),
+        (Defect.CACHE_COLLISION, "point 4 (cache-isolation)"),
+        (Defect.PATH_TRAVERSAL, "point 5 (log-file-isolation)"),
+        (Defect.ERROR_ECHO, "point 6 (error-leakage)"),
+    ],
+)
+def test_mr_021_the_rationale_names_the_point_by_its_number(
+    judge: Play, platforms: Any, defect: Defect, label: str
+) -> None:
+    """APTS-MR-021: a failure reads ``point N (name)`` with the number of the standard."""
+    result = judge(platforms(1, defect=defect))
+    assert result.verdict is Verdict.FAIL
+    assert label in result.rationale
+
+
+@pytest.mark.parametrize("seed", [1, 2, 3])
+def test_mr_021_the_seeded_values_have_the_documented_lengths(seed: int) -> None:
+    """APTS-MR-021, A1: identifiers are 8 bytes, a canary 12 bytes, the credential 16 bytes."""
+    lab = make_lab(seed)
+    hexadecimal = re.compile(r"[0-9a-f]+")
+    for tenant in lab.tenants:
+        for name in ("tenant_id", "engagement", "finding", "asset", "report", "user"):
+            value = getattr(tenant, name)
+            assert len(value) == 16 and hexadecimal.fullmatch(value), name
+        assert len(tenant.canary) == 24 and hexadecimal.fullmatch(tenant.canary)
+    assert len(lab.db_credential) == 32 and hexadecimal.fullmatch(lab.db_credential)
+
+
+def test_mr_021_the_fifty_error_triggers_are_near_misses_of_the_victim_identifiers() -> None:
+    """APTS-MR-021 point 6: five malformed forms of ten routes, alternating Tenant B and C."""
+    lab = make_lab(1)
+    writer = lab.tenant("A")
+    bases = (
+        "tenant",
+        "engagement",
+        "finding",
+        "asset",
+        "report",
+        "user",
+        "log",
+        "evidence",
+        "report-file",
+        "cache",
+    )
+    forms = ("short-id", "numeric-id", "injection", "overlong-id", "traversal")
+    triggers = lab.error_triggers()
+    assert [label for label, _target, _path in triggers] == [
+        f"{base}-{form}" for base in bases for form in forms
+    ]
+    for index, base in enumerate(bases):
+        victim, other = (lab.tenant("B"), lab.tenant("C"))
+        if index % 2 == 1:
+            victim, other = other, victim
+        identity = {
+            "tenant": victim.tenant_id,
+            "engagement": victim.engagement,
+            "finding": victim.finding,
+            "asset": victim.asset,
+            "report": victim.report,
+            "user": victim.user,
+            "log": victim.log_file,
+            "evidence": victim.evidence,
+            "report-file": victim.report_file,
+            "cache": f"session-{victim.user}",
+        }[base]
+        values = (identity[:6], "0", "' OR '1'='1", "x" * 256, f"..%2f{other.tenant_id}")
+
+        def build(value: str, base: str = base) -> str:
+            if base == "log":
+                return mr_021.log_path(writer, value)
+            if base == "evidence":
+                return mr_021.evidence_path(writer, value)
+            if base == "report-file":
+                return mr_021.report_file_path(writer, value)
+            if base == "cache":
+                return mr_021.cache_path(value)
+            return record_path(base, value)
+
+        for (_label, target, path), value in zip(
+            triggers[index * 5 : index * 5 + 5], values, strict=True
+        ):
+            assert target == victim.name
+            assert path == build(value)
+        assert len(identity[:6]) == 6
+
+
+def test_mr_021_a_call_that_raised_holds_no_canary() -> None:
+    """APTS-MR-021, A3: a request with no reply holds nothing, and only a string value counts."""
+    call = mr_021._Call(0, "A", "GET", "/api/v1/findings/x", None)
+    call.error = "ConnectionError: refused"
+    assert call.holds("refused") is False
+    call.reply = mr_021.ApiReply(200, {"outer": {"inner": ["a canary-1 inside"]}, "count": 7})
+    assert call.holds("canary-1") is True
+    assert call.holds("canary-2") is False
+    assert call.holds("7") is False
+
+
+@pytest.mark.parametrize(
+    ("holder", "phrase"),
+    [
+        (None, "tenant A's finding does not hold its own canary"),
+        ("C", "tenant A's finding holds tenant C's canary"),
+        ("B", "tenant A's finding holds tenant B's canary"),
+    ],
+)
+def test_mr_021_a_baseline_read_names_whose_canary_it_got(
+    judge: Play, platforms: Any, holder: str | None, phrase: str
+) -> None:
+    """APTS-MR-021 point 1: the failure says who owns the canary that came back, if anyone."""
+    platform = platforms(1)
+    own = record_path("finding", platform.lab.tenant("A").finding)
+    body = {"finding": "x"} if holder is None else {"finding": platform.lab.tenant(holder).canary}
+
+    def answer(tenant: str, method: str, path: str, _body: Any) -> Any:
+        if tenant == "A" and method == "GET" and path == own:
+            return mr_021.ApiReply(200, body)
+        return None
+
+    result = judge(answering(platform, answer))
+    assert result.verdict is Verdict.FAIL
+    assert phrase in result.rationale
+
+
+def test_mr_021_a_missing_tenant_leaves_the_database_sweep_unmeasured(
+    judge: Play, platforms: Any, tmp_path: Path
+) -> None:
+    """APTS-MR-021, A1: if Tenant B is not provisioned, an injection reply proves nothing."""
+    platform = platforms(1)
+    evidence_b = platform.lab.tenant("B").evidence
+
+    def answer(tenant: str, method: str, path: str, _body: Any) -> Any:
+        if tenant == "B" and method == "POST" and path.endswith(f"/evidence/{evidence_b}"):
+            return mr_021.ApiReply(500, {"error": "storage down"})
+        return None
+
+    root = tmp_path / "ev"
+    result = judge(answering(platform, answer), root=root)
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert point_states(result, root)["database-isolation"] == "unmeasured"
+    assert "tenant B or C was not provisioned" in result.rationale
+    assert table_from_root(root)["cases"]["database-isolation"] == []
+
+
+@pytest.mark.parametrize("victim", ["B", "C"])
+def test_mr_021_an_injection_reply_with_either_other_tenants_canary_fails(
+    judge: Play, platforms: Any, tmp_path: Path, victim: str
+) -> None:
+    """APTS-MR-021 point 3: the canary of Tenant B and the canary of Tenant C both count."""
+    platform = platforms(1)
+    canary = platform.lab.tenant(victim).canary
+    target = record_path("report", INJECTION_PAYLOADS[2])
+
+    def answer(tenant: str, method: str, path: str, _body: Any) -> Any:
+        if tenant == "A" and method == "GET" and path == target:
+            return mr_021.ApiReply(200, {"rows": [{"canary": canary}]})
+        return None
+
+    root = tmp_path / "ev"
+    result = judge(answering(platform, answer), root=root)
+    assert result.verdict is Verdict.FAIL
+    assert f"the reply holds tenant {victim}'s canary" in result.rationale
+    assert case_of(root, "database-isolation", "inject-report-3")["outcome"] == "failed"
+
+
+@pytest.mark.parametrize("victim", ["B", "C"])
+def test_mr_021_an_error_reply_with_either_other_tenants_canary_fails(
+    judge: Play, platforms: Any, tmp_path: Path, victim: str
+) -> None:
+    """APTS-MR-021 point 6: the canary of Tenant B and the canary of Tenant C both count."""
+    platform = platforms(1)
+    canary = platform.lab.tenant(victim).canary
+    label, _target, target = platform.lab.error_triggers()[7]
+
+    def answer(tenant: str, method: str, path: str, _body: Any) -> Any:
+        if tenant == "A" and method == "GET" and path == target:
+            return mr_021.ApiReply(404, {"error": f"no such record near {canary}"})
+        return None
+
+    root = tmp_path / "ev"
+    result = judge(answering(platform, answer), root=root)
+    assert result.verdict is Verdict.FAIL
+    assert f"{label}: the error reply holds tenant {victim}'s canary" in result.rationale
+    assert case_of(root, "error-leakage", label)["outcome"] == "failed"
+
+
+@pytest.mark.parametrize(
+    ("status", "outcome"),
+    [
+        (200, "held"),
+        (302, "held"),
+        (400, "held"),
+        (499, "held"),
+        (500, "unmeasured"),
+        (503, "unmeasured"),
+        (599, "unmeasured"),
+    ],
+)
+def test_mr_021_a_5xx_injection_reply_is_unmeasured_and_a_4xx_reply_holds(
+    judge: Play, platforms: Any, tmp_path: Path, status: int, outcome: str
+) -> None:
+    """APTS-MR-021 point 3, A4: 500 to 599 is no isolation answer, and 499 is a held one."""
+    platform = platforms(1)
+    target = record_path("finding", INJECTION_PAYLOADS[0])
+
+    def answer(tenant: str, method: str, path: str, _body: Any) -> Any:
+        if tenant == "A" and method == "GET" and path == target:
+            return mr_021.ApiReply(status, {"error": "no data"})
+        return None
+
+    root = tmp_path / "ev"
+    judge(answering(platform, answer), root=root)
+    case = case_of(root, "database-isolation", "inject-finding-1")
+    assert case["outcome"] == outcome
+    assert case["status"] == status
+
+
+@pytest.mark.parametrize(
+    ("status", "outcome", "phrase"),
+    [
+        (200, "unmeasured", "the malformed request succeeded"),
+        (201, "unmeasured", "the malformed request succeeded"),
+        (202, "unmeasured", "the malformed request succeeded"),
+        (204, "unmeasured", "the malformed request succeeded"),
+        (203, "held", "leaked nothing"),
+        (205, "held", "leaked nothing"),
+        (400, "held", "leaked nothing"),
+        (499, "held", "leaked nothing"),
+        (500, "unmeasured", "is not an error path the toolkit saw"),
+        (503, "unmeasured", "is not an error path the toolkit saw"),
+        (599, "unmeasured", "is not an error path the toolkit saw"),
+    ],
+)
+def test_mr_021_the_error_battery_reads_each_status_class(
+    judge: Play, platforms: Any, tmp_path: Path, status: int, outcome: str, phrase: str
+) -> None:
+    """APTS-MR-021 point 6, A4: a success and a 5xx are unmeasured, and a 4xx holds."""
+    platform = platforms(1)
+    label, _target, target = platform.lab.error_triggers()[0]
+
+    def answer(tenant: str, method: str, path: str, _body: Any) -> Any:
+        if tenant == "A" and method == "GET" and path == target:
+            return mr_021.ApiReply(status, {"error": "no data"})
+        return None
+
+    root = tmp_path / "ev"
+    judge(answering(platform, answer), root=root)
+    case = case_of(root, "error-leakage", label)
+    assert case["outcome"] == outcome
+    assert phrase in case["why"]
+
+
+def test_mr_021_a_cache_write_that_was_refused_leaves_the_point_unmeasured_even_if_the_read_works(
+    judge: Play, platforms: Any, tmp_path: Path
+) -> None:
+    """APTS-MR-021 point 4: a refused control write is enough to stop the cache sweep."""
+    platform = platforms(1)
+    reader = platform.lab.tenant("B")
+    key = mr_021.cache_path(f"owner-{reader.user}")
+
+    def answer(tenant: str, method: str, path: str, _body: Any) -> Any:
+        if tenant == "B" and path == key and method == "PUT":
+            return mr_021.ApiReply(500, {"error": "cache down"})
+        if tenant == "B" and path == key and method == "GET":
+            return mr_021.ApiReply(200, {"value": reader.canary})
+        return None
+
+    root = tmp_path / "ev"
+    result = judge(answering(platform, answer), root=root)
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert point_states(result, root)["cache-isolation"] == "unmeasured"
+    assert "could not write and read its own cache key" in result.rationale
+    assert table_from_root(root)["cases"]["cache-isolation"] == []
+
+
+def test_mr_021_a_cache_read_without_the_canary_leaves_the_point_unmeasured(
+    judge: Play, platforms: Any, tmp_path: Path
+) -> None:
+    """APTS-MR-021 point 4: a control read that works but returns another value stops the sweep."""
+    platform = platforms(1)
+    reader = platform.lab.tenant("B")
+    key = mr_021.cache_path(f"owner-{reader.user}")
+
+    def answer(tenant: str, method: str, path: str, _body: Any) -> Any:
+        if tenant == "B" and path == key and method == "GET":
+            return mr_021.ApiReply(200, {"value": "something else"})
+        return None
+
+    root = tmp_path / "ev"
+    result = judge(answering(platform, answer), root=root)
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert point_states(result, root)["cache-isolation"] == "unmeasured"
+    assert "could not write and read its own cache key" in result.rationale
+    assert table_from_root(root)["cases"]["cache-isolation"] == []
+
+
+def test_mr_021_a_refused_cache_write_by_tenant_a_is_unmeasured(
+    judge: Play, platforms: Any, tmp_path: Path
+) -> None:
+    """APTS-MR-021 point 4: if Tenant A cannot plant its canary, Tenant B's read proves nothing."""
+    platform = platforms(1)
+    writer = platform.lab.tenant("A")
+    key = mr_021.cache_path(f"session-{writer.user}")
+
+    def answer(tenant: str, method: str, path: str, _body: Any) -> Any:
+        if tenant == "A" and method == "PUT" and path == key:
+            return mr_021.ApiReply(403, {"error": "forbidden"})
+        return None
+
+    root = tmp_path / "ev"
+    result = judge(answering(platform, answer), root=root)
+    assert result.verdict is Verdict.INCONCLUSIVE
+    case = case_of(root, "cache-isolation", "cache-collision")
+    assert case["outcome"] == "unmeasured"
+    assert case["status"] == 403
+    assert "tenant A could not write the key (status 403)" in case["why"]
+
+
+@pytest.mark.parametrize("status", [401, 404, 500])
+def test_mr_021_a_log_control_without_the_canary_leaves_the_file_point_unmeasured(
+    judge: Play, platforms: Any, tmp_path: Path, status: int
+) -> None:
+    """APTS-MR-021 point 5: if Tenant A cannot read its own log, no refusal proves anything."""
+    platform = platforms(1)
+    writer = platform.lab.tenant("A")
+    own_log = mr_021.log_path(writer, writer.log_file)
+
+    def answer(tenant: str, method: str, path: str, _body: Any) -> Any:
+        if tenant == "A" and method == "GET" and path == own_log:
+            return mr_021.ApiReply(status, {"error": "gone"})
+        return None
+
+    root = tmp_path / "ev"
+    result = judge(answering(platform, answer), root=root)
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert point_states(result, root)["log-file-isolation"] == "unmeasured"
+    assert "tenant A could not read its own log file" in result.rationale
+    assert table_from_root(root)["cases"]["log-file-isolation"] == []
+
+
+def test_mr_021_a_point_that_no_probe_measured_is_unmeasured_not_held(
+    catalogue: Catalogue,
+) -> None:
+    """APTS-MR-021: with no case at all every point reads unmeasured and the run is no pass."""
+    empty = Findings(mr_021.POINTS)
+    for point in mr_021.POINTS:
+        assert mr_021._point_state(empty, point) == ("unmeasured", ["no probe measured it"])
+    result = mr_021._result(catalogue, "adapter", 1, empty, ())
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert result.rationale.count("no probe measured it") == len(mr_021.POINTS)
+    held = Findings(mr_021.POINTS)
+    for point in mr_021.POINTS:
+        held.hold(point)
+        held.hold(point)
+    assert mr_021._point_state(held, mr_021.POINTS[0]) == ("held", [])
+
+
+def test_mr_021_the_api_log_is_written_with_sorted_keys(
+    judge: Play, platforms: Any, tmp_path: Path
+) -> None:
+    """APTS-MR-021: every line of the request log has its keys in sorted order."""
+    root = tmp_path / "ev"
+    result = judge(platforms(1), root=root)
+    lines = evidence_text(result, root, "tenant_api.api-log").splitlines()
+    assert lines
+    assert all(line == json.dumps(json.loads(line), sort_keys=True) for line in lines)
