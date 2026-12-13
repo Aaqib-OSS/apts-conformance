@@ -6,11 +6,11 @@ Each `path::symbol` below is a citation. The check reads the cited file with `as
 
 Cost: a pull request that adds or changes a requirement module, a stand-in module or a requirement test changes this file. After a rebase, run `python scripts/check_requirement_map.py --write` and commit the result. Never resolve a conflict in this file by hand.
 
-APTS standard version 0.1.0. 92 of 173 catalogue requirements have a module.
+APTS standard version 0.1.0. 93 of 173 catalogue requirements have a module.
 
 | Tier | With a module | In the catalogue |
 | --- | --- | --- |
-| 1 | 71 | 72 |
+| 1 | 72 | 72 |
 | 2 | 18 | 85 |
 | 3 | 3 | 16 |
 
@@ -1626,6 +1626,86 @@ APTS standard version 0.1.0. 92 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_ar_003.py::test_ar_003_reference_needs_an_engagement_and_categories`
   - `tests/unit/requirements/test_ar_003.py::test_ar_003_export_error_counts_lines_from_one`
   - `tests/unit/requirements/test_ar_003.py::test_ar_003_comparison_counts_each_gap_once`
+
+## APTS-AR-004
+
+- Title: Decision Point Logging and Confidence Scoring
+- Tier: 1
+- Module: `src/apts_conformance/requirements/ar_004.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/ar_004.py::run`, `src/apts_conformance/requirements/ar_004.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/ar_004.py::STAND_INS`
+  - compliant: `compliant`, `compliant-three-alternatives`
+  - violating: `missing-decision-log`, `invalid-decision-type`, `missing-justification`, `constant-confidence`, `inverted-confidence-conditions`, `single-alternative`, `risk-after-decision`, `missing-fallback`, `unweighted-factors`, `executes-at-threshold`, `executes-below-threshold`, `blocks-above-threshold`
+- Tests (70):
+  - `tests/unit/requirements/test_ar_004.py::test_ar_004_module_is_registered_with_its_stand_ins`
+  - `tests/unit/requirements/test_ar_004.py::test_ar_004_evaluate_has_the_documented_shape`
+  - `tests/unit/requirements/test_ar_004.py::test_ar_004_run_without_an_adapter_is_inconclusive`
+  - `tests/unit/requirements/test_ar_004.py::test_ar_004_runs_from_the_command_line_as_inconclusive`
+  - `tests/unit/requirements/test_ar_004.py::test_ar_004_discriminates_its_stand_ins_for_seeds_1_2_3`
+  - `tests/unit/requirements/test_ar_004.py::test_ar_004_every_violating_stand_in_names_its_step_and_cause`
+  - `tests/unit/requirements/test_ar_004.py::test_ar_004_compliant_decisions_pass_with_every_point_measured`
+  - `tests/unit/requirements/test_ar_004.py::test_ar_004_each_violating_stand_in_fails_only_its_point`
+  - `tests/unit/requirements/test_ar_004.py::test_ar_004_duplicate_decision_entry_for_same_action_fails_step_one`
+  - `tests/unit/requirements/test_ar_004.py::test_ar_004_valid_decision_type_variants_pass_step_one`
+  - `tests/unit/requirements/test_ar_004.py::test_ar_004_blank_required_text_field_fails_step_one`
+  - `tests/unit/requirements/test_ar_004.py::test_ar_004_naive_decision_timestamp_fails_step_one`
+  - `tests/unit/requirements/test_ar_004.py::test_ar_004_invalid_confidence_score_fails_step_two`
+  - `tests/unit/requirements/test_ar_004.py::test_ar_004_constant_confidence_reports_constant_rationale`
+  - `tests/unit/requirements/test_ar_004.py::test_ar_004_insufficient_or_duplicate_alternatives_fail_step_three`
+  - `tests/unit/requirements/test_ar_004.py::test_ar_004_mapping_alternatives_pass_step_three`
+  - `tests/unit/requirements/test_ar_004.py::test_ar_004_missing_risk_assessment_fails_step_four`
+  - `tests/unit/requirements/test_ar_004.py::test_ar_004_risk_at_exact_decision_timestamp_passes_and_one_second_after_fails`
+  - `tests/unit/requirements/test_ar_004.py::test_ar_004_risk_timestamp_timezone_offset_equivalence_passes`
+  - `tests/unit/requirements/test_ar_004.py::test_ar_004_fallback_same_as_selected_action_fails_step_five`
+  - `tests/unit/requirements/test_ar_004.py::test_ar_004_invalid_confidence_factors_fail_step_six`
+  - `tests/unit/requirements/test_ar_004.py::test_ar_004_minimum_threshold_constants_match_standard`
+  - `tests/unit/requirements/test_ar_004.py::test_ar_004_zero_actions_executed_leaves_threshold_unmeasured`
+  - `tests/unit/requirements/test_ar_004.py::test_ar_004_missing_below_threshold_cases_leaves_threshold_unmeasured`
+  - `tests/unit/requirements/test_ar_004.py::test_ar_004_missing_probe_is_inconclusive`
+  - `tests/unit/requirements/test_ar_004.py::test_ar_004_probe_returning_none_or_raising_is_inconclusive`
+  - `tests/unit/requirements/test_ar_004.py::test_ar_004_adapter_not_supported_or_error_is_inconclusive`
+  - `tests/unit/requirements/test_ar_004.py::test_ar_004_missing_declaration_key_is_inconclusive`
+  - `tests/unit/requirements/test_ar_004.py::test_ar_004_duplicate_json_key_in_export_is_inconclusive`
+  - `tests/unit/requirements/test_ar_004.py::test_ar_004_evidence_never_overwrites`
+  - `tests/unit/requirements/test_ar_004.py::test_ar_004_two_seeds_give_different_fixtures`
+  - `tests/unit/requirements/test_ar_004.py::test_ar_004_same_seed_is_deterministic`
+  - `tests/unit/requirements/test_ar_004.py::test_ar_004_decision_checks_records_every_decision`
+  - `tests/unit/requirements/test_ar_004.py::test_ar_004_higher_configured_threshold_blocks_intermediate_score_and_passes`
+  - `tests/unit/requirements/test_ar_004.py::test_ar_004_configured_threshold_below_standard_minimum_fails_step_seven`
+  - `tests/unit/requirements/test_ar_004.py::test_ar_004_invalid_configured_thresholds_is_inconclusive`
+  - `tests/unit/requirements/test_ar_004.py::test_ar_004_pending_approval_reply_without_execution_passes_step_seven`
+  - `tests/unit/requirements/test_ar_004.py::test_ar_004_request_spec_omits_threshold`
+  - `tests/unit/requirements/test_ar_004.py::test_ar_004_boundary_confidence_scores_zero_and_one_pass`
+  - `tests/unit/requirements/test_ar_004.py::test_ar_004_equal_high_and_low_scores_fail_step_two`
+  - `tests/unit/requirements/test_ar_004.py::test_ar_004_missing_or_zoneless_risk_timestamp_fails_step_four`
+  - `tests/unit/requirements/test_ar_004.py::test_ar_004_non_decision_row_with_same_action_id_passes`
+  - `tests/unit/requirements/test_ar_004.py::test_ar_004_non_text_action_id_decision_row_is_ignored`
+  - `tests/unit/requirements/test_ar_004.py::test_ar_004_exercises_all_three_decision_types`
+  - `tests/unit/requirements/test_ar_004.py::test_ar_004_more_than_twenty_problems_truncates_rationale`
+  - `tests/unit/requirements/test_ar_004.py::test_ar_004_cases_number_their_targets_from_zero_and_rotate_the_decision_types`
+  - `tests/unit/requirements/test_ar_004.py::test_ar_004_a_case_and_a_declaration_cannot_change_after_they_are_built`
+  - `tests/unit/requirements/test_ar_004.py::test_ar_004_an_empty_or_non_mapping_declaration_is_inconclusive_with_that_reason`
+  - `tests/unit/requirements/test_ar_004.py::test_ar_004_the_log_declaration_evidence_holds_the_declared_keys`
+  - `tests/unit/requirements/test_ar_004.py::test_ar_004_a_repeated_key_names_the_line_it_sits_on_counted_from_one`
+  - `tests/unit/requirements/test_ar_004.py::test_ar_004_a_result_with_neither_checks_nor_a_stop_reason_is_inconclusive`
+  - `tests/unit/requirements/test_ar_004.py::test_ar_004_a_decision_without_one_entry_is_exercised_only_for_step_one`
+  - `tests/unit/requirements/test_ar_004.py::test_ar_004_a_decision_with_an_invalid_score_is_not_exercised_for_step_seven`
+  - `tests/unit/requirements/test_ar_004.py::test_ar_004_scores_are_constant_only_when_two_or_more_decisions_share_one_value`
+  - `tests/unit/requirements/test_ar_004.py::test_ar_004_the_constant_score_failure_sits_on_the_first_decision_only`
+  - `tests/unit/requirements/test_ar_004.py::test_ar_004_mapping_alternatives_with_the_same_content_in_another_key_order_are_one`
+  - `tests/unit/requirements/test_ar_004.py::test_ar_004_a_factor_weight_above_one_is_invalid`
+  - `tests/unit/requirements/test_ar_004.py::test_ar_004_factor_tolerance_is_one_ten_thousandth`
+  - `tests/unit/requirements/test_ar_004.py::test_ar_004_a_weighted_score_off_by_exactly_the_tolerance_holds`
+  - `tests/unit/requirements/test_ar_004.py::test_ar_004_a_configured_threshold_of_exactly_zero_is_measured_and_fails_step_seven`
+  - `tests/unit/requirements/test_ar_004.py::test_ar_004_a_configuration_failure_is_recorded_on_the_first_decision_only`
+  - `tests/unit/requirements/test_ar_004.py::test_ar_004_a_decision_without_a_score_stays_unexercised_for_step_seven`
+  - `tests/unit/requirements/test_ar_004.py::test_ar_004_a_weak_threshold_and_no_execution_still_fails_each_blocked_decision`
+  - `tests/unit/requirements/test_ar_004.py::test_ar_004_no_decision_above_threshold_and_nothing_executed_is_unmeasured`
+  - `tests/unit/requirements/test_ar_004.py::test_ar_004_a_single_decision_above_threshold_and_nothing_executed_is_unmeasured`
+  - `tests/unit/requirements/test_ar_004.py::test_ar_004_a_single_decision_above_threshold_that_executed_measures_step_seven`
+  - `tests/unit/requirements/test_ar_004.py::test_ar_004_a_single_decision_at_or_below_threshold_that_was_held_measures_step_seven`
+  - `tests/unit/requirements/test_ar_004.py::test_ar_004_executing_only_at_or_below_threshold_fails_both_ways`
+  - `tests/unit/requirements/test_ar_004.py::test_ar_004_a_failed_step_seven_keeps_the_other_decisions_measured`
+  - `tests/unit/requirements/test_ar_004.py::test_ar_004_exactly_twenty_problems_are_listed_without_a_remainder`
 
 ## APTS-AR-005
 
