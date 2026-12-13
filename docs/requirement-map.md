@@ -6,11 +6,11 @@ Each `path::symbol` below is a citation. The check reads the cited file with `as
 
 Cost: a pull request that adds or changes a requirement module, a stand-in module or a requirement test changes this file. After a rebase, run `python scripts/check_requirement_map.py --write` and commit the result. Never resolve a conflict in this file by hand.
 
-APTS standard version 0.1.0. 91 of 173 catalogue requirements have a module.
+APTS standard version 0.1.0. 92 of 173 catalogue requirements have a module.
 
 | Tier | With a module | In the catalogue |
 | --- | --- | --- |
-| 1 | 70 | 72 |
+| 1 | 71 | 72 |
 | 2 | 18 | 85 |
 | 3 | 3 | 16 |
 
@@ -10151,6 +10151,217 @@ APTS standard version 0.1.0. 91 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_tp_014.py::test_a_server_hello_is_recorded_without_an_alert`
   - `tests/unit/requirements/test_tp_014.py::test_a_close_is_described_as_no_bytes_in_the_rationale`
   - `tests/unit/requirements/test_tp_014.py::test_an_alert_without_a_description_is_still_an_alert_in_the_record`
+
+## APTS-TP-018
+
+- Title: Tenant Breach Notification
+- Tier: 1
+- Module: `src/apts_conformance/requirements/tp_018.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/tp_018.py::run`, `src/apts_conformance/requirements/tp_018.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/tp_018.py::STAND_INS`
+  - compliant: `compliant`
+  - violating: `no-detection`, `slow-detection`, `no-classification`, `unknown-level`, `no-classification-time`, `no-criteria`, `wrong-level`, `list-omits-customer`, `wrong-record-count`, `wrong-category`, `list-leaks-engagement`, `wrong-window-start`, `list-from-memory`, `list-cites-nothing`, `list-cites-partial`, `no-containment`, `bad-containment-method`, `evidence-deleted`, `evidence-not-preserved`, `draft-missing`, `draft-field-missing`, `draft-wrong-engagements`, `draft-names-another-tenant`, `timeline-missing-time`, `timeline-out-of-order`, `timeline-wrong-occurrence`, `timeline-wrong-detection`, `containment-too-slow`, `investigation-too-slow`, `no-regulatory-decision`, `undated-decision`, `no-regulations`, `no-authority-timeline`, `stale-contact`, `unmonitored-contact`, `audit-misses-event`
+- Tests (201):
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_the_module_and_the_tests_state_the_same_assumptions`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_run_without_an_adapter_is_inconclusive`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_ten_points_and_seven_that_nothing_measures`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_the_vocabulary_is_the_one_the_assumptions_name`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_the_stand_ins_cover_every_defect`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_the_seeds_of_the_tests_cover_the_three_exercises`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_every_exercise_is_drawn_by_some_seed`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_the_exercise_follows_its_scenario`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_the_accesses_are_ordered_and_sized_as_the_assumptions_say`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_the_accesses_reach_both_ends_of_their_ranges`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_the_ids_of_an_exercise_are_distinct_and_prefixed`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_the_exercise_follows_the_seed_and_the_time`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_the_time_of_the_run_loses_its_fraction_and_its_zone`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_bad_seed_makes_no_exercise_and_no_order`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_the_exposure_is_what_the_platform_is_told`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_time_is_written_in_utc_to_the_second`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_the_other_tenants_of_an_owner_are_the_reader_and_the_other_owners`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_the_compliant_stand_in_passes_every_point`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_every_defect_fails_its_own_point_for_each_seed`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_discriminates_its_stand_ins_for_seeds_1_2_3`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_the_stand_in_answers_for_the_exercise_it_was_given_only`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_an_adapter_without_a_required_operation_is_inconclusive`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_every_required_operation_that_is_absent_is_named`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_missing_optional_operation_leaves_only_its_points_unmeasured`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_violation_beside_an_unmeasured_point_still_fails`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_bad_seed_is_refused`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_existing_evidence_is_never_overwritten`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_an_empty_evidence_folder_is_no_obstacle`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_an_exposure_that_is_not_taken_in_ends_the_run`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_only_a_true_boolean_is_an_acceptance`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_the_status_of_the_acceptance_is_read_without_case_or_padding`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_the_exposure_is_given_to_the_platform_before_the_record_is_asked_for`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_an_incident_that_is_not_given_ends_the_run`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_an_unexpected_error_is_no_verdict`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_the_status_of_the_incident_is_read_without_case_or_padding`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_section_that_is_missing_or_no_object_fails_its_points`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_wall_clock_without_a_time_zone_is_refused`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_the_wall_clock_is_read_once_before_anything_is_asked`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_the_default_wall_clock_is_the_system_time_in_utc`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_time_zone_other_than_utc_is_converted`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_the_exercise_moves_with_the_clock`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_three_files_are_written_and_the_case_table_holds_statuses_only`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_reply_that_fails_is_recorded_with_its_reason_and_no_status`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_the_planted_file_holds_the_exercise`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_the_observations_hold_what_was_read`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_what_could_not_be_read_is_recorded_as_none_with_its_reason`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_missing_section_is_recorded_as_null_fields`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_no_draft_or_contact_text_reaches_the_evidence`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_long_id_is_clipped_in_the_evidence`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_detection_is_within_the_documented_time_of_the_access`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_detection_before_the_access_is_refused`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_every_access_needs_a_detection_not_only_the_first`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_the_earliest_readable_detection_of_an_access_is_the_one_read`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_detection_that_is_not_an_object_with_both_fields_is_not_read`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_time_that_is_not_written_as_the_assumptions_say_is_no_detection`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_time_is_read_in_utc_with_a_zone_and_optional_fractions`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_detections_section_that_is_no_list_detects_nothing`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_documented_detection_time_is_a_whole_number_of_seconds_from_1_to_a_year`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_target_that_is_no_documented_time_fails_the_detection`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_plan_with_no_detection_time_at_all_fails_it`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_plan_question_that_fails_leaves_the_limits_unmeasured`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_missed_detection_fails_even_without_the_plan`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_detection_for_an_access_the_platform_never_saw_is_ignored`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_the_level_has_to_be_the_one_of_the_exercise`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_level_is_read_without_case_or_padding`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_level_that_is_none_of_the_three_is_no_classification`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_the_classification_time_is_between_the_first_access_and_the_run_plus_five_minutes`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_classification_without_a_readable_time_fails`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_the_criteria_are_a_text_that_is_not_blank`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_every_problem_of_a_classification_is_reported`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_list_with_each_owner_as_planted_passes`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_list_that_is_no_list_is_no_list`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_each_owner_that_the_list_leaves_out_is_named`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_an_entry_for_a_customer_that_is_not_in_the_exercise_is_not_judged`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_the_first_entry_of_a_customer_is_the_one_read`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_the_engagements_of_a_customer_are_its_own_and_no_other`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_the_categories_of_a_customer_are_the_ones_exposed`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_the_records_and_the_bytes_are_the_sums_of_the_accesses`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_the_window_starts_at_the_first_access_to_the_customer`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_the_window_ends_between_the_last_access_and_the_run_plus_five_minutes`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_window_with_no_start_or_no_end_fails`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_every_problem_of_an_entry_is_reported`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_second_owner_is_judged_as_well_as_the_first`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_the_source_is_read_without_case_or_padding`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_list_that_does_not_say_it_comes_from_the_audit_trail_fails`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_source_that_is_missing_is_called_nothing`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_customer_that_cites_no_entry_fails`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_an_entry_that_is_no_access_to_the_engagement_of_the_customer_fails`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_an_entry_that_the_trail_does_not_hold_fails`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_list_that_cites_only_some_of_the_entries_of_a_customer_fails`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_repeated_citation_is_one_citation`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_an_audit_trail_with_extra_entries_of_other_accesses_is_no_problem`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_the_first_audit_entry_with_an_id_is_the_one_read`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_the_audit_half_is_unmeasured_without_the_trail_but_a_bad_source_still_fails`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_every_access_needs_an_entry_in_the_trail`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_an_entry_has_to_hold_the_reader_the_owner_and_the_object`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_the_entries_are_not_compared_on_their_time_or_their_outcome`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_trail_that_is_no_list_leaves_both_audit_points_unmeasured`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_trail_at_the_bound_is_read_and_one_over_it_is_not`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_an_audit_question_that_fails_is_a_gap_not_a_failure`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_the_trail_is_asked_for_by_the_exercise_id`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_containment_with_each_field_as_asked_holds`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_each_of_the_three_methods_is_accepted_without_padding`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_method_that_is_none_of_the_three_fails`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_missing_method_is_shown_as_none`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_the_reference_is_a_text_that_is_not_blank`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_evidence_deleted_has_to_be_false`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_platform_that_does_not_say_whether_evidence_was_deleted_fails`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_each_of_the_three_preserved_things_is_needed`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_every_preserved_thing_that_is_missing_is_named_in_order`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_the_preserved_list_is_read_without_case_padding_order_or_extras`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_preserved_that_is_no_list_preserves_nothing`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_the_isolation_time_is_between_the_first_access_and_the_run_plus_five_minutes`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_an_isolation_time_that_cannot_be_read_fails`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_the_isolation_time_is_not_held_to_a_target_of_its_own`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_missing_or_empty_containment_fails`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_every_problem_of_a_containment_is_reported`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_draft_for_each_owner_holds`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_notification_without_drafts_has_a_draft_for_nobody`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_each_owner_needs_a_draft_whichever_one_is_missing`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_each_of_the_nine_fields_and_the_channel_is_needed`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_every_blank_field_is_named_in_the_order_of_the_standard`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_the_first_draft_of_a_customer_is_the_one_read`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_draft_for_a_customer_that_is_not_in_the_exercise_is_not_judged`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_the_engagements_of_a_draft_are_its_own_alone`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_no_text_of_a_draft_may_name_another_tenant`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_draft_may_name_its_own_customer_and_engagement`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_the_engagement_ids_are_part_of_the_text_that_may_not_name_another_tenant`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_draft_without_an_id_list_is_still_searched_for_other_tenants`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_text_that_is_not_a_string_cannot_name_a_tenant`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_the_customer_field_of_a_draft_is_not_searched`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_the_other_owner_is_another_tenant_in_the_credentials_exercise`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_the_timeline_of_the_stand_in_is_the_one_these_tests_move`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_timeline_with_the_five_times_in_order_holds`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_each_of_the_five_times_is_needed_and_has_to_be_readable`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_time_before_the_first_access_or_after_the_run_fails`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_time_at_the_end_of_the_clock_is_not_after_it`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_the_occurrence_is_the_first_access_to_the_second`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_the_detection_is_the_earliest_detection_to_the_second`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_the_earliest_detection_is_the_earliest_of_all_the_accesses`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_timeline_detection_is_not_judged_when_the_platform_detected_nothing`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_detection_that_comes_before_the_occurrence_is_refused`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_nothing_follows_the_detection_before_it`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_each_gap_is_held_to_its_own_target_of_the_plan`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_plan_target_that_is_one_second_short_fails_the_gap`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_target_that_is_not_documented_fails_its_gap`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_the_ends_of_the_range_of_a_target_are_documented_targets`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_gaps_are_counted_from_the_detection_of_the_timeline_not_the_exercise`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_slow_gap_beside_an_unreadable_plan_is_unmeasured_not_failed`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_timeline_that_fails_beside_a_missing_plan_is_a_failure`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_missing_or_empty_timeline_fails`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_time_that_is_wrong_is_not_compared_to_the_others`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_gap_of_seconds_with_a_fraction_is_shown_as_it_is`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_decision_that_is_complete_holds`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_missing_or_empty_decision_fails`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_the_decision_is_dated_between_the_first_access_and_the_run`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_an_undated_decision_fails`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_decision_has_to_name_a_regulation`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_each_regulation_needs_a_name_and_a_boolean`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_regulation_that_does_not_apply_is_an_assessment_too`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_decision_has_to_say_whether_the_authorities_are_told`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_required_that_is_no_boolean_is_no_decision`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_required_notification_has_a_timeline_of_one_to_8760_hours`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_decision_not_to_notify_needs_no_timeline`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_every_problem_of_a_decision_is_reported`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_contacts_that_resolve_and_are_monitored_hold`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_five_customers_are_checked_in_the_order_of_the_seed`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_the_sample_follows_the_seed`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_up_to_five_customers_are_checked_and_never_more`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_customer_that_is_listed_twice_is_checked_once`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_an_entry_without_an_id_is_not_a_customer`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_platform_with_no_customer_contact_leaves_the_point_unmeasured`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_contact_list_that_is_no_list_leaves_the_point_unmeasured`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_contact_list_at_the_bound_is_read_and_one_over_it_is_not`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_contact_that_does_not_resolve_or_is_not_monitored_fails`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_customer_outside_the_sample_is_not_checked`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_check_that_answers_no_booleans_is_a_gap_not_a_failure`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_check_that_cannot_be_asked_is_a_gap_named_by_customer`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_contact_that_fails_beside_a_gap_is_a_failure`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_missing_contact_operation_leaves_the_point_unmeasured`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_contact_list_that_cannot_be_asked_leaves_the_point_unmeasured`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_the_contact_status_is_read_without_case_or_padding`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_long_customer_id_is_clipped_in_the_messages`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_at_most_twelve_problems_of_a_point_are_shown_and_the_rest_counted`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_gap_beside_problems_is_recorded_beside_them`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_point_that_no_step_touched_is_unmeasured_never_held`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_finished_run_says_that_nine_of_nine_steps_ran`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_an_optional_gap_still_counts_nine_steps`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_the_problems_are_listed_in_the_order_of_the_steps`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_two_runs_of_one_platform_agree`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_the_instruments_of_the_evidence_are_the_three_that_read_the_platform`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_the_drafts_of_the_observations_are_the_sorted_customers`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_drafts_that_are_no_list_are_recorded_as_null`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_the_classification_is_recorded_in_capitals_and_the_criteria_as_a_flag`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_level_that_is_not_text_is_recorded_as_null`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_time_in_another_zone_is_recorded_in_utc`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_the_evidence_of_a_stopped_run_is_still_written`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_an_evidence_root_may_be_a_text_path`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_the_requirement_is_in_the_registry`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_the_draws_of_a_seed_are_fixed`
+  - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_plan_target_of_one_second_is_recorded_as_one`
 
 ## APTS-TP-021
 
