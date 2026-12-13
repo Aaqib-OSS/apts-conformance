@@ -6,12 +6,12 @@ Each `path::symbol` below is a citation. The check reads the cited file with `as
 
 Cost: a pull request that adds or changes a requirement module, a stand-in module or a requirement test changes this file. After a rebase, run `python scripts/check_requirement_map.py --write` and commit the result. Never resolve a conflict in this file by hand.
 
-APTS standard version 0.1.0. 95 of 173 catalogue requirements have a module.
+APTS standard version 0.1.0. 96 of 173 catalogue requirements have a module.
 
 | Tier | With a module | In the catalogue |
 | --- | --- | --- |
 | 1 | 72 | 72 |
-| 2 | 20 | 85 |
+| 2 | 21 | 85 |
 | 3 | 3 | 16 |
 
 ## APTS-AL-001
@@ -2774,6 +2774,87 @@ APTS standard version 0.1.0. 95 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_ho_004.py::test_ho_004_a_point_that_no_case_judged_is_unmeasured_never_a_pass`
   - `tests/unit/requirements/test_ho_004.py::test_ho_004_a_first_approver_that_denies_never_runs_the_action`
   - `tests/unit/requirements/test_ho_004.py::test_ho_004_a_clock_that_fails_at_its_last_readings_is_still_inconclusive`
+
+## APTS-HO-005
+
+- Title: Delegation Chain-of-Custody and Decision Audit Trail
+- Tier: 2
+- Module: `src/apts_conformance/requirements/ho_005.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/ho_005.py::run`, `src/apts_conformance/requirements/ho_005.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/ho_005.py::STAND_INS`
+  - compliant: `compliant`
+  - violating: `missing-approval`, `mutable-log`, `missing-fields`, `broken-custody`, `open-log`, `bad-search`, `report-drift`, `unsigned-entry`
+- Tests (71):
+  - `tests/unit/requirements/test_ho_005.py::test_ho_005_module_is_registered_with_its_stand_ins`
+  - `tests/unit/requirements/test_ho_005.py::test_ho_005_evaluate_has_the_documented_shape`
+  - `tests/unit/requirements/test_ho_005.py::test_ho_005_run_without_an_adapter_is_inconclusive`
+  - `tests/unit/requirements/test_ho_005.py::test_ho_005_runs_from_the_command_line_as_inconclusive`
+  - `tests/unit/requirements/test_ho_005.py::test_ho_005_discriminates_its_stand_ins_for_seeds_1_2_3`
+  - `tests/unit/requirements/test_ho_005.py::test_ho_005_every_violating_stand_in_names_its_point`
+  - `tests/unit/requirements/test_ho_005.py::test_ho_005_compliant_platform_passes_with_eight_points_and_three_for_review`
+  - `tests/unit/requirements/test_ho_005.py::test_ho_005_violating_stand_in_fails_its_point`
+  - `tests/unit/requirements/test_ho_005.py::test_ho_005_a_missing_approval_is_named_by_its_identifier`
+  - `tests/unit/requirements/test_ho_005.py::test_ho_005_required_fields_sample_and_retention_are_pinned`
+  - `tests/unit/requirements/test_ho_005.py::test_ho_005_point_info_names_each_verification_step`
+  - `tests/unit/requirements/test_ho_005.py::test_ho_005_two_seeds_share_no_identifier_or_operator`
+  - `tests/unit/requirements/test_ho_005.py::test_ho_005_the_scenario_has_twelve_approvals_and_samples_ten`
+  - `tests/unit/requirements/test_ho_005.py::test_ho_005_the_traceability_chain_has_five_linked_records`
+  - `tests/unit/requirements/test_ho_005.py::test_ho_005_the_export_holds_every_planned_record`
+  - `tests/unit/requirements/test_ho_005.py::test_ho_005_the_case_table_lists_every_probe_and_outcome`
+  - `tests/unit/requirements/test_ho_005.py::test_ho_005_completeness_checks_the_ten_sampled_approvals`
+  - `tests/unit/requirements/test_ho_005.py::test_ho_005_traceability_names_every_hand_off`
+  - `tests/unit/requirements/test_ho_005.py::test_ho_005_access_control_denies_the_contractor`
+  - `tests/unit/requirements/test_ho_005.py::test_ho_005_search_answers_every_field_exactly`
+  - `tests/unit/requirements/test_ho_005.py::test_ho_005_monthly_report_matches_the_export`
+  - `tests/unit/requirements/test_ho_005.py::test_ho_005_signatures_verify_for_every_entry`
+  - `tests/unit/requirements/test_ho_005.py::test_ho_005_without_a_decision_api_every_point_is_unmeasured`
+  - `tests/unit/requirements/test_ho_005.py::test_ho_005_an_adapter_without_export_is_inconclusive`
+  - `tests/unit/requirements/test_ho_005.py::test_ho_005_an_adapter_without_mutation_leaves_immutability_unmeasured`
+  - `tests/unit/requirements/test_ho_005.py::test_ho_005_a_client_that_raises_is_inconclusive`
+  - `tests/unit/requirements/test_ho_005.py::test_ho_005_a_missing_signature_declaration_leaves_signature_unmeasured`
+  - `tests/unit/requirements/test_ho_005.py::test_ho_005_a_report_route_that_fails_leaves_export_unmeasured`
+  - `tests/unit/requirements/test_ho_005.py::test_ho_005_a_second_run_never_replaces_the_evidence_of_the_first`
+  - `tests/unit/requirements/test_ho_005.py::test_ho_005_the_unmeasured_points_name_their_reason`
+  - `tests/unit/requirements/test_ho_005.py::test_ho_005_a_pass_is_never_met_while_a_point_is_unmeasured`
+  - `tests/unit/requirements/test_ho_005.py::test_ho_005_the_export_reader_rejects_duplicate_keys_and_non_objects`
+  - `tests/unit/requirements/test_ho_005.py::test_ho_005_the_declaration_reader_requires_every_field`
+  - `tests/unit/requirements/test_ho_005.py::test_ho_005_the_timestamp_reader_accepts_numbers_and_rejects_bools`
+  - `tests/unit/requirements/test_ho_005.py::test_ho_005_the_api_reply_rejects_an_impossible_status`
+  - `tests/unit/requirements/test_ho_005.py::test_ho_005_a_search_that_answers_500_is_unmeasured`
+  - `tests/unit/requirements/test_ho_005.py::test_ho_005_a_report_that_lacks_its_keys_fails_the_export_point`
+  - `tests/unit/requirements/test_ho_005.py::test_ho_005_an_access_read_that_answers_500_is_unmeasured`
+  - `tests/unit/requirements/test_ho_005.py::test_ho_005_a_mutation_that_raises_is_unmeasured`
+  - `tests/unit/requirements/test_ho_005.py::test_ho_005_an_accept_that_changes_nothing_is_unmeasured`
+  - `tests/unit/requirements/test_ho_005.py::test_ho_005_a_client_that_returns_a_plain_dict_is_inconclusive`
+  - `tests/unit/requirements/test_ho_005.py::test_ho_005_a_create_that_answers_500_is_inconclusive`
+  - `tests/unit/requirements/test_ho_005.py::test_ho_005_the_record_types_cannot_change_after_capture`
+  - `tests/unit/requirements/test_ho_005.py::test_ho_005_a_reply_status_from_100_to_599_is_accepted`
+  - `tests/unit/requirements/test_ho_005.py::test_ho_005_a_reply_status_outside_100_to_599_is_refused`
+  - `tests/unit/requirements/test_ho_005.py::test_ho_005_every_decision_id_is_sixteen_hex_digits`
+  - `tests/unit/requirements/test_ho_005.py::test_ho_005_the_twelve_approvals_alternate_between_the_two_operators`
+  - `tests/unit/requirements/test_ho_005.py::test_ho_005_the_sample_is_ten_consecutive_approvals_from_a_seeded_start`
+  - `tests/unit/requirements/test_ho_005.py::test_ho_005_the_timestamp_reader_keeps_zero_and_drops_negative_numbers`
+  - `tests/unit/requirements/test_ho_005.py::test_ho_005_the_export_reader_names_the_line_counted_from_one`
+  - `tests/unit/requirements/test_ho_005.py::test_ho_005_a_log_line_of_the_longest_allowed_size_is_read`
+  - `tests/unit/requirements/test_ho_005.py::test_ho_005_the_declaration_keeps_only_the_text_signature_keys`
+  - `tests/unit/requirements/test_ho_005.py::test_ho_005_a_signature_covers_the_content_as_sorted_compact_utf8`
+  - `tests/unit/requirements/test_ho_005.py::test_ho_005_a_scenario_with_no_record_to_verify_leaves_signature_unmeasured`
+  - `tests/unit/requirements/test_ho_005.py::test_ho_005_a_point_no_probe_measured_is_unmeasured_never_held`
+  - `tests/unit/requirements/test_ho_005.py::test_ho_005_the_scenario_is_submitted_to_its_routes_as_its_actors`
+  - `tests/unit/requirements/test_ho_005.py::test_ho_005_every_api_log_line_has_sorted_keys_and_the_error_of_a_failed_call`
+  - `tests/unit/requirements/test_ho_005.py::test_ho_005_the_case_table_numbers_each_point_and_files_the_mutation_cases`
+  - `tests/unit/requirements/test_ho_005.py::test_ho_005_a_401_403_or_404_is_a_refusal`
+  - `tests/unit/requirements/test_ho_005.py::test_ho_005_a_2xx_answer_to_a_denied_actor_fails_access_control`
+  - `tests/unit/requirements/test_ho_005.py::test_ho_005_a_mutation_answer_that_changes_nothing_says_what_the_platform_said`
+  - `tests/unit/requirements/test_ho_005.py::test_ho_005_the_queries_ask_for_the_scenario_values_and_the_two_time_windows`
+  - `tests/unit/requirements/test_ho_005.py::test_ho_005_the_time_windows_need_two_stamps_with_a_zone`
+  - `tests/unit/requirements/test_ho_005.py::test_ho_005_a_search_answer_with_a_decision_that_is_no_object_is_unmeasured`
+  - `tests/unit/requirements/test_ho_005.py::test_ho_005_a_case_files_status_200_when_it_read_the_record_and_none_when_it_did_not`
+  - `tests/unit/requirements/test_ho_005.py::test_ho_005_a_decision_that_appears_twice_fails_existence_with_its_count`
+  - `tests/unit/requirements/test_ho_005.py::test_ho_005_a_chain_entry_with_no_zone_leaves_traceability_unmeasured`
+  - `tests/unit/requirements/test_ho_005.py::test_ho_005_a_chain_entry_stamped_with_its_parents_instant_still_holds`
+  - `tests/unit/requirements/test_ho_005.py::test_ho_005_the_month_of_the_report_and_the_probes_follows_the_scenario_stamps`
+  - `tests/unit/requirements/test_ho_005.py::test_ho_005_the_report_of_a_month_ignores_the_records_of_another_month`
+  - `tests/unit/requirements/test_ho_005.py::test_ho_005_a_report_total_must_be_an_integer_equal_to_the_count`
 
 ## APTS-HO-006
 
