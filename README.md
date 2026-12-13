@@ -33,7 +33,7 @@
 APTS is the OWASP standard for autonomous penetration testing: 173 requirements on scope, safety, human oversight, audit trails and reporting. Each test here covers one requirement and returns a verdict, a SHA-256-backed evidence bundle and the list of what it could not measure.
 
 > [!IMPORTANT]
-> **First release, version `0.1.0`.** Tests exist for part of the 173 requirements, each checked against stand-in platforms. No real platform has been tested. Nothing here is a result, a conformance claim or evidence that a platform meets a requirement. The [requirement map](docs/requirement-map.md) is generated from the code and holds the current count.
+> **Early release, version `0.2.0`.** Tests exist for part of the 173 requirements, each checked against stand-in platforms. No real platform has been tested. Nothing here is a result, a conformance claim or evidence that a platform meets a requirement. The [requirement map](docs/requirement-map.md) is generated from the code and holds the current count.
 >
 > apts-conformance is an independent, open-source toolkit. It is not an official OWASP project and OWASP does not endorse it. It adds no requirements to APTS.
 

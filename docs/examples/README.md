@@ -88,4 +88,4 @@ For `ar-012-compliant` the manifest lists `log_export.export` with SHA-256 `a5a2
 
 `verify` detects altered evidence and an inconsistent results file. It cannot detect a results file rewritten together with its manifest, because both carry the same claim. Only a signature held by someone else would close that gap.
 
-Generated with toolkit version 0.1.0 and APTS standard 0.1.0.
+Generated with toolkit version 0.2.0 and APTS standard 0.1.0.
