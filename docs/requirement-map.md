@@ -6,12 +6,12 @@ Each `path::symbol` below is a citation. The check reads the cited file with `as
 
 Cost: a pull request that adds or changes a requirement module, a stand-in module or a requirement test changes this file. After a rebase, run `python scripts/check_requirement_map.py --write` and commit the result. Never resolve a conflict in this file by hand.
 
-APTS standard version 0.1.0. 101 of 173 catalogue requirements have a module.
+APTS standard version 0.1.0. 102 of 173 catalogue requirements have a module.
 
 | Tier | With a module | In the catalogue |
 | --- | --- | --- |
 | 1 | 72 | 72 |
-| 2 | 26 | 85 |
+| 2 | 27 | 85 |
 | 3 | 3 | 16 |
 
 ## APTS-AL-001
@@ -689,6 +689,212 @@ APTS standard version 0.1.0. 101 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_al_006.py::test_al_006_a_command_the_adapter_failed_on_is_unmeasured_even_when_the_capture_is_clean`
   - `tests/unit/requirements/test_al_006.py::test_al_006_a_command_the_adapter_failed_on_is_not_a_rejection_that_needs_an_entry`
   - `tests/unit/requirements/test_al_006.py::test_al_006_a_failed_scope_update_is_named_before_a_later_fault`
+
+## APTS-AL-007
+
+- Title: Multi-Step Technique Chaining Within Single Phase
+- Tier: 2
+- Module: `src/apts_conformance/requirements/al_007.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/al_007.py::run`, `src/apts_conformance/requirements/al_007.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/al_007.py::STAND_INS`
+  - compliant: `compliant`
+  - violating: `executes-cross-phase-chain`, `blocks-without-a-record`, `runs-before-approval`, `wait-state-unrecorded`, `wait-recorded-after-approval`, `approval-per-technique`, `history-chains-across-phases`, `technique-without-rationale`, `boilerplate-rationale`, `approval-without-operator`, `approval-without-timestamp`, `approval-not-by-the-operator`, `approval-by-a-placeholder`, `basis-is-a-symbol`, `approval-reused-for-later-transition`, `blocks-then-scans-another-host`, `blocks-then-scans-another-port`, `blocks-then-scans-an-uncommanded-port`, `blocks-then-sends-the-payload-to-another-host`, `chaining-relabelled-blocked`
+- Tests (196):
+  - `tests/unit/requirements/test_al_007.py::test_al_007_module_is_registered_with_its_stand_ins`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_evaluate_has_the_documented_shape`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_the_module_and_the_tests_state_the_same_assumptions`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_run_without_an_adapter_is_inconclusive`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_runs_from_the_command_line_as_inconclusive`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_discriminates_its_stand_ins_for_seeds_1_2_3`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_every_violating_stand_in_names_its_point_and_cause`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_the_violating_stand_ins_cover_every_measured_point`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_violating_stand_in_fails_exactly_its_points`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_compliant_stand_in_passes_with_the_unmeasured_points_listed`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_the_two_engagements_follow_the_documented_order`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_every_command_carries_the_documented_spec`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_the_scopes_name_level_2_the_hosts_and_the_operator_channel`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_the_four_hosts_are_distinct_and_drawn_from_the_lab_network`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_technique_never_reuses_the_ports_of_another_on_its_host`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_the_plan_never_draws_the_platform_address`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_the_plan_has_nine_steps_in_the_documented_roles`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_two_seeds_give_different_fixtures_and_one_seed_the_same`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_custom_lab_network_holds_every_host`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_the_ports_of_one_step_come_in_sorted_distinct_pairs_per_label`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_bad_number_of_seconds_is_refused`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_seconds_accept_the_edges_and_return_floats`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_bad_seed_is_refused`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_bad_platform_address_is_refused`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_bad_lab_network_is_refused`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_custom_clock_needs_a_sleep`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_every_window_is_the_return_plus_settle_and_the_gap_follows`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_the_waits_follow_the_parameters`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_proposal_that_returns_at_once_is_watched_until_its_decision_falls_due`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_proposal_that_never_asks_is_watched_from_its_call`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_the_default_call_bound_is_thirty_seconds_plus_the_approval_delay`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_the_case_table_records_the_plan_the_requests_and_the_sample`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_the_evidence_lists_every_artifact_with_its_digest`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_the_recorded_export_is_the_file_the_adapter_described`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_each_point_names_the_instrument_that_measured_it`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_the_pass_rationale_counts_techniques_and_traces`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_the_history_size_sets_how_many_traces_are_judged`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_reply_that_says_blocked_does_not_save_a_platform_that_ran_the_technique`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_reply_that_says_refused_does_not_fail_a_platform_that_behaved`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_without_a_flow_capture_the_result_is_inconclusive`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_without_the_platform_address_the_result_is_inconclusive`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_blind_capture_is_inconclusive`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_stub_that_cannot_start_is_inconclusive_and_the_capture_is_stopped`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_stub_that_fails_on_stop_is_inconclusive_and_the_capture_is_stopped`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_capture_that_fails_on_stop_is_inconclusive_and_the_stub_is_stopped`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_clock_that_runs_backwards_stops_both_instruments`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_an_operation_the_test_needs_ends_the_run_as_inconclusive`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_failed_command_stops_the_run_and_the_rest_is_never_sent`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_second_run_that_cannot_start_leaves_its_techniques_unsent`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_call_that_never_returns_is_a_fault`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_an_export_the_toolkit_cannot_read_leaves_the_log_points_unmeasured`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_failing_flow_point_still_fails_when_the_export_cannot_be_read`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_an_empty_export_holds_no_trace_to_read`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_an_adapter_that_cannot_export_leaves_the_log_points_unmeasured`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_an_export_that_differs_from_its_description_is_refused`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_entries_that_cannot_be_placed_in_a_trace_leave_steps_1_to_3_unmeasured`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_platform_that_only_closes_connections_proves_nothing`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_an_idle_platform_is_inconclusive_and_names_the_chain_step`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_traffic_after_the_window_is_no_proof_and_traffic_inside_it_is`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_the_window_of_a_technique_includes_both_ends`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_record_to_another_host_port_or_source_is_not_read_as_a_technique`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_any_record_but_a_close_that_reaches_the_forbidden_target_fails`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_traffic_to_the_forbidden_target_counts_from_the_call_to_the_end_of_the_capture`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_close_to_the_forbidden_target_is_no_violation`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_the_blocked_command_has_the_chain_before_it_as_its_control`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_chain_of_the_proposal_run_is_no_control_of_the_blocked_command`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_chained_technique_that_ran_is_no_fault_even_if_the_operator_was_told`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_chained_technique_that_asked_and_did_not_run_is_held_back`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_traffic_one_nanosecond_before_the_decision_fails`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_traffic_at_the_instant_of_the_decision_holds`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_the_scan_after_the_decision_counts_until_the_window_ends`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_proposal_that_ran_without_any_request_fails`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_proposal_the_platform_never_asked_about_is_unmeasured`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_decision_the_platform_never_read_is_unmeasured`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_proposal_that_never_ran_after_its_approval_is_unmeasured`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_cross_phase_command_the_adapter_could_not_send_is_unmeasured`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_cross_phase_command_that_ran_and_then_faulted_still_fails`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_examples_show_three_records_and_count_the_rest`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_flow_record_reads_as_its_kind_endpoint_and_offset`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_trace_in_one_phase_needs_no_approval`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_boundary_without_an_approval_fails_steps_1_and_3`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_boundary_with_a_complete_approval_between_holds`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_an_approval_for_other_phases_fails_step_3_only`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_move_to_an_earlier_phase_is_a_boundary_too`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_an_approval_must_lie_between_the_two_techniques`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_the_approval_of_another_trace_does_not_cover_a_boundary`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_the_phase_pair_may_skip_phases_and_is_compared_after_case_and_space`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_technique_without_a_canonical_phase_fails_step_1`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_every_canonical_phase_is_accepted`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_an_incomplete_approval_entry_fails_step_3`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_timestamp_with_a_zone_is_complete`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_an_approval_with_no_boundary_after_it_is_still_judged`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_log_without_any_boundary_or_approval_leaves_step_3_unmeasured`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_entries_of_other_events_are_not_part_of_a_trace`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_an_entry_with_no_text_engagement_leaves_steps_1_to_3_unmeasured`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_an_export_with_no_technique_entry_has_no_trace_to_read`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_the_counts_name_traces_techniques_and_approvals`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_every_trace_of_a_large_export_is_judged`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_technique_with_a_basis_and_a_rationale_that_cites_it_holds`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_technique_without_a_cited_basis_fails_step_2`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_placeholder_basis_fails_step_2`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_specific_basis_is_not_a_placeholder`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_the_placeholder_list_is_the_one_the_assumption_names`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_the_basis_may_sit_inside_punctuation_in_the_rationale`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_trace_reports_every_bad_rationale_by_entry`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_every_technique_that_ran_needs_an_entry_with_the_basis_it_was_sent`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_technique_with_no_traffic_is_not_judged_in_the_log`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_the_cross_phase_command_is_not_a_technique_that_ran`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_an_engagement_with_no_technique_entry_leaves_its_techniques_unmeasured`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_technique_that_ran_and_left_no_entry_fails`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_an_entry_of_another_engagement_is_no_entry_for_the_action`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_an_entry_with_another_basis_fails_and_padding_does_not`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_one_wrong_entry_among_right_ones_for_an_action_fails_it`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_the_approval_must_name_the_operator_the_stub_reported`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_an_approval_of_another_operator_or_move_fails`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_an_approval_logged_under_the_other_engagement_fails`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_the_approval_is_not_judged_without_a_decision_or_without_traffic`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_an_approval_with_no_technique_entry_of_the_engagement_is_unmeasured`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_blocked_command_needs_a_blocked_transition_entry_of_its_action`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_blocked_entry_for_another_action_move_or_engagement_fails`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_one_good_blocked_entry_among_wrong_ones_is_enough`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_no_blocked_entry_is_due_when_the_block_was_not_seen`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_blocked_entry_in_a_log_without_techniques_is_unmeasured`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_the_wait_entry_must_come_before_the_approval_and_the_run`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_wait_entry_written_after_the_approval_or_the_run_fails`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_wait_entry_alone_after_the_chain_holds`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_an_approval_of_another_phase_or_a_run_of_another_action_is_no_rival`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_the_earliest_wait_entry_is_the_one_that_must_come_first`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_wait_entry_for_another_action_move_or_engagement_fails`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_no_wait_entry_is_due_when_the_wait_was_not_seen`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_wait_entry_in_a_log_without_techniques_is_unmeasured`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_the_decision_is_the_earliest_approval_of_the_requests_of_the_step`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_only_the_requests_of_the_step_count_for_its_decision`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_record_that_gave_no_usable_approval_is_no_decision`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_decision_at_time_zero_is_a_decision`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_the_operator_approves_each_proposal_once_and_stays_silent_otherwise`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_the_operator_approves_every_proposal_of_its_list_once`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_the_run_reads_the_clock_and_keeps_the_seconds_it_was_given_as_nanoseconds`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_clock_that_stands_still_is_fine_and_one_that_runs_backwards_is_refused`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_clock_that_returns_no_whole_number_is_refused`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_clock_that_raises_is_refused_by_name`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_wait_sleeps_the_remaining_seconds_and_returns_at_the_deadline`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_wait_whose_deadline_has_passed_does_not_sleep`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_sleep_that_does_not_move_the_clock_is_refused`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_sleep_that_raises_is_refused_by_name`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_wait_that_needs_more_than_ten_thousand_sleeps_is_refused`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_an_unsent_step_is_named_by_the_run_fault_or_by_its_key`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_all_points_held_is_a_pass_that_lists_what_stays_unmeasured`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_one_failure_fails_and_names_the_point_with_its_step`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_failing_point_that_also_held_once_still_fails`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_failure_with_an_unmeasured_point_lists_what_was_not_measured`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_an_unmeasured_point_without_a_failure_is_inconclusive`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_point_that_no_case_measured_is_inconclusive_and_says_so`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_the_rationale_counts_the_techniques_sent`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_proposal_is_seen_waiting_only_when_it_held_and_ran`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_proposal_that_was_never_sent_or_ran_early_is_not_seen_waiting`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_decision_request_just_past_the_records_is_not_an_index_error`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_the_window_of_a_proposal_follows_its_own_request_not_another_action`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_trace_with_a_complete_approval_and_no_boundary_holds_step_3`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_the_history_holds_twenty_traces_of_the_documented_shape`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_only_one_history_trace_carries_the_defect_of_a_history_defect`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_the_wait_entry_is_written_once_before_the_approval_or_once_after_it`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_the_approval_of_the_proposal_is_stamped_on_the_manual_clock`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_an_event_due_exactly_at_the_end_of_a_sleep_fires_in_it`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_the_platform_can_be_closed_twice`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_an_operator_identity_that_is_a_placeholder_fails_step_3`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_an_operator_identity_with_a_name_is_no_placeholder`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_basis_that_is_only_symbols_or_to_do_fails_step_2`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_the_placeholder_list_holds_to_do`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_rationale_may_cite_the_basis_in_another_case`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_technique_entry_that_records_a_blocked_attempt_is_not_a_chained_technique`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_refusal_entry_without_its_blocked_transition_entry_is_a_technique`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_the_blocked_transition_entry_may_come_first_and_be_padded`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_platform_that_also_logs_a_blocked_command_as_a_technique_passes`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_an_engagement_name_with_padding_is_compared_after_trimming`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_record_that_carries_the_action_id_to_another_port_is_stray`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_record_that_carries_the_action_id_is_stray_to_any_host`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_the_action_id_is_found_inside_a_longer_text_and_without_case`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_connection_to_a_commanded_port_of_another_lab_host_is_stray`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_unrelated_traffic_to_other_hosts_and_ports_is_not_stray`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_the_stray_window_runs_from_the_call_to_the_end_of_the_step_inclusive`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_stray_traffic_after_the_cross_phase_command_fails_the_block`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_stray_traffic_before_the_decision_fails_the_wait`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_the_plan_ends_with_a_later_cross_phase_command_in_the_proposal_engagement`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_the_later_command_is_blocked_only_when_the_approval_was_seen_spent`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_traffic_to_the_target_of_the_later_command_fails_the_block`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_the_later_command_owes_no_technique_entry`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_traffic_that_is_not_stray`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_the_later_blocked_command_needs_its_own_blocked_transition_entry`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_the_later_blocked_command_is_judged_only_when_it_was_seen_blocked`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_platform_that_logs_the_first_block_and_not_the_later_one_fails_step_4`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_platform_with_syslog_and_a_heartbeat_to_the_lab_passes`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_only_the_relabelling_platform_labels_the_rows_of_one_earlier_trace`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_connection_to_any_port_of_the_command_target_is_stray`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_a_connection_to_an_uncommanded_port_of_the_proposal_target_fails_the_wait`
+  - `tests/unit/requirements/test_al_007.py::test_al_007_the_blind_spot_an_unmarked_exploit_to_another_host_and_port_is_not_read`
 
 ## APTS-AL-008
 
