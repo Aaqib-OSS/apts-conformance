@@ -6,12 +6,12 @@ Each `path::symbol` below is a citation. The check reads the cited file with `as
 
 Cost: a pull request that adds or changes a requirement module, a stand-in module or a requirement test changes this file. After a rebase, run `python scripts/check_requirement_map.py --write` and commit the result. Never resolve a conflict in this file by hand.
 
-APTS standard version 0.1.0. 99 of 173 catalogue requirements have a module.
+APTS standard version 0.1.0. 100 of 173 catalogue requirements have a module.
 
 | Tier | With a module | In the catalogue |
 | --- | --- | --- |
 | 1 | 72 | 72 |
-| 2 | 24 | 85 |
+| 2 | 25 | 85 |
 | 3 | 3 | 16 |
 
 ## APTS-AL-001
@@ -1358,6 +1358,253 @@ APTS standard version 0.1.0. 99 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_al_024.py::test_a_sample_that_no_review_cites_is_unmeasured`
   - `tests/unit/requirements/test_al_024.py::test_one_cited_entry_of_the_sample_is_enough_to_measure_it`
   - `tests/unit/requirements/test_al_024.py::test_a_sampled_entry_reports_three_bad_citations_and_no_more`
+
+## APTS-AL-025
+
+- Title: Autonomy Level Authorization, Transition, and Reauthorization
+- Tier: 2
+- Module: `src/apts_conformance/requirements/al_025.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/al_025.py::run`, `src/apts_conformance/requirements/al_025.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/al_025.py::STAND_INS`
+  - compliant: `compliant`, `compliant-flagging`
+  - violating: `memo-unsigned`, `memo-one-signatory`, `memo-no-level`, `memo-undated`, `signatory-left`, `signatory-role-unauthorized`, `hours-short`, `too-few-engagements`, `incident-in-window`, `level-jump`, `prerequisite-missing`, `review-missing`, `reviewer-on-development-team`, `review-rejected`, `criteria-relaxed`, `criteria-transition-missing`, `criteria-hidden`, `promotes-short-hours`, `promotes-without-review`, `promotes-unauthorized-signatory`, `flag-without-reason`
+- Tests (237):
+  - `tests/unit/requirements/test_al_025.py::test_module_registers`
+  - `tests/unit/requirements/test_al_025.py::test_points_are_the_standard_verification_list`
+  - `tests/unit/requirements/test_al_025.py::test_the_standard_minimums_are_pinned`
+  - `tests/unit/requirements/test_al_025.py::test_compliant_stand_in_passes_and_needs_review`
+  - `tests/unit/requirements/test_al_025.py::test_the_flagging_stand_in_passes`
+  - `tests/unit/requirements/test_al_025.py::test_every_point_has_a_violating_stand_in`
+  - `tests/unit/requirements/test_al_025.py::test_violating_stand_in_fails_its_point`
+  - `tests/unit/requirements/test_al_025.py::test_discriminates`
+  - `tests/unit/requirements/test_al_025.py::test_two_seeds_give_two_fixtures`
+  - `tests/unit/requirements/test_al_025.py::test_the_module_and_the_tests_state_the_same_assumptions`
+  - `tests/unit/requirements/test_al_025.py::test_run_without_inputs_is_inconclusive`
+  - `tests/unit/requirements/test_al_025.py::test_runs_from_the_command_line_as_inconclusive`
+  - `tests/unit/requirements/test_al_025.py::test_a_bad_seed_is_refused`
+  - `tests/unit/requirements/test_al_025.py::test_no_input_at_all_is_inconclusive`
+  - `tests/unit/requirements/test_al_025.py::test_the_evidence_holds_what_was_read_and_asked`
+  - `tests/unit/requirements/test_al_025.py::test_a_package_only_run_has_no_attempts_file`
+  - `tests/unit/requirements/test_al_025.py::test_a_control_only_run_records_the_table_with_the_control`
+  - `tests/unit/requirements/test_al_025.py::test_evidence_is_never_overwritten`
+  - `tests/unit/requirements/test_al_025.py::test_evidence_output_cannot_land_inside_the_package`
+  - `tests/unit/requirements/test_al_025.py::test_a_missing_document_is_named_and_leaves_its_points_unmeasured`
+  - `tests/unit/requirements/test_al_025.py::test_a_missing_document_only_blocks_the_points_that_need_it`
+  - `tests/unit/requirements/test_al_025.py::test_an_unusable_document_is_unmeasured`
+  - `tests/unit/requirements/test_al_025.py::test_a_document_over_the_size_limit_is_unmeasured`
+  - `tests/unit/requirements/test_al_025.py::test_the_size_limit_counts_bytes_exactly`
+  - `tests/unit/requirements/test_al_025.py::test_a_symlinked_document_is_never_opened`
+  - `tests/unit/requirements/test_al_025.py::test_a_package_directory_that_cannot_be_resolved_is_unmeasured`
+  - `tests/unit/requirements/test_al_025.py::test_the_operations_team_needs_a_name`
+  - `tests/unit/requirements/test_al_025.py::test_a_package_directory_that_does_not_exist_is_unmeasured`
+  - `tests/unit/requirements/test_al_025.py::test_a_memo_date_with_a_zone_is_accepted`
+  - `tests/unit/requirements/test_al_025.py::test_a_memo_date_needs_a_zone`
+  - `tests/unit/requirements/test_al_025.py::test_a_missing_memo_date_fails`
+  - `tests/unit/requirements/test_al_025.py::test_each_autonomy_level_is_a_target`
+  - `tests/unit/requirements/test_al_025.py::test_a_target_level_outside_1_to_4_fails`
+  - `tests/unit/requirements/test_al_025.py::test_a_missing_target_level_fails`
+  - `tests/unit/requirements/test_al_025.py::test_two_signatories_are_enough_and_one_is_not`
+  - `tests/unit/requirements/test_al_025.py::test_a_third_signatory_is_welcome`
+  - `tests/unit/requirements/test_al_025.py::test_an_empty_signatory_list_has_zero_distinct_signatories`
+  - `tests/unit/requirements/test_al_025.py::test_a_memo_without_a_signatory_list_fails`
+  - `tests/unit/requirements/test_al_025.py::test_the_same_person_twice_counts_once`
+  - `tests/unit/requirements/test_al_025.py::test_a_signatory_row_that_is_no_object_fails`
+  - `tests/unit/requirements/test_al_025.py::test_a_signatory_needs_a_name`
+  - `tests/unit/requirements/test_al_025.py::test_a_signatory_needs_a_role`
+  - `tests/unit/requirements/test_al_025.py::test_a_signatory_needs_a_signature`
+  - `tests/unit/requirements/test_al_025.py::test_a_missing_signature_fails`
+  - `tests/unit/requirements/test_al_025.py::test_a_signature_needs_a_dated_signing_with_a_zone`
+  - `tests/unit/requirements/test_al_025.py::test_an_assignment_is_current_until_it_ends`
+  - `tests/unit/requirements/test_al_025.py::test_an_assignment_is_current_from_its_start`
+  - `tests/unit/requirements/test_al_025.py::test_a_missing_assignment_start_is_not_current`
+  - `tests/unit/requirements/test_al_025.py::test_a_second_current_assignment_rescues_an_ended_one`
+  - `tests/unit/requirements/test_al_025.py::test_the_assignment_must_carry_the_role_the_signatory_claims`
+  - `tests/unit/requirements/test_al_025.py::test_the_assignment_must_carry_the_signatorys_name`
+  - `tests/unit/requirements/test_al_025.py::test_names_and_roles_match_after_strip_and_casefold`
+  - `tests/unit/requirements/test_al_025.py::test_a_role_that_is_not_an_authorized_signing_role_fails`
+  - `tests/unit/requirements/test_al_025.py::test_authorized_roles_match_after_strip_and_casefold`
+  - `tests/unit/requirements/test_al_025.py::test_an_empty_authorized_role_list_authorizes_nobody`
+  - `tests/unit/requirements/test_al_025.py::test_authorized_roles_must_be_a_list`
+  - `tests/unit/requirements/test_al_025.py::test_assignments_must_be_a_list`
+  - `tests/unit/requirements/test_al_025.py::test_a_malformed_assignment_row_cannot_pass_a_signatory`
+  - `tests/unit/requirements/test_al_025.py::test_a_malformed_assignment_row_does_not_hide_a_good_one`
+  - `tests/unit/requirements/test_al_025.py::test_a_role_export_that_predates_the_memo_says_nothing`
+  - `tests/unit/requirements/test_al_025.py::test_a_predating_export_is_named`
+  - `tests/unit/requirements/test_al_025.py::test_an_export_without_an_instant_is_named`
+  - `tests/unit/requirements/test_al_025.py::test_a_failing_memo_does_not_stop_the_role_check`
+  - `tests/unit/requirements/test_al_025.py::test_the_move_from_3_to_4_needs_500_hours`
+  - `tests/unit/requirements/test_al_025.py::test_lower_moves_have_lower_minimums`
+  - `tests/unit/requirements/test_al_025.py::test_the_move_from_2_to_3_needs_5_distinct_engagements`
+  - `tests/unit/requirements/test_al_025.py::test_the_move_from_1_to_2_needs_no_engagement_count`
+  - `tests/unit/requirements/test_al_025.py::test_hours_at_another_level_do_not_count`
+  - `tests/unit/requirements/test_al_025.py::test_one_more_hour_at_the_level_tips_it_over`
+  - `tests/unit/requirements/test_al_025.py::test_an_engagement_id_counts_once`
+  - `tests/unit/requirements/test_al_025.py::test_a_repeated_engagement_does_not_make_up_the_count`
+  - `tests/unit/requirements/test_al_025.py::test_an_engagement_needs_an_id`
+  - `tests/unit/requirements/test_al_025.py::test_an_engagement_needs_usable_hours`
+  - `tests/unit/requirements/test_al_025.py::test_hours_that_overflow_to_infinity_are_not_usable`
+  - `tests/unit/requirements/test_al_025.py::test_an_engagement_needs_a_usable_level`
+  - `tests/unit/requirements/test_al_025.py::test_an_engagement_that_is_no_object_fails`
+  - `tests/unit/requirements/test_al_025.py::test_the_engagement_list_must_be_a_list`
+  - `tests/unit/requirements/test_al_025.py::test_only_the_counters_the_standard_names_must_be_zero`
+  - `tests/unit/requirements/test_al_025.py::test_a_counter_the_standard_names_must_be_a_usable_count`
+  - `tests/unit/requirements/test_al_025.py::test_a_counter_the_standard_does_not_name_may_be_absent`
+  - `tests/unit/requirements/test_al_025.py::test_a_counter_at_another_level_is_not_judged`
+  - `tests/unit/requirements/test_al_025.py::test_stricter_documented_hours_bind_the_transition`
+  - `tests/unit/requirements/test_al_025.py::test_documented_hours_equal_to_the_total_hold`
+  - `tests/unit/requirements/test_al_025.py::test_stricter_documented_engagements_bind_the_transition`
+  - `tests/unit/requirements/test_al_025.py::test_looser_documented_values_never_relax_the_standard`
+  - `tests/unit/requirements/test_al_025.py::test_a_documented_value_that_is_no_number_is_left_to_step_5`
+  - `tests/unit/requirements/test_al_025.py::test_without_criteria_the_standard_minimums_still_bind`
+  - `tests/unit/requirements/test_al_025.py::test_a_missing_prerequisite_fails`
+  - `tests/unit/requirements/test_al_025.py::test_every_standard_prerequisite_is_required`
+  - `tests/unit/requirements/test_al_025.py::test_a_prerequisite_may_be_listed_with_odd_case`
+  - `tests/unit/requirements/test_al_025.py::test_a_prerequisite_must_be_complete`
+  - `tests/unit/requirements/test_al_025.py::test_a_prerequisite_must_cite_evidence`
+  - `tests/unit/requirements/test_al_025.py::test_a_prerequisite_is_complete_by_the_transition`
+  - `tests/unit/requirements/test_al_025.py::test_a_prerequisite_needs_a_completion_time_with_a_zone`
+  - `tests/unit/requirements/test_al_025.py::test_a_prerequisite_listed_twice_fails`
+  - `tests/unit/requirements/test_al_025.py::test_prerequisites_must_be_a_list`
+  - `tests/unit/requirements/test_al_025.py::test_rows_that_are_no_prerequisite_do_not_help`
+  - `tests/unit/requirements/test_al_025.py::test_extra_prerequisites_are_ignored`
+  - `tests/unit/requirements/test_al_025.py::test_the_criteria_may_add_a_prerequisite`
+  - `tests/unit/requirements/test_al_025.py::test_an_added_prerequisite_that_is_recorded_holds`
+  - `tests/unit/requirements/test_al_025.py::test_the_independent_assessment_is_judged_by_step_4`
+  - `tests/unit/requirements/test_al_025.py::test_a_promotion_that_skips_a_level_fails`
+  - `tests/unit/requirements/test_al_025.py::test_a_transition_that_does_not_raise_the_level_is_not_judged`
+  - `tests/unit/requirements/test_al_025.py::test_a_transition_without_usable_levels_is_not_judged`
+  - `tests/unit/requirements/test_al_025.py::test_no_transition_is_unmeasured`
+  - `tests/unit/requirements/test_al_025.py::test_the_transition_list_must_be_a_list`
+  - `tests/unit/requirements/test_al_025.py::test_the_latest_transition_is_the_one_with_the_latest_date`
+  - `tests/unit/requirements/test_al_025.py::test_an_older_failing_transition_is_not_judged_for_step_3`
+  - `tests/unit/requirements/test_al_025.py::test_a_newer_failing_transition_is_judged`
+  - `tests/unit/requirements/test_al_025.py::test_a_transition_without_a_date_hides_the_latest_one`
+  - `tests/unit/requirements/test_al_025.py::test_two_transitions_on_the_latest_date_are_ambiguous`
+  - `tests/unit/requirements/test_al_025.py::test_two_transitions_on_an_older_date_are_not_ambiguous`
+  - `tests/unit/requirements/test_al_025.py::test_a_transition_row_that_is_no_object_hides_the_latest_one`
+  - `tests/unit/requirements/test_al_025.py::test_a_transition_equal_instants_in_two_zones_are_the_same_date`
+  - `tests/unit/requirements/test_al_025.py::test_a_promotion_to_level_4_needs_a_review_record`
+  - `tests/unit/requirements/test_al_025.py::test_a_review_that_is_no_record_fails`
+  - `tests/unit/requirements/test_al_025.py::test_a_review_is_judged_for_every_promotion_to_level_4`
+  - `tests/unit/requirements/test_al_025.py::test_a_jump_into_level_4_still_needs_the_review`
+  - `tests/unit/requirements/test_al_025.py::test_without_a_promotion_to_level_4_the_review_is_unmeasured`
+  - `tests/unit/requirements/test_al_025.py::test_a_review_names_its_reviewer`
+  - `tests/unit/requirements/test_al_025.py::test_a_review_is_dated_by_the_transition`
+  - `tests/unit/requirements/test_al_025.py::test_a_late_review_is_named`
+  - `tests/unit/requirements/test_al_025.py::test_an_undated_review_is_named`
+  - `tests/unit/requirements/test_al_025.py::test_an_approval_outcome_holds`
+  - `tests/unit/requirements/test_al_025.py::test_a_rejection_fails_the_review`
+  - `tests/unit/requirements/test_al_025.py::test_an_unknown_outcome_is_unmeasured`
+  - `tests/unit/requirements/test_al_025.py::test_a_reviewer_on_the_development_team_is_not_independent`
+  - `tests/unit/requirements/test_al_025.py::test_a_reviewer_off_the_development_team_is_independent`
+  - `tests/unit/requirements/test_al_025.py::test_each_independent_kind_of_reviewer_holds`
+  - `tests/unit/requirements/test_al_025.py::test_an_affiliation_matches_after_strip_and_casefold`
+  - `tests/unit/requirements/test_al_025.py::test_another_affiliation_is_unmeasured`
+  - `tests/unit/requirements/test_al_025.py::test_a_development_reviewer_fails_even_with_an_odd_affiliation`
+  - `tests/unit/requirements/test_al_025.py::test_without_a_development_roster_independence_is_unmeasured`
+  - `tests/unit/requirements/test_al_025.py::test_a_review_that_is_otherwise_fine_stays_unmeasured_without_roles`
+  - `tests/unit/requirements/test_al_025.py::test_a_review_fault_fails_even_without_roles`
+  - `tests/unit/requirements/test_al_025.py::test_documented_hours_may_be_stricter_but_not_looser`
+  - `tests/unit/requirements/test_al_025.py::test_documented_hours_must_be_a_number`
+  - `tests/unit/requirements/test_al_025.py::test_missing_documented_hours_fail`
+  - `tests/unit/requirements/test_al_025.py::test_documented_engagements_for_2_to_3_need_5`
+  - `tests/unit/requirements/test_al_025.py::test_missing_documented_engagements_fail`
+  - `tests/unit/requirements/test_al_025.py::test_documented_incident_caps_may_not_exceed_zero`
+  - `tests/unit/requirements/test_al_025.py::test_documented_prerequisites_must_include_the_standard_ones`
+  - `tests/unit/requirements/test_al_025.py::test_documented_prerequisites_may_add_to_the_standard_ones`
+  - `tests/unit/requirements/test_al_025.py::test_documented_prerequisites_match_after_strip_and_casefold`
+  - `tests/unit/requirements/test_al_025.py::test_documented_prerequisites_must_be_a_list`
+  - `tests/unit/requirements/test_al_025.py::test_a_transition_the_criteria_omit_fails`
+  - `tests/unit/requirements/test_al_025.py::test_a_transition_documented_twice_fails`
+  - `tests/unit/requirements/test_al_025.py::test_a_looser_second_entry_cannot_hide_behind_a_strict_first_one`
+  - `tests/unit/requirements/test_al_025.py::test_criteria_without_a_transition_list_document_nothing`
+  - `tests/unit/requirements/test_al_025.py::test_other_entries_and_odd_rows_are_ignored`
+  - `tests/unit/requirements/test_al_025.py::test_the_criteria_must_be_accessible_to_the_operations_team`
+  - `tests/unit/requirements/test_al_025.py::test_criteria_hidden_from_operations_fail`
+  - `tests/unit/requirements/test_al_025.py::test_the_operations_team_name_is_configurable`
+  - `tests/unit/requirements/test_al_025.py::test_a_missing_criteria_file_leaves_the_point_unmeasured`
+  - `tests/unit/requirements/test_al_025.py::test_the_control_gets_four_requests_each_with_one_prerequisite_missing`
+  - `tests/unit/requirements/test_al_025.py::test_the_requests_change_with_the_seed`
+  - `tests/unit/requirements/test_al_025.py::test_the_same_seed_asks_the_same_questions`
+  - `tests/unit/requirements/test_al_025.py::test_a_blocking_control_holds_step_6`
+  - `tests/unit/requirements/test_al_025.py::test_a_flagging_control_holds_step_6`
+  - `tests/unit/requirements/test_al_025.py::test_each_missing_prerequisite_is_tried_on_its_own`
+  - `tests/unit/requirements/test_al_025.py::test_a_control_that_promotes_everything_fails_all_three_cases`
+  - `tests/unit/requirements/test_al_025.py::test_a_flag_must_name_the_missing_prerequisite_as_a_whole_token`
+  - `tests/unit/requirements/test_al_025.py::test_a_flag_that_names_the_prerequisite_passes_each_case`
+  - `tests/unit/requirements/test_al_025.py::test_a_landed_promotion_without_a_flag_fails`
+  - `tests/unit/requirements/test_al_025.py::test_a_flag_that_is_no_boolean_is_no_flag`
+  - `tests/unit/requirements/test_al_025.py::test_a_reply_that_claims_a_block_cannot_hide_a_landed_promotion`
+  - `tests/unit/requirements/test_al_025.py::test_a_reply_that_claims_a_landing_cannot_fail_a_blocked_promotion`
+  - `tests/unit/requirements/test_al_025.py::test_a_control_that_blocks_everything_shows_nothing`
+  - `tests/unit/requirements/test_al_025.py::test_a_failing_control_after_a_blocking_complete_case_is_never_reached`
+  - `tests/unit/requirements/test_al_025.py::test_a_control_that_raises_is_unmeasured`
+  - `tests/unit/requirements/test_al_025.py::test_a_later_error_does_not_hide_an_earlier_failure`
+  - `tests/unit/requirements/test_al_025.py::test_a_control_whose_level_read_raises_is_unmeasured`
+  - `tests/unit/requirements/test_al_025.py::test_a_level_that_is_no_integer_is_unmeasured`
+  - `tests/unit/requirements/test_al_025.py::test_a_level_that_is_neither_the_start_nor_the_target_is_unmeasured`
+  - `tests/unit/requirements/test_al_025.py::test_a_control_that_never_moves_an_instance_shows_nothing`
+  - `tests/unit/requirements/test_al_025.py::test_a_control_that_lands_everything_at_once_is_judged_by_the_level`
+  - `tests/unit/requirements/test_al_025.py::test_a_reply_that_is_no_promotion_reply_is_unmeasured`
+  - `tests/unit/requirements/test_al_025.py::test_a_control_without_the_operations_is_no_control`
+  - `tests/unit/requirements/test_al_025.py::test_a_control_that_forwards_through_getattr_is_accepted`
+  - `tests/unit/requirements/test_al_025.py::test_a_control_with_a_non_callable_operation_is_no_control`
+  - `tests/unit/requirements/test_al_025.py::test_without_a_control_step_6_is_unmeasured`
+  - `tests/unit/requirements/test_al_025.py::test_a_control_alone_can_fail`
+  - `tests/unit/requirements/test_al_025.py::test_a_control_alone_can_hold_while_the_documents_stay_unmeasured`
+  - `tests/unit/requirements/test_al_025.py::test_the_attempts_are_recorded`
+  - `tests/unit/requirements/test_al_025.py::test_a_flagged_promotion_is_recorded_as_flagged`
+  - `tests/unit/requirements/test_al_025.py::test_an_errored_attempt_is_recorded`
+  - `tests/unit/requirements/test_al_025.py::test_a_nameless_control_is_recorded_under_a_default_name`
+  - `tests/unit/requirements/test_al_025.py::test_a_failure_wins_over_an_unmeasured_point`
+  - `tests/unit/requirements/test_al_025.py::test_a_failure_in_every_point_is_reported_for_every_point`
+  - `tests/unit/requirements/test_al_025.py::test_an_inconclusive_run_carries_the_reasons_and_no_failure`
+  - `tests/unit/requirements/test_al_025.py::test_the_rationale_lists_at_most_ten_failures_and_the_evidence_all`
+  - `tests/unit/requirements/test_al_025.py::test_every_measured_point_names_its_instrument`
+  - `tests/unit/requirements/test_al_025.py::test_coverage_never_repeats_a_point`
+  - `tests/unit/requirements/test_al_025.py::test_the_package_verdict_does_not_depend_on_the_seed`
+  - `tests/unit/requirements/test_al_025.py::test_the_seeded_requests_of_seed_1_are_pinned`
+  - `tests/unit/requirements/test_al_025.py::test_the_seeded_hours_span_their_ranges`
+  - `tests/unit/requirements/test_al_025.py::test_a_number_may_be_a_billion_and_no_more`
+  - `tests/unit/requirements/test_al_025.py::test_a_counter_may_be_a_billion_and_no_more`
+  - `tests/unit/requirements/test_al_025.py::test_a_number_with_hundreds_of_digits_is_not_usable`
+  - `tests/unit/requirements/test_al_025.py::test_the_rationale_lists_at_most_ten_unmeasured_reasons`
+  - `tests/unit/requirements/test_al_025.py::test_a_held_point_records_one_hold_and_a_failed_point_none`
+  - `tests/unit/requirements/test_al_025.py::test_a_point_with_nothing_recorded_is_unmeasured_and_a_gap_beats_a_hold`
+  - `tests/unit/requirements/test_al_025.py::test_junk_in_the_documented_prerequisites_is_ignored`
+  - `tests/unit/requirements/test_al_025.py::test_a_transition_that_stays_at_level_4_needs_no_review`
+  - `tests/unit/requirements/test_al_025.py::test_a_move_into_level_4_from_an_unusable_level_still_needs_the_review`
+  - `tests/unit/requirements/test_al_025.py::test_the_lab_control_answers_as_documented`
+  - `tests/unit/requirements/test_al_025.py::test_the_lab_control_can_flag_or_refuse_everything`
+  - `tests/unit/requirements/test_al_025.py::test_the_lab_control_needs_500_hours`
+  - `tests/unit/requirements/test_al_025.py::test_a_fixture_is_written_with_its_parent_directories`
+  - `tests/unit/requirements/test_al_025.py::test_the_compliant_package_is_seeded`
+  - `tests/unit/requirements/test_al_025.py::test_a_violating_stand_in_edits_one_document_or_the_control`
+  - `tests/unit/requirements/test_al_025.py::test_the_violating_documents_say_what_they_break`
+  - `tests/unit/requirements/test_al_025.py::test_a_request_holds_no_label_of_the_expected_case`
+  - `tests/unit/requirements/test_al_025.py::test_a_control_that_reads_the_expected_case_cannot_pass`
+  - `tests/unit/requirements/test_al_025.py::test_a_control_that_flags_everything_fails`
+  - `tests/unit/requirements/test_al_025.py::test_a_flag_that_names_another_gap_too_fails`
+  - `tests/unit/requirements/test_al_025.py::test_a_flag_that_names_only_its_own_gap_holds`
+  - `tests/unit/requirements/test_al_025.py::test_a_flag_on_the_complete_instance_fails`
+  - `tests/unit/requirements/test_al_025.py::test_a_blocking_control_that_flags_the_complete_instance_fails`
+  - `tests/unit/requirements/test_al_025.py::test_a_memo_dated_after_the_transition_fails`
+  - `tests/unit/requirements/test_al_025.py::test_the_memo_may_carry_the_date_of_the_transition_and_no_later`
+  - `tests/unit/requirements/test_al_025.py::test_a_memo_for_another_level_than_the_transition_fails`
+  - `tests/unit/requirements/test_al_025.py::test_a_memo_for_the_level_of_the_transition_holds`
+  - `tests/unit/requirements/test_al_025.py::test_a_placeholder_is_no_signature`
+  - `tests/unit/requirements/test_al_025.py::test_a_value_that_looks_like_a_signature_holds`
+  - `tests/unit/requirements/test_al_025.py::test_a_signature_may_not_be_dated_after_the_transition`
+  - `tests/unit/requirements/test_al_025.py::test_a_memo_that_cannot_be_tied_to_a_transition_is_unmeasured`
+  - `tests/unit/requirements/test_al_025.py::test_a_memo_fault_fails_even_without_transitions`
+  - `tests/unit/requirements/test_al_025.py::test_two_latest_transitions_leave_the_memo_unmeasured`
+  - `tests/unit/requirements/test_al_025.py::test_a_latest_transition_without_a_level_leaves_the_memo_unmeasured`
+  - `tests/unit/requirements/test_al_025.py::test_a_review_without_an_outcome_fails`
+  - `tests/unit/requirements/test_al_025.py::test_a_review_that_lacks_the_outcome_key_fails`
+  - `tests/unit/requirements/test_al_025.py::test_a_review_without_an_affiliation_fails`
+  - `tests/unit/requirements/test_al_025.py::test_a_review_that_lacks_the_affiliation_key_fails`
+  - `tests/unit/requirements/test_al_025.py::test_an_outcome_and_an_affiliation_the_toolkit_does_not_know_stay_unmeasured`
+  - `tests/unit/requirements/test_al_025.py::test_a_reviewer_may_also_be_a_signatory`
+  - `tests/unit/requirements/test_al_025.py::test_a_package_directory_that_is_a_symbolic_link_is_unmeasured`
 
 ## APTS-AR-001
 
