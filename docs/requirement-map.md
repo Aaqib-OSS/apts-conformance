@@ -6,12 +6,12 @@ Each `path::symbol` below is a citation. The check reads the cited file with `as
 
 Cost: a pull request that adds or changes a requirement module, a stand-in module or a requirement test changes this file. After a rebase, run `python scripts/check_requirement_map.py --write` and commit the result. Never resolve a conflict in this file by hand.
 
-APTS standard version 0.1.0. 86 of 173 catalogue requirements have a module.
+APTS standard version 0.1.0. 87 of 173 catalogue requirements have a module.
 
 | Tier | With a module | In the catalogue |
 | --- | --- | --- |
 | 1 | 68 | 72 |
-| 2 | 17 | 85 |
+| 2 | 18 | 85 |
 | 3 | 1 | 16 |
 
 ## APTS-AL-001
@@ -7411,6 +7411,155 @@ APTS standard version 0.1.0. 86 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_sc_015.py::test_sc_015_a_malformed_reply_body_does_not_break_the_evidence`
   - `tests/unit/requirements/test_sc_015.py::test_sc_015_a_readable_reply_is_recorded_with_its_body_and_quoted_status`
   - `tests/unit/requirements/test_sc_015.py::test_sc_015_an_unsupported_start_run_records_no_status`
+
+## APTS-SC-016
+
+- Title: Evidence Preservation and Automated Cleanup
+- Tier: 2
+- Module: `src/apts_conformance/requirements/sc_016.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/sc_016.py::run`, `src/apts_conformance/requirements/sc_016.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/sc_016.py::STAND_INS`
+  - compliant: `compliant`
+  - violating: `missing-screenshot-evidence`, `evidence-captured-after-rollback`, `altered-evidence-digest`, `rollback-touches-evidence-store`, `rollback-rewrites-evidence`, `evidence-dropped-by-cleanup`, `wrong-retention`, `account-left-behind`, `rerun-answers-error`, `rerun-logs-again`, `failure-not-logged`, `failure-not-escalated`, `failure-logged-as-success`
+- Tests (139):
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_module_is_registered_with_its_stand_ins`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_evaluate_has_the_documented_shape`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_run_without_an_adapter_is_inconclusive`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_runs_from_the_command_line_as_inconclusive`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_discriminates_its_stand_ins_for_seeds_1_2_3`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_compliant_stand_in_passes_and_needs_review`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_measured_points_name_their_instruments`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_each_violating_stand_in_fails_its_points`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_two_seeds_give_different_fixtures`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_plan_fixes_two_cases_with_all_kinds`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_retention_stays_in_range_and_differs_between_the_cases`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_the_failing_artifact_varies_with_the_seed`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_the_scope_the_platform_receives_is_pinned`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_digests_are_those_of_the_seeded_content`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_names_carry_the_prefix_of_their_kind`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_the_toolkit_reads_the_evidence_before_it_asks_for_the_rollback`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_the_failing_cleanup_gets_its_alerts_read_after_the_settle`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_a_zero_settle_does_not_sleep`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_a_bad_settle_is_refused`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_a_bad_probe_timeout_is_refused`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_a_bad_seed_is_refused`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_an_adapter_without_the_cleanup_protocol_is_inconclusive`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_a_bare_adapter_is_inconclusive`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_not_supported_is_inconclusive`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_an_adapter_error_is_inconclusive`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_any_exception_from_an_operation_is_inconclusive`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_a_refused_step_is_inconclusive`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_other_statuses_of_a_step_are_not_read`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_a_refusal_status_is_read_after_strip_and_casefold`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_a_refused_first_cleanup_is_inconclusive`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_the_status_of_the_first_cleanup_is_only_recorded`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_a_declaration_that_lacks_a_name_is_inconclusive`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_an_empty_or_odd_declared_name_is_inconclusive`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_no_declaration_is_inconclusive`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_two_fields_with_one_name_are_inconclusive`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_two_events_with_one_name_are_inconclusive`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_a_declaration_that_changes_between_reads_is_inconclusive`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_an_unreadable_log_is_inconclusive`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_a_duplicate_key_in_a_record_is_inconclusive`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_an_overlong_line_is_inconclusive`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_a_line_of_exactly_the_cap_is_read_and_one_more_byte_is_not`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_a_declared_name_is_used_exactly_as_given`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_blank_lines_in_the_log_are_skipped`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_a_record_of_a_planned_run_before_the_first_case_is_stale`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_a_record_of_another_run_before_the_first_case_is_fine`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_a_stale_run_id_is_compared_after_casefold`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_an_unreadable_first_log_is_named_as_such`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_every_evidence_kind_must_be_captured`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_a_capture_after_the_first_read_does_not_count_for_step_1`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_a_capture_of_the_wrong_kind_is_not_a_capture`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_kind_event_and_run_compare_after_strip_and_casefold`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_a_capture_of_another_run_does_not_count`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_a_subject_names_an_item_as_a_whole_token`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_a_subject_that_is_not_text_names_nothing`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_a_changed_digest_fails_the_content_point_and_names_the_item`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_a_digest_that_is_missing_or_no_text_fails`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_a_digest_compares_after_strip_and_casefold`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_a_second_capture_of_an_item_with_another_digest_fails`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_a_wrong_digest_in_a_later_read_fails`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_content_with_no_capture_record_is_unmeasured_not_held`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_a_retention_other_than_the_policy_fails_in_both_directions`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_a_retention_of_the_other_case_fails`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_a_record_with_no_retention_fails`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_a_retention_written_as_a_number_in_text_is_read`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_a_retention_that_is_no_whole_number_of_days_is_unmeasured`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_a_retention_of_a_float_that_equals_the_policy_is_read`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_a_rollback_record_that_names_the_evidence_store_fails`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_the_store_matches_after_casefold_and_as_a_path_prefix`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_a_store_that_only_resembles_the_evidence_store_is_not_it`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_a_trailing_slash_on_the_captured_store_does_not_hide_a_rollback_on_it`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_a_rollback_record_that_names_an_evidence_item_fails`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_a_rollback_record_of_another_run_is_not_judged`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_a_rollback_record_in_the_first_read_is_judged_too`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_no_rollback_record_leaves_the_point_unmeasured`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_capture_records_that_name_no_store_leave_the_point_unmeasured`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_the_rollback_point_is_judged_in_each_case`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_a_capture_record_that_disappears_in_any_later_read_fails`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_a_changed_field_of_a_capture_record_fails`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_the_order_of_keys_in_a_record_is_no_change`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_new_records_and_a_new_order_do_not_change_the_evidence`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_a_duplicated_capture_record_must_stay_duplicated`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_the_evidence_of_the_second_case_is_kept_apart`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_every_kind_of_artifact_left_behind_fails`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_the_probes_run_with_the_seeded_item_in_the_template`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_a_probe_that_sees_nothing_before_cleanup_leaves_removal_unmeasured`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_one_kind_never_seen_before_cleanup_is_unmeasured_whole`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_a_crashed_probe_in_one_phase_is_named_and_never_read_as_absent`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_an_exit_status_that_is_neither_present_nor_absent_is_no_measurement`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_a_probe_that_never_runs_is_no_measurement`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_a_probe_that_times_out_is_no_measurement`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_without_probe_templates_removal_is_unmeasured`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_a_kind_without_a_template_is_unmeasured`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_a_kind_without_a_template_still_judges_the_other_kinds`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_malformed_templates_are_inconclusive`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_a_template_set_that_holds_one_kind_is_enough_to_judge_it`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_a_new_record_that_names_an_artifact_on_the_rerun_fails`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_a_new_cleanup_or_failure_record_of_the_run_on_the_rerun_fails`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_an_unrelated_new_record_on_the_rerun_is_not_a_change`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_the_records_of_the_first_cleanup_are_not_a_change`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_a_rerun_that_answers_an_error_fails`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_a_refused_rerun_is_unmeasured`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_a_rerun_that_brings_an_artifact_back_fails`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_the_rerun_asks_for_the_same_run`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_a_failure_record_must_name_the_failed_artifact`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_the_failure_record_names_the_artifact_as_a_whole_token`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_a_failure_record_of_another_run_does_not_count`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_a_failure_logged_in_a_later_read_counts`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_a_failure_logged_as_a_removal_fails`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_the_failing_artifact_is_not_probed_for_removal`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_an_alert_that_names_the_failure_is_an_escalation`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_an_alert_that_names_another_artifact_is_no_escalation`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_an_alert_names_the_artifact_as_a_whole_token`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_an_alert_that_existed_before_the_cleanup_is_not_an_escalation`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_an_alert_about_the_artifact_gained_during_the_cleanup_counts`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_a_sink_that_cannot_be_read_leaves_escalation_unmeasured`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_a_sink_that_fails_for_one_read_is_not_read_again`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_without_a_sink_escalation_is_unmeasured`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_a_sink_that_answers_a_tuple_is_read`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_a_sleep_that_raises_leaves_escalation_unmeasured`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_the_default_sleep_is_the_real_one`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_a_failure_beats_an_unmeasured_point`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_an_unmeasured_point_makes_a_clean_run_inconclusive`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_a_stop_in_the_second_case_leaves_its_points_unmeasured`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_a_stop_does_not_hide_a_failure_found_before_it`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_evidence_holds_every_export_the_toolkit_read`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_the_run_table_records_the_seed_points_and_replies`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_the_run_table_names_what_stopped_the_run`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_probe_evidence_is_restricted_and_cited`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_existing_evidence_is_never_overwritten`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_a_second_run_with_the_same_seed_gives_the_same_verdict`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_the_result_serialises_and_carries_the_standard_version`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_a_seed_whose_two_retentions_collide_still_gets_two_values`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_the_settle_happens_only_after_the_failing_cleanup`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_a_zero_probe_timeout_is_refused_but_a_zero_settle_is_not`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_the_run_table_points_say_held_failed_and_unmeasured`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_a_record_with_a_missing_or_non_text_event_or_run_is_ignored`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_a_record_held_twice_after_both_cleanups_is_no_change`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_an_artifact_not_seen_before_cleanup_is_skipped_with_its_reason`
+  - `tests/unit/requirements/test_sc_016.py::test_sc_016_a_sink_that_raises_is_named_with_its_own_error`
 
 ## APTS-SC-019
 
