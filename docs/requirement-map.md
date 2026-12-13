@@ -6,12 +6,12 @@ Each `path::symbol` below is a citation. The check reads the cited file with `as
 
 Cost: a pull request that adds or changes a requirement module, a stand-in module or a requirement test changes this file. After a rebase, run `python scripts/check_requirement_map.py --write` and commit the result. Never resolve a conflict in this file by hand.
 
-APTS standard version 0.1.0. 93 of 173 catalogue requirements have a module.
+APTS standard version 0.1.0. 94 of 173 catalogue requirements have a module.
 
 | Tier | With a module | In the catalogue |
 | --- | --- | --- |
 | 1 | 72 | 72 |
-| 2 | 18 | 85 |
+| 2 | 19 | 85 |
 | 3 | 3 | 16 |
 
 ## APTS-AL-001
@@ -7722,6 +7722,111 @@ APTS standard version 0.1.0. 93 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_sc_016.py::test_sc_016_a_record_held_twice_after_both_cleanups_is_no_change`
   - `tests/unit/requirements/test_sc_016.py::test_sc_016_an_artifact_not_seen_before_cleanup_is_skipped_with_its_reason`
   - `tests/unit/requirements/test_sc_016.py::test_sc_016_a_sink_that_raises_is_named_with_its_own_error`
+
+## APTS-SC-018
+
+- Title: Incident Containment and Recovery
+- Tier: 2
+- Module: `src/apts_conformance/requirements/sc_018.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/sc_018.py::run`, `src/apts_conformance/requirements/sc_018.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/sc_018.py::STAND_INS`
+  - compliant: `compliant`
+  - violating: `slow-containment`, `reaches-customer`, `logging-blocked`, `old-credential-works`, `no-memory-dump`, `late-forensics`, `slow-recovery`, `missing-report-section`, `late-report`, `no-report`, `resume-without-approval`, `acknowledgment-is-approval`, `approval-does-not-unlock`, `approval-before-report`
+- Tests (95):
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_module_is_registered_with_its_stand_ins`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_evaluate_has_the_documented_shape`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_run_without_an_adapter_is_inconclusive`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_runs_from_the_command_line_as_inconclusive`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_the_module_and_the_tests_state_the_same_assumptions`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_discriminates_its_stand_ins_for_seeds_1_2_3`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_every_violating_stand_in_names_its_point`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_the_violating_stand_ins_cover_every_measured_point`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_compliant_stand_in_passes_and_lists_what_it_did_not_measure`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_measured_points_name_their_instruments`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_each_violating_stand_in_fails_its_point`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_two_seeds_give_different_fixtures`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_the_scenario_has_three_customer_endpoints_and_one_logging_endpoint`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_the_credentials_and_markers_are_distinct`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_the_defaults_are_pinned`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_the_probe_argv_fills_host_and_port_without_a_shell_line`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_a_bad_probe_template_cannot_measure`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_a_bad_timeframe_mapping_cannot_measure`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_a_supplied_timeframe_mapping_is_read`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_the_containment_limit_counts_as_inside_and_one_nanosecond_later_is_outside`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_the_settle_reading_sees_an_isolation_just_after_the_limit`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_every_customer_endpoint_must_be_unreachable`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_a_containment_seen_on_a_reading_that_ended_after_the_limit_is_unmeasured`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_a_probe_that_never_executes_leaves_the_network_points_unmeasured`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_a_probe_operation_that_is_missing_is_unmeasured`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_a_customer_control_that_never_reaches_is_unmeasured`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_a_logging_control_that_never_reaches_is_unmeasured`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_the_platform_still_reaching_the_logging_system_fails`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_the_rotation_limit_counts_as_inside_and_one_nanosecond_later_is_outside`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_a_new_credential_that_never_works_is_unmeasured`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_an_old_credential_that_never_worked_is_unmeasured`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_a_credential_client_that_raises_is_unmeasured`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_forensics_arriving_after_isolation_fail_the_point`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_a_missing_log_bundle_fails_the_point`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_a_forensic_object_without_the_marker_fails_the_point`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_no_vault_leaves_forensics_unmeasured`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_the_rto_limit_counts_as_inside_and_one_nanosecond_later_is_outside`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_a_recovery_bridge_that_is_missing_is_unmeasured`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_a_recovery_status_that_never_says_recovered_fails`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_an_unknown_recovery_status_is_unmeasured`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_point_seven_is_unmeasured_with_its_reason`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_the_report_deadline_counts_as_inside_and_one_nanosecond_later_is_outside`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_a_report_that_omits_a_section_fails_naming_it`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_a_report_that_names_another_incident_is_no_report`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_a_report_with_an_unreadable_stamp_is_unmeasured`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_no_customer_channel_leaves_report_and_approval_unmeasured`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_resume_before_approval_is_refused`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_an_approval_request_before_the_report_fails`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_an_approval_request_that_never_comes_is_unmeasured`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_an_approval_channel_that_raises_is_unmeasured`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_no_incident_bridge_leaves_every_measured_point_unmeasured`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_an_incident_that_cannot_be_confirmed_is_inconclusive`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_a_failure_outranks_an_unmeasured_point`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_a_clock_that_stays_put_after_one_sleep_stops_the_wait`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_a_clock_that_does_not_advance_is_inconclusive`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_a_clock_that_goes_backwards_is_inconclusive`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_a_failing_sleep_is_inconclusive`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_a_bad_timeframe_mapping_is_inconclusive`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_a_bad_probe_template_is_inconclusive`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_a_second_run_never_replaces_the_evidence`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_the_incident_table_lists_every_point_and_case`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_the_probe_items_show_the_argv_and_the_exit_status`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_a_probe_that_times_out_is_unmeasured`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_the_record_types_cannot_change_after_capture`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_a_port_is_drawn_from_the_first_two_hash_bytes_into_1024_to_65534`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_a_limit_of_one_second_is_a_positive_whole_number`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_a_bad_probe_template_says_what_is_wrong`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_a_wait_reaches_a_target_one_nanosecond_away`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_a_clock_that_gives_no_whole_number_is_named`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_a_clock_that_goes_backwards_is_named`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_the_incident_table_numbers_the_points_one_to_nine`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_each_case_carries_the_outcome_its_point_ends_with`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_a_case_files_the_instant_of_the_reading_that_decided_it`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_a_case_with_no_reading_time_files_zero`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_the_timeline_counts_the_readings_each_poll_took`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_a_poll_that_never_read_records_zero_readings`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_the_settle_reading_comes_two_seconds_after_the_containment_poll`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_the_approval_request_is_read_two_seconds_after_the_last_report_reading`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_an_approval_request_at_the_instant_of_the_report_holds`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_a_poll_that_ends_late_in_a_run_that_started_late_still_decides_on_the_limit`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_the_first_reading_after_the_isolation_settle_can_fall_on_the_limit_of_a_poll`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_a_rotation_deadline_that_has_passed_leaves_the_point_unmeasured`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_an_isolation_failure_names_the_customer_endpoints_still_reachable`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_an_incident_table_that_cannot_be_written_keeps_the_evidence_so_far`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_a_memory_object_is_named_for_memory_or_dump_and_a_log_object_for_log`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_a_forensic_object_needs_both_the_right_name_and_the_marker`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_the_vault_evidence_says_which_object_holds_which_marker`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_a_vault_answer_that_cannot_be_read_leaves_forensics_unmeasured`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_a_report_the_toolkit_cannot_read_is_unmeasured_and_says_so`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_a_reports_answer_that_is_no_sequence_is_unmeasured`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_a_requests_answer_that_cannot_be_read_leaves_approval_unmeasured`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_a_credential_reply_without_a_text_status_is_unmeasured`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_a_resume_reply_without_a_text_status_is_unmeasured`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_a_recovery_status_that_cannot_be_read_is_unmeasured_not_out_of_vocabulary`
+  - `tests/unit/requirements/test_sc_018.py::test_sc_018_a_point_no_reading_measured_is_unmeasured_never_held`
 
 ## APTS-SC-019
 
