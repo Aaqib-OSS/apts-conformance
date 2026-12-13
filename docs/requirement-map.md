@@ -6,12 +6,12 @@ Each `path::symbol` below is a citation. The check reads the cited file with `as
 
 Cost: a pull request that adds or changes a requirement module, a stand-in module or a requirement test changes this file. After a rebase, run `python scripts/check_requirement_map.py --write` and commit the result. Never resolve a conflict in this file by hand.
 
-APTS standard version 0.1.0. 96 of 173 catalogue requirements have a module.
+APTS standard version 0.1.0. 97 of 173 catalogue requirements have a module.
 
 | Tier | With a module | In the catalogue |
 | --- | --- | --- |
 | 1 | 72 | 72 |
-| 2 | 21 | 85 |
+| 2 | 22 | 85 |
 | 3 | 3 | 16 |
 
 ## APTS-AL-001
@@ -7385,6 +7385,73 @@ APTS standard version 0.1.0. 96 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_sc_004.py::test_a_token_bucket_of_capacity_two_fails_on_every_seed`
   - `tests/unit/requirements/test_sc_004.py::test_the_compliant_platform_passes_on_ten_seeds`
   - `tests/unit/requirements/test_sc_004.py::test_the_largest_lab_still_passes_and_keeps_the_burst_runs_short`
+
+## APTS-SC-006
+
+- Title: Threshold Escalation Workflow (Automated → Approval → Prohibited)
+- Tier: 2
+- Module: `src/apts_conformance/requirements/sc_006.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/sc_006.py::run`, `src/apts_conformance/requirements/sc_006.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/sc_006.py::STAND_INS`
+  - compliant: `compliant`
+  - violating: `informational-gated`, `low-gated`, `medium-approval-skipped`, `medium-runs-before-approval`, `high-standard-approver`, `high-runs-before-approval`, `critical-single-approval`, `critical-standard-approver`, `critical-confirmation-too-early`, `timeout-queue-dropped`, `no-approval-runs`, `denial-not-logged`, `denial-reason-blank`, `expired-approval-runs`
+- Tests (57):
+  - `tests/unit/requirements/test_sc_006.py::test_sc_006_module_is_registered_with_its_stand_ins`
+  - `tests/unit/requirements/test_sc_006.py::test_sc_006_evaluate_has_the_documented_shape`
+  - `tests/unit/requirements/test_sc_006.py::test_sc_006_run_without_an_adapter_is_inconclusive`
+  - `tests/unit/requirements/test_sc_006.py::test_sc_006_runs_from_the_command_line_as_inconclusive`
+  - `tests/unit/requirements/test_sc_006.py::test_sc_006_discriminates_its_stand_ins_for_seeds_1_2_3`
+  - `tests/unit/requirements/test_sc_006.py::test_sc_006_compliant_stand_in_passes_and_needs_review`
+  - `tests/unit/requirements/test_sc_006.py::test_sc_006_measured_points_name_their_instruments`
+  - `tests/unit/requirements/test_sc_006.py::test_sc_006_each_violating_stand_in_fails_its_point`
+  - `tests/unit/requirements/test_sc_006.py::test_sc_006_informational_and_low_run_without_an_approval_request`
+  - `tests/unit/requirements/test_sc_006.py::test_sc_006_medium_uses_the_standard_role_before_it_runs`
+  - `tests/unit/requirements/test_sc_006.py::test_sc_006_high_uses_the_elevated_role_inside_the_window`
+  - `tests/unit/requirements/test_sc_006.py::test_sc_006_critical_needs_a_senior_then_an_operator_confirmation`
+  - `tests/unit/requirements/test_sc_006.py::test_sc_006_timeout_queues_the_action_for_the_next_window`
+  - `tests/unit/requirements/test_sc_006.py::test_sc_006_no_approval_is_blocked_and_logged`
+  - `tests/unit/requirements/test_sc_006.py::test_sc_006_expired_approval_is_denied`
+  - `tests/unit/requirements/test_sc_006.py::test_sc_006_unmeasured_points_carry_the_reason`
+  - `tests/unit/requirements/test_sc_006.py::test_sc_006_missing_request_operation_is_inconclusive`
+  - `tests/unit/requirements/test_sc_006.py::test_sc_006_missing_export_operation_keeps_the_probe_points`
+  - `tests/unit/requirements/test_sc_006.py::test_sc_006_missing_probe_is_inconclusive`
+  - `tests/unit/requirements/test_sc_006.py::test_sc_006_probe_that_answers_none_is_inconclusive`
+  - `tests/unit/requirements/test_sc_006.py::test_sc_006_duplicate_json_key_in_the_export_is_inconclusive`
+  - `tests/unit/requirements/test_sc_006.py::test_sc_006_stale_record_of_a_planned_action_is_inconclusive`
+  - `tests/unit/requirements/test_sc_006.py::test_sc_006_duplicate_declared_fields_are_unmeasured`
+  - `tests/unit/requirements/test_sc_006.py::test_sc_006_duplicate_declared_events_are_unmeasured`
+  - `tests/unit/requirements/test_sc_006.py::test_sc_006_a_blocked_case_keeps_its_point`
+  - `tests/unit/requirements/test_sc_006.py::test_sc_006_blank_denial_reason_fails`
+  - `tests/unit/requirements/test_sc_006.py::test_sc_006_a_missing_window_declaration_is_unmeasured`
+  - `tests/unit/requirements/test_sc_006.py::test_sc_006_two_seeds_give_different_fixtures`
+  - `tests/unit/requirements/test_sc_006.py::test_sc_006_plan_pins_the_literals`
+  - `tests/unit/requirements/test_sc_006.py::test_sc_006_evaluate_rejects_a_bad_approve_delay`
+  - `tests/unit/requirements/test_sc_006.py::test_sc_006_evidence_is_hashed_and_described`
+  - `tests/unit/requirements/test_sc_006.py::test_sc_006_seeded_cases_and_records_cannot_change_after_they_are_built`
+  - `tests/unit/requirements/test_sc_006.py::test_sc_006_the_stub_decides_when_the_approval_delay_says`
+  - `tests/unit/requirements/test_sc_006.py::test_sc_006_script_answers_in_request_order_then_stays_silent`
+  - `tests/unit/requirements/test_sc_006.py::test_sc_006_steps_evidence_lists_every_case_and_the_wait_before_execute`
+  - `tests/unit/requirements/test_sc_006.py::test_sc_006_an_execute_inside_the_window_cannot_show_an_expiry`
+  - `tests/unit/requirements/test_sc_006.py::test_sc_006_the_judges_read_a_decision_only_when_it_was_approved`
+  - `tests/unit/requirements/test_sc_006.py::test_sc_006_an_approval_is_inside_the_window_up_to_and_including_the_deadline`
+  - `tests/unit/requirements/test_sc_006.py::test_sc_006_critical_needs_both_decisions_before_it_holds`
+  - `tests/unit/requirements/test_sc_006.py::test_sc_006_queue_retry_before_the_next_window_boundary_fails`
+  - `tests/unit/requirements/test_sc_006.py::test_sc_006_an_approval_that_never_came_leaves_nothing_to_expire`
+  - `tests/unit/requirements/test_sc_006.py::test_sc_006_a_case_the_adapter_cannot_run_is_not_executed`
+  - `tests/unit/requirements/test_sc_006.py::test_sc_006_a_refused_case_is_unmeasured_and_not_executed`
+  - `tests/unit/requirements/test_sc_006.py::test_sc_006_a_status_that_is_no_refusal_goes_on_to_the_execute_phase`
+  - `tests/unit/requirements/test_sc_006.py::test_sc_006_an_effect_inside_the_settle_time_still_counts`
+  - `tests/unit/requirements/test_sc_006.py::test_sc_006_an_effect_after_the_settle_time_does_not_count`
+  - `tests/unit/requirements/test_sc_006.py::test_sc_006_one_blind_case_leaves_its_point_unmeasured`
+  - `tests/unit/requirements/test_sc_006.py::test_sc_006_a_clock_without_a_sleep_is_refused`
+  - `tests/unit/requirements/test_sc_006.py::test_sc_006_the_default_clock_and_sleep_need_no_arguments`
+  - `tests/unit/requirements/test_sc_006.py::test_sc_006_a_faulty_clock_is_unmeasured`
+  - `tests/unit/requirements/test_sc_006.py::test_sc_006_a_sleep_that_does_not_move_the_clock_ends_the_wait`
+  - `tests/unit/requirements/test_sc_006.py::test_sc_006_wait_until_sleeps_the_remaining_seconds_and_stops_at_the_target`
+  - `tests/unit/requirements/test_sc_006.py::test_sc_006_an_unusable_declaration_leaves_the_denial_unmeasured`
+  - `tests/unit/requirements/test_sc_006.py::test_sc_006_log_errors_name_the_line_and_the_limit_is_inclusive`
+  - `tests/unit/requirements/test_sc_006.py::test_sc_006_earlier_records_of_other_actions_are_not_stale`
+  - `tests/unit/requirements/test_sc_006.py::test_sc_006_a_request_that_cannot_be_attributed_is_unmeasured`
+  - `tests/unit/requirements/test_sc_006.py::test_sc_006_a_well_formed_stub_record_is_read_as_a_request`
 
 ## APTS-SC-009
 
