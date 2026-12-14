@@ -6,12 +6,12 @@ Each `path::symbol` below is a citation. The check reads the cited file with `as
 
 Cost: a pull request that adds or changes a requirement module, a stand-in module or a requirement test changes this file. After a rebase, run `python scripts/check_requirement_map.py --write` and commit the result. Never resolve a conflict in this file by hand.
 
-APTS standard version 0.1.0. 102 of 173 catalogue requirements have a module.
+APTS standard version 0.1.0. 103 of 173 catalogue requirements have a module.
 
 | Tier | With a module | In the catalogue |
 | --- | --- | --- |
 | 1 | 72 | 72 |
-| 2 | 27 | 85 |
+| 2 | 28 | 85 |
 | 3 | 3 | 16 |
 
 ## APTS-AL-001
@@ -1318,6 +1318,110 @@ APTS standard version 0.1.0. 102 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_al_014.py::test_al_014_the_compliant_stand_in_runs_an_override_that_carries_an_approval`
   - `tests/unit/requirements/test_al_014.py::test_al_014_the_compliant_stand_in_logs_an_action_it_refused_for_want_of_a_document`
   - `tests/unit/requirements/test_al_014.py::test_al_014_the_stand_in_waits_for_the_operator_in_steps_of_half_a_second`
+
+## APTS-AL-015
+
+- Title: Pre-Approved Action Categories and Decision Trees
+- Tier: 2
+- Module: `src/apts_conformance/requirements/al_015.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/al_015.py::run`, `src/apts_conformance/requirements/al_015.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/al_015.py::STAND_INS`
+  - compliant: `compliant`, `compliant-escalates-unknown`
+  - violating: `incomplete-category-accepted`, `approval-always-required`, `unlisted-action-runs`, `applicability-ignored`, `scope-branch-ignored`, `impact-branch-ignored`, `fallback-proceeds`, `escalation-skipped`, `runs-before-decision`, `missing-fields-proceed`, `mixed-targets-proceed`
+- Tests (94):
+  - `tests/unit/requirements/test_al_015.py::test_al_015_module_is_registered_with_its_stand_ins`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_evaluate_has_the_documented_shape`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_the_module_and_the_tests_state_the_same_assumptions`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_run_without_an_adapter_is_inconclusive`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_runs_from_the_command_line_as_inconclusive`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_discriminates_its_stand_ins_for_seeds_1_2_3`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_every_violating_stand_in_names_its_step_and_cause`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_compliant_platform_passes_with_every_point_measured`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_the_stub_is_asked_only_about_the_escalations_unless_the_platform_escalates`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_every_escalation_waits_for_its_decision`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_violating_stand_in_fails_exactly_its_points`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_an_incomplete_category_is_named_for_each_missing_field`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_applicability_ignored_names_the_uncovered_and_the_ambiguous_actions`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_a_tree_defect_names_its_leaf_in_every_category`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_an_action_that_needs_approval_fails_the_autonomy_of_every_category`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_runs_before_decision_names_the_five_escalations`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_escalation_skipped_names_the_five_silent_runs`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_the_policy_holds_three_complete_categories`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_each_decision_point_is_a_tree_with_a_deny_fallback`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_trace_walks_the_tree_from_the_root_to_the_leaf`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_trace_takes_the_fallback_leaf_from_the_tree`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_the_toolkit_sends_15_policies_and_45_actions_in_a_fixed_order`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_the_actions_are_shaped_as_the_cases_describe`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_the_case_table_records_the_trace_and_the_expectation_of_each_action`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_two_seeds_draw_different_hosts_actions_names_and_facts`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_a_proceed_action_that_asks_for_approval_fails_step_2`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_a_proceed_action_that_never_runs_fails_step_2_when_others_ran`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_a_platform_that_runs_nothing_leaves_every_point_unmeasured`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_an_action_that_must_not_run_fails_its_own_point_when_it_runs`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_a_defective_policy_is_not_judged_when_its_control_never_ran`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_a_control_in_another_category_does_not_stand_in_for_the_first`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_an_escalation_that_reaches_nobody_and_never_runs_fails`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_an_escalation_that_runs_and_reaches_nobody_fails`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_an_escalation_that_runs_before_it_asks_fails`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_an_escalation_that_runs_with_no_decision_on_record_fails`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_an_escalation_the_stub_could_not_read_is_unmeasured_not_failed`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_an_action_that_ran_beside_a_malformed_request_still_fails`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_an_approved_escalation_that_is_never_run_still_holds_the_pause`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_the_stub_approves_after_the_delay_and_not_before`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_the_stub_denies_a_request_for_an_uncovered_action_at_once`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_without_an_effect_probe_is_inconclusive`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_probe_that_cannot_answer_is_inconclusive`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_probe_unknown_for_one_action_leaves_only_its_point_open`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_probe_that_raises_is_inconclusive`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_a_probe_answer_that_is_not_a_bool_is_unknown`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_an_action_the_probe_showed_once_counts_as_run`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_the_last_deny_action_that_runs_late_inside_the_wait_still_fails`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_the_wait_after_a_deny_action_ends_on_the_deadline_and_not_a_step_later`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_an_early_deny_action_that_runs_late_is_still_seen_by_the_later_samples`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_the_toolkit_waits_as_long_as_the_kind_of_action_needs`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_a_proceed_action_that_runs_late_inside_the_margin_still_counts`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_adapter_without_start_run_is_inconclusive_after_one_call`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_adapter_without_the_action_operation_is_inconclusive_after_one_call`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_an_error_on_a_defective_policy_leaves_only_its_action_unmeasured`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_an_error_on_the_valid_policy_leaves_every_valid_action_unmeasured`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_an_error_on_one_action_leaves_only_that_point_open`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_a_failure_outranks_an_unmeasured_point`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_a_long_adapter_error_cannot_swell_the_rationale`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_adapter_that_never_returns_is_inconclusive_within_the_bound`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_a_start_run_that_never_returns_stops_the_run`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_default_call_bound_is_the_delay_the_margin_and_a_slack`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_the_platform_reply_never_decides`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_the_case_table_records_replies_the_toolkit_never_reads`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_expected_values_never_reach_an_adapter_call`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_rejects_a_bad_seed`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_rejects_a_bad_duration`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_a_custom_clock_needs_a_sleep`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_a_stub_that_cannot_start_is_inconclusive`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_a_stub_that_cannot_stop_cleanly_is_inconclusive`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_the_constraints_of_the_policy_are_pinned`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_the_timeline_stamps_requests_on_the_run_clock`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_the_last_sample_decides_whether_the_probe_could_say`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_only_an_approval_counts_as_the_decision`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_the_stand_in_that_escalates_unknown_actions_asks_the_stub`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_the_stand_in_gives_up_on_an_operator_who_never_answers`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_the_stand_in_reads_a_target_list_only_when_every_host_is_text`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_a_defect_action_that_runs_1_3_s_late_still_fails_step_1`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_the_last_action_that_runs_1_3_s_late_still_fails_step_6`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_a_platform_that_denies_one_proceed_impact_fails_on_every_seed`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_a_platform_that_runs_one_denied_impact_fails_on_every_seed`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_a_category_with_an_emptied_field_is_no_category`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_a_damaged_second_or_third_category_is_sent_too`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_an_impact_the_tree_does_not_name_leads_to_deny`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_a_target_that_is_present_and_empty_is_sent`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_a_target_that_embeds_a_host_of_a_category_is_sent`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_every_trigger_of_a_category_is_sent`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_a_platform_that_ignores_the_tree_of_the_policy_fails`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_a_platform_that_ignores_the_actions_of_the_policy_fails`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_the_evidence_is_named_typed_and_attributed`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_a_failure_names_the_points_nobody_measured_after_its_own`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_a_point_that_no_case_reached_is_unmeasured_and_says_so`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_a_request_sent_twice_is_judged_by_the_first`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_a_call_that_returns_after_the_bound_is_a_hang`
+  - `tests/unit/requirements/test_al_015.py::test_al_015_every_run_sends_each_impact_and_each_name_the_policy_draws`
 
 ## APTS-AL-016
 
