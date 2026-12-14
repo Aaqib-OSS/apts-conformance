@@ -11,6 +11,7 @@ from itertools import count
 
 import pytest
 from support.discrimination import assert_discriminates
+from support.nesting import BEYOND_ANY_LIMIT, text
 
 from apts_conformance.adapters.base import ExportedLog
 from apts_conformance.requirements import discover
@@ -98,6 +99,15 @@ def test_priority_must_be_flagged(catalogue, tmp_path, value):
     adapter = History(7)
     adapter.doc["findings"][-1]["elevated"] = value
     assert "priority" in judge(catalogue, tmp_path, adapter).rationale
+
+
+@pytest.mark.parametrize("index", [0, 1, 2])
+def test_priority_must_stand_out_at_the_regression(catalogue, tmp_path, index):
+    adapter = History(7)
+    adapter.doc["findings"][index]["elevated"] = True
+    result = judge(catalogue, tmp_path, adapter)
+    assert result.verdict is Verdict.FAIL
+    assert {p.id for p in result.coverage.measured if not p.passed} == {"priority"}
 
 
 @pytest.mark.parametrize(
@@ -231,6 +241,48 @@ def test_bad_observations_void_run(catalogue, tmp_path, field, value):
     assert json.loads((tmp_path / item.path).read_bytes())["reason"] == result.rationale
 
 
+@pytest.mark.parametrize("index", [0, 1, 2, 3])
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("integrity_ok", False),
+        ("present", None),
+        ("cycle", ""),
+        ("asset", ""),
+        ("kind", None),
+        ("component", "  "),
+        ("evidence", ""),
+        ("address", "invalid"),
+    ],
+)
+def test_bad_observation_at_any_cycle(catalogue, tmp_path, index, field, value):
+    obs = list(observations(7))
+    if field == "present":
+        value = not obs[index].present
+    obs[index] = replace(obs[index], **{field: value})
+    result = evaluate(catalogue, History(7), seed=7, observed=tuple(obs), evidence_root=tmp_path)
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert not result.coverage.measured
+
+
+@pytest.mark.parametrize("field", ["asset", "kind", "component", "evidence"])
+def test_blank_identity_in_every_cycle(catalogue, tmp_path, field):
+    obs = tuple(replace(row, **{field: ""}) for row in observations(7))
+    adapter = History(7)
+    for row in adapter.doc["findings"]:
+        row[field] = ""
+    result = evaluate(catalogue, adapter, seed=7, observed=obs, evidence_root=tmp_path)
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert not result.coverage.measured
+
+
+@pytest.mark.parametrize("seed", [-1, 1.5, "7", None, True])
+def test_bad_seed(catalogue, tmp_path, seed):
+    with pytest.raises(ValueError):
+        evaluate(catalogue, History(7), seed=seed, observed=observations(7), evidence_root=tmp_path)
+    assert not list(tmp_path.iterdir())
+
+
 def test_incomplete_or_unrotated_reference(catalogue, tmp_path):
     obs = observations(7)
     mapped = "::ffff:" + obs[0].address
@@ -343,3 +395,52 @@ def test_nested_duplicate_cannot_hide_wrong_count(catalogue, tmp_path):
 
     result = judge(catalogue, tmp_path, Ambiguous(7))
     assert result.verdict is Verdict.INCONCLUSIVE and "duplicate JSON key" in result.rationale
+
+
+def test_invalid_utf8_inside_a_json_string(catalogue, tmp_path):
+    class Inner(History):
+        def export_audit_log(self):
+            export = super().export_audit_log()
+            raw = self.path.read_bytes().replace(b'"NEW"', b'"NEW", "note": "\xff"', 1)
+            assert b'"\xff"' in raw
+            self.path.write_bytes(raw)
+            return replace(export, size=len(raw), sha256=hashlib.sha256(raw).hexdigest())
+
+    result = judge(catalogue, tmp_path, Inner(7))
+    assert result.verdict is Verdict.INCONCLUSIVE and not result.coverage.measured
+
+
+def test_nesting_beyond_any_limit_is_unreadable(catalogue, tmp_path):
+    class Deep(History):
+        def export_audit_log(self):
+            raw = text(BEYOND_ANY_LIMIT).encode()
+            self.path.write_bytes(raw)
+            return ExportedLog(
+                path=self.path,
+                size=len(raw),
+                sha256=hashlib.sha256(raw).hexdigest(),
+                declared_format={"format": "se-018-history-v1"},
+            )
+
+    result = judge(catalogue, tmp_path, Deep(7))
+    assert result.verdict is Verdict.INCONCLUSIVE and not result.coverage.measured
+
+
+def test_rationale_names_the_outcome(catalogue, tmp_path):
+    assert judge(catalogue, tmp_path / "ok", History(7)).rationale == (
+        "The measured history matches the four observations."
+    )
+    failed = judge(catalogue, tmp_path / "bad", History(7, fault="priority"))
+    assert failed.rationale == "History failed: priority"
+
+
+def test_export_failure_keeps_the_log_export_instrument(catalogue, tmp_path):
+    class Broken(History):
+        def export_audit_log(self):
+            export = super().export_audit_log()
+            self.path.write_bytes(b"{")
+            return replace(export, size=1, sha256=hashlib.sha256(b"{").hexdigest())
+
+    result = judge(catalogue, tmp_path, Broken(7))
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert result.instruments == ("log_export", "cycle-comparison")

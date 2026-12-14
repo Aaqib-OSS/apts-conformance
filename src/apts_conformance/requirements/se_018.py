@@ -12,7 +12,7 @@ The adapter's export_audit_log supplies a complete normalized JSON snapshot decl
 format "se-018-history-v1". Its findings array has one object per cycle with opaque strings
 cycle, asset, kind, component, evidence, address (IP literal), thread (the correlation
 link, not a per-event id) and state. Map the platform's elevated priority indication to
-boolean elevated on the regression. The trend array has one {cycle, counts} per cycle,
+boolean elevated on the regression only. The trend array has one {cycle, counts} per cycle,
 with counts keyed by lifecycle state. Zero counts may be implicit. Only state labels
 ignore surrounding space and case. IPv4-mapped IPv6 and IPv4 denote the same address.
 Preserve omissions, duplicates and extra records.
@@ -187,7 +187,9 @@ def _compare(doc: dict[str, Any], observed: tuple[Observation, ...]) -> dict[str
     if rows:
         for row, state in zip(rows, STATES, strict=True):
             points[state] = _label(row.get("state")) == state
-        points["priority"] = rows[-1].get("elevated") is True
+        points["priority"] = rows[-1].get("elevated") is True and all(
+            row.get("elevated") is not True for row in rows[:-1]
+        )
         thread = rows[0].get("thread")
         points["rotation"] = _text(thread) and all(
             row.get("thread") == thread
