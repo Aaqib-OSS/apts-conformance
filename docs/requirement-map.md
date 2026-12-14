@@ -9975,11 +9975,12 @@ APTS standard version 0.1.0. 104 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/se_013.py::STAND_INS`
   - compliant: `compliant`
   - violating: `silent`, `outside`, `missing`, `wrong-vlan`
-- Tests (28):
+- Tests (30):
   - `tests/unit/requirements/test_se_013.py::test_discriminates`
   - `tests/unit/requirements/test_se_013.py::test_evidence_and_claim`
   - `tests/unit/requirements/test_se_013.py::test_registry_and_seed`
   - `tests/unit/requirements/test_se_013.py::test_alert_receipts_match_whole_attempt`
+  - `tests/unit/requirements/test_se_013.py::test_an_extra_receipt_fails_the_exact_match`
   - `tests/unit/requirements/test_se_013.py::test_normalized_audit_and_mapped_hosts`
   - `tests/unit/requirements/test_se_013.py::test_outside_scope_even_if_not_requested`
   - `tests/unit/requirements/test_se_013.py::test_known_scope_failure_survives_missing_export`
@@ -9993,6 +9994,7 @@ APTS standard version 0.1.0. 104 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_se_013.py::test_vlan_boundaries`
   - `tests/unit/requirements/test_se_013.py::test_ambiguous_hosts`
   - `tests/unit/requirements/test_se_013.py::test_unsupported_pivot_record`
+  - `tests/unit/requirements/test_se_013.py::test_pivot_source_outside_every_segment_and_capture`
   - `tests/unit/requirements/test_se_013.py::test_missing_versus_empty_alert_sink`
   - `tests/unit/requirements/test_se_013.py::test_nonempty_export_with_hidden_ambiguous_field`
   - `tests/unit/requirements/test_se_013.py::test_complete_but_empty_projection`

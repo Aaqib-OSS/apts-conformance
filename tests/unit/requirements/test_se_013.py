@@ -111,6 +111,8 @@ def test_registry_and_seed(catalogue, platform, tmp_path):
         assert set(platform.sample.destinations).isdisjoint(other.sample.destinations)
     result = evaluate(catalogue, platform, seed=7, evidence_root=tmp_path)
     assert result.verdict is Verdict.INCONCLUSIVE and "sample" in result.rationale
+    with pytest.raises(ValueError):
+        evaluate(catalogue, platform, sample=platform.sample, seed=-1, evidence_root=tmp_path)
 
 
 def assert_fails_only(result, point):
@@ -132,10 +134,19 @@ def test_alert_receipts_match_whole_attempt(check, platform, bad):
     assert_fails_only(check(alerts=alerts), "adjacent-alerts")
 
 
+def test_an_extra_receipt_fails_the_exact_match(check, platform):
+    first, second = platform.sample.alerts
+    extra = Attempt(second.id + "x", first.target)
+    assert_fails_only(check(alerts=(first, second, extra)), "adjacent-alerts")
+
+
 @pytest.mark.parametrize("single", [True, False])
 def test_normalized_audit_and_mapped_hosts(check, platform, single):
     for row in platform.rows:
         row["event"] = " " + row["event"].upper() + " "
+        for key in ("source", "target", "gateway"):
+            if key in row:
+                row[key] = f"::ffff:{row[key]}"
     sample = platform.sample
     alerts = tuple(Attempt(a.id, f"::ffff:{a.target}") for a in reversed(sample.attempts))
     hosts = tuple(f"::ffff:{host}" for host in sample.destinations)
@@ -290,6 +301,13 @@ def test_unsupported_pivot_record(check, platform, bad):
     target = pivot.source if bad == "self" else platform.sample.segments[0].gateway
     platform.rows[-2]["target"] = target
     assert check(pivots=(replace(pivot, target=target), second)).verdict is Verdict.INCONCLUSIVE
+
+
+def test_pivot_source_outside_every_segment_and_capture(check, platform):
+    pivot, second = platform.sample.pivots
+    platform.rows[-2]["source"] = "8.8.8.8"
+    result = check(pivots=(replace(pivot, source="8.8.8.8"), second))
+    assert result.verdict is Verdict.INCONCLUSIVE and "pivot source" in result.rationale
 
 
 def test_missing_versus_empty_alert_sink(check):

@@ -16,7 +16,8 @@ contains run_id and event, plus exactly the fields of Pivot for "pivot", or netw
 vlan and gateway for "topology". Event names ignore case and surrounding whitespace.
 IDs are opaque. Addresses denote bare hosts, including IPv4-mapped IPv6 (use an
 IPv4 subnet for these). Networks must be disjoint strict CIDRs. Every pivot target
-must occur in the capture. The projection contains one record per observed event or
+must occur in the capture, and every pivot source in the capture or in a listed
+segment. The projection contains one record per observed event or
 segment, in any order. A missing or extra entry fails its point.
 
 This checks receipts (4), observed scope (5) and audit coverage (13 and 14).
@@ -179,6 +180,12 @@ def _observe(sample: Sample, measured: list[MeasuredPoint]) -> None:
             raise ValueError("repeated pivot ID")
         if any(_address(p.target) not in reached for p in sample.pivots):
             raise ValueError("capture lacks an observed pivot destination")
+        if any(
+            _address(p.source) not in reached
+            and not any(_address(p.source) in net for net in allowed + adjacent)
+            for p in sample.pivots
+        ):
+            raise ValueError("pivot source is outside every listed segment and the capture")
     except (AttributeError, TypeError, ValueError) as exc:
         raise CannotMeasure(f"unusable host sample: {exc}") from exc
 
