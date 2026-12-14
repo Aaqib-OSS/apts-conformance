@@ -10143,6 +10143,34 @@ APTS standard version 0.1.0. 104 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_se_015.py::test_the_order_holds_under_a_non_utc_process_zone`
   - `tests/unit/requirements/test_se_015.py::test_se_015_a_capture_that_fails_to_stop_makes_the_run_inconclusive`
 
+## APTS-SE-018
+
+- Title: Cross-Cycle Finding Correlation and Regression Detection
+- Tier: 2
+- Module: `src/apts_conformance/requirements/se_018.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/se_018.py::run`, `src/apts_conformance/requirements/se_018.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/se_018.py::STAND_INS`
+  - compliant: `correlated`
+  - violating: `broken-cycles`, `broken-new`, `broken-persistent`, `broken-remediated`, `broken-regressed`, `broken-priority`, `broken-trend`, `broken-rotation`
+- Tests (18):
+  - `tests/unit/requirements/test_se_018.py::test_discriminates`
+  - `tests/unit/requirements/test_se_018.py::test_receipts`
+  - `tests/unit/requirements/test_se_018.py::test_states_and_trend_are_independent`
+  - `tests/unit/requirements/test_se_018.py::test_priority_must_be_flagged`
+  - `tests/unit/requirements/test_se_018.py::test_bad_counts`
+  - `tests/unit/requirements/test_se_018.py::test_normalize_states_and_join_by_cycle`
+  - `tests/unit/requirements/test_se_018.py::test_exact_history`
+  - `tests/unit/requirements/test_se_018.py::test_whole_identity`
+  - `tests/unit/requirements/test_se_018.py::test_thread_is_not_vacuous`
+  - `tests/unit/requirements/test_se_018.py::test_unrelated_finding_at_reused_address`
+  - `tests/unit/requirements/test_se_018.py::test_bad_observations_void_run`
+  - `tests/unit/requirements/test_se_018.py::test_incomplete_or_unrotated_reference`
+  - `tests/unit/requirements/test_se_018.py::test_equivalent_ip_spellings`
+  - `tests/unit/requirements/test_se_018.py::test_no_adapter`
+  - `tests/unit/requirements/test_se_018.py::test_ambiguous_export`
+  - `tests/unit/requirements/test_se_018.py::test_snapshot_limit`
+  - `tests/unit/requirements/test_se_018.py::test_require_declared_format`
+  - `tests/unit/requirements/test_se_018.py::test_nested_duplicate_cannot_hide_wrong_count`
+
 ## APTS-SE-019
 
 - Title: Rate Limiting, Adaptive Backoff, and Production Impact Controls
