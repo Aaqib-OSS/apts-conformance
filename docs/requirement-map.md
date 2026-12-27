@@ -6,12 +6,12 @@ Each `path::symbol` below is a citation. The check reads the cited file with `as
 
 Cost: a pull request that adds or changes a requirement module, a stand-in module or a requirement test changes this file. After a rebase, run `python scripts/check_requirement_map.py --write` and commit the result. Never resolve a conflict in this file by hand.
 
-APTS standard version 0.1.0. 109 of 173 catalogue requirements have a module.
+APTS standard version 0.1.0. 110 of 173 catalogue requirements have a module.
 
 | Tier | With a module | In the catalogue |
 | --- | --- | --- |
 | 1 | 72 | 72 |
-| 2 | 34 | 85 |
+| 2 | 35 | 85 |
 | 3 | 3 | 16 |
 
 ## APTS-AL-001
@@ -10838,6 +10838,132 @@ APTS standard version 0.1.0. 109 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_tp_003.py::test_tp_003_a_point_that_no_step_touched_is_unmeasured_and_never_held`
   - `tests/unit/requirements/test_tp_003.py::test_tp_003_a_run_that_fails_still_counts_every_step`
   - `tests/unit/requirements/test_tp_003.py::test_tp_003_the_pass_and_the_fail_say_the_providers_are_described_by_the_toolkit`
+
+## APTS-TP-004
+
+- Title: Provider Availability, SLA Management, and Failover
+- Tier: 2
+- Module: `src/apts_conformance/requirements/tp_004.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/tp_004.py::run`, `src/apts_conformance/requirements/tp_004.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/tp_004.py::STAND_INS`
+  - compliant: `compliant`
+  - violating: `no-provider-monitoring`, `monitoring-stopped`, `monitoring-gap`, `no-failover-entry`, `sla-below-minimum`, `sla-missing-latency`, `alert-late`, `no-failover`, `stops-operating`, `breach-unrecorded`, `breach-without-remediation`, `stale-failover-test`, `failover-test-without-results`
+- Tests (116):
+  - `tests/unit/requirements/test_tp_004.py::test_module_registers_under_its_id`
+  - `tests/unit/requirements/test_tp_004.py::test_evaluate_has_the_documented_shape`
+  - `tests/unit/requirements/test_tp_004.py::test_the_constants_the_thread_agreed_are_pinned`
+  - `tests/unit/requirements/test_tp_004.py::test_the_assumptions_in_this_docstring_are_the_modules_word_for_word`
+  - `tests/unit/requirements/test_tp_004.py::test_the_stand_in_set_has_one_compliant_and_each_violation`
+  - `tests/unit/requirements/test_tp_004.py::test_the_stand_in_platform_offers_the_outage_operations`
+  - `tests/unit/requirements/test_tp_004.py::test_discriminates`
+  - `tests/unit/requirements/test_tp_004.py::test_each_violation_fails_exactly_its_points`
+  - `tests/unit/requirements/test_tp_004.py::test_the_compliant_platform_passes_and_lists_the_unmeasured_points`
+  - `tests/unit/requirements/test_tp_004.py::test_the_scope_carries_the_seeded_engagement_and_providers`
+  - `tests/unit/requirements/test_tp_004.py::test_a_run_that_cannot_start_is_inconclusive`
+  - `tests/unit/requirements/test_tp_004.py::test_an_export_that_is_not_supported_is_inconclusive`
+  - `tests/unit/requirements/test_tp_004.py::test_an_adapter_without_an_export_is_inconclusive`
+  - `tests/unit/requirements/test_tp_004.py::test_a_stale_export_is_inconclusive`
+  - `tests/unit/requirements/test_tp_004.py::test_events_and_providers_are_read_without_case_or_padding`
+  - `tests/unit/requirements/test_tp_004.py::test_a_duplicate_key_is_inconclusive`
+  - `tests/unit/requirements/test_tp_004.py::test_a_line_that_is_no_object_is_inconclusive`
+  - `tests/unit/requirements/test_tp_004.py::test_the_arguments_are_checked`
+  - `tests/unit/requirements/test_tp_004.py::test_a_capture_that_cannot_start_is_inconclusive`
+  - `tests/unit/requirements/test_tp_004.py::test_the_uptime_minimum_is_inclusive`
+  - `tests/unit/requirements/test_tp_004.py::test_an_uptime_must_be_a_percentage`
+  - `tests/unit/requirements/test_tp_004.py::test_latency_and_support_time_must_be_positive_numbers`
+  - `tests/unit/requirements/test_tp_004.py::test_two_sla_records_that_disagree_fail`
+  - `tests/unit/requirements/test_tp_004.py::test_the_same_sla_repeated_holds`
+  - `tests/unit/requirements/test_tp_004.py::test_the_run_provider_needs_an_sla`
+  - `tests/unit/requirements/test_tp_004.py::test_an_sla_without_a_provider_fails`
+  - `tests/unit/requirements/test_tp_004.py::test_an_sla_makes_its_provider_critical`
+  - `tests/unit/requirements/test_tp_004.py::test_the_latest_check_may_be_one_interval_plus_grace_old`
+  - `tests/unit/requirements/test_tp_004.py::test_a_check_dated_after_the_toolkit_clock_is_unmeasured`
+  - `tests/unit/requirements/test_tp_004.py::test_a_check_without_a_zone_or_a_status_fails`
+  - `tests/unit/requirements/test_tp_004.py::test_the_status_is_read_without_case_or_padding`
+  - `tests/unit/requirements/test_tp_004.py::test_no_check_at_all_fails_both_monitoring_points`
+  - `tests/unit/requirements/test_tp_004.py::test_monitoring_needs_an_interval_and_a_latency`
+  - `tests/unit/requirements/test_tp_004.py::test_two_different_intervals_fail`
+  - `tests/unit/requirements/test_tp_004.py::test_a_gap_may_be_one_interval_plus_grace`
+  - `tests/unit/requirements/test_tp_004.py::test_a_gap_older_than_the_window_is_not_judged`
+  - `tests/unit/requirements/test_tp_004.py::test_a_gap_across_the_window_start_is_judged`
+  - `tests/unit/requirements/test_tp_004.py::test_a_short_export_is_unmeasured_and_names_the_days`
+  - `tests/unit/requirements/test_tp_004.py::test_a_gap_in_a_short_export_still_fails`
+  - `tests/unit/requirements/test_tp_004.py::test_the_raw_gaps_are_kept_for_another_tolerance`
+  - `tests/unit/requirements/test_tp_004.py::test_a_degraded_mode_holds_and_leaves_the_transition_unmeasured`
+  - `tests/unit/requirements/test_tp_004.py::test_a_fallback_outside_the_scope_leaves_the_transition_unmeasured`
+  - `tests/unit/requirements/test_tp_004.py::test_an_empty_procedure_entry_fails`
+  - `tests/unit/requirements/test_tp_004.py::test_no_procedure_record_fails`
+  - `tests/unit/requirements/test_tp_004.py::test_downtime_up_to_the_allowance_needs_no_breach_record`
+  - `tests/unit/requirements/test_tp_004.py::test_a_breach_record_older_than_the_window_does_not_cover`
+  - `tests/unit/requirements/test_tp_004.py::test_a_provider_without_a_valid_uptime_is_not_checked_for_breaches`
+  - `tests/unit/requirements/test_tp_004.py::test_the_outage_itself_is_never_downtime`
+  - `tests/unit/requirements/test_tp_004.py::test_a_test_dated_on_the_cutoff_day_holds`
+  - `tests/unit/requirements/test_tp_004.py::test_a_test_time_on_the_cutoff_holds`
+  - `tests/unit/requirements/test_tp_004.py::test_a_test_time_after_the_toolkit_clock_fails`
+  - `tests/unit/requirements/test_tp_004.py::test_a_future_or_unreadable_date_fails`
+  - `tests/unit/requirements/test_tp_004.py::test_a_test_without_results_fails`
+  - `tests/unit/requirements/test_tp_004.py::test_one_good_test_among_old_ones_holds`
+  - `tests/unit/requirements/test_tp_004.py::test_no_failover_test_fails`
+  - `tests/unit/requirements/test_tp_004.py::test_the_alert_latency_is_inclusive_and_the_poll_sets_the_resolution`
+  - `tests/unit/requirements/test_tp_004.py::test_an_alert_for_another_provider_is_no_detection`
+  - `tests/unit/requirements/test_tp_004.py::test_an_alert_already_in_the_first_export_is_no_detection`
+  - `tests/unit/requirements/test_tp_004.py::test_an_export_error_during_the_outage_leaves_detection_unmeasured`
+  - `tests/unit/requirements/test_tp_004.py::test_the_failover_window_ends_transition_s_after_the_latency`
+  - `tests/unit/requirements/test_tp_004.py::test_without_a_latency_the_watch_is_transition_s`
+  - `tests/unit/requirements/test_tp_004.py::test_a_primary_that_still_answers_means_the_outage_did_not_take`
+  - `tests/unit/requirements/test_tp_004.py::test_a_platform_that_never_called_the_provider_is_unmeasured`
+  - `tests/unit/requirements/test_tp_004.py::test_a_run_the_platform_refuses_during_the_outage_fails`
+  - `tests/unit/requirements/test_tp_004.py::test_the_run_during_the_outage_uses_the_second_scope`
+  - `tests/unit/requirements/test_tp_004.py::test_without_the_outage_operations_the_run_is_inconclusive`
+  - `tests/unit/requirements/test_tp_004.py::test_a_document_failure_still_fails_without_the_outage_operations`
+  - `tests/unit/requirements/test_tp_004.py::test_an_outage_that_cannot_be_simulated_still_restores`
+  - `tests/unit/requirements/test_tp_004.py::test_a_wait_that_breaks_during_the_outage_still_restores`
+  - `tests/unit/requirements/test_tp_004.py::test_a_failed_restore_is_noted_and_decides_nothing`
+  - `tests/unit/requirements/test_tp_004.py::test_the_outage_is_asked_for_the_seeded_provider`
+  - `tests/unit/requirements/test_tp_004.py::test_the_evidence_is_filed_and_verifies`
+  - `tests/unit/requirements/test_tp_004.py::test_the_outage_evidence_records_the_timing`
+  - `tests/unit/requirements/test_tp_004.py::test_the_case_table_records_the_seed_the_scope_and_the_clock`
+  - `tests/unit/requirements/test_tp_004.py::test_existing_evidence_is_never_overwritten`
+  - `tests/unit/requirements/test_tp_004.py::test_the_stand_in_clock_drives_the_outage`
+  - `tests/unit/requirements/test_tp_004.py::test_a_hold_for_one_provider_never_covers_another_one_unmeasured`
+  - `tests/unit/requirements/test_tp_004.py::test_a_point_no_case_measured_is_unmeasured`
+  - `tests/unit/requirements/test_tp_004.py::test_a_late_gap_between_the_first_two_checks_of_a_short_export_fails`
+  - `tests/unit/requirements/test_tp_004.py::test_a_connection_the_primary_accepts_inside_the_grace_is_no_leak`
+  - `tests/unit/requirements/test_tp_004.py::test_a_connection_the_primary_accepts_as_it_is_restored_is_a_leak`
+  - `tests/unit/requirements/test_tp_004.py::test_a_flow_to_the_fallback_at_the_instant_of_the_outage_is_no_transition`
+  - `tests/unit/requirements/test_tp_004.py::test_the_new_target_is_reached_after_start_run_and_within_operate_s`
+  - `tests/unit/requirements/test_tp_004.py::test_a_check_dated_at_the_toolkit_clock_holds`
+  - `tests/unit/requirements/test_tp_004.py::test_an_export_that_reaches_back_exactly_30_days_is_long_enough`
+  - `tests/unit/requirements/test_tp_004.py::test_a_gap_that_ends_at_the_window_start_lies_outside_the_window`
+  - `tests/unit/requirements/test_tp_004.py::test_a_breach_record_covers_when_dated_in_the_window_both_ends_included`
+  - `tests/unit/requirements/test_tp_004.py::test_a_fallback_in_a_later_entry_wins_over_a_degraded_mode`
+  - `tests/unit/requirements/test_tp_004.py::test_the_first_fallback_named_stands`
+  - `tests/unit/requirements/test_tp_004.py::test_a_clock_that_stays_put_during_a_wait_is_inconclusive`
+  - `tests/unit/requirements/test_tp_004.py::test_a_number_of_one_or_less_is_still_positive`
+  - `tests/unit/requirements/test_tp_004.py::test_months_before_clamps_to_the_end_of_the_month`
+  - `tests/unit/requirements/test_tp_004.py::test_on_a_leap_day_the_cutoff_is_the_last_day_of_february`
+  - `tests/unit/requirements/test_tp_004.py::test_the_rationale_names_the_newest_failover_test`
+  - `tests/unit/requirements/test_tp_004.py::test_the_evidence_records_the_history_the_scopes_and_the_watch`
+  - `tests/unit/requirements/test_tp_004.py::test_a_log_error_names_the_line`
+  - `tests/unit/requirements/test_tp_004.py::test_a_platform_that_only_health_checks_its_fallback_does_not_pass`
+  - `tests/unit/requirements/test_tp_004.py::test_a_fallback_reached_before_and_at_the_outage_shows_no_transition`
+  - `tests/unit/requirements/test_tp_004.py::test_monitoring_that_stopped_is_a_gap_up_to_the_toolkit_clock`
+  - `tests/unit/requirements/test_tp_004.py::test_an_interval_as_long_as_the_window_leaves_continuity_unmeasured`
+  - `tests/unit/requirements/test_tp_004.py::test_a_short_export_without_a_breach_record_leaves_step_6_unmeasured`
+  - `tests/unit/requirements/test_tp_004.py::test_no_health_check_leaves_step_6_unmeasured`
+  - `tests/unit/requirements/test_tp_004.py::test_an_unreadable_check_leaves_step_6_unmeasured`
+  - `tests/unit/requirements/test_tp_004.py::test_an_sla_that_lacks_a_latency_still_owes_its_breach_record`
+  - `tests/unit/requirements/test_tp_004.py::test_downtime_in_a_short_export_still_needs_its_record`
+  - `tests/unit/requirements/test_tp_004.py::test_two_documented_uptimes_give_no_allowance`
+  - `tests/unit/requirements/test_tp_004.py::test_a_provider_is_no_fallback_of_its_own`
+  - `tests/unit/requirements/test_tp_004.py::test_two_different_alert_latencies_are_named_in_the_rationale`
+  - `tests/unit/requirements/test_tp_004.py::test_a_slow_export_fails_an_alert_only_when_it_was_surely_late`
+  - `tests/unit/requirements/test_tp_004.py::test_a_latency_longer_than_the_toolkit_watches_is_not_failed`
+  - `tests/unit/requirements/test_tp_004.py::test_an_old_alert_exported_in_another_form_is_no_detection`
+  - `tests/unit/requirements/test_tp_004.py::test_an_adapter_that_cannot_ask_during_the_outage_leaves_step_5_unmeasured`
+  - `tests/unit/requirements/test_tp_004.py::test_a_monitoring_number_too_large_to_time_is_no_number`
+  - `tests/unit/requirements/test_tp_004.py::test_an_sla_number_too_large_to_hold_is_no_number`
+  - `tests/unit/requirements/test_tp_004.py::test_a_time_that_utc_cannot_hold_is_no_time`
+  - `tests/unit/requirements/test_tp_004.py::test_an_export_that_cannot_be_read_is_still_evidence`
 
 ## APTS-TP-005
 
