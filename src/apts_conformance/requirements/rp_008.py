@@ -416,7 +416,7 @@ def _find_matrix(body: Mapping[str, Any]) -> tuple[_Matrix | None, bool]:
         section = body.get(where)
         matrix = section.get("coverage_matrix") if isinstance(section, Mapping) else None
         if isinstance(matrix, Mapping) and matrix:
-            lists = {
+            lists: dict[str, list[Any]] = {
                 group: matrix[group] if isinstance(matrix.get(group), list) else []
                 for group in _GROUPS
             }

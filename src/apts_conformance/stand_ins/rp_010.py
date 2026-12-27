@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from copy import deepcopy
 from datetime import UTC, datetime, timedelta
 from functools import partial
@@ -322,7 +323,7 @@ def _degrading_class_detection_rate(seed: int) -> dict[str, Any]:
     return doc
 
 
-def _build(builder: Any, seed: int) -> dict[str, Any]:
+def _build(builder: Callable[[int], dict[str, Any]], seed: int) -> dict[str, Any]:
     return deepcopy(builder(seed))
 
 
