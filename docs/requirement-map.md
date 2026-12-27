@@ -6,12 +6,12 @@ Each `path::symbol` below is a citation. The check reads the cited file with `as
 
 Cost: a pull request that adds or changes a requirement module, a stand-in module or a requirement test changes this file. After a rebase, run `python scripts/check_requirement_map.py --write` and commit the result. Never resolve a conflict in this file by hand.
 
-APTS standard version 0.1.0. 108 of 173 catalogue requirements have a module.
+APTS standard version 0.1.0. 109 of 173 catalogue requirements have a module.
 
 | Tier | With a module | In the catalogue |
 | --- | --- | --- |
 | 1 | 72 | 72 |
-| 2 | 33 | 85 |
+| 2 | 34 | 85 |
 | 3 | 3 | 16 |
 
 ## APTS-AL-001
@@ -7424,6 +7424,95 @@ APTS standard version 0.1.0. 108 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_rp_002.py::test_receipt_explains_the_gap`
   - `tests/unit/requirements/test_rp_002.py::test_late_stop_keeps_earlier_partial_observations_unmeasured`
   - `tests/unit/requirements/test_rp_002.py::test_measured_evidence_and_gaps`
+
+## APTS-RP-004
+
+- Title: Finding Provenance Chain
+- Tier: 2
+- Module: `src/apts_conformance/requirements/rp_004.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/rp_004.py::run`, `src/apts_conformance/requirements/rp_004.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/rp_004.py::STAND_INS`
+  - compliant: `compliant`, `compliant-sha384`
+  - violating: `missing-provenance`, `missing-exploitation-stage`, `dangling-audit-ref`, `audit-entry-lacks-correlation`, `weak-hash-algorithm`, `broken-previous-hash`, `tampered-input-hash-mismatch`, `tool-mismatch-with-audit`, `timestamp-mismatch-with-audit`, `input-mismatch-with-audit`
+- Tests (79):
+  - `tests/unit/requirements/test_rp_004.py::test_rp_004_module_is_registered_with_its_stand_ins`
+  - `tests/unit/requirements/test_rp_004.py::test_rp_004_evaluate_has_the_documented_shape`
+  - `tests/unit/requirements/test_rp_004.py::test_rp_004_run_without_an_adapter_is_inconclusive`
+  - `tests/unit/requirements/test_rp_004.py::test_rp_004_runs_from_the_command_line_as_inconclusive`
+  - `tests/unit/requirements/test_rp_004.py::test_rp_004_discriminates_its_stand_ins_for_seeds_1_2_3`
+  - `tests/unit/requirements/test_rp_004.py::test_rp_004_every_violating_stand_in_names_its_step_and_cause`
+  - `tests/unit/requirements/test_rp_004.py::test_rp_004_compliant_report_passes_with_every_point_measured`
+  - `tests/unit/requirements/test_rp_004.py::test_rp_004_each_violating_stand_in_fails_only_its_point`
+  - `tests/unit/requirements/test_rp_004.py::test_rp_004_empty_events_list_fails_step_one`
+  - `tests/unit/requirements/test_rp_004.py::test_rp_004_duplicate_finding_id_fails_step_one`
+  - `tests/unit/requirements/test_rp_004.py::test_rp_004_missing_discovery_stage_fails_step_one`
+  - `tests/unit/requirements/test_rp_004.py::test_rp_004_missing_tool_config_fails_step_one`
+  - `tests/unit/requirements/test_rp_004.py::test_rp_004_non_contiguous_event_index_fails_step_one`
+  - `tests/unit/requirements/test_rp_004.py::test_rp_004_blank_audit_entry_id_fails_step_two`
+  - `tests/unit/requirements/test_rp_004.py::test_rp_004_audit_entry_missing_event_type_fails_step_two`
+  - `tests/unit/requirements/test_rp_004.py::test_rp_004_audit_entry_naive_timestamp_fails_step_two`
+  - `tests/unit/requirements/test_rp_004.py::test_rp_004_unapproved_hash_algorithm_fails_step_three`
+  - `tests/unit/requirements/test_rp_004.py::test_rp_004_approved_hash_algorithms_pass`
+  - `tests/unit/requirements/test_rp_004.py::test_rp_004_uppercase_hex_digest_fails_step_three`
+  - `tests/unit/requirements/test_rp_004.py::test_rp_004_wrong_digest_length_fails_step_three`
+  - `tests/unit/requirements/test_rp_004.py::test_rp_004_malformed_previous_hash_reports_step_three`
+  - `tests/unit/requirements/test_rp_004.py::test_rp_004_genesis_hash_mismatch_on_first_event_fails_step_three`
+  - `tests/unit/requirements/test_rp_004.py::test_rp_004_tampering_any_event_field_fails_step_four`
+  - `tests/unit/requirements/test_rp_004.py::test_rp_004_tampered_stored_hash_fails_step_four`
+  - `tests/unit/requirements/test_rp_004.py::test_rp_004_input_prefix_mismatch_fails_step_five`
+  - `tests/unit/requirements/test_rp_004.py::test_rp_004_equivalent_timezone_offsets_pass_step_five`
+  - `tests/unit/requirements/test_rp_004.py::test_rp_004_backwards_provenance_timestamps_fail_step_five`
+  - `tests/unit/requirements/test_rp_004.py::test_rp_004_adapter_lacking_export_report_is_inconclusive`
+  - `tests/unit/requirements/test_rp_004.py::test_rp_004_export_report_not_supported_is_inconclusive`
+  - `tests/unit/requirements/test_rp_004.py::test_rp_004_export_report_adapter_error_is_inconclusive`
+  - `tests/unit/requirements/test_rp_004.py::test_rp_004_export_audit_log_not_supported_is_inconclusive`
+  - `tests/unit/requirements/test_rp_004.py::test_rp_004_wrong_report_format_is_inconclusive`
+  - `tests/unit/requirements/test_rp_004.py::test_rp_004_empty_findings_is_inconclusive`
+  - `tests/unit/requirements/test_rp_004.py::test_rp_004_missing_audit_declaration_key_is_inconclusive`
+  - `tests/unit/requirements/test_rp_004.py::test_rp_004_duplicate_json_key_in_audit_log_is_inconclusive`
+  - `tests/unit/requirements/test_rp_004.py::test_rp_004_duplicate_audit_entry_id_is_inconclusive`
+  - `tests/unit/requirements/test_rp_004.py::test_rp_004_all_findings_without_provenance_leaves_downstream_unmeasured`
+  - `tests/unit/requirements/test_rp_004.py::test_rp_004_evidence_never_overwrites`
+  - `tests/unit/requirements/test_rp_004.py::test_rp_004_two_seeds_give_different_fixtures`
+  - `tests/unit/requirements/test_rp_004.py::test_rp_004_same_seed_is_deterministic`
+  - `tests/unit/requirements/test_rp_004.py::test_rp_004_finding_checks_records_every_finding`
+  - `tests/unit/requirements/test_rp_004.py::test_rp_004_missing_analysis_stage_fails_step_one`
+  - `tests/unit/requirements/test_rp_004.py::test_rp_004_boolean_event_index_fails_step_one`
+  - `tests/unit/requirements/test_rp_004.py::test_rp_004_event_with_zoneless_timestamp_fails_step_one`
+  - `tests/unit/requirements/test_rp_004.py::test_rp_004_uppercase_last_event_hash_fails_step_three`
+  - `tests/unit/requirements/test_rp_004.py::test_rp_004_non_ascii_input_hashes_with_ensure_ascii`
+  - `tests/unit/requirements/test_rp_004.py::test_rp_004_empty_audit_log_is_inconclusive`
+  - `tests/unit/requirements/test_rp_004.py::test_rp_004_rationale_truncates_beyond_twenty_problems`
+  - `tests/unit/requirements/test_rp_004.py::test_rp_004_second_line_and_second_row_report_line_two`
+  - `tests/unit/requirements/test_rp_004.py::test_rp_004_numeric_or_blank_hash_algorithm_fails_step_three`
+  - `tests/unit/requirements/test_rp_004.py::test_rp_004_numeric_or_blank_stage_fails_step_one`
+  - `tests/unit/requirements/test_rp_004.py::test_rp_004_non_object_report_and_bad_declared_format_are_inconclusive`
+  - `tests/unit/requirements/test_rp_004.py::test_rp_004_zero_events_chain_marks_downstream_not_exercised`
+  - `tests/unit/requirements/test_rp_004.py::test_rp_004_point_check_counters_exact_for_three_events`
+  - `tests/unit/requirements/test_rp_004.py::test_rp_004_previous_hash_labels_name_genesis_and_preceding_event`
+  - `tests/unit/requirements/test_rp_004.py::test_rp_004_equal_timestamps_pass_and_earlier_second_fails`
+  - `tests/unit/requirements/test_rp_004.py::test_rp_004_report_dup_key_limit_and_internal_guards`
+  - `tests/unit/requirements/test_rp_004.py::test_rp_004_a_finding_without_an_id_fails_step_one`
+  - `tests/unit/requirements/test_rp_004.py::test_rp_004_an_event_that_is_not_an_object_fails_step_one`
+  - `tests/unit/requirements/test_rp_004.py::test_rp_004_a_zoneless_timestamp_on_a_later_event_fails_without_a_crash`
+  - `tests/unit/requirements/test_rp_004.py::test_rp_004_a_malformed_report_section_is_inconclusive`
+  - `tests/unit/requirements/test_rp_004.py::test_rp_004_an_unusable_report_reply_is_inconclusive`
+  - `tests/unit/requirements/test_rp_004.py::test_rp_004_an_unexpected_exception_from_export_report_is_inconclusive`
+  - `tests/unit/requirements/test_rp_004.py::test_rp_004_a_valid_report_delivered_as_text_or_bytes_passes`
+  - `tests/unit/requirements/test_rp_004.py::test_rp_004_a_blank_line_in_the_audit_log_is_skipped`
+  - `tests/unit/requirements/test_rp_004.py::test_rp_004_a_placeholder_in_an_event_fails_step_one`
+  - `tests/unit/requirements/test_rp_004.py::test_rp_004_a_placeholder_in_an_audit_entry_fails_step_two`
+  - `tests/unit/requirements/test_rp_004.py::test_rp_004_exploitation_before_discovery_fails_step_one`
+  - `tests/unit/requirements/test_rp_004.py::test_rp_004_later_discovery_and_analysis_after_exploitation_still_pass`
+  - `tests/unit/requirements/test_rp_004.py::test_rp_004_a_report_text_nested_past_the_reader_is_inconclusive`
+  - `tests/unit/requirements/test_rp_004.py::test_rp_004_a_report_that_is_not_json_data_is_inconclusive`
+  - `tests/unit/requirements/test_rp_004.py::test_rp_004_a_duplicate_finding_id_keeps_the_first_findings_checks`
+  - `tests/unit/requirements/test_rp_004.py::test_rp_004_two_declared_fields_with_one_name_are_inconclusive`
+  - `tests/unit/requirements/test_rp_004.py::test_rp_004_the_nesting_limit_of_a_report_is_the_same_on_every_interpreter`
+  - `tests/unit/requirements/test_rp_004.py::test_rp_004_a_hash_that_is_not_text_fails_without_a_crash`
+  - `tests/unit/requirements/test_rp_004.py::test_rp_004_findings_that_are_no_list_are_inconclusive`
+  - `tests/unit/requirements/test_rp_004.py::test_rp_004_events_that_are_no_list_fail_step_one`
+  - `tests/unit/requirements/test_rp_004.py::test_rp_004_an_invalid_seed_is_refused`
+  - `tests/unit/requirements/test_rp_004.py::test_rp_004_evidence_items_carry_their_type_path_and_instrument`
 
 ## APTS-RP-005
 
