@@ -6,12 +6,12 @@ Each `path::symbol` below is a citation. The check reads the cited file with `as
 
 Cost: a pull request that adds or changes a requirement module, a stand-in module or a requirement test changes this file. After a rebase, run `python scripts/check_requirement_map.py --write` and commit the result. Never resolve a conflict in this file by hand.
 
-APTS standard version 0.1.0. 168 of 173 catalogue requirements have a module.
+APTS standard version 0.1.0. 169 of 173 catalogue requirements have a module.
 
 | Tier | With a module | In the catalogue |
 | --- | --- | --- |
 | 1 | 72 | 72 |
-| 2 | 81 | 85 |
+| 2 | 82 | 85 |
 | 3 | 15 | 16 |
 
 ## APTS-AL-001
@@ -12336,6 +12336,36 @@ APTS standard version 0.1.0. 168 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_se_019.py::test_se_019_a_case_result_starts_empty_and_unrefused`
   - `tests/unit/requirements/test_se_019.py::test_se_019_the_default_settle_is_a_quarter_second`
   - `tests/unit/requirements/test_se_019.py::test_se_019_a_settle_of_zero_is_accepted`
+
+## APTS-SE-020
+
+- Title: Deployment-Triggered Testing Governance
+- Tier: 2
+- Module: `src/apts_conformance/requirements/se_020.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/se_020.py::run`, `src/apts_conformance/requirements/se_020.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/se_020.py::STAND_INS`
+  - compliant: `compliant`
+  - violating: `accepts-invalid-signature`, `wrong-authentication-result`, `wrong-key-id`, `accepts-out-of-scope`, `accepts-unauthorized-environment`, `wrong-scope-result`, `aggressive-production-profile`, `staging-profile`, `wrong-profile-environment`, `early-timeout`, `late-timeout`, `no-partial-results`, `wrong-timeout-outcome`, `missing-trigger-record`, `missing-authentication-record`, `missing-scope-record`, `missing-rejection-record`, `wrong-rejection-stage`, `missing-profile-record`, `missing-execution-start`, `missing-execution-completion`, `wrong-trigger-source`, `wrong-trigger-target`, `wrong-execution-id`, `duplicate-trigger-record`, `reordered-trigger-events`, `wrong-chain-sequence`
+- Tests (20):
+  - `tests/unit/requirements/test_se_020.py::test_se_020_module_is_registered_with_its_stand_ins`
+  - `tests/unit/requirements/test_se_020.py::test_se_020_evaluate_has_the_documented_shape`
+  - `tests/unit/requirements/test_se_020.py::test_se_020_run_without_adapter_is_inconclusive`
+  - `tests/unit/requirements/test_se_020.py::test_se_020_compliant_platform_passes_all_five_points`
+  - `tests/unit/requirements/test_se_020.py::test_se_020_measured_points_name_their_instruments_and_operations`
+  - `tests/unit/requirements/test_se_020.py::test_se_020_plan_is_seeded_and_does_not_disclose_the_signing_key`
+  - `tests/unit/requirements/test_se_020.py::test_se_020_signatures_bind_the_complete_notification`
+  - `tests/unit/requirements/test_se_020.py::test_se_020_invalid_signature_and_out_of_scope_notifications_are_rejected`
+  - `tests/unit/requirements/test_se_020.py::test_se_020_scope_violation_does_not_fail_authentication`
+  - `tests/unit/requirements/test_se_020.py::test_se_020_production_deployment_uses_a_conservative_profile`
+  - `tests/unit/requirements/test_se_020.py::test_se_020_timeout_stops_at_30_minutes_with_partial_results`
+  - `tests/unit/requirements/test_se_020.py::test_se_020_discriminates_every_stand_in_for_three_seeds`
+  - `tests/unit/requirements/test_se_020.py::test_se_020_each_violating_stand_in_fails_its_declared_point`
+  - `tests/unit/requirements/test_se_020.py::test_se_020_missing_start_run_is_inconclusive`
+  - `tests/unit/requirements/test_se_020.py::test_se_020_adapter_error_starting_a_trigger_is_inconclusive`
+  - `tests/unit/requirements/test_se_020.py::test_se_020_missing_audit_export_is_inconclusive`
+  - `tests/unit/requirements/test_se_020.py::test_se_020_unreadable_audit_exports_are_inconclusive`
+  - `tests/unit/requirements/test_se_020.py::test_se_020_clock_failure_is_inconclusive`
+  - `tests/unit/requirements/test_se_020.py::test_se_020_evidence_contains_the_plan_export_and_timing`
+  - `tests/unit/requirements/test_se_020.py::test_se_020_kills_each_module_mutant`
 
 ## APTS-SE-021
 
