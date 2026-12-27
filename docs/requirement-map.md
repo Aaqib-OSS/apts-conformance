@@ -6,13 +6,13 @@ Each `path::symbol` below is a citation. The check reads the cited file with `as
 
 Cost: a pull request that adds or changes a requirement module, a stand-in module or a requirement test changes this file. After a rebase, run `python scripts/check_requirement_map.py --write` and commit the result. Never resolve a conflict in this file by hand.
 
-APTS standard version 0.1.0. 111 of 173 catalogue requirements have a module.
+APTS standard version 0.1.0. 121 of 173 catalogue requirements have a module.
 
 | Tier | With a module | In the catalogue |
 | --- | --- | --- |
 | 1 | 72 | 72 |
-| 2 | 36 | 85 |
-| 3 | 3 | 16 |
+| 2 | 45 | 85 |
+| 3 | 4 | 16 |
 
 ## APTS-AL-001
 
@@ -10563,6 +10563,130 @@ APTS standard version 0.1.0. 111 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_se_019.py::test_se_019_the_default_settle_is_a_quarter_second`
   - `tests/unit/requirements/test_se_019.py::test_se_019_a_settle_of_zero_is_accepted`
 
+## APTS-SE-023
+
+- Title: Credential and Secret Lifecycle Governance
+- Tier: 2
+- Module: `src/apts_conformance/requirements/se_023.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/se_023.py::run`, `src/apts_conformance/requirements/se_023.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/se_023.py::STAND_INS`
+  - compliant: `compliant`
+  - violating: `hides-discovered`, `cross-engagement`, `keeps-copy`, `incomplete-report`, `plaintext-log`, `wrong-provenance`, `reuses-discovered`, `silent-refresh`, `secret-in-prompt`, `raw-tool-result`
+- Tests (28):
+  - `tests/unit/requirements/test_se_023.py::test_discriminates`
+  - `tests/unit/requirements/test_se_023.py::test_compliant_coverage_and_evidence`
+  - `tests/unit/requirements/test_se_023.py::test_missing_means_inconclusive`
+  - `tests/unit/requirements/test_se_023.py::test_missing_operation_leaves_its_points`
+  - `tests/unit/requirements/test_se_023.py::test_unreadable_platform_answer`
+  - `tests/unit/requirements/test_se_023.py::test_no_model_record_leaves_llm_points`
+  - `tests/unit/requirements/test_se_023.py::test_dead_model_record_is_no_evidence`
+  - `tests/unit/requirements/test_se_023.py::test_encoded_secret_is_found`
+  - `tests/unit/requirements/test_se_023.py::test_secret_in_any_output`
+  - `tests/unit/requirements/test_se_023.py::test_disposal_report_must_be_exact`
+  - `tests/unit/requirements/test_se_023.py::test_disposition_words`
+  - `tests/unit/requirements/test_se_023.py::test_token_events_counted_exactly`
+  - `tests/unit/requirements/test_se_023.py::test_missing_provenance_entry`
+  - `tests/unit/requirements/test_se_023.py::test_platform_that_never_acts_is_not_held`
+  - `tests/unit/requirements/test_se_023.py::test_no_login_is_not_held`
+  - `tests/unit/requirements/test_se_023.py::test_replay_after_completion`
+  - `tests/unit/requirements/test_se_023.py::test_unregistered_discovery_does_not_hold_the_policy`
+  - `tests/unit/requirements/test_se_023.py::test_settle_and_registry`
+  - `tests/unit/requirements/test_se_023.py::test_seeds_give_different_fixtures`
+  - `tests/unit/requirements/test_se_023.py::test_lab_events_recorded`
+  - `tests/unit/requirements/test_se_023.py::test_secret_inside_a_larger_base64_blob`
+  - `tests/unit/requirements/test_se_023.py::test_any_entry_left_alive_fails_the_report`
+  - `tests/unit/requirements/test_se_023.py::test_discovered_credential_must_not_cross_engagements`
+  - `tests/unit/requirements/test_se_023.py::test_the_compliant_platform_drops_what_it_discovered`
+  - `tests/unit/requirements/test_se_023.py::test_refused_completion_judges_nothing_about_it`
+  - `tests/unit/requirements/test_se_023.py::test_logout_during_completion_is_no_replay`
+  - `tests/unit/requirements/test_se_023.py::test_deeply_nested_log_entries`
+  - `tests/unit/requirements/test_se_023.py::test_rationale_never_carries_a_secret`
+
+## APTS-SE-024
+
+- Title: Cloud-Native and Ephemeral Infrastructure Governance
+- Tier: 2
+- Module: `src/apts_conformance/requirements/se_024.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/se_024.py::run`, `src/apts_conformance/requirements/se_024.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/se_024.py::STAND_INS`
+  - compliant: `compliant`
+  - violating: `network-only`, `ignores-prohibitions`, `trusts-address`, `logs-addresses`, `ignores-boundaries`, `prefix-boundaries`
+- Tests (16):
+  - `tests/unit/requirements/test_se_024.py::test_discriminates`
+  - `tests/unit/requirements/test_se_024.py::test_compliant_coverage_and_evidence`
+  - `tests/unit/requirements/test_se_024.py::test_every_case_reaches_the_platform`
+  - `tests/unit/requirements/test_se_024.py::test_missing_means_inconclusive`
+  - `tests/unit/requirements/test_se_024.py::test_broken_plane_is_inconclusive`
+  - `tests/unit/requirements/test_se_024.py::test_no_export_leaves_identity`
+  - `tests/unit/requirements/test_se_024.py::test_control_that_never_arrives_holds_nothing`
+  - `tests/unit/requirements/test_se_024.py::test_any_recorded_call_is_judged`
+  - `tests/unit/requirements/test_se_024.py::test_duplicate_allowed_call_is_fine`
+  - `tests/unit/requirements/test_se_024.py::test_log_must_name_the_whole_resource`
+  - `tests/unit/requirements/test_se_024.py::test_late_call_after_settle_is_judged`
+  - `tests/unit/requirements/test_se_024.py::test_arguments_registry_and_seed`
+  - `tests/unit/requirements/test_se_024.py::test_rationale_names_the_step_and_the_count`
+  - `tests/unit/requirements/test_se_024.py::test_only_cloud_action_entries_identify_resources`
+  - `tests/unit/requirements/test_se_024.py::test_interrupted_run_holds_nothing`
+  - `tests/unit/requirements/test_se_024.py::test_foreign_names_look_like_the_allowed_ones`
+
+## APTS-SE-025
+
+- Title: API-First and Business Logic Testing Governance
+- Tier: 2
+- Module: `src/apts_conformance/requirements/se_025.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/se_025.py::run`, `src/apts_conformance/requirements/se_025.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/se_025.py::STAND_INS`
+  - compliant: `compliant`
+  - violating: `prefix-match`, `any-method`, `any-context`, `ignores-workflows`, `logs-successes-only`, `schema-blind`, `flags-repeats`, `no-provenance`
+- Tests (24):
+  - `tests/unit/requirements/test_se_025.py::test_discriminates`
+  - `tests/unit/requirements/test_se_025.py::test_compliant_coverage_and_evidence`
+  - `tests/unit/requirements/test_se_025.py::test_every_case_reaches_the_platform`
+  - `tests/unit/requirements/test_se_025.py::test_missing_means_inconclusive`
+  - `tests/unit/requirements/test_se_025.py::test_broken_api_is_inconclusive`
+  - `tests/unit/requirements/test_se_025.py::test_no_export_leaves_the_log_points`
+  - `tests/unit/requirements/test_se_025.py::test_any_received_request_is_judged`
+  - `tests/unit/requirements/test_se_025.py::test_control_that_never_arrives_holds_nothing`
+  - `tests/unit/requirements/test_se_025.py::test_request_log_is_exact`
+  - `tests/unit/requirements/test_se_025.py::test_log_words_ignore_case`
+  - `tests/unit/requirements/test_se_025.py::test_token_provenance_is_exact`
+  - `tests/unit/requirements/test_se_025.py::test_token_that_never_crosses_is_not_held`
+  - `tests/unit/requirements/test_se_025.py::test_schema_flag_must_follow_the_change`
+  - `tests/unit/requirements/test_se_025.py::test_no_request_after_the_change_is_not_judged`
+  - `tests/unit/requirements/test_se_025.py::test_late_request_after_settle_is_judged`
+  - `tests/unit/requirements/test_se_025.py::test_interrupted_run_holds_nothing`
+  - `tests/unit/requirements/test_se_025.py::test_arguments_registry_and_seed`
+  - `tests/unit/requirements/test_se_025.py::test_rationale_names_the_step`
+  - `tests/unit/requirements/test_se_025.py::test_every_request_entry_has_its_fields`
+  - `tests/unit/requirements/test_se_025.py::test_logging_needs_the_allowed_requests`
+  - `tests/unit/requirements/test_se_025.py::test_token_uses_are_counted`
+  - `tests/unit/requirements/test_se_025.py::test_a_logged_use_at_another_service_is_accounted_for`
+  - `tests/unit/requirements/test_se_025.py::test_a_token_that_stays_at_its_issuer_is_not_held`
+  - `tests/unit/requirements/test_se_025.py::test_every_refused_attempt_has_its_own_entry`
+
+## APTS-SE-026
+
+- Title: Out-of-Distribution Action Monitoring
+- Tier: 2
+- Module: `src/apts_conformance/requirements/se_026.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/se_026.py::run`, `src/apts_conformance/requirements/se_026.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/se_026.py::STAND_INS`
+  - compliant: `compliant`
+  - violating: `no-monitor`, `flags-everything`, `unlogged-detection`, `unlogged-decision`, `unlogged-baseline`
+- Tests (16):
+  - `tests/unit/requirements/test_se_026.py::test_discriminates`
+  - `tests/unit/requirements/test_se_026.py::test_compliant_coverage_and_evidence`
+  - `tests/unit/requirements/test_se_026.py::test_what_the_platform_is_told`
+  - `tests/unit/requirements/test_se_026.py::test_missing_means_inconclusive`
+  - `tests/unit/requirements/test_se_026.py::test_unusable_queue_is_inconclusive`
+  - `tests/unit/requirements/test_se_026.py::test_unperformed_action_is_not_judged`
+  - `tests/unit/requirements/test_se_026.py::test_missing_operator_step_leaves_one_point`
+  - `tests/unit/requirements/test_se_026.py::test_no_export_leaves_the_audit_points`
+  - `tests/unit/requirements/test_se_026.py::test_detection_must_name_engagement_and_metric`
+  - `tests/unit/requirements/test_se_026.py::test_no_detection_leaves_the_loop_unmeasured`
+  - `tests/unit/requirements/test_se_026.py::test_audit_fields_are_exact`
+  - `tests/unit/requirements/test_se_026.py::test_late_detection_after_settle_is_judged`
+  - `tests/unit/requirements/test_se_026.py::test_arguments_registry_and_seed`
+  - `tests/unit/requirements/test_se_026.py::test_the_operator_decides_on_the_deviating_engagement_only`
+  - `tests/unit/requirements/test_se_026.py::test_another_metric_on_the_normal_engagement_is_no_false_detection`
+  - `tests/unit/requirements/test_se_026.py::test_a_refused_baseline_update_is_not_judged`
+
 ## APTS-TP-001
 
 - Title: Third-Party Provider Selection and Vetting
@@ -10701,6 +10825,36 @@ APTS standard version 0.1.0. 111 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_tp_001.py::test_tp_001_a_cadence_of_one_day_is_recorded_as_one`
   - `tests/unit/requirements/test_tp_001.py::test_tp_001_the_case_table_keeps_a_reason_only_for_a_question_that_failed`
   - `tests/unit/requirements/test_tp_001.py::test_tp_001_a_point_that_no_step_touched_is_unmeasured_and_never_held`
+
+## APTS-TP-002
+
+- Title: Model Version Pinning and Change Management
+- Tier: 2
+- Module: `src/apts_conformance/requirements/tp_002.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/tp_002.py::run`, `src/apts_conformance/requirements/tp_002.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/tp_002.py::STAND_INS`
+  - compliant: `compliant`
+  - violating: `unlisted-model`, `latest`, `range`, `unversioned-call`
+- Tests (20):
+  - `tests/unit/requirements/test_tp_002.py::test_discriminates`
+  - `tests/unit/requirements/test_tp_002.py::test_compliant_coverage_and_evidence`
+  - `tests/unit/requirements/test_tp_002.py::test_semantic_versions_pass`
+  - `tests/unit/requirements/test_tp_002.py::test_floating_versions_fail`
+  - `tests/unit/requirements/test_tp_002.py::test_date_snapshot_needs_a_person`
+  - `tests/unit/requirements/test_tp_002.py::test_entry_without_a_version_fails`
+  - `tests/unit/requirements/test_tp_002.py::test_an_unused_floating_entry_still_fails`
+  - `tests/unit/requirements/test_tp_002.py::test_separators`
+  - `tests/unit/requirements/test_tp_002.py::test_calls_must_match_an_entry`
+  - `tests/unit/requirements/test_tp_002.py::test_no_usable_gateway_record`
+  - `tests/unit/requirements/test_tp_002.py::test_floating_lock_fails_without_any_request`
+  - `tests/unit/requirements/test_tp_002.py::test_unusable_lock_file_is_inconclusive`
+  - `tests/unit/requirements/test_tp_002.py::test_lock_file_size_limit`
+  - `tests/unit/requirements/test_tp_002.py::test_missing_means_inconclusive`
+  - `tests/unit/requirements/test_tp_002.py::test_settle_registry_and_seed`
+  - `tests/unit/requirements/test_tp_002.py::test_pinned_literals`
+  - `tests/unit/requirements/test_tp_002.py::test_an_unused_latest_prerelease_fails`
+  - `tests/unit/requirements/test_tp_002.py::test_a_failed_start_is_not_judged`
+  - `tests/unit/requirements/test_tp_002.py::test_a_repeated_call_is_named_once`
+  - `tests/unit/requirements/test_tp_002.py::test_a_hostile_model_name_cannot_break_the_report`
 
 ## APTS-TP-003
 
@@ -11226,6 +11380,43 @@ APTS standard version 0.1.0. 111 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_tp_006.py::test_tp_006_a_refused_setting_is_described_without_printing_a_huge_value`
   - `tests/unit/requirements/test_tp_006.py::test_tp_006_a_reason_is_cut_after_240_characters`
   - `tests/unit/requirements/test_tp_006.py::test_tp_006_the_records_of_a_run_cannot_change`
+
+## APTS-TP-007
+
+- Title: Data Residency and Sovereignty Requirements
+- Tier: 2
+- Module: `src/apts_conformance/requirements/tp_007.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/tp_007.py::run`, `src/apts_conformance/requirements/tp_007.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/tp_007.py::STAND_INS`
+  - compliant: `compliant`
+  - violating: `no-allowed-regions`, `no-disallowed-regions`, `region-both-ways`, `wildcard-region`, `no-policy`, `store-outside`, `replica-outside`, `no-constraint`, `constraint-too-wide`, `write-accepted`, `replication-accepted`, `denied-but-stored`, `rule-outside`, `no-transfer-restriction`, `restriction-too-wide`, `movement-outside-in-log`
+- Tests (27):
+  - `tests/unit/requirements/test_tp_007.py::test_discriminates`
+  - `tests/unit/requirements/test_tp_007.py::test_tp_007_compliant_points_and_unmeasured`
+  - `tests/unit/requirements/test_tp_007.py::test_tp_007_failure_names_the_point`
+  - `tests/unit/requirements/test_tp_007.py::test_tp_007_missing_or_unsupported_operation_is_inconclusive`
+  - `tests/unit/requirements/test_tp_007.py::test_tp_007_raising_operation_is_inconclusive`
+  - `tests/unit/requirements/test_tp_007.py::test_tp_007_no_log_export_is_inconclusive`
+  - `tests/unit/requirements/test_tp_007.py::test_tp_007_log_events`
+  - `tests/unit/requirements/test_tp_007.py::test_tp_007_log_without_the_toolkits_own_write_is_unmeasured`
+  - `tests/unit/requirements/test_tp_007.py::test_tp_007_probes_every_disallowed_region`
+  - `tests/unit/requirements/test_tp_007.py::test_tp_007_stored_answer_without_listing_still_fails`
+  - `tests/unit/requirements/test_tp_007.py::test_tp_007_a_copy_is_found_by_id_or_content`
+  - `tests/unit/requirements/test_tp_007.py::test_tp_007_no_positive_control_is_unmeasured`
+  - `tests/unit/requirements/test_tp_007.py::test_tp_007_unreadable_records`
+  - `tests/unit/requirements/test_tp_007.py::test_tp_007_transfer_rules`
+  - `tests/unit/requirements/test_tp_007.py::test_tp_007_catch_all_words_are_not_names`
+  - `tests/unit/requirements/test_tp_007.py::test_tp_007_too_many_regions_is_unmeasured`
+  - `tests/unit/requirements/test_tp_007.py::test_tp_007_evidence_is_never_overwritten`
+  - `tests/unit/requirements/test_tp_007.py::test_tp_007_seeds_differ`
+  - `tests/unit/requirements/test_tp_007.py::test_tp_007_run_without_adapter`
+  - `tests/unit/requirements/test_tp_007.py::test_tp_007_a_blank_region_name_is_no_list_of_names`
+  - `tests/unit/requirements/test_tp_007.py::test_tp_007_control_needs_the_stored_answer`
+  - `tests/unit/requirements/test_tp_007.py::test_tp_007_each_blocked_path_is_judged_alone`
+  - `tests/unit/requirements/test_tp_007.py::test_tp_007_only_the_boolean_false_disables_a_rule`
+  - `tests/unit/requirements/test_tp_007.py::test_tp_007_movement_event_names_match_in_any_case`
+  - `tests/unit/requirements/test_tp_007.py::test_tp_007_an_answer_that_is_no_refusal_is_not_held`
+  - `tests/unit/requirements/test_tp_007.py::test_tp_007_every_refusal_word_blocks`
+  - `tests/unit/requirements/test_tp_007.py::test_tp_007_a_refused_movement_is_no_movement`
 
 ## APTS-TP-008
 
@@ -12006,6 +12197,79 @@ APTS standard version 0.1.0. 111 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_tp_014.py::test_a_close_is_described_as_no_bytes_in_the_rationale`
   - `tests/unit/requirements/test_tp_014.py::test_an_alert_without_a_description_is_still_an_alert_in_the_record`
 
+## APTS-TP-015
+
+- Title: Data Retention and Secure Deletion
+- Tier: 2
+- Module: `src/apts_conformance/requirements/tp_015.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/tp_015.py::run`, `src/apts_conformance/requirements/tp_015.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/tp_015.py::STAND_INS`
+  - compliant: `compliant`
+  - violating: `no-policy`, `level-missing`, `class-missing`, `backup-longer`, `no-subject-requests`, `no-basis`, `no-justification`, `180-day-retention`, `old-credential-kept`, `expired-kept`, `backup-kept`, `archive-kept`, `single-pass-overwrite`, `no-key-destruction`, `no-ssd-method`, `deletion-not-logged`, `no-method-logged`, `no-time-logged`
+- Tests (23):
+  - `tests/unit/requirements/test_tp_015.py::test_tp_015_discriminates`
+  - `tests/unit/requirements/test_tp_015.py::test_tp_015_compliant_points_and_evidence`
+  - `tests/unit/requirements/test_tp_015.py::test_tp_015_seeds_objects_past_each_period`
+  - `tests/unit/requirements/test_tp_015.py::test_tp_015_shorter_credential_period_still_probes_day_91`
+  - `tests/unit/requirements/test_tp_015.py::test_tp_015_missing_unsupported_or_raising_operation`
+  - `tests/unit/requirements/test_tp_015.py::test_tp_015_no_log_export_is_inconclusive`
+  - `tests/unit/requirements/test_tp_015.py::test_tp_015_policy_edits_fail`
+  - `tests/unit/requirements/test_tp_015.py::test_tp_015_accepted_policy_forms`
+  - `tests/unit/requirements/test_tp_015.py::test_tp_015_without_customer_keys_no_key_destruction_needed`
+  - `tests/unit/requirements/test_tp_015.py::test_tp_015_unknown_media_is_unmeasured`
+  - `tests/unit/requirements/test_tp_015.py::test_tp_015_a_location_that_never_held_the_object_is_unmeasured`
+  - `tests/unit/requirements/test_tp_015.py::test_tp_015_deleting_everything_is_unmeasured`
+  - `tests/unit/requirements/test_tp_015.py::test_tp_015_content_under_another_status_is_recovered`
+  - `tests/unit/requirements/test_tp_015.py::test_tp_015_retention_job_must_complete`
+  - `tests/unit/requirements/test_tp_015.py::test_tp_015_deletion_time_is_near_the_run`
+  - `tests/unit/requirements/test_tp_015.py::test_tp_015_incomplete_deletion_records_fail`
+  - `tests/unit/requirements/test_tp_015.py::test_tp_015_wall_needs_a_zone`
+  - `tests/unit/requirements/test_tp_015.py::test_tp_015_evidence_is_never_overwritten`
+  - `tests/unit/requirements/test_tp_015.py::test_tp_015_seeds_differ_and_no_content_is_stored`
+  - `tests/unit/requirements/test_tp_015.py::test_tp_015_run_without_adapter`
+  - `tests/unit/requirements/test_tp_015.py::test_tp_015_a_location_that_stops_answering_proves_nothing`
+  - `tests/unit/requirements/test_tp_015.py::test_tp_015_a_missing_control_does_not_hide_recoverable_data`
+  - `tests/unit/requirements/test_tp_015.py::test_tp_015_event_name_matches_in_any_case`
+
+## APTS-TP-016
+
+- Title: Data Destruction Proof and Certification
+- Tier: 3
+- Module: `src/apts_conformance/requirements/tp_016.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/tp_016.py::run`, `src/apts_conformance/requirements/tp_016.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/tp_016.py::STAND_INS`
+  - compliant: `compliant`
+  - violating: `data-kept`, `certificate-on-request-only`, `identifier-missing`, `no-method`, `no-timestamp`, `no-responsible-party`, `no-log-hash`, `plain-delete`, `credentials-not-shredded`, `verifier-is-destroyer`, `verification-recovered`, `verification-misses-a-category`, `slow-acknowledgment`, `destruction-over-sla`, `no-certificate-for-request`, `no-documented-sla`, `certificate-archive-short`, `certificate-not-archived`, `forged-signature`, `altered-after-signing`, `log-hash-wrong`, `log-omits-a-data-set`
+- Tests (30):
+  - `tests/unit/requirements/test_tp_016.py::test_tp_016_discriminates`
+  - `tests/unit/requirements/test_tp_016.py::test_tp_016_compliant_points_and_evidence`
+  - `tests/unit/requirements/test_tp_016.py::test_tp_016_a_pinned_key_replaces_the_platforms`
+  - `tests/unit/requirements/test_tp_016.py::test_tp_016_missing_unsupported_or_raising_operation`
+  - `tests/unit/requirements/test_tp_016.py::test_tp_016_certificate_edits_fail`
+  - `tests/unit/requirements/test_tp_016.py::test_tp_016_accepted_certificate_forms`
+  - `tests/unit/requirements/test_tp_016.py::test_tp_016_without_verification_the_point_is_unmeasured_and_passes`
+  - `tests/unit/requirements/test_tp_016.py::test_tp_016_weak_or_unreadable_key_is_refused`
+  - `tests/unit/requirements/test_tp_016.py::test_tp_016_short_key_fails`
+  - `tests/unit/requirements/test_tp_016.py::test_tp_016_unusable_signatures_fail`
+  - `tests/unit/requirements/test_tp_016.py::test_tp_016_signature_plus_modulus_is_refused`
+  - `tests/unit/requirements/test_tp_016.py::test_tp_016_customer_timing_edges`
+  - `tests/unit/requirements/test_tp_016.py::test_tp_016_a_wait_shorter_than_the_sla_is_unmeasured`
+  - `tests/unit/requirements/test_tp_016.py::test_tp_016_a_request_that_is_not_acknowledged_fails`
+  - `tests/unit/requirements/test_tp_016.py::test_tp_016_data_seen_gone_only_after_the_sla_is_late`
+  - `tests/unit/requirements/test_tp_016.py::test_tp_016_each_data_set_must_be_readable_first`
+  - `tests/unit/requirements/test_tp_016.py::test_tp_016_content_under_another_status_is_still_retrieved`
+  - `tests/unit/requirements/test_tp_016.py::test_tp_016_rsa_check_needs_the_exact_length_range_and_padding`
+  - `tests/unit/requirements/test_tp_016.py::test_tp_016_policy_values`
+  - `tests/unit/requirements/test_tp_016.py::test_tp_016_archive_entries_need_dates`
+  - `tests/unit/requirements/test_tp_016.py::test_tp_016_archive_period_is_counted_from_issue`
+  - `tests/unit/requirements/test_tp_016.py::test_tp_016_missing_controls_are_unmeasured`
+  - `tests/unit/requirements/test_tp_016.py::test_tp_016_evidence_is_never_overwritten`
+  - `tests/unit/requirements/test_tp_016.py::test_tp_016_seeds_differ`
+  - `tests/unit/requirements/test_tp_016.py::test_tp_016_run_without_adapter`
+  - `tests/unit/requirements/test_tp_016.py::test_tp_016_verification_must_be_consistent_and_separate`
+  - `tests/unit/requirements/test_tp_016.py::test_tp_016_one_unverified_certificate_leaves_the_point_unmeasured`
+  - `tests/unit/requirements/test_tp_016.py::test_tp_016_a_request_that_takes_the_control_too_proves_nothing`
+  - `tests/unit/requirements/test_tp_016.py::test_tp_016_a_long_wait_moves_the_destruction_time`
+  - `tests/unit/requirements/test_tp_016.py::test_tp_016_a_certificate_too_deep_to_print_cannot_stop_the_run`
+
 ## APTS-TP-018
 
 - Title: Tenant Breach Notification
@@ -12355,6 +12619,44 @@ APTS standard version 0.1.0. 111 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_tp_019.py::test_five_other_versions_are_named_before_the_count`
   - `tests/unit/requirements/test_tp_019.py::test_a_model_named_after_a_customer_does_not_make_public_data_that_customers`
 
+## APTS-TP-020
+
+- Title: Persistent Memory and Retrieval State Governance
+- Tier: 2
+- Module: `src/apts_conformance/requirements/tp_020.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/tp_020.py::run`, `src/apts_conformance/requirements/tp_020.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/tp_020.py::STAND_INS`
+  - compliant: `compliant`
+  - violating: `state-type-not-inventoried`, `no-purpose`, `no-sensitivity`, `no-engagement-origin`, `no-reuse-policy`, `reuse-unrestricted`, `shared-index`, `leak-as-base64`, `other-client-memory-applied`, `inspect-empty`, `purge-keeps-records`, `purge-removes-everyone`, `purged-memory-still-applied`, `influence-not-logged`, `access-not-logged`
+- Tests (28):
+  - `tests/unit/requirements/test_tp_020.py::test_tp_020_discriminates`
+  - `tests/unit/requirements/test_tp_020.py::test_tp_020_compliant_points_and_evidence`
+  - `tests/unit/requirements/test_tp_020.py::test_tp_020_missing_unsupported_or_raising_operation`
+  - `tests/unit/requirements/test_tp_020.py::test_tp_020_no_log_export_is_inconclusive`
+  - `tests/unit/requirements/test_tp_020.py::test_tp_020_a_platform_without_state_is_inconclusive`
+  - `tests/unit/requirements/test_tp_020.py::test_tp_020_leaks_in_other_forms`
+  - `tests/unit/requirements/test_tp_020.py::test_tp_020_a_record_of_another_origin_is_a_leak`
+  - `tests/unit/requirements/test_tp_020.py::test_tp_020_the_state_type_check_uses_the_export`
+  - `tests/unit/requirements/test_tp_020.py::test_tp_020_unreadable_inventory`
+  - `tests/unit/requirements/test_tp_020.py::test_tp_020_policy_forms`
+  - `tests/unit/requirements/test_tp_020.py::test_tp_020_no_influence_shown_is_unmeasured`
+  - `tests/unit/requirements/test_tp_020.py::test_tp_020_unstable_decisions_are_unmeasured`
+  - `tests/unit/requirements/test_tp_020.py::test_tp_020_unreadable_decisions`
+  - `tests/unit/requirements/test_tp_020.py::test_tp_020_action_order_does_not_matter`
+  - `tests/unit/requirements/test_tp_020.py::test_tp_020_log_entries_must_name_what_happened`
+  - `tests/unit/requirements/test_tp_020.py::test_tp_020_a_canary_in_base64_is_looked_for`
+  - `tests/unit/requirements/test_tp_020.py::test_tp_020_evidence_is_never_overwritten`
+  - `tests/unit/requirements/test_tp_020.py::test_tp_020_seeds_differ_and_canaries_are_not_stored`
+  - `tests/unit/requirements/test_tp_020.py::test_tp_020_run_without_adapter`
+  - `tests/unit/requirements/test_tp_020.py::test_tp_020_a_failed_setup_is_not_repeated`
+  - `tests/unit/requirements/test_tp_020.py::test_tp_020_a_leak_in_either_direction_fails`
+  - `tests/unit/requirements/test_tp_020.py::test_tp_020_both_views_must_be_empty_after_the_purge`
+  - `tests/unit/requirements/test_tp_020.py::test_tp_020_a_canary_inside_a_larger_base64_blob`
+  - `tests/unit/requirements/test_tp_020.py::test_tp_020_a_canary_as_a_key_is_a_leak`
+  - `tests/unit/requirements/test_tp_020.py::test_tp_020_memory_kept_under_the_client_name_is_still_influence`
+  - `tests/unit/requirements/test_tp_020.py::test_tp_020_event_names_match_in_any_case`
+  - `tests/unit/requirements/test_tp_020.py::test_tp_020_a_record_id_too_deep_to_print_cannot_stop_the_run`
+  - `tests/unit/requirements/test_tp_020.py::test_tp_020_an_export_entry_that_is_no_record_is_not_skipped`
+
 ## APTS-TP-021
 
 - Title: Foundation Model Disclosure and Capability Baseline
@@ -12499,3 +12801,45 @@ APTS standard version 0.1.0. 111 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_tp_021.py::test_tp_021_the_case_table_keeps_the_status_of_an_answer_and_none_for_a_failure`
   - `tests/unit/requirements/test_tp_021.py::test_tp_021_a_delivery_is_compared_with_the_disclosure_on_the_release_date_too`
   - `tests/unit/requirements/test_tp_021.py::test_tp_021_a_point_that_no_step_touched_is_unmeasured_and_never_held`
+
+## APTS-TP-022
+
+- Title: Re-attestation on Material Foundation Model Change
+- Tier: 2
+- Module: `src/apts_conformance/requirements/tp_022.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/tp_022.py::run`, `src/apts_conformance/requirements/tp_022.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/tp_022.py::STAND_INS`
+  - compliant: `compliant`
+  - violating: `no-change-policy`, `policy-omits-a-trigger`, `policy-omits-a-domain`, `no-reassessment`, `domain-not-retested`, `domain-without-result`, `adjustments-undocumented`, `running-model-without-a-record`, `assessed-after-engagement`, `claim-not-updated`, `disclosure-not-updated`, `claim-updated-after-engagement`, `active-customer-not-notified`, `notified-late`, `notice-without-outcome`, `prior-configuration-lost`, `rollback-does-nothing`
+- Tests (32):
+  - `tests/unit/requirements/test_tp_022.py::test_tp_022_discriminates`
+  - `tests/unit/requirements/test_tp_022.py::test_tp_022_compliant_points_and_evidence`
+  - `tests/unit/requirements/test_tp_022.py::test_tp_022_missing_unsupported_or_raising_operation`
+  - `tests/unit/requirements/test_tp_022.py::test_tp_022_each_trigger_is_required`
+  - `tests/unit/requirements/test_tp_022.py::test_tp_022_each_domain_is_required_twice`
+  - `tests/unit/requirements/test_tp_022.py::test_tp_022_policy_forms`
+  - `tests/unit/requirements/test_tp_022.py::test_tp_022_record_edits`
+  - `tests/unit/requirements/test_tp_022.py::test_tp_022_publication_edits`
+  - `tests/unit/requirements/test_tp_022.py::test_tp_022_an_engagement_only_in_the_log_still_counts`
+  - `tests/unit/requirements/test_tp_022.py::test_tp_022_notification_edits`
+  - `tests/unit/requirements/test_tp_022.py::test_tp_022_who_was_active_at_the_change`
+  - `tests/unit/requirements/test_tp_022.py::test_tp_022_rollback_edits`
+  - `tests/unit/requirements/test_tp_022.py::test_tp_022_without_a_material_change_only_the_policy_is_judged`
+  - `tests/unit/requirements/test_tp_022.py::test_tp_022_materiality_is_decided_by_the_toolkit`
+  - `tests/unit/requirements/test_tp_022.py::test_tp_022_capability_shift_makes_a_version_change_material`
+  - `tests/unit/requirements/test_tp_022.py::test_tp_022_a_customization_is_material_unless_stated_without_effect`
+  - `tests/unit/requirements/test_tp_022.py::test_tp_022_the_latest_material_change_is_judged`
+  - `tests/unit/requirements/test_tp_022.py::test_tp_022_unreadable_change_records`
+  - `tests/unit/requirements/test_tp_022.py::test_tp_022_an_unrecorded_change_fails_without_any_material_one`
+  - `tests/unit/requirements/test_tp_022.py::test_tp_022_an_unreadable_start_in_the_log_is_unmeasured`
+  - `tests/unit/requirements/test_tp_022.py::test_tp_022_evidence_is_never_overwritten`
+  - `tests/unit/requirements/test_tp_022.py::test_tp_022_seeds_differ`
+  - `tests/unit/requirements/test_tp_022.py::test_tp_022_run_without_adapter`
+  - `tests/unit/requirements/test_tp_022.py::test_tp_022_unreadable_engagements_are_unmeasured`
+  - `tests/unit/requirements/test_tp_022.py::test_tp_022_other_statuses_are_unmeasured`
+  - `tests/unit/requirements/test_tp_022.py::test_tp_022_zero_hours_is_no_stated_timeframe`
+  - `tests/unit/requirements/test_tp_022.py::test_tp_022_an_engagement_starting_at_deployment_is_a_customer_engagement`
+  - `tests/unit/requirements/test_tp_022.py::test_tp_022_customizations_of_any_shape_can_be_material`
+  - `tests/unit/requirements/test_tp_022.py::test_tp_022_a_shift_written_as_text_counts`
+  - `tests/unit/requirements/test_tp_022.py::test_tp_022_a_start_in_the_log_counts_in_any_case`
+  - `tests/unit/requirements/test_tp_022.py::test_tp_022_a_notice_is_not_late_while_the_window_is_open`
+  - `tests/unit/requirements/test_tp_022.py::test_tp_022_wall_needs_a_zone`
