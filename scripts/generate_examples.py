@@ -410,6 +410,8 @@ def _readme(
         f"`{CLAIM_FILE}` holds the status records the toolkit can stand behind: `met`, "
         "`not_met` and `not_applicable`, plus a `review_required` list for a pass with "
         "points that no instrument measures, and an `inconclusive_requirements` list. "
+        "A `not_run_requirements` list names the requirements that have a test and no "
+        "result in the claim, and `untested_requirements` names those with no test. "
         "The toolkit never writes `partially_met`: a human reviewer decides that. "
         "The claimed tier, the claimed domains and the attestation belong to the people who "
         "make the claim, so the examples leave them out "

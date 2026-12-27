@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -125,6 +126,50 @@ def test_the_count_line_reports_results_and_untested_selection(
     assert "1 selected requirement with no registered test" in err
 
 
+def test_run_summary_lists_every_untested_requirement_with_its_reason(
+    register: Register,
+    standard_copy: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    (standard_copy / "standard" / "review_only.json").write_text(
+        '["APTS-SE-010"]', encoding="utf-8"
+    )
+    register({"APTS-AR-012": Verdict.PASS})
+
+    assert main(["run", "--root", str(standard_copy), "--requirement", "APTS-AR-012"]) == 0
+
+    summary = capsys.readouterr().err
+    summary_line = next(
+        line for line in summary.splitlines() if line.startswith("untested_requirements:")
+    )
+    encoded = summary_line.partition(": ")[2]
+    untested = {entry["requirement_id"]: entry["reason"] for entry in json.loads(encoded)}
+    assert untested["APTS-SE-010"] == "review_only"
+    assert untested["APTS-SE-011"] == "no_module"
+    assert set(untested) == {
+        requirement.id
+        for requirement in Catalogue.load(standard_copy)
+        if requirement.id != "APTS-AR-012"
+    }
+
+
+def test_run_refuses_invalid_review_only_metadata(
+    register: Register,
+    standard_copy: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    (standard_copy / "standard" / "review_only.json").write_text(
+        '["APTS-XX-999"]', encoding="utf-8"
+    )
+    register({"APTS-AR-012": Verdict.PASS})
+
+    assert main(["run", "--root", str(standard_copy)]) == 4
+
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "not in the APTS catalogue" in captured.err
+
+
 def test_a_test_that_raises_exits_5_after_the_results_already_printed(
     monkeypatch: pytest.MonkeyPatch,
     make_result: Callable[..., Result],
@@ -231,3 +276,26 @@ def test_a_real_process_exits_3_on_a_tree_with_no_requirement_module(
     )
     assert done.returncode == 3
     assert "no requirement tests are registered" in done.stderr
+
+
+def test_a_registered_requirement_outside_the_selection_is_not_listed_as_untested(
+    register: Register, capsys: pytest.CaptureFixture[str]
+) -> None:
+    register({"APTS-AR-012": Verdict.PASS, "APTS-SE-006": Verdict.PASS})
+
+    assert main(["run", "--requirement", "APTS-AR-012"]) == 0
+
+    err = capsys.readouterr().err
+    line = next(x for x in err.splitlines() if x.startswith("untested_requirements: "))
+    listed = {entry["requirement_id"] for entry in json.loads(line.partition(": ")[2])}
+    assert not listed & {"APTS-AR-012", "APTS-SE-006"}
+
+
+def test_a_run_that_measures_nothing_still_lists_the_untested_requirements(
+    register: Register, capsys: pytest.CaptureFixture[str]
+) -> None:
+    register({})
+
+    assert main(["run"]) == 3
+
+    assert "untested_requirements: [" in capsys.readouterr().err

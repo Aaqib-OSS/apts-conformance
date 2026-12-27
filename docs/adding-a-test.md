@@ -80,9 +80,10 @@ Break something on purpose and confirm the test fails: make the compliant stand-
 
 ## 10. Finish the pull request
 
-1. Run `scripts/ci-local.sh` ([docs/quality-gates.md](quality-gates.md)).
-2. Add a changelog fragment under `changelog.d/` ([format](https://github.com/vladimirrott/apts-conformance/blob/main/changelog.d/README.md)).
-3. Open the pull request with the template: requirement IDs touched, the failing run, the AI disclosure box.
+1. Run `python scripts/generate_examples.py` and commit the result. The example claims list which requirements have a test, so a new module changes them.
+2. Run `scripts/ci-local.sh` ([docs/quality-gates.md](quality-gates.md)).
+3. Add a changelog fragment under `changelog.d/` ([format](https://github.com/vladimirrott/apts-conformance/blob/main/changelog.d/README.md)).
+4. Open the pull request with the template: requirement IDs touched, the failing run, the AI disclosure box.
 
 See [CONTRIBUTING.md](https://github.com/vladimirrott/apts-conformance/blob/main/CONTRIBUTING.md) for commit and merge conventions.
 
@@ -101,7 +102,7 @@ Every requirement module gets an independent review before it merges. The review
 9. Drive tests with a virtual clock. A test must give the same answer on a loaded machine.
 10. Prove the tests can fail: design at least 25 mutants of the module, apply each to a copy, read the edit back, run the tests, record the first red test, and restore from a pristine copy by comparing hashes. A survivor needs a stronger test or a written argument that the mutant is equivalent.
 
-After a rebase run `python scripts/check_requirement_map.py --write` and commit the regenerated `docs/requirement-map.md`.
+After a rebase run `python scripts/check_requirement_map.py --write` and `python scripts/generate_examples.py`, then commit what they regenerate.
 
 ## Example: APTS-AR-012
 

@@ -225,3 +225,14 @@ def test_the_default_date_is_today_utc(repo: Path) -> None:
     )
     assert result.returncode == 0, result.stderr
     assert re.search(r"^## \[1\.0\.0\] - \d{4}-\d{2}-\d{2}$", _changelog(repo), re.MULTILINE)
+
+
+def test_every_committed_fragment_can_be_released(repo: Path) -> None:
+    """A fragment the release script refuses blocks the release, long after its merge."""
+    _fragment(repo, "0-seed.md", "Added\n\n- a release needs one entry.\n")
+    for path in (SCRIPT.parents[1] / "changelog.d").glob("*.md"):
+        (repo / "changelog.d" / path.name).write_bytes(path.read_bytes())
+
+    result = _run(repo, "v9.9.9")
+
+    assert result.returncode == 0, result.stderr

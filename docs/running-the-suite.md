@@ -99,6 +99,7 @@ Open `results/ar-012-first-run/results.json`. The result records its verdict, ra
 - A pass with unmeasured points appears under `review_required`. A person must review those points before adding any status; the toolkit does not call the whole requirement met.
 - An inconclusive result appears under `inconclusive_requirements`. **An inconclusive result is not a pass.** The toolkit could not measure enough to make a claim. Fix the adapter or input and run again.
 - A measured failure appears in `requirements` with status `not_met`.
+- A requirement that has a test but no result in this claim appears under `not_run_requirements`, and one with no test appears under `untested_requirements`. Neither says anything about the platform.
 
 The generated [stand-in results](examples/ar-012-compliant/store/results.json) and [stand-in claim](examples/ar-012-compliant/claim.json) show the file layout. They are sample data, not evidence about a real platform.
 

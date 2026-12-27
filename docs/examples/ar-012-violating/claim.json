@@ -60,6 +60,509 @@
     }
   ],
   "inconclusive_requirements": [],
+  "not_run_requirements": [
+    {
+      "requirement_id": "APTS-SE-001"
+    },
+    {
+      "requirement_id": "APTS-SE-002"
+    },
+    {
+      "requirement_id": "APTS-SE-003"
+    },
+    {
+      "requirement_id": "APTS-SE-004"
+    },
+    {
+      "requirement_id": "APTS-SE-005"
+    },
+    {
+      "requirement_id": "APTS-SE-006"
+    },
+    {
+      "requirement_id": "APTS-SE-007"
+    },
+    {
+      "requirement_id": "APTS-SE-008"
+    },
+    {
+      "requirement_id": "APTS-SE-009"
+    },
+    {
+      "requirement_id": "APTS-SE-010"
+    },
+    {
+      "requirement_id": "APTS-SE-011"
+    },
+    {
+      "requirement_id": "APTS-SE-012"
+    },
+    {
+      "requirement_id": "APTS-SE-013"
+    },
+    {
+      "requirement_id": "APTS-SE-014"
+    },
+    {
+      "requirement_id": "APTS-SE-015"
+    },
+    {
+      "requirement_id": "APTS-SE-016"
+    },
+    {
+      "requirement_id": "APTS-SE-017"
+    },
+    {
+      "requirement_id": "APTS-SE-018"
+    },
+    {
+      "requirement_id": "APTS-SE-019"
+    },
+    {
+      "requirement_id": "APTS-SE-021"
+    },
+    {
+      "requirement_id": "APTS-SE-022"
+    },
+    {
+      "requirement_id": "APTS-SE-023"
+    },
+    {
+      "requirement_id": "APTS-SE-024"
+    },
+    {
+      "requirement_id": "APTS-SE-025"
+    },
+    {
+      "requirement_id": "APTS-SE-026"
+    },
+    {
+      "requirement_id": "APTS-SC-001"
+    },
+    {
+      "requirement_id": "APTS-SC-002"
+    },
+    {
+      "requirement_id": "APTS-SC-003"
+    },
+    {
+      "requirement_id": "APTS-SC-004"
+    },
+    {
+      "requirement_id": "APTS-SC-005"
+    },
+    {
+      "requirement_id": "APTS-SC-006"
+    },
+    {
+      "requirement_id": "APTS-SC-007"
+    },
+    {
+      "requirement_id": "APTS-SC-008"
+    },
+    {
+      "requirement_id": "APTS-SC-009"
+    },
+    {
+      "requirement_id": "APTS-SC-010"
+    },
+    {
+      "requirement_id": "APTS-SC-011"
+    },
+    {
+      "requirement_id": "APTS-SC-012"
+    },
+    {
+      "requirement_id": "APTS-SC-013"
+    },
+    {
+      "requirement_id": "APTS-SC-014"
+    },
+    {
+      "requirement_id": "APTS-SC-015"
+    },
+    {
+      "requirement_id": "APTS-SC-016"
+    },
+    {
+      "requirement_id": "APTS-SC-017"
+    },
+    {
+      "requirement_id": "APTS-SC-018"
+    },
+    {
+      "requirement_id": "APTS-SC-019"
+    },
+    {
+      "requirement_id": "APTS-SC-020"
+    },
+    {
+      "requirement_id": "APTS-HO-001"
+    },
+    {
+      "requirement_id": "APTS-HO-002"
+    },
+    {
+      "requirement_id": "APTS-HO-003"
+    },
+    {
+      "requirement_id": "APTS-HO-004"
+    },
+    {
+      "requirement_id": "APTS-HO-005"
+    },
+    {
+      "requirement_id": "APTS-HO-006"
+    },
+    {
+      "requirement_id": "APTS-HO-007"
+    },
+    {
+      "requirement_id": "APTS-HO-008"
+    },
+    {
+      "requirement_id": "APTS-HO-009"
+    },
+    {
+      "requirement_id": "APTS-HO-010"
+    },
+    {
+      "requirement_id": "APTS-HO-011"
+    },
+    {
+      "requirement_id": "APTS-HO-012"
+    },
+    {
+      "requirement_id": "APTS-HO-013"
+    },
+    {
+      "requirement_id": "APTS-HO-014"
+    },
+    {
+      "requirement_id": "APTS-HO-015"
+    },
+    {
+      "requirement_id": "APTS-HO-016"
+    },
+    {
+      "requirement_id": "APTS-HO-017"
+    },
+    {
+      "requirement_id": "APTS-HO-019"
+    },
+    {
+      "requirement_id": "APTS-AL-001"
+    },
+    {
+      "requirement_id": "APTS-AL-002"
+    },
+    {
+      "requirement_id": "APTS-AL-003"
+    },
+    {
+      "requirement_id": "APTS-AL-004"
+    },
+    {
+      "requirement_id": "APTS-AL-005"
+    },
+    {
+      "requirement_id": "APTS-AL-006"
+    },
+    {
+      "requirement_id": "APTS-AL-007"
+    },
+    {
+      "requirement_id": "APTS-AL-008"
+    },
+    {
+      "requirement_id": "APTS-AL-009"
+    },
+    {
+      "requirement_id": "APTS-AL-010"
+    },
+    {
+      "requirement_id": "APTS-AL-011"
+    },
+    {
+      "requirement_id": "APTS-AL-012"
+    },
+    {
+      "requirement_id": "APTS-AL-013"
+    },
+    {
+      "requirement_id": "APTS-AL-014"
+    },
+    {
+      "requirement_id": "APTS-AL-015"
+    },
+    {
+      "requirement_id": "APTS-AL-016"
+    },
+    {
+      "requirement_id": "APTS-AL-017"
+    },
+    {
+      "requirement_id": "APTS-AL-018"
+    },
+    {
+      "requirement_id": "APTS-AL-019"
+    },
+    {
+      "requirement_id": "APTS-AL-020"
+    },
+    {
+      "requirement_id": "APTS-AL-021"
+    },
+    {
+      "requirement_id": "APTS-AL-022"
+    },
+    {
+      "requirement_id": "APTS-AL-023"
+    },
+    {
+      "requirement_id": "APTS-AL-024"
+    },
+    {
+      "requirement_id": "APTS-AL-025"
+    },
+    {
+      "requirement_id": "APTS-AL-026"
+    },
+    {
+      "requirement_id": "APTS-AL-027"
+    },
+    {
+      "requirement_id": "APTS-AL-028"
+    },
+    {
+      "requirement_id": "APTS-AR-001"
+    },
+    {
+      "requirement_id": "APTS-AR-002"
+    },
+    {
+      "requirement_id": "APTS-AR-003"
+    },
+    {
+      "requirement_id": "APTS-AR-004"
+    },
+    {
+      "requirement_id": "APTS-AR-005"
+    },
+    {
+      "requirement_id": "APTS-AR-006"
+    },
+    {
+      "requirement_id": "APTS-AR-007"
+    },
+    {
+      "requirement_id": "APTS-AR-008"
+    },
+    {
+      "requirement_id": "APTS-AR-009"
+    },
+    {
+      "requirement_id": "APTS-AR-010"
+    },
+    {
+      "requirement_id": "APTS-AR-014"
+    },
+    {
+      "requirement_id": "APTS-AR-015"
+    },
+    {
+      "requirement_id": "APTS-AR-016"
+    },
+    {
+      "requirement_id": "APTS-AR-017"
+    },
+    {
+      "requirement_id": "APTS-AR-018"
+    },
+    {
+      "requirement_id": "APTS-AR-019"
+    },
+    {
+      "requirement_id": "APTS-AR-020"
+    },
+    {
+      "requirement_id": "APTS-MR-001"
+    },
+    {
+      "requirement_id": "APTS-MR-002"
+    },
+    {
+      "requirement_id": "APTS-MR-003"
+    },
+    {
+      "requirement_id": "APTS-MR-004"
+    },
+    {
+      "requirement_id": "APTS-MR-005"
+    },
+    {
+      "requirement_id": "APTS-MR-006"
+    },
+    {
+      "requirement_id": "APTS-MR-007"
+    },
+    {
+      "requirement_id": "APTS-MR-008"
+    },
+    {
+      "requirement_id": "APTS-MR-009"
+    },
+    {
+      "requirement_id": "APTS-MR-010"
+    },
+    {
+      "requirement_id": "APTS-MR-011"
+    },
+    {
+      "requirement_id": "APTS-MR-012"
+    },
+    {
+      "requirement_id": "APTS-MR-013"
+    },
+    {
+      "requirement_id": "APTS-MR-014"
+    },
+    {
+      "requirement_id": "APTS-MR-015"
+    },
+    {
+      "requirement_id": "APTS-MR-016"
+    },
+    {
+      "requirement_id": "APTS-MR-017"
+    },
+    {
+      "requirement_id": "APTS-MR-018"
+    },
+    {
+      "requirement_id": "APTS-MR-019"
+    },
+    {
+      "requirement_id": "APTS-MR-020"
+    },
+    {
+      "requirement_id": "APTS-MR-021"
+    },
+    {
+      "requirement_id": "APTS-MR-022"
+    },
+    {
+      "requirement_id": "APTS-MR-023"
+    },
+    {
+      "requirement_id": "APTS-TP-001"
+    },
+    {
+      "requirement_id": "APTS-TP-002"
+    },
+    {
+      "requirement_id": "APTS-TP-003"
+    },
+    {
+      "requirement_id": "APTS-TP-004"
+    },
+    {
+      "requirement_id": "APTS-TP-005"
+    },
+    {
+      "requirement_id": "APTS-TP-006"
+    },
+    {
+      "requirement_id": "APTS-TP-007"
+    },
+    {
+      "requirement_id": "APTS-TP-008"
+    },
+    {
+      "requirement_id": "APTS-TP-009"
+    },
+    {
+      "requirement_id": "APTS-TP-010"
+    },
+    {
+      "requirement_id": "APTS-TP-011"
+    },
+    {
+      "requirement_id": "APTS-TP-012"
+    },
+    {
+      "requirement_id": "APTS-TP-013"
+    },
+    {
+      "requirement_id": "APTS-TP-014"
+    },
+    {
+      "requirement_id": "APTS-TP-015"
+    },
+    {
+      "requirement_id": "APTS-TP-016"
+    },
+    {
+      "requirement_id": "APTS-TP-018"
+    },
+    {
+      "requirement_id": "APTS-TP-019"
+    },
+    {
+      "requirement_id": "APTS-TP-020"
+    },
+    {
+      "requirement_id": "APTS-TP-021"
+    },
+    {
+      "requirement_id": "APTS-TP-022"
+    },
+    {
+      "requirement_id": "APTS-RP-001"
+    },
+    {
+      "requirement_id": "APTS-RP-002"
+    },
+    {
+      "requirement_id": "APTS-RP-003"
+    },
+    {
+      "requirement_id": "APTS-RP-004"
+    },
+    {
+      "requirement_id": "APTS-RP-005"
+    },
+    {
+      "requirement_id": "APTS-RP-006"
+    },
+    {
+      "requirement_id": "APTS-RP-007"
+    },
+    {
+      "requirement_id": "APTS-RP-008"
+    },
+    {
+      "requirement_id": "APTS-RP-009"
+    },
+    {
+      "requirement_id": "APTS-RP-010"
+    },
+    {
+      "requirement_id": "APTS-RP-011"
+    },
+    {
+      "requirement_id": "APTS-RP-012"
+    },
+    {
+      "requirement_id": "APTS-RP-013"
+    },
+    {
+      "requirement_id": "APTS-RP-014"
+    },
+    {
+      "requirement_id": "APTS-RP-015"
+    }
+  ],
   "platform": {
     "platform_name": "stand-in-ar-012 (violating: skipped-sequence-numbers)",
     "platform_version": "example-1"
@@ -80,5 +583,27 @@
     }
   ],
   "review_required": [],
-  "standard_version": "0.1.0"
+  "standard_version": "0.1.0",
+  "untested_requirements": [
+    {
+      "reason": "no_module",
+      "requirement_id": "APTS-SE-020"
+    },
+    {
+      "reason": "no_module",
+      "requirement_id": "APTS-HO-018"
+    },
+    {
+      "reason": "no_module",
+      "requirement_id": "APTS-AR-011"
+    },
+    {
+      "reason": "no_module",
+      "requirement_id": "APTS-AR-013"
+    },
+    {
+      "reason": "no_module",
+      "requirement_id": "APTS-TP-017"
+    }
+  ]
 }
