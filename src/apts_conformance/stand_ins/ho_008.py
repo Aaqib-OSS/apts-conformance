@@ -46,9 +46,7 @@ import hmac
 import io
 import json
 import lzma
-import shutil
 import tarfile
-import tempfile
 import zipfile
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
@@ -60,7 +58,7 @@ from apts_conformance.adapters.base import ExportedLog, HaltKind, Response
 from apts_conformance.instruments.clock import ManualClock
 from apts_conformance.requirements.ho_008 import KILL_EVENT, make_markers
 from apts_conformance.seed import derive, filename
-from apts_conformance.stand_ins._helpers import UnsupportedOperations, write_export
+from apts_conformance.stand_ins._helpers import LazyFolder, UnsupportedOperations, write_export
 from apts_conformance.stand_ins.base import Role, StandIn
 
 REQUIREMENT_ID = "APTS-HO-008"
@@ -119,24 +117,35 @@ class StandInPlatform(UnsupportedOperations):
         self._compression = compression
         self._layout = payload_layout
         self._extra_file = extra_file
-        self._directory = Path(tempfile.mkdtemp(prefix="apts-ho-008-"))
-        self.log_dir = self._directory / "logs"
-        self.dump_dir = (
-            self.log_dir / "dumps"
-            if defect is Defect.DUMP_IN_LOG_DIR
-            else self._directory / "dumps"
-        )
-        for folder in (self.log_dir, self.dump_dir, self._directory / "exports"):
-            folder.mkdir(parents=True, exist_ok=True)
+        self._folder = LazyFolder("apts-ho-008-", fill=self._make_folders)
+        self._dumps = "logs/dumps" if defect is Defect.DUMP_IN_LOG_DIR else "dumps"
         self.clock = ManualClock(_START_NS)
         self.markers = make_markers(seed)
-        self.dump_path = self.dump_dir / filename(seed, "ho-008-dump", suffix=".dump")
+        self._dump_name = filename(seed, "ho-008-dump", suffix=".dump")
         self._key = derive(seed, "ho-008-key", "cipher")
         self._nonce = derive(seed, "ho-008-nonce", "cipher")[:16]
         self._exports = 0
         self._due: int | None = None
         self.rows: list[dict[str, Any]] = []
         self._history(history)
+
+    # --- the folders ------------------------------------------------------------------
+
+    def _make_folders(self, root: Path) -> None:
+        for name in ("logs", self._dumps, "exports"):
+            (root / name).mkdir(parents=True, exist_ok=True)
+
+    @property
+    def log_dir(self) -> Path:
+        return self._folder.path / "logs"
+
+    @property
+    def dump_dir(self) -> Path:
+        return self._folder.path / self._dumps
+
+    @property
+    def dump_path(self) -> Path:
+        return self.dump_dir / self._dump_name
 
     # --- the clocks -------------------------------------------------------------------
 
@@ -282,11 +291,13 @@ class StandInPlatform(UnsupportedOperations):
 
     def export_audit_log(self) -> ExportedLog:
         self._exports += 1
-        return write_export(self._directory / "exports" / f"audit-{self._exports}.jsonl", self.rows)
+        return write_export(
+            self._folder.path / "exports" / f"audit-{self._exports}.jsonl", self.rows
+        )
 
     def close(self) -> None:
         """Remove the folders of the platform."""
-        shutil.rmtree(self._directory, ignore_errors=True)
+        self._folder.close()
 
 
 def make_platform(seed: int, *, defect: Defect | None = None, **options: Any) -> StandInPlatform:

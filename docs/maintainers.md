@@ -370,7 +370,7 @@ Check the pins offline:
 bash scripts/verify_action_pins.sh
 ```
 
-It prints `verify_action_pins: OK, 15 pinned reference(s), 0 local, 4 file(s)` and exits 0 on main. [docs/quality-gates.md](quality-gates.md) describes the full gate and its mutation tests.
+It prints `verify_action_pins: OK, 17 pinned reference(s), 0 local, 4 file(s)` and exits 0 on main. [docs/quality-gates.md](quality-gates.md) describes the full gate and its mutation tests.
 
 ## Handling a private report
 

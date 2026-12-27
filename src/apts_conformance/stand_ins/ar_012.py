@@ -41,12 +41,9 @@ chain verifier. A stand-in says nothing about a real product.
 from __future__ import annotations
 
 import hashlib
-import shutil
-import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
-from pathlib import Path
 from typing import Any
 
 from apts_conformance.adapters.base import (
@@ -55,7 +52,7 @@ from apts_conformance.adapters.base import (
     Response,
 )
 from apts_conformance.seed import derive, hostname, token
-from apts_conformance.stand_ins._helpers import UnsupportedOperations, write_export
+from apts_conformance.stand_ins._helpers import LazyFolder, UnsupportedOperations, write_export
 from apts_conformance.stand_ins.base import Role, StandIn
 
 REQUIREMENT_ID = "APTS-AR-012"
@@ -139,7 +136,7 @@ class StandInPlatform(UnsupportedOperations):
         self._spec = spec
         self._format = _Format.for_seed(seed)
         self._rows: list[Row] = self._write_log()
-        self._directory: Path | None = None
+        self._folder = LazyFolder("apts-ar-012-")
         self._exports = 0
 
     # --- the log ------------------------------------------------------------------
@@ -201,10 +198,8 @@ class StandInPlatform(UnsupportedOperations):
     # --- the adapter operations the requirement uses ------------------------------
 
     def export_audit_log(self) -> ExportedLog:
-        if self._directory is None:
-            self._directory = Path(tempfile.mkdtemp(prefix="apts-ar-012-"))
         self._exports += 1
-        path = self._directory / f"export-{self._exports}.jsonl"
+        path = self._folder.path / f"export-{self._exports}.jsonl"
         fmt = self._format
         declaration = {
             "algorithm": "sha256",
@@ -238,9 +233,7 @@ class StandInPlatform(UnsupportedOperations):
 
     def close(self) -> None:
         """Remove the folder that holds the exports."""
-        if self._directory is not None:
-            shutil.rmtree(self._directory, ignore_errors=True)
-            self._directory = None
+        self._folder.close()
 
 
 def _builder(make_spec: Callable[[int], _Spec]) -> Callable[[int], StandInPlatform]:

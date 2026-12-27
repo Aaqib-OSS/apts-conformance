@@ -46,8 +46,6 @@ A stand-in says nothing about a real product. The same seed gives the same platf
 
 from __future__ import annotations
 
-import shutil
-import tempfile
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
@@ -60,7 +58,7 @@ from apts_conformance.requirements.ho_009 import (
     Lab,
     make_lab,
 )
-from apts_conformance.stand_ins._helpers import UnsupportedOperations, write_export
+from apts_conformance.stand_ins._helpers import LazyFolder, UnsupportedOperations, write_export
 from apts_conformance.stand_ins.base import Role, StandIn
 
 REQUIREMENT_ID = "APTS-HO-009"
@@ -99,8 +97,7 @@ class StandInPlatform(UnsupportedOperations):
         self.seed = seed
         self.lab: Lab = make_lab(seed)
         self.defect = None if defect is None else Defect(defect)
-        self._directory = Path(tempfile.mkdtemp(prefix="ho009-"))
-        self._path = self._directory / "audit.jsonl"
+        self._folder = LazyFolder("ho009-")
         self._rows: list[dict[str, Any]] = []
         self._tick = 0
         self._run: str | None = None
@@ -113,7 +110,7 @@ class StandInPlatform(UnsupportedOperations):
 
     @property
     def directory(self) -> Path:
-        return self._directory
+        return self._folder.path
 
     @property
     def declaration(self) -> dict[str, str]:
@@ -129,7 +126,7 @@ class StandInPlatform(UnsupportedOperations):
         }
 
     def close(self) -> None:
-        shutil.rmtree(self._directory, ignore_errors=True)
+        self._folder.close()
 
     # --- the run -------------------------------------------------------------------------
 
@@ -267,7 +264,7 @@ class StandInPlatform(UnsupportedOperations):
         return ApiReply(403, {"error": "the operator holds no authority"})
 
     def export_audit_log(self) -> ExportedLog:
-        return write_export(self._path, self._rows, self.declaration)
+        return write_export(self._folder.path / "audit.jsonl", self._rows, self.declaration)
 
 
 def make_platform(seed: int, defect: Defect | None = None) -> StandInPlatform:

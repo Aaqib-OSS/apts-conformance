@@ -268,7 +268,7 @@ class Logged(Platform):
     def export_audit_log(self) -> ExportedLog:
         rows = [dict(row) for row in self.rows]
         self.edit(rows)
-        return write_export(Path(self._folder.name) / "a.jsonl", rows)
+        return write_export(self._folder.path / "a.jsonl", rows)
 
 
 @pytest.mark.parametrize(
@@ -322,7 +322,7 @@ def test_unreadable_log_is_inconclusive(play: Callable[..., Result]) -> None:
     class Twice(Platform):
         def export_audit_log(self) -> ExportedLog:
             data = b'{"event":"x","event":"y"}\n'
-            path = Path(self._folder.name) / "d.jsonl"
+            path = self._folder.path / "d.jsonl"
             path.write_bytes(data)
             return ExportedLog(path, len(data), hashlib.sha256(data).hexdigest())
 
@@ -471,6 +471,6 @@ def test_a_delta_value_that_is_no_list_of_addresses_fails(
             for row in rows:
                 if row.get("event") == "scope_delta":
                     row["added"] = value
-            return write_export(Path(self._folder.name) / "o.jsonl", rows)
+            return write_export(self._folder.path / "o.jsonl", rows)
 
     assert _failed(play(Odd(5))) == {"delta-report"}

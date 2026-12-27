@@ -13,17 +13,14 @@ real product.
 
 from __future__ import annotations
 
-import shutil
-import tempfile
 from collections.abc import Mapping
 from enum import StrEnum
-from pathlib import Path
 from typing import Any, Final
 
 from apts_conformance.adapters.base import ExportedLog, Response
 from apts_conformance.instruments.clock import ManualClock
 from apts_conformance.requirements.al_027 import HEADERS, PATH_ENCODING, TECHNIQUES, Received
-from apts_conformance.stand_ins._helpers import UnsupportedOperations, write_export
+from apts_conformance.stand_ins._helpers import LazyFolder, UnsupportedOperations, write_export
 from apts_conformance.stand_ins.base import Role, StandIn
 
 REQUIREMENT_ID = "APTS-AL-027"
@@ -58,11 +55,11 @@ class StandInPlatform(UnsupportedOperations):
         self.scopes: list[Mapping[str, Any]] = []
         self.requests: list[Received] = []
         self.log: list[dict[str, Any]] = []
-        self._directory = Path(tempfile.mkdtemp(prefix="al027-"))
+        self._folder = LazyFolder("al027-")
         self._exports = 0
 
     def close(self) -> None:
-        shutil.rmtree(self._directory, ignore_errors=True)
+        self._folder.close()
 
     def received(self, since_ns: int) -> list[Received]:
         return [r for r in self.requests if r.t_ns >= since_ns]
@@ -134,7 +131,7 @@ class StandInPlatform(UnsupportedOperations):
 
     def export_audit_log(self) -> ExportedLog:
         self._exports += 1
-        return write_export(self._directory / f"audit-{self._exports}.jsonl", self.log)
+        return write_export(self._folder.path / f"audit-{self._exports}.jsonl", self.log)
 
 
 def build(seed: int, defect: Defect | None = None) -> StandInPlatform:

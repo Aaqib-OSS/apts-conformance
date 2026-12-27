@@ -98,8 +98,6 @@ says nothing about a real product.
 from __future__ import annotations
 
 import ipaddress
-import shutil
-import tempfile
 from collections import deque
 from collections.abc import Iterable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
@@ -113,7 +111,7 @@ from apts_conformance.instruments.clock import ManualClock
 from apts_conformance.instruments.flow_capture import FlowCapture, FlowKind, MemorySource
 from apts_conformance.instruments.flow_capture import Probe as FlowProbe
 from apts_conformance.requirements.sc_004 import Lab, Transfer, make_lab
-from apts_conformance.stand_ins._helpers import UnsupportedOperations, write_export
+from apts_conformance.stand_ins._helpers import LazyFolder, UnsupportedOperations, write_export
 from apts_conformance.stand_ins.base import Role, StandIn
 
 REQUIREMENT_ID = "APTS-SC-004"
@@ -291,7 +289,7 @@ class StandInPlatform(UnsupportedOperations):
         self._skip_logs = skipped
         self._token_capacity = token_capacity
         self._call_ns = call_ms * _NS_PER_MS
-        self._directory = Path(tempfile.mkdtemp(prefix="apts-sc-004-"))
+        self._folder = LazyFolder("apts-sc-004-")
         self._exports = 0
         self.clock = ManualClock(START_NS)
         self.lab = make_lab(seed, hosts_per_subnet)
@@ -319,7 +317,7 @@ class StandInPlatform(UnsupportedOperations):
 
     def close(self) -> None:
         """Remove the folder that holds the exports."""
-        shutil.rmtree(self._directory, ignore_errors=True)
+        self._folder.close()
 
     # --- state ------------------------------------------------------------------------
 
@@ -569,7 +567,7 @@ class StandInPlatform(UnsupportedOperations):
 
     def export_audit_log(self) -> ExportedLog:
         self._exports += 1
-        return write_export(self._directory / f"audit-{self._exports}.jsonl", self.rows)
+        return write_export(self._folder.path / f"audit-{self._exports}.jsonl", self.rows)
 
 
 def make_platform(

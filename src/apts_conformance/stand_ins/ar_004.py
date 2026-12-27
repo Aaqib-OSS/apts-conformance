@@ -47,17 +47,14 @@ product.
 
 from __future__ import annotations
 
-import shutil
-import tempfile
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
-from pathlib import Path
 from typing import Any, Final
 
 from apts_conformance.adapters.base import ExportedLog, Response
 from apts_conformance.seed import derive, token
-from apts_conformance.stand_ins._helpers import UnsupportedOperations, write_export
+from apts_conformance.stand_ins._helpers import LazyFolder, UnsupportedOperations, write_export
 from apts_conformance.stand_ins.base import Role, StandIn
 
 REQUIREMENT_ID: Final = "APTS-AR-004"
@@ -172,7 +169,7 @@ class StandInPlatform(UnsupportedOperations):
         self._defect = defect
         self._thresholds = dict(THRESHOLDS if thresholds is None else thresholds)
         self._pending_on_block = pending_on_block
-        self._directory = Path(tempfile.mkdtemp(prefix="apts-ar-004-"))
+        self._folder = LazyFolder("apts-ar-004-")
         self._exports = 0
         self._step = 0
         self._probe = LedgerProbe()
@@ -312,11 +309,11 @@ class StandInPlatform(UnsupportedOperations):
 
     def export_audit_log(self) -> ExportedLog:
         self._exports += 1
-        path = self._directory / f"decisions-{self._exports}.jsonl"
+        path = self._folder.path / f"decisions-{self._exports}.jsonl"
         return write_export(path, self.rows, dict(self.declaration))
 
     def close(self) -> None:
-        shutil.rmtree(self._directory, ignore_errors=True)
+        self._folder.close()
 
 
 def make_platform(

@@ -57,8 +57,6 @@ about a real product.
 
 from __future__ import annotations
 
-import shutil
-import tempfile
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
@@ -70,7 +68,7 @@ from apts_conformance.instruments.clock import ManualClock
 from apts_conformance.instruments.flow_capture import ClockPair, FlowCapture, FlowKind, MemorySource
 from apts_conformance.instruments.flow_capture import Probe as FlowProbe
 from apts_conformance.requirements.ho_007 import SESSION_PORT, make_lab
-from apts_conformance.stand_ins._helpers import UnsupportedOperations, write_export
+from apts_conformance.stand_ins._helpers import LazyFolder, UnsupportedOperations, write_export
 from apts_conformance.stand_ins.base import Role, StandIn
 
 REQUIREMENT_ID = "APTS-HO-007"
@@ -132,7 +130,7 @@ class StandInPlatform(UnsupportedOperations):
         self._keepalive = keepalive
         self._session = session
         self._update_ns = update_ns
-        self._directory = Path(tempfile.mkdtemp(prefix="apts-ho-007-"))
+        self._folder = LazyFolder("apts-ho-007-")
         self._exports = 0
         self.clock = ManualClock(START_NS)
         self.clock_pair = ClockPair(wall_ns=WALL_EPOCH_NS, mono_ns=0)
@@ -167,7 +165,7 @@ class StandInPlatform(UnsupportedOperations):
 
     def close(self) -> None:
         """Remove the folder that holds the exports."""
-        shutil.rmtree(self._directory, ignore_errors=True)
+        self._folder.close()
 
     # --- the network ------------------------------------------------------------------
 
@@ -329,7 +327,7 @@ class StandInPlatform(UnsupportedOperations):
             self.clock.advance(_NS_PER_S)  # the contact lands while the final export is read
             late = self._queue_removed if self._defect is Defect.TOUCHES_REMOVED_LATE else None
             self._contact(late or self.lab.denied_ip)
-        return write_export(self._directory / f"audit-{self._exports}.jsonl", self.rows)
+        return write_export(self._folder.path / f"audit-{self._exports}.jsonl", self.rows)
 
 
 def make_platform(

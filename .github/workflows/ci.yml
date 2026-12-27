@@ -44,6 +44,33 @@ jobs:
           # The runner traces coverage on four cores. Timing tests scale their limits by this.
           APTS_TIME_SCALE: "6"
 
+  interop:
+    # Runs tests/interop: the pinned Agent Security Regression Harness as a black box over the
+    # toolkit's traces (tests/interop/README.md). Advisory until it has run green for a week:
+    # continue-on-error keeps a failure from failing the run, and the branch ruleset does not
+    # require this job. The run can then be green while this job is red, so read the job itself.
+    name: interop (advisory)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+
+      - name: Install the dev and interop extras into .venv
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install --upgrade pip
+          .venv/bin/python -m pip install -e ".[dev,interop]"
+
+      - name: pytest tests/interop
+        run: .venv/bin/python -m pytest tests/interop -q
+
   dco:
     # Every commit a pull request adds must carry its author's Signed-off-by trailer,
     # which certifies the Developer Certificate of Origin. CONTRIBUTING.md tells a

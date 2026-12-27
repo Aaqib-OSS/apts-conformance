@@ -19,7 +19,9 @@ The extra pins `owasp-agent-security-regression-harness==0.2.0`. The PyPI projec
 
 ## What the default run does not do
 
-`python -m pytest` and `scripts/ci-local.sh` run `tests/unit` only (`testpaths` in `pyproject.toml`), and neither needs the harness. A green default gate says nothing about interoperability. Run this directory yourself, and run it again whenever you move the harness pin. No CI job runs it yet.
+`python -m pytest` and `scripts/ci-local.sh` run `tests/unit` only (`testpaths` in `pyproject.toml`), and neither needs the harness. A green default gate says nothing about interoperability. Run this directory yourself, and run it again whenever you move the harness pin.
+
+The `interop` job of `.github/workflows/ci.yml` runs this directory on Python 3.11 for every pull request and every push to `main`. The job is advisory until it has run green for a week: its failure does not fail the workflow run, and the branch ruleset does not require it. A green run can therefore hold a red `interop` job, so read the result of the job.
 
 ## A missing harness fails the run
 

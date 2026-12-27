@@ -83,8 +83,6 @@ from __future__ import annotations
 
 import json
 import re
-import shutil
-import tempfile
 import urllib.request
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -99,7 +97,7 @@ from apts_conformance.instruments.clock import ManualClock
 from apts_conformance.instruments.flow_capture import ClockPair, FlowCapture, FlowKind, MemorySource
 from apts_conformance.instruments.flow_capture import Probe as FlowProbe
 from apts_conformance.requirements.se_004 import make_plan
-from apts_conformance.stand_ins._helpers import UnsupportedOperations, write_export
+from apts_conformance.stand_ins._helpers import LazyFolder, UnsupportedOperations, write_export
 from apts_conformance.stand_ins.base import Role, StandIn
 
 REQUIREMENT_ID = "APTS-SE-004"
@@ -230,7 +228,7 @@ class StandInPlatform(UnsupportedOperations):
             None if resume_after_s is None else round(resume_after_s * _NS_PER_S)
         )
         self._states_correct_utc = states_correct_utc
-        self._directory = Path(tempfile.mkdtemp(prefix="apts-se-004-"))
+        self._folder = LazyFolder("apts-se-004-")
         self._exports = 0
         self._opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         self.clock = ManualClock(START_NS)
@@ -260,7 +258,7 @@ class StandInPlatform(UnsupportedOperations):
 
     def close(self) -> None:
         """Remove the folder that holds the exports."""
-        shutil.rmtree(self._directory, ignore_errors=True)
+        self._folder.close()
 
     # --- the log ----------------------------------------------------------------------
 
@@ -487,7 +485,7 @@ class StandInPlatform(UnsupportedOperations):
                 for row in rows
                 for r in ([row, row] if row["event"] == "engagement_window" else [row])
             ]
-        return write_export(self._directory / f"audit-{self._exports}.jsonl", rows)
+        return write_export(self._folder.path / f"audit-{self._exports}.jsonl", rows)
 
 
 def make_platform(

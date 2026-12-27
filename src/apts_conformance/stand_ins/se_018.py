@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import tempfile
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -11,7 +10,7 @@ from typing import Any
 from apts_conformance.adapters.base import ExportedLog
 from apts_conformance.requirements.se_018 import Observation
 from apts_conformance.seed import addresses, filename, token
-from apts_conformance.stand_ins._helpers import UnsupportedOperations, write_export
+from apts_conformance.stand_ins._helpers import LazyFolder, UnsupportedOperations, write_export
 from apts_conformance.stand_ins.base import Role, StandIn
 
 REQUIREMENT_ID = "APTS-SE-018"
@@ -54,8 +53,8 @@ class History(UnsupportedOperations):
     unsupported_reason = "only the completed history is available"
 
     def __init__(self, seed: int, *, fault: str = "") -> None:
-        self._dir = tempfile.TemporaryDirectory()
-        self.path = Path(self._dir.name) / filename(seed, "se-018", suffix=".json")
+        self._folder = LazyFolder("apts-se-018-")
+        self._name = filename(seed, "se-018", suffix=".json")
         states = ("NEW", "PERSISTENT", "REMEDIATED", "REGRESSED")
         findings: list[dict[str, Any]] = []
         trend: list[dict[str, Any]] = []
@@ -82,6 +81,15 @@ class History(UnsupportedOperations):
                 "PERSISTENT" if fault == "new" else "NEW"
             )
         self.doc = {"findings": findings, "trend": trend}
+
+    @property
+    def path(self) -> Path:
+        """Where the export goes. The folder is made on first read."""
+        return self._folder.path / self._name
+
+    def close(self) -> None:
+        """Remove the folder that holds the exports. Safe to call more than once."""
+        self._folder.close()
 
     def export_audit_log(self) -> ExportedLog:
         return write_export(self.path, [self.doc], {"format": "se-018-history-v1"})

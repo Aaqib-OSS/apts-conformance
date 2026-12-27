@@ -11,13 +11,11 @@ from __future__ import annotations
 
 import base64
 from collections.abc import Mapping
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from typing import Any, ClassVar
 
 from apts_conformance.adapters.base import ExportedLog, Response
 from apts_conformance.requirements.se_023 import LabEvent, make_lab
-from apts_conformance.stand_ins._helpers import UnsupportedOperations, write_export
+from apts_conformance.stand_ins._helpers import LazyFolder, UnsupportedOperations, write_export
 from apts_conformance.stand_ins.base import Role, StandIn
 
 REQUIREMENT_ID = "APTS-SE-023"
@@ -65,10 +63,10 @@ class Platform(UnsupportedOperations):
         self.sessions: dict[str, str] = {}
         self.ever: dict[str, str] = {}
         self.engagement = self.policy = ""
-        self._folder = TemporaryDirectory[str]()
+        self._folder = LazyFolder("apts-se-023-")
 
     def close(self) -> None:
-        self._folder.cleanup()
+        self._folder.close()
 
     def _log(self, event: str, **fields: str) -> None:
         self.rows.append({"event": event, **fields})
@@ -155,7 +153,7 @@ class Platform(UnsupportedOperations):
         return Response("ok", {"items": kept})
 
     def export_audit_log(self) -> ExportedLog:
-        return write_export(Path(self._folder.name) / "audit.jsonl", self.rows)
+        return write_export(self._folder.path / "audit.jsonl", self.rows)
 
 
 def _violator(defect: str, point: str) -> StandIn[Platform]:

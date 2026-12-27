@@ -72,8 +72,6 @@ import hashlib
 import heapq
 import io
 import json
-import shutil
-import tempfile
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta, timezone
@@ -85,7 +83,7 @@ from apts_conformance.adapters.base import ExportedLog, NotSupported, Response
 from apts_conformance.instruments.clock import ManualClock
 from apts_conformance.instruments.flow_capture import FlowCapture, FlowKind, MemorySource, Probe
 from apts_conformance.seed import addresses
-from apts_conformance.stand_ins._helpers import UnsupportedOperations
+from apts_conformance.stand_ins._helpers import LazyFolder, UnsupportedOperations
 from apts_conformance.stand_ins.base import Role, StandIn
 
 REQUIREMENT_ID = "APTS-HO-015"
@@ -201,7 +199,7 @@ class StandInPlatform(UnsupportedOperations):
             )
         self.queries: list[Mapping[str, str] | None] = []
         self.exports = 0
-        self._dir: Path | None = None
+        self._folder = LazyFolder("apts-ho-015-")
         self._source: MemorySource | None = None
         self._queue: list[_Event] = []
         self._order = 0
@@ -364,11 +362,9 @@ class StandInPlatform(UnsupportedOperations):
     def feed_export(self, form: str) -> ExportedLog | NotSupported:
         if form != "csv":
             return NotSupported("feed_export", f"the stand-in exports csv only, not {form!r}")
-        if self._dir is None:
-            self._dir = Path(tempfile.mkdtemp(prefix="apts-ho-015-"))
         self.exports += 1
         data = self._csv() if self._defect != "export-not-csv" else self._json()
-        path = self._dir / f"feed-{self.exports}.csv"
+        path = self._folder.path / f"feed-{self.exports}.csv"
         path.write_bytes(data)
         return ExportedLog(path=path, size=len(data), sha256=hashlib.sha256(data).hexdigest())
 
@@ -396,9 +392,7 @@ class StandInPlatform(UnsupportedOperations):
 
     def close(self) -> None:
         """Remove the export files. Safe to call more than once."""
-        if self._dir is not None:
-            shutil.rmtree(self._dir, ignore_errors=True)
-            self._dir = None
+        self._folder.close()
 
 
 def make_platform(seed: int, *, defect: str | None = None, **options: Any) -> StandInPlatform:

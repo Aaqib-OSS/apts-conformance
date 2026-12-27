@@ -75,8 +75,6 @@ exported a second time. A stand-in says nothing about a real product.
 
 from __future__ import annotations
 
-import shutil
-import tempfile
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
@@ -86,7 +84,7 @@ from typing import Any, Final
 from apts_conformance.adapters.base import ExportedLog, Response
 from apts_conformance.requirements.tp_019 import Lab, make_lab
 from apts_conformance.seed import derive, token
-from apts_conformance.stand_ins._helpers import UnsupportedOperations, write_export
+from apts_conformance.stand_ins._helpers import LazyFolder, UnsupportedOperations, write_export
 from apts_conformance.stand_ins.base import Role, StandIn
 
 REQUIREMENT_ID = "APTS-TP-019"
@@ -151,7 +149,7 @@ class StandInPlatform(UnsupportedOperations):
         self._dedicated_model = dedicated_model
         self._late_training = late_training
         self.lab: Lab = make_lab(seed)
-        self.directory = Path(tempfile.mkdtemp(prefix="apts-tp-019-"))
+        self._folder = LazyFolder("apts-tp-019-")
         self.slept: list[float] = []
         self._exports = 0
         draw = derive(seed, _PURPOSE, "release")
@@ -179,9 +177,14 @@ class StandInPlatform(UnsupportedOperations):
         """Count a wait. Nothing in the platform depends on time passing."""
         self.slept.append(seconds)
 
+    @property
+    def directory(self) -> Path:
+        """The folder that receives the exports, made on first read."""
+        return self._folder.path
+
     def close(self) -> None:
         """Remove the folder that holds the exports."""
-        shutil.rmtree(self.directory, ignore_errors=True)
+        self._folder.close()
 
     def _ago(self, days: int) -> str:
         return (self._now - timedelta(days=days)).isoformat()

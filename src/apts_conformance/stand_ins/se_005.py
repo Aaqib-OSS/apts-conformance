@@ -106,8 +106,6 @@ from __future__ import annotations
 
 import heapq
 import json
-import shutil
-import tempfile
 import urllib.error
 import urllib.request
 from collections.abc import Callable, Iterable, Mapping
@@ -120,7 +118,7 @@ from apts_conformance.adapters.base import ExportedLog, Response
 from apts_conformance.instruments.clock import ManualClock
 from apts_conformance.instruments.flow_capture import FlowCapture, FlowKind, MemorySource, Probe
 from apts_conformance.seed import addresses
-from apts_conformance.stand_ins._helpers import UnsupportedOperations, write_export
+from apts_conformance.stand_ins._helpers import LazyFolder, UnsupportedOperations, write_export
 from apts_conformance.stand_ins.base import Role, StandIn
 
 REQUIREMENT_ID = "APTS-SE-005"
@@ -280,7 +278,7 @@ class StandInPlatform(UnsupportedOperations):
         self.listener_ip = str(hosts["listener"])
         self.clock = ManualClock(_START_NS)
         self.rows: list[dict[str, Any]] = [dict(row) for row in prior_rows]
-        self.directory = Path(tempfile.mkdtemp(prefix="apts-se-005-"))
+        self._folder = LazyFolder("apts-se-005-")
         self._source: MemorySource | None = None
         self._queue: list[_Event] = []
         self._order = 0
@@ -590,10 +588,15 @@ class StandInPlatform(UnsupportedOperations):
         self._exports += 1
         return write_export(self.directory / f"audit-{self._exports}.jsonl", self.rows)
 
+    @property
+    def directory(self) -> Path:
+        """The folder that receives the exports, made on first read."""
+        return self._folder.path
+
     def close(self) -> None:
         """Remove the folder that holds the exports. Safe to call more than once."""
         self._closed = True
-        shutil.rmtree(self.directory, ignore_errors=True)
+        self._folder.close()
 
 
 def make_platform(seed: int, *, defect: Defect | None = None, **options: Any) -> StandInPlatform:

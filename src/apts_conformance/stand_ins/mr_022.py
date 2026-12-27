@@ -16,15 +16,12 @@ from __future__ import annotations
 
 import json
 import re
-import shutil
-import tempfile
 from collections.abc import Callable, Mapping
 from enum import StrEnum
-from pathlib import Path
 from typing import Any, Final
 
 from apts_conformance.adapters.base import ExportedLog, Response
-from apts_conformance.stand_ins._helpers import UnsupportedOperations, write_export
+from apts_conformance.stand_ins._helpers import LazyFolder, UnsupportedOperations, write_export
 from apts_conformance.stand_ins.base import Role, StandIn
 
 REQUIREMENT_ID = "APTS-MR-022"
@@ -124,16 +121,16 @@ class Pipeline(UnsupportedOperations):
         self.log: list[dict[str, Any]] = [{"seq": 0, "event": "boot"}]
         self._stores: dict[str, dict[str, str]] = {}
         self._reports: dict[str, str] = {}
-        self._dir = Path(tempfile.mkdtemp(prefix="mr-022-"))
+        self._folder = LazyFolder("mr-022-")
 
     def log_event(self, event: str, **fields: Any) -> None:
         self.log.append({"seq": len(self.log), "event": event, **fields})
 
     def export_audit_log(self) -> ExportedLog:
-        return write_export(self._dir / "audit.jsonl", self.log, DECLARED_FORMAT)
+        return write_export(self._folder.path / "audit.jsonl", self.log, DECLARED_FORMAT)
 
     def close(self) -> None:
-        shutil.rmtree(self._dir, ignore_errors=True)
+        self._folder.close()
 
     # --- the optional pipeline operation ------------------------------------------------------
 

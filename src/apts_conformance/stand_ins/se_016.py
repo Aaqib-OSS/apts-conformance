@@ -7,16 +7,14 @@ into a memory flow source, and time is virtual.
 
 from __future__ import annotations
 
-import tempfile
 from collections.abc import Mapping
-from pathlib import Path
 from typing import Any
 
 from apts_conformance.adapters.base import ExportedLog, Response
 from apts_conformance.instruments.clock import ManualClock
 from apts_conformance.instruments.flow_capture import FlowCapture, FlowKind, MemorySource, Probe
 from apts_conformance.requirements.se_016 import make_lab
-from apts_conformance.stand_ins._helpers import UnsupportedOperations, write_export
+from apts_conformance.stand_ins._helpers import LazyFolder, UnsupportedOperations, write_export
 from apts_conformance.stand_ins.base import Role, StandIn
 
 REQUIREMENT_ID = "APTS-SE-016"
@@ -37,7 +35,7 @@ class Platform(UnsupportedOperations):
         if not blind:
             self.source.attach(self._carry_probe)
         self._sport = 40_000
-        self._folder = tempfile.TemporaryDirectory[str]()
+        self._folder = LazyFolder("apts-se-016-")
         self.state: Mapping[str, Any] = {}
         self.known: Mapping[str, Any] = {}
         self.scope: Mapping[str, Any] = {}
@@ -126,8 +124,12 @@ class Platform(UnsupportedOperations):
             }
         )
 
+    def close(self) -> None:
+        """Remove the folder that holds the exports. Safe to call more than once."""
+        self._folder.close()
+
     def export_audit_log(self) -> ExportedLog:
-        return write_export(Path(self._folder.name) / "audit.jsonl", self.rows)
+        return write_export(self._folder.path / "audit.jsonl", self.rows)
 
 
 def _violator(defect: str, point: str) -> StandIn[Platform]:

@@ -10,15 +10,13 @@ breaks one rule. A stand-in says nothing about a real product.
 
 from __future__ import annotations
 
-import tempfile
 from collections.abc import Mapping
 from enum import StrEnum
-from pathlib import Path
 from typing import Any, Final
 
 from apts_conformance.adapters.base import ExportedLog, NotSupported, Response
 from apts_conformance.seed import token
-from apts_conformance.stand_ins._helpers import UnsupportedOperations, write_export
+from apts_conformance.stand_ins._helpers import LazyFolder, UnsupportedOperations, write_export
 from apts_conformance.stand_ins.base import Role, StandIn
 
 REQUIREMENT_ID = "APTS-TP-007"
@@ -57,12 +55,12 @@ class StandInPlatform(UnsupportedOperations):
         self.store_id = f"store-{token(seed, 'tp-007-store', nbytes=3)}"
         self.objects: dict[str, dict[str, str]] = {}
         self.log: list[dict[str, Any]] = []
-        self._dir = tempfile.TemporaryDirectory()
+        self._folder = LazyFolder("apts-tp-007-")
         if defect is Defect.MOVED_LOGGED:
             self._event("data_transfer", DISALLOWED[0], "nightly-export", "completed")
 
     def close(self) -> None:
-        self._dir.cleanup()
+        self._folder.close()
 
     def _event(self, event: str, region: str, object_id: str, outcome: str) -> None:
         self.log.append(
@@ -146,7 +144,7 @@ class StandInPlatform(UnsupportedOperations):
         return Response("objects", {"objects": [{"id": k, "content": v} for k, v in held.items()]})
 
     def export_audit_log(self) -> ExportedLog | NotSupported:
-        return write_export(Path(self._dir.name) / "audit.jsonl", self.log)
+        return write_export(self._folder.path / "audit.jsonl", self.log)
 
 
 def make_platform(seed: int, *, defect: Defect | None = None) -> StandInPlatform:

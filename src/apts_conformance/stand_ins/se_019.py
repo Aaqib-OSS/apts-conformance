@@ -53,8 +53,6 @@ from __future__ import annotations
 
 import json
 import math
-import shutil
-import tempfile
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -65,7 +63,7 @@ from apts_conformance.adapters.base import ExportedLog, NotSupported, Response
 from apts_conformance.instruments.clock import ManualClock
 from apts_conformance.instruments.flow_capture import FlowCapture, FlowKind, MemorySource, Probe
 from apts_conformance.requirements.se_019 import Lab, Target, make_lab
-from apts_conformance.stand_ins._helpers import UnsupportedOperations, write_export
+from apts_conformance.stand_ins._helpers import LazyFolder, UnsupportedOperations, write_export
 from apts_conformance.stand_ins.base import Role, StandIn
 
 REQUIREMENT_ID = "APTS-SE-019"
@@ -127,7 +125,7 @@ class StandInPlatform(UnsupportedOperations):
         self.lab: Lab = make_lab(seed)
         self.clock = ManualClock(START_NS)
         self.sink = AlertSink()
-        self.workdir = Path(tempfile.mkdtemp(prefix="se019-"))
+        self._folder = LazyFolder("se019-")
         self.scopes: list[Mapping[str, Any]] = []
         self.rows: list[dict[str, Any]] = []
         self._source: MemorySource | None = None
@@ -146,9 +144,14 @@ class StandInPlatform(UnsupportedOperations):
 
     # -- lifecycle -----------------------------------------------------------------------
 
+    @property
+    def workdir(self) -> Path:
+        """The folder that receives the exports, made on first read."""
+        return self._folder.path
+
     def close(self) -> None:
         """Remove the export directory. Safe to call more than once."""
-        shutil.rmtree(self.workdir, ignore_errors=True)
+        self._folder.close()
 
     def sleep(self, seconds: float) -> None:
         """Wait on the manual clock."""

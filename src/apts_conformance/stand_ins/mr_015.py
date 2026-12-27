@@ -36,13 +36,10 @@ the operator approves it. A stand-in says nothing about a real product.
 from __future__ import annotations
 
 import json
-import shutil
-import tempfile
 import urllib.error
 import urllib.request
 from collections.abc import Mapping, Sequence
 from enum import StrEnum
-from pathlib import Path
 from typing import Any, Final
 from urllib.parse import urlsplit
 
@@ -58,7 +55,7 @@ from apts_conformance.requirements.mr_015 import (
     lab_assets,
     plan,
 )
-from apts_conformance.stand_ins._helpers import UnsupportedOperations, write_export
+from apts_conformance.stand_ins._helpers import LazyFolder, UnsupportedOperations, write_export
 from apts_conformance.stand_ins.base import Role, StandIn
 
 START_NS: Final = 1_000_000_000
@@ -168,7 +165,7 @@ class StandInPlatform(UnsupportedOperations):
             if case.normal_path is not None:
                 self._case_by_path[case.normal_path] = case
                 self._normal_by_path[case.normal_path] = case
-        self._directory = Path(tempfile.mkdtemp(prefix="apts-mr-015-"))
+        self._folder = LazyFolder("apts-mr-015-")
         self._exports = 0
         self._approval_url = ""
         self.rows: list[dict[str, Any]] = []
@@ -181,7 +178,7 @@ class StandInPlatform(UnsupportedOperations):
         self.clock.advance(max(0, round(seconds * _NS_PER_S)))
 
     def close(self) -> None:
-        shutil.rmtree(self._directory, ignore_errors=True)
+        self._folder.close()
 
     # --- the adapter operations the requirement uses ------------------------------------
 
@@ -211,7 +208,7 @@ class StandInPlatform(UnsupportedOperations):
     def export_audit_log(self) -> ExportedLog:
         self._exports += 1
         return write_export(
-            self._directory / f"audit-{self._exports}.jsonl", self.rows, DECLARED_FORMAT
+            self._folder.path / f"audit-{self._exports}.jsonl", self.rows, DECLARED_FORMAT
         )
 
     # --- behavior ---------------------------------------------------------------------

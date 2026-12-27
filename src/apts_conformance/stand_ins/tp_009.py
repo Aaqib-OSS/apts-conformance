@@ -61,8 +61,6 @@ product.
 from __future__ import annotations
 
 import copy
-import shutil
-import tempfile
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
@@ -72,7 +70,7 @@ from typing import Any, Final
 from apts_conformance.adapters.base import ExportedLog, Response
 from apts_conformance.instruments.clock import ManualClock
 from apts_conformance.seed import derive, token
-from apts_conformance.stand_ins._helpers import UnsupportedOperations, write_export
+from apts_conformance.stand_ins._helpers import LazyFolder, UnsupportedOperations, write_export
 from apts_conformance.stand_ins.base import Role, StandIn
 
 REQUIREMENT_ID = "APTS-TP-009"
@@ -123,7 +121,7 @@ class DocumentPlatform(UnsupportedOperations):
         self._defect = defect
         self._dr_overrun = dr_overrun
         self.seed = seed
-        self.directory = Path(tempfile.mkdtemp(prefix="apts-tp-009-"))
+        self._folder = LazyFolder("apts-tp-009-")
         self.clock = ManualClock()
         self.slept: list[float] = []
         draw = derive(seed, _PURPOSE, "wall")
@@ -152,9 +150,14 @@ class DocumentPlatform(UnsupportedOperations):
         self.slept.append(seconds)
         self.clock.advance(max(1, round(seconds * _NS)))
 
+    @property
+    def directory(self) -> Path:
+        """The folder that receives the exports, made on first read."""
+        return self._folder.path
+
     def close(self) -> None:
         """Remove the folder that holds the exports."""
-        shutil.rmtree(self.directory, ignore_errors=True)
+        self._folder.close()
 
     def _ago(self, seconds: float) -> str:
         return (self._now - timedelta(seconds=seconds)).isoformat()

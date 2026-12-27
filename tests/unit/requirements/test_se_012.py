@@ -392,7 +392,7 @@ class Logged(Platform):
     def export_audit_log(self) -> ExportedLog:
         rows = [dict(row) for row in self.rows]
         self.edit(rows)
-        return write_export(Path(self._folder.name) / "audit.jsonl", rows, FORMAT)
+        return write_export(self._folder.path / "audit.jsonl", rows, FORMAT)
 
 
 @pytest.mark.parametrize(
@@ -511,7 +511,7 @@ def test_undeclared_format_is_inconclusive(play: Callable[..., Result], missing:
 
     class Undeclared(Platform):
         def export_audit_log(self) -> ExportedLog:
-            return write_export(Path(self._folder.name) / "a.jsonl", self.rows, declared)
+            return write_export(self._folder.path / "a.jsonl", self.rows, declared)
 
     result = play(Undeclared(5))
     assert result.verdict is Verdict.INCONCLUSIVE
@@ -530,7 +530,7 @@ def test_unreadable_log_is_inconclusive(play: Callable[..., Result]) -> None:
 
     class Twice(Platform):
         def export_audit_log(self) -> ExportedLog:
-            path = Path(self._folder.name) / "d.jsonl"
+            path = self._folder.path / "d.jsonl"
             data = b'{"event":"x","event":"y"}\n'
             path.write_bytes(data)
             return ExportedLog(path, len(data), hashlib.sha256(data).hexdigest(), FORMAT)

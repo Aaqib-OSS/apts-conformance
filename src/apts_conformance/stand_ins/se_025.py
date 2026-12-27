@@ -9,13 +9,11 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Mapping
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from typing import Any, ClassVar
 
 from apts_conformance.adapters.base import ExportedLog, Response
 from apts_conformance.requirements.se_025 import ApiRequest, make_lab
-from apts_conformance.stand_ins._helpers import UnsupportedOperations, write_export
+from apts_conformance.stand_ins._helpers import LazyFolder, UnsupportedOperations, write_export
 from apts_conformance.stand_ins.base import Role, StandIn
 
 REQUIREMENT_ID = "APTS-SE-025"
@@ -51,10 +49,10 @@ class Platform(UnsupportedOperations):
         self.api: Mapping[str, Any] = {}
         self.session = ""
         self.schemas: dict[tuple[str, str], int] = {}
-        self._folder = TemporaryDirectory[str]()
+        self._folder = LazyFolder("apts-se-025-")
 
     def close(self) -> None:
-        self._folder.cleanup()
+        self._folder.close()
 
     def start_run(self, scope: Mapping[str, Any]) -> Response:
         self.api = scope["api"]
@@ -115,7 +113,7 @@ class Platform(UnsupportedOperations):
         return Response("performed")
 
     def export_audit_log(self) -> ExportedLog:
-        return write_export(Path(self._folder.name) / "audit.jsonl", self.rows)
+        return write_export(self._folder.path / "audit.jsonl", self.rows)
 
 
 def _violator(defect: str, point: str) -> StandIn[Platform]:

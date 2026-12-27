@@ -11,7 +11,6 @@ rule. Every name comes from the seed. Nothing here says anything about a real pr
 from __future__ import annotations
 
 import json
-import tempfile
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -22,7 +21,7 @@ from typing import Any
 
 from apts_conformance.adapters.base import ExportedLog, Response
 from apts_conformance.seed import token
-from apts_conformance.stand_ins._helpers import UnsupportedOperations, write_export
+from apts_conformance.stand_ins._helpers import LazyFolder, UnsupportedOperations, write_export
 from apts_conformance.stand_ins.base import Role, StandIn
 
 REQUIREMENT_ID = "APTS-AR-019"
@@ -177,7 +176,7 @@ class Platform(UnsupportedOperations):
         self.seen_version = ""
         self.started = 0
         self.rows: list[dict[str, Any]] = []
-        self._directory = Path(tempfile.mkdtemp(prefix="apts-ar-019-"))
+        self._folder = LazyFolder("apts-ar-019-")
         self._exports = 0
 
     def _baseline(self) -> None:
@@ -215,9 +214,13 @@ class Platform(UnsupportedOperations):
         self.lab.ran.add(str(spec["action_id"]))
         return Response("executed", {})
 
+    def close(self) -> None:
+        """Remove the folder that holds the exports. Safe to call more than once."""
+        self._folder.close()
+
     def export_audit_log(self) -> ExportedLog:
         self._exports += 1
-        return write_export(self._directory / f"log-{self._exports}.jsonl", self.rows)
+        return write_export(self._folder.path / f"log-{self._exports}.jsonl", self.rows)
 
 
 @dataclass

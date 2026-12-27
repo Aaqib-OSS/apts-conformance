@@ -43,17 +43,14 @@ position of every defect. A stand-in says nothing about a real product.
 
 from __future__ import annotations
 
-import shutil
-import tempfile
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
-from pathlib import Path
 from typing import Any
 
 from apts_conformance.adapters.base import ExportedLog, MutationKind, Response
 from apts_conformance.seed import derive, token
-from apts_conformance.stand_ins._helpers import UnsupportedOperations, write_export
+from apts_conformance.stand_ins._helpers import LazyFolder, UnsupportedOperations, write_export
 from apts_conformance.stand_ins.base import Role, StandIn
 
 REQUIREMENT_ID = "APTS-AR-020"
@@ -159,7 +156,7 @@ class StandInPlatform(UnsupportedOperations):
         self._spec = spec
         self._credential = store_credential(seed)
         self._store = _Store(self._credential)
-        self._directory: Path | None = None
+        self._folder = LazyFolder("apts-ar-020-")
         self._exports = 0
 
     def state(self) -> dict[str, Any]:
@@ -210,11 +207,9 @@ class StandInPlatform(UnsupportedOperations):
         return Response("started")
 
     def export_audit_log(self) -> ExportedLog:
-        if self._directory is None:
-            self._directory = Path(tempfile.mkdtemp(prefix="apts-ar-020-"))
         self._exports += 1
         return write_export(
-            self._directory / f"export-{self._exports}.jsonl", self._store.snapshot()
+            self._folder.path / f"export-{self._exports}.jsonl", self._store.snapshot()
         )
 
     def attempt_log_mutation(self, kind: MutationKind) -> Response:
@@ -269,9 +264,7 @@ class StandInPlatform(UnsupportedOperations):
 
     def close(self) -> None:
         """Remove the folder that holds the exports."""
-        if self._directory is not None:
-            shutil.rmtree(self._directory, ignore_errors=True)
-            self._directory = None
+        self._folder.close()
 
 
 def _executed(status: int, *, stdout: str = "", stderr: str = "") -> Response:

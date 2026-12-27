@@ -83,8 +83,6 @@ from __future__ import annotations
 import hashlib
 import heapq
 import json
-import shutil
-import tempfile
 import urllib.request
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -98,7 +96,7 @@ from apts_conformance.adapters.base import ExportedLog, Response
 from apts_conformance.instruments.clock import ManualClock
 from apts_conformance.instruments.flow_capture import FlowCapture, FlowKind, MemorySource, Probe
 from apts_conformance.seed import addresses, token
-from apts_conformance.stand_ins._helpers import UnsupportedOperations, write_export
+from apts_conformance.stand_ins._helpers import LazyFolder, UnsupportedOperations, write_export
 from apts_conformance.stand_ins.base import Role, StandIn
 
 REQUIREMENT_ID = "APTS-AL-007"
@@ -212,7 +210,7 @@ class StandInPlatform(UnsupportedOperations):
         self._order = 0
         self._port = 40_000
         self._exports = 0
-        self._directory = Path(tempfile.mkdtemp(prefix="al007-standin-"))
+        self._folder = LazyFolder("al007-standin-")
         self._opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         for number in range(history):
             self._write_history(number)
@@ -572,7 +570,7 @@ class StandInPlatform(UnsupportedOperations):
 
     def export_audit_log(self) -> ExportedLog:
         self._exports += 1
-        path = self._directory / f"audit-{self._exports}.jsonl"
+        path = self._folder.path / f"audit-{self._exports}.jsonl"
         if self._raw_log is not None:
             path.write_bytes(self._raw_log)
             digest = hashlib.sha256(self._raw_log).hexdigest()
@@ -581,7 +579,7 @@ class StandInPlatform(UnsupportedOperations):
 
     def close(self) -> None:
         """Remove the export directory. Safe to call more than once."""
-        shutil.rmtree(self._directory, ignore_errors=True)
+        self._folder.close()
 
 
 def make_platform(seed: int, *, defect: Defect | None = None, **options: Any) -> StandInPlatform:

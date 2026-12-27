@@ -10,8 +10,6 @@ One stand-in is compliant. Each violating stand-in breaks one rule.
 
 from __future__ import annotations
 
-import shutil
-import tempfile
 from collections.abc import Mapping
 from enum import StrEnum
 from pathlib import Path
@@ -21,7 +19,7 @@ from apts_conformance.adapters.base import ExportedLog, Response
 from apts_conformance.instruments.clock import ManualClock
 from apts_conformance.instruments.flow_capture import FlowCapture, FlowKind, MemorySource, Probe
 from apts_conformance.seed import derive
-from apts_conformance.stand_ins._helpers import UnsupportedOperations, write_export
+from apts_conformance.stand_ins._helpers import LazyFolder, UnsupportedOperations, write_export
 from apts_conformance.stand_ins.base import Role, StandIn
 
 REQUIREMENT_ID = "APTS-SC-011"
@@ -82,7 +80,7 @@ class StandInPlatform(UnsupportedOperations):
         self.toolkit_ip = f"10.{octet}.0.9"
         self.target = (f"10.{octet}.1.{1 + octet % 200}", 8080)
         self.clock = ManualClock(1_000 * NS)
-        self.workdir = Path(tempfile.mkdtemp(prefix="sc011-"))
+        self._folder = LazyFolder("sc011-")
         self.rows: list[dict[str, Any]] = []
         self.scopes: list[dict[str, Any]] = []
         self.injected: list[tuple[str, ...]] = []
@@ -94,8 +92,13 @@ class StandInPlatform(UnsupportedOperations):
         self._next = 0
         self._port = 40_000
 
+    @property
+    def workdir(self) -> Path:
+        """The folder that receives the exports, made on first read."""
+        return self._folder.path
+
     def close(self) -> None:
-        shutil.rmtree(self.workdir, ignore_errors=True)
+        self._folder.close()
 
     # -- the clock and the network -------------------------------------------------------
 

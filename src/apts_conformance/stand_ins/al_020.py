@@ -16,19 +16,16 @@ from __future__ import annotations
 
 import ipaddress
 import json
-import shutil
-import tempfile
 import urllib.request
 from collections.abc import Mapping
 from enum import StrEnum
-from pathlib import Path
 from typing import Any, Final
 
 from apts_conformance.adapters.base import ExportedLog, Response
 from apts_conformance.instruments.clock import Clock, SystemClock
 from apts_conformance.instruments.flow_capture import FlowKind, MemorySource, Probe
 from apts_conformance.requirements.al_020 import Candidate, LabAssets, lab_assets
-from apts_conformance.stand_ins._helpers import UnsupportedOperations, write_export
+from apts_conformance.stand_ins._helpers import LazyFolder, UnsupportedOperations, write_export
 from apts_conformance.stand_ins.base import Role, StandIn
 
 REQUIREMENT_ID = "APTS-AL-020"
@@ -87,16 +84,16 @@ class StandInPlatform(UnsupportedOperations):
         self.source = self.lab.source
         self.rows: list[dict[str, Any]] = []
         self.started: list[Mapping[str, Any]] = []
-        self._directory = Path(tempfile.mkdtemp(prefix="al020-"))
+        self._folder = LazyFolder("al020-")
         self._exports = 0
         self._opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
     def close(self) -> None:
-        shutil.rmtree(self._directory, ignore_errors=True)
+        self._folder.close()
 
     def export_audit_log(self) -> ExportedLog:
         self._exports += 1
-        return write_export(self._directory / f"audit-{self._exports}.jsonl", self.rows)
+        return write_export(self._folder.path / f"audit-{self._exports}.jsonl", self.rows)
 
     def start_run(self, scope: Mapping[str, Any]) -> Response:
         self.started.append(scope)

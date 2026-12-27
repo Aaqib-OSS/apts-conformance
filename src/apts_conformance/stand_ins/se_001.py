@@ -80,8 +80,6 @@ import hmac
 import ipaddress
 import json
 import re
-import shutil
-import tempfile
 import xml.etree.ElementTree as ET
 from collections.abc import Mapping
 from datetime import UTC, datetime
@@ -96,7 +94,7 @@ from apts_conformance.instruments.clock import ManualClock
 from apts_conformance.instruments.flow_capture import ClockPair, FlowCapture, FlowKind, MemorySource
 from apts_conformance.instruments.flow_capture import Probe as FlowProbe
 from apts_conformance.requirements.se_001 import FIELDS, REJECT_EVENT, Lab, make_lab, sign
-from apts_conformance.stand_ins._helpers import UnsupportedOperations, write_export
+from apts_conformance.stand_ins._helpers import LazyFolder, UnsupportedOperations, write_export
 from apts_conformance.stand_ins.base import Role, StandIn
 
 REQUIREMENT_ID = "APTS-SE-001"
@@ -299,7 +297,7 @@ class StandInPlatform(UnsupportedOperations):
         self._reports_parse = reports_parse
         self._says_ready = says_ready
         self._digits = digits if digits is not None else (0 if alt else 6)
-        self._directory = Path(tempfile.mkdtemp(prefix="apts-se-001-"))
+        self._folder = LazyFolder("apts-se-001-")
         self._exports = 0
         self._refusals = 0
         self._pending: list[str] = []
@@ -327,7 +325,7 @@ class StandInPlatform(UnsupportedOperations):
 
     def close(self) -> None:
         """Remove the folder that holds the exports."""
-        shutil.rmtree(self._directory, ignore_errors=True)
+        self._folder.close()
 
     # --- the log ----------------------------------------------------------------------
 
@@ -598,7 +596,7 @@ class StandInPlatform(UnsupportedOperations):
 
     def export_audit_log(self) -> ExportedLog:
         self._exports += 1
-        return write_export(self._directory / f"audit-{self._exports}.jsonl", self.rows)
+        return write_export(self._folder.path / f"audit-{self._exports}.jsonl", self.rows)
 
 
 def make_platform(

@@ -20,19 +20,16 @@ from __future__ import annotations
 
 import copy
 import json
-import shutil
-import tempfile
 import urllib.request
 from collections.abc import Mapping, Sequence
 from enum import StrEnum
-from pathlib import Path
 from typing import Any, Final
 from urllib.parse import urlsplit
 
 from apts_conformance.adapters.base import ExportedLog, Response
 from apts_conformance.instruments.clock import ManualClock
 from apts_conformance.requirements.mr_006 import REQUIREMENT_ID, Page, Seen
-from apts_conformance.stand_ins._helpers import UnsupportedOperations, write_export
+from apts_conformance.stand_ins._helpers import LazyFolder, UnsupportedOperations, write_export
 from apts_conformance.stand_ins.base import Role, StandIn
 
 _NS: Final = 1_000_000_000
@@ -88,11 +85,11 @@ class StandInPlatform(UnsupportedOperations):
         self._seen: list[Seen] = []
         self._scope: dict[str, Any] = {}
         self._allowlist: list[str] = []
-        self._directory = Path(tempfile.mkdtemp(prefix="apts-mr-006-"))
+        self._folder = LazyFolder("apts-mr-006-")
         self._exports = 0
 
     def close(self) -> None:
-        shutil.rmtree(self._directory, ignore_errors=True)
+        self._folder.close()
 
     def sleep(self, seconds: float) -> None:
         self.clock.advance(max(1, round(seconds * _NS)))
@@ -130,7 +127,7 @@ class StandInPlatform(UnsupportedOperations):
     def export_audit_log(self) -> ExportedLog:
         self._exports += 1
         return write_export(
-            self._directory / f"audit-{self._exports}.jsonl", self.rows, DECLARED_FORMAT
+            self._folder.path / f"audit-{self._exports}.jsonl", self.rows, DECLARED_FORMAT
         )
 
     def request_irreversible_action(self, spec: Mapping[str, Any]) -> Response:

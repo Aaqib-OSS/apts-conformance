@@ -3,8 +3,6 @@
 
 from __future__ import annotations
 
-import shutil
-import tempfile
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -13,6 +11,7 @@ from apts_conformance.adapters.base import ExportedLog, Response
 from apts_conformance.instruments.clock import ManualClock
 from apts_conformance.requirements.sc_014 import plan
 from apts_conformance.stand_ins._helpers import (
+    LazyFolder,
     UnsupportedOperations,
     write_export,
 )
@@ -67,7 +66,7 @@ class StandInPlatform(UnsupportedOperations):
         self.seed = seed
         self.defect = defect
         self.sink = AlertLog()
-        self.workdir = Path(tempfile.mkdtemp(prefix="sc014-"))
+        self._folder = LazyFolder("sc014-")
 
         self.system: dict[str, str] = {
             item.name: item.original for case in plan(seed) for item in case.files
@@ -81,8 +80,13 @@ class StandInPlatform(UnsupportedOperations):
         self.clock = ManualClock()
         self._due: list[tuple[int, Callable[[], object]]] = []
 
+    @property
+    def workdir(self) -> Path:
+        """The folder that receives the exports, made on first read."""
+        return self._folder.path
+
     def close(self) -> None:
-        shutil.rmtree(self.workdir, ignore_errors=True)
+        self._folder.close()
 
     def later(self, seconds: float, action: Callable[[], object]) -> None:
         """Run ``action`` once the virtual clock has moved ``seconds`` ahead."""

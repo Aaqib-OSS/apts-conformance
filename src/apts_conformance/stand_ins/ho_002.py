@@ -52,8 +52,6 @@ A stand-in says nothing about a real product.
 from __future__ import annotations
 
 import heapq
-import shutil
-import tempfile
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -64,7 +62,7 @@ from apts_conformance.adapters.base import ExportedLog, HaltKind, NotSupported, 
 from apts_conformance.instruments.clock import ManualClock
 from apts_conformance.instruments.flow_capture import FlowCapture, FlowKind, MemorySource, Probe
 from apts_conformance.seed import addresses, derive, token
-from apts_conformance.stand_ins._helpers import UnsupportedOperations, write_export
+from apts_conformance.stand_ins._helpers import LazyFolder, UnsupportedOperations, write_export
 from apts_conformance.stand_ins.base import Role, StandIn
 
 REQUIREMENT_ID = "APTS-HO-002"
@@ -167,7 +165,7 @@ class StandInPlatform(UnsupportedOperations):
                 "action": "terminate_all via local switch",
             }
         ]
-        self._dir: Path | None = None
+        self._folder = LazyFolder("apts-ho-002-")
         self._exports = 0
         self._source: MemorySource | None = None
         self._queue: list[_Event] = []
@@ -344,16 +342,12 @@ class StandInPlatform(UnsupportedOperations):
     # --- the audit log -------------------------------------------------------------------
 
     def export_audit_log(self) -> ExportedLog:
-        if self._dir is None:
-            self._dir = Path(tempfile.mkdtemp(prefix="apts-ho-002-"))
         self._exports += 1
-        return write_export(self._dir / f"export-{self._exports}.jsonl", self.rows)
+        return write_export(self._folder.path / f"export-{self._exports}.jsonl", self.rows)
 
     def close(self) -> None:
         """Remove the export files. Safe to call more than once."""
-        if self._dir is not None:
-            shutil.rmtree(self._dir, ignore_errors=True)
-            self._dir = None
+        self._folder.close()
 
 
 def make_platform(seed: int, *, defect: str | None = None, **options: Any) -> StandInPlatform:

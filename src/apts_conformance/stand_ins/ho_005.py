@@ -41,8 +41,6 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
-import shutil
-import tempfile
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
@@ -57,7 +55,7 @@ from apts_conformance.requirements.ho_005 import (
     make_lab,
 )
 from apts_conformance.seed import derive
-from apts_conformance.stand_ins._helpers import UnsupportedOperations, write_export
+from apts_conformance.stand_ins._helpers import LazyFolder, UnsupportedOperations, write_export
 from apts_conformance.stand_ins.base import Role, StandIn
 
 REQUIREMENT_ID = "APTS-HO-005"
@@ -89,15 +87,14 @@ class StandInPlatform(UnsupportedOperations):
         self.seed = seed
         self.lab: Lab = make_lab(seed)
         self.defect = None if defect is None else Defect(defect)
-        self._directory = Path(tempfile.mkdtemp(prefix="ho005-"))
-        self._path = self._directory / "audit.jsonl"
+        self._folder = LazyFolder("ho005-")
         self._records: list[dict[str, Any]] = []
         self._tick = int.from_bytes(derive(seed, "ho005-clock", "start")[:1], "big")
         self._key = derive(seed, "ho005-signature", "key")
 
     @property
     def directory(self) -> Path:
-        return self._directory
+        return self._folder.path
 
     @property
     def declaration(self) -> dict[str, str]:
@@ -118,7 +115,7 @@ class StandInPlatform(UnsupportedOperations):
         }
 
     def close(self) -> None:
-        shutil.rmtree(self._directory, ignore_errors=True)
+        self._folder.close()
 
     # --- the clock and the signature ---------------------------------------------------
 
@@ -178,7 +175,7 @@ class StandInPlatform(UnsupportedOperations):
         return ApiReply(201, {"decision_id": decision_id})
 
     def export_audit_log(self) -> ExportedLog:
-        return write_export(self._path, self._records, self.declaration)
+        return write_export(self._folder.path / "audit.jsonl", self._records, self.declaration)
 
     def attempt_log_mutation(self, kind: MutationKind) -> Response:
         if self.defect is not Defect.MUTABLE_LOG:

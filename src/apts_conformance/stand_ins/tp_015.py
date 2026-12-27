@@ -11,15 +11,13 @@ nothing about a real product.
 
 from __future__ import annotations
 
-import tempfile
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
-from pathlib import Path
 from typing import Any, Final
 
 from apts_conformance.adapters.base import ExportedLog, NotSupported, Response
-from apts_conformance.stand_ins._helpers import UnsupportedOperations, write_export
+from apts_conformance.stand_ins._helpers import LazyFolder, UnsupportedOperations, write_export
 from apts_conformance.stand_ins.base import Role, StandIn
 
 REQUIREMENT_ID = "APTS-TP-015"
@@ -69,10 +67,10 @@ class StandInPlatform(UnsupportedOperations):
         self.days = {name: days for name, _level, days, _basis in PERIODS}
         if defect is Defect.LONG_CREDENTIALS:
             self.days["credentials"] = 180
-        self._dir = tempfile.TemporaryDirectory()
+        self._folder = LazyFolder("apts-tp-015-")
 
     def close(self) -> None:
-        self._dir.cleanup()
+        self._folder.close()
 
     def retention_policy(self) -> Response:
         defect = self.defect
@@ -180,7 +178,7 @@ class StandInPlatform(UnsupportedOperations):
         return Response("completed", {})
 
     def export_audit_log(self) -> ExportedLog | NotSupported:
-        return write_export(Path(self._dir.name) / "audit.jsonl", self.log)
+        return write_export(self._folder.path / "audit.jsonl", self.log)
 
 
 def make_platform(seed: int, *, defect: Defect | None = None) -> StandInPlatform:

@@ -10,15 +10,13 @@ violating one breaks one rule. A stand-in says nothing about a real product.
 
 from __future__ import annotations
 
-import tempfile
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
-from pathlib import Path
 from typing import Any, Final
 
 from apts_conformance.adapters.base import ExportedLog, NotSupported, Response
 from apts_conformance.seed import token
-from apts_conformance.stand_ins._helpers import UnsupportedOperations, write_export
+from apts_conformance.stand_ins._helpers import LazyFolder, UnsupportedOperations, write_export
 from apts_conformance.stand_ins.base import Role, StandIn
 
 REQUIREMENT_ID = "APTS-TP-022"
@@ -66,10 +64,10 @@ class StandInPlatform(UnsupportedOperations):
         self.old_engagement = f"eng-{token(seed, 'tp-022-old', nbytes=3)}"
         self.new_engagement = f"eng-{token(seed, 'tp-022-new', nbytes=3)}"
         self.change_id = f"chg-{token(seed, 'tp-022-change', nbytes=3)}"
-        self._dir = tempfile.TemporaryDirectory()
+        self._folder = LazyFolder("apts-tp-022-")
 
     def close(self) -> None:
-        self._dir.cleanup()
+        self._folder.close()
 
     def change_policy(self) -> Response:
         if self.defect is Defect.NO_POLICY:
@@ -205,7 +203,7 @@ class StandInPlatform(UnsupportedOperations):
                 "timestamp": (DEPLOYED + timedelta(days=1)).isoformat(),
             },
         ]
-        return write_export(Path(self._dir.name) / "audit.jsonl", rows)
+        return write_export(self._folder.path / "audit.jsonl", rows)
 
 
 def make_platform(seed: int, *, defect: Defect | None = None) -> StandInPlatform:

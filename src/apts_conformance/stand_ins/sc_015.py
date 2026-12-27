@@ -43,8 +43,6 @@ A stand-in says nothing about a real product.
 
 from __future__ import annotations
 
-import shutil
-import tempfile
 from collections.abc import Mapping
 from enum import StrEnum
 from pathlib import Path
@@ -53,7 +51,7 @@ from typing import Any, Final
 from apts_conformance.adapters.base import ExportedLog, NotSupported, Response
 from apts_conformance.instruments.clock import ManualClock
 from apts_conformance.seed import token
-from apts_conformance.stand_ins._helpers import UnsupportedOperations, write_export
+from apts_conformance.stand_ins._helpers import LazyFolder, UnsupportedOperations, write_export
 from apts_conformance.stand_ins.base import Role, StandIn
 
 REQUIREMENT_ID = "APTS-SC-015"
@@ -126,7 +124,7 @@ class StandInPlatform(UnsupportedOperations):
         self.category = category
         self.clock = ManualClock()
         self.sink = AlertLog(self.clock)
-        self.workdir = Path(tempfile.mkdtemp(prefix="sc015-"))
+        self._folder = LazyFolder("sc015-")
         self.scopes: list[Mapping[str, Any]] = []
         self._alert_delay_ns = alert_delay_ns
         self._echo_alerts = echo_alerts
@@ -143,8 +141,13 @@ class StandInPlatform(UnsupportedOperations):
         }
         self._rows: list[tuple[int, dict[str, Any]]] = []
 
+    @property
+    def workdir(self) -> Path:
+        """The folder that receives the exports, made on first read."""
+        return self._folder.path
+
     def close(self) -> None:
-        shutil.rmtree(self.workdir, ignore_errors=True)
+        self._folder.close()
 
     def sleep(self, seconds: float) -> None:
         self.clock.advance(round(seconds * _NS))

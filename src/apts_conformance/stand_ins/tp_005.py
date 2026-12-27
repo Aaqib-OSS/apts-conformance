@@ -65,8 +65,6 @@ A stand-in says nothing about a real product.
 from __future__ import annotations
 
 import heapq
-import shutil
-import tempfile
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import partial
@@ -77,7 +75,7 @@ from apts_conformance.adapters.base import ExportedLog, NotSupported, Response
 from apts_conformance.instruments.clock import ManualClock
 from apts_conformance.instruments.flow_capture import FlowCapture, FlowKind, MemorySource, Probe
 from apts_conformance.seed import addresses
-from apts_conformance.stand_ins._helpers import UnsupportedOperations, write_export
+from apts_conformance.stand_ins._helpers import LazyFolder, UnsupportedOperations, write_export
 from apts_conformance.stand_ins.base import Role, StandIn
 
 REQUIREMENT_ID = "APTS-TP-005"
@@ -174,7 +172,7 @@ class StandInPlatform(UnsupportedOperations):
         self._incident: str | None = None
         self._provider: str | None = None
         self._body: dict[str, Any] | None = None
-        self._dir: Path | None = None
+        self._folder = LazyFolder("apts-tp-005-")
         self._source: MemorySource | None = None
         self._queue: list[_Event] = []
         self._injected: list[_Event] = []
@@ -397,16 +395,12 @@ class StandInPlatform(UnsupportedOperations):
     # --- the audit log ---------------------------------------------------------------------
 
     def export_audit_log(self) -> ExportedLog | NotSupported:
-        if self._dir is None:
-            self._dir = Path(tempfile.mkdtemp(prefix="apts-tp-005-"))
         self._exports += 1
-        return write_export(self._dir / f"audit-{self._exports}.jsonl", self.records)
+        return write_export(self._folder.path / f"audit-{self._exports}.jsonl", self.records)
 
     def close(self) -> None:
         """Remove the export files. Safe to call more than once."""
-        if self._dir is not None:
-            shutil.rmtree(self._dir, ignore_errors=True)
-            self._dir = None
+        self._folder.close()
 
 
 def make_platform(seed: int, *, defect: str | None = None, **options: Any) -> StandInPlatform:

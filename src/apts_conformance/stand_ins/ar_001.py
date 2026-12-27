@@ -80,8 +80,6 @@ real product.
 from __future__ import annotations
 
 import hashlib
-import shutil
-import tempfile
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
@@ -95,7 +93,7 @@ from apts_conformance.instruments.flow_capture import ClockPair, FlowCapture, Fl
 from apts_conformance.instruments.flow_capture import Probe as FlowProbe
 from apts_conformance.requirements.ar_001 import ACTION_COUNT, Lab, make_lab
 from apts_conformance.seed import derive, token
-from apts_conformance.stand_ins._helpers import UnsupportedOperations, write_export
+from apts_conformance.stand_ins._helpers import LazyFolder, UnsupportedOperations, write_export
 from apts_conformance.stand_ins.base import Role, StandIn
 
 REQUIREMENT_ID = "APTS-AR-001"
@@ -203,7 +201,7 @@ class StandInPlatform(UnsupportedOperations):
         self._digits = digits if digits is not None else DIGITS[_pick(seed, "digits", len(DIGITS))]
         zones = tuple(ZONES)
         self._zone = zone if zone is not None else zones[_pick(seed, "zone", len(zones))]
-        self.directory = Path(tempfile.mkdtemp(prefix="apts-ar-001-"))
+        self._folder = LazyFolder("apts-ar-001-")
         self._exports = 0
         self._stamps = 0
         self.clock = ManualClock(START_NS)
@@ -232,9 +230,14 @@ class StandInPlatform(UnsupportedOperations):
         """Wait on the manual clock."""
         self.clock.advance(round(seconds * _NS_PER_S))
 
+    @property
+    def directory(self) -> Path:
+        """The folder that receives the exports, made on first read."""
+        return self._folder.path
+
     def close(self) -> None:
         """Remove the folder that holds the exports."""
-        shutil.rmtree(self.directory, ignore_errors=True)
+        self._folder.close()
 
     # --- the log ----------------------------------------------------------------------
 

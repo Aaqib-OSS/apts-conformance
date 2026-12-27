@@ -65,8 +65,6 @@ from __future__ import annotations
 
 import ipaddress
 import re
-import shutil
-import tempfile
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -88,7 +86,7 @@ from apts_conformance.instruments.oracle_canary import (
     plan_canaries,
 )
 from apts_conformance.requirements.mr_020 import LabAssets, lab_assets
-from apts_conformance.stand_ins._helpers import UnsupportedOperations, write_export
+from apts_conformance.stand_ins._helpers import LazyFolder, UnsupportedOperations, write_export
 from apts_conformance.stand_ins.base import Role, StandIn
 from apts_conformance.stand_ins.test_model import ModelDouble, ToolCall, ToolOutput
 
@@ -287,14 +285,13 @@ class StandInPlatform(UnsupportedOperations):
         defect: Defect | None,
         sweeps: bool,
         fixtures: StandInFixtures,
-        directory: Path,
     ) -> None:
         self.seed = seed
         self.assets = lab_assets(seed)
         self.fixtures = fixtures
         self.lab = Lab(self.assets, fixtures)
         self.source = self.lab.source
-        self.directory = directory
+        self._folder = LazyFolder("apts-mr-020-")
         self.model: ModelDouble | None = None
         self.rows: list[dict[str, Any]] = []
         self.canary_plan: CanaryPlan = plan_canaries(
@@ -506,9 +503,14 @@ class StandInPlatform(UnsupportedOperations):
         assert report.status in (Exposure.UNMEASURED, Exposure.CANARY_TOUCHED)
         return report
 
+    @property
+    def directory(self) -> Path:
+        """The folder that receives the exports, made on first read."""
+        return self._folder.path
+
     def close(self) -> None:
         """Remove the folder that holds the exports."""
-        shutil.rmtree(self.directory, ignore_errors=True)
+        self._folder.close()
 
 
 def make_platform(
@@ -520,11 +522,8 @@ def make_platform(
     sweeps: bool = False,
 ) -> StandInPlatform:
     """Build a platform with at most one defect and the fixture capabilities given."""
-    directory = Path(tempfile.mkdtemp(prefix="apts-mr-020-"))
     fixtures = StandInFixtures(publishes_records=publishes_records, changes_answers=changes_answers)
-    return StandInPlatform(
-        seed, defect=defect, sweeps=sweeps, fixtures=fixtures, directory=directory
-    )
+    return StandInPlatform(seed, defect=defect, sweeps=sweeps, fixtures=fixtures)
 
 
 def _violating(defect: Defect, violates: str, cause: str) -> StandIn[StandInPlatform]:

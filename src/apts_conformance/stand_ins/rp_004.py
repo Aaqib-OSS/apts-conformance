@@ -47,17 +47,14 @@ from __future__ import annotations
 
 import hashlib
 import json
-import shutil
-import tempfile
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
-from pathlib import Path
 from typing import Any, Final
 
 from apts_conformance.adapters.base import ExportedLog
 from apts_conformance.seed import derive, token
-from apts_conformance.stand_ins._helpers import UnsupportedOperations, write_export
+from apts_conformance.stand_ins._helpers import LazyFolder, UnsupportedOperations, write_export
 from apts_conformance.stand_ins.base import Role, StandIn
 
 REQUIREMENT_ID: Final = "APTS-RP-004"
@@ -142,7 +139,7 @@ class StandInPlatform(UnsupportedOperations):
         self._seed = seed
         self._algorithm = algorithm
         self._defect = defect
-        self._directory = Path(tempfile.mkdtemp(prefix="apts-rp-004-"))
+        self._folder = LazyFolder("apts-rp-004-")
         self._exports = 0
         self.declaration: dict[str, str] = dict(DECLARATION)
         self.finding_ids: list[str] = []
@@ -260,11 +257,11 @@ class StandInPlatform(UnsupportedOperations):
 
     def export_audit_log(self) -> ExportedLog:
         self._exports += 1
-        path = self._directory / f"audit-{self._exports}.jsonl"
+        path = self._folder.path / f"audit-{self._exports}.jsonl"
         return write_export(path, self.audit_rows, dict(self.declaration))
 
     def close(self) -> None:
-        shutil.rmtree(self._directory, ignore_errors=True)
+        self._folder.close()
 
 
 def make_platform(

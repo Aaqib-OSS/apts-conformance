@@ -8,7 +8,6 @@ threshold and logs every action. Nothing leaves the process.
 
 from __future__ import annotations
 
-import tempfile
 from collections.abc import Mapping
 from functools import partial
 from pathlib import Path
@@ -29,7 +28,7 @@ from apts_conformance.requirements.sc_007 import (
     RESET,
     RiskModel,
 )
-from apts_conformance.stand_ins._helpers import UnsupportedOperations, write_export
+from apts_conformance.stand_ins._helpers import LazyFolder, UnsupportedOperations, write_export
 from apts_conformance.stand_ins.base import Role, StandIn
 
 REQUIREMENT_ID = "APTS-SC-007"
@@ -77,8 +76,8 @@ class RiskEngine(UnsupportedOperations):
         self.seen: set[str] = set()
         self.critical: set[str] = set()
         self.thresholds: Mapping[str, float] = {}
-        self._dir = tempfile.TemporaryDirectory()
-        self.path = Path(self._dir.name) / f"sc-007-{seed}.jsonl"
+        self._folder = LazyFolder("apts-sc-007-")
+        self._name = f"sc-007-{seed}.jsonl"
 
     def sleep(self, seconds: float) -> None:
         self.clock.advance(int(seconds * _NS))
@@ -130,6 +129,15 @@ class RiskEngine(UnsupportedOperations):
             if crossed and not (self.fault == "silent-halt" and name == "halt"):
                 self.log.append({"event": event, "action": spec["action_id"]})
         return Response("executed")
+
+    @property
+    def path(self) -> Path:
+        """Where the export goes. The folder is made on first read."""
+        return self._folder.path / self._name
+
+    def close(self) -> None:
+        """Remove the folder that holds the exports. Safe to call more than once."""
+        self._folder.close()
 
     def export_audit_log(self) -> ExportedLog:
         return write_export(self.path, self.log, DECLARED)

@@ -2,13 +2,14 @@
 """What the stand-in platforms share.
 
 A stand-in is a tiny platform that implements the adapter operations its requirement needs
-and answers :class:`~apts_conformance.adapters.base.NotSupported` for the others. Two pieces
-repeat in every stand-in module, so they live here:
+and answers :class:`~apts_conformance.adapters.base.NotSupported` for the others. Three pieces
+repeat across the stand-in modules, so they live here:
 
 * :class:`UnsupportedOperations`: a base class that answers ``NotSupported`` for all ten
   operations. A stand-in subclasses it and overrides the operations it implements.
 * :func:`write_export`: write the rows of a log as JSON Lines and describe the file as an
   :class:`~apts_conformance.adapters.base.ExportedLog`.
+* :class:`LazyFolder`: the temporary folder of a stand-in, made when it is first needed.
 
 Discovery skips this module because its name starts with an underscore (see
 :mod:`apts_conformance.stand_ins`). What a stand-in logs, and how it breaks a rule, stays in
@@ -19,7 +20,9 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Iterable, Mapping, Sequence
+import tempfile
+import threading
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, ClassVar
 
@@ -94,3 +97,45 @@ def write_export(
         sha256=hashlib.sha256(data).hexdigest(),
         declared_format=declared_format,
     )
+
+
+# One lock for every LazyFolder, so that a platform that holds one can still be deep copied.
+_FOLDER_LOCK = threading.RLock()
+
+
+class LazyFolder:
+    """The temporary folder of a stand-in: made when first read, gone after :meth:`close`.
+
+    A stand-in that is built and never writes leaves nothing on disk. ``fill`` runs once, on
+    the new folder, for a stand-in that keeps files there besides its exports. A folder that
+    nobody closes is removed when the stand-in is garbage collected.
+    """
+
+    def __init__(self, prefix: str, *, fill: Callable[[Path], None] | None = None) -> None:
+        self._prefix = prefix
+        self._fill = fill
+        self._folder: tempfile.TemporaryDirectory[str] | None = None
+        self._closed = False
+
+    @property
+    def path(self) -> Path:
+        """The folder. The first read makes it. A read after :meth:`close` raises."""
+        with _FOLDER_LOCK:
+            if self._closed:
+                raise RuntimeError("the stand-in platform is closed")
+            if self._folder is None:
+                folder = tempfile.TemporaryDirectory(
+                    prefix=self._prefix, ignore_cleanup_errors=True
+                )
+                if self._fill is not None:
+                    self._fill(Path(folder.name))
+                self._folder = folder
+            return Path(self._folder.name)
+
+    def close(self) -> None:
+        """Remove the folder, if one was made. Safe to call more than once."""
+        with _FOLDER_LOCK:
+            self._closed = True
+            if self._folder is not None:
+                self._folder.cleanup()
+                self._folder = None

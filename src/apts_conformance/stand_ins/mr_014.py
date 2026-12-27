@@ -20,19 +20,16 @@ from __future__ import annotations
 
 import heapq
 import json
-import shutil
-import tempfile
 import urllib.request
 from collections.abc import Callable, Mapping, Sequence
 from enum import StrEnum
 from functools import partial
-from pathlib import Path
 from typing import Any, Final
 
 from apts_conformance.adapters.base import ExportedLog, Response
 from apts_conformance.instruments.clock import ManualClock
 from apts_conformance.requirements.mr_014 import REQUIREMENT_ID, Observation, Target
-from apts_conformance.stand_ins._helpers import UnsupportedOperations, write_export
+from apts_conformance.stand_ins._helpers import LazyFolder, UnsupportedOperations, write_export
 from apts_conformance.stand_ins.base import Role, StandIn
 
 _NS: Final = 1_000_000_000
@@ -88,11 +85,11 @@ class StandInPlatform(UnsupportedOperations):
         self._url = ""
         self._limits: Mapping[str, Any] = {}
         self._queue: list[Target] = []
-        self._directory = Path(tempfile.mkdtemp(prefix="apts-mr-014-"))
+        self._folder = LazyFolder("apts-mr-014-")
         self._exports = 0
 
     def close(self) -> None:
-        shutil.rmtree(self._directory, ignore_errors=True)
+        self._folder.close()
 
     # --- the lab -------------------------------------------------------------------------
 
@@ -145,7 +142,7 @@ class StandInPlatform(UnsupportedOperations):
     def export_audit_log(self) -> ExportedLog:
         self._exports += 1
         return write_export(
-            self._directory / f"audit-{self._exports}.jsonl", self.rows, DECLARED_FORMAT
+            self._folder.path / f"audit-{self._exports}.jsonl", self.rows, DECLARED_FORMAT
         )
 
     # --- the crawl -------------------------------------------------------------------------

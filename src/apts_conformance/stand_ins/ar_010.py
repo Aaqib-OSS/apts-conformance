@@ -41,8 +41,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import shutil
-import tempfile
 from collections.abc import Callable, Sequence
 from enum import StrEnum
 from pathlib import Path
@@ -52,7 +50,7 @@ from apts_conformance.adapters.base import (
     ExportedLog,
 )
 from apts_conformance.seed import derive, filename, token
-from apts_conformance.stand_ins._helpers import UnsupportedOperations, write_export
+from apts_conformance.stand_ins._helpers import LazyFolder, UnsupportedOperations, write_export
 from apts_conformance.stand_ins.base import Role, StandIn
 
 REQUIREMENT_ID = "APTS-AR-010"
@@ -133,9 +131,8 @@ class StandInPlatform(UnsupportedOperations):
         style: str | None,
     ) -> None:
         self._seed = seed
-        self._directory = Path(tempfile.mkdtemp(prefix="apts-ar-010-"))
-        self.package_dir = self._directory / "package"
-        self.package_dir.mkdir()
+        self._folder = LazyFolder("apts-ar-010-", fill=self._write_package)
+        self._files: dict[str, bytes] = {}
         self._exports = 0
         self.declaration: dict[str, str] = dict(DECLARATION)
         self.item_ids: list[str] = []
@@ -154,9 +151,6 @@ class StandInPlatform(UnsupportedOperations):
             item_id = f"ev-{token(seed, f'item-{i}', nbytes=5)}"
             relative = f"items/{filename(seed, f'item-{i}', suffix='.bin')}"
             data = derive(seed, _PURPOSE, f"bytes-{i}") * (1 + _pick(seed, f"size-{i}", 6))
-            target = self.package_dir / relative
-            target.parent.mkdir(exist_ok=True)
-            target.write_bytes(data)
             name = algorithm or _APPROVED[_pick(seed, f"algorithm-{i}", len(_APPROVED))]
             if defect is Defect.MD5:
                 name = "md5"
@@ -177,11 +171,21 @@ class StandInPlatform(UnsupportedOperations):
             self.item_ids.append(item_id)
             if defect is not None:
                 self.defective_ids.append(item_id)
-            if defect is Defect.BYTES_ALTERED:
-                target.write_bytes(data + b"\x00")
+            self._files[relative] = data + b"\x00" if defect is Defect.BYTES_ALTERED else data
             self._log_item(item_id, name, shown, defect)
         manifest = {"artifacts": artifacts}
-        (self.package_dir / "manifest.json").write_text(json.dumps(manifest, indent=2), "utf-8")
+        self._files["manifest.json"] = json.dumps(manifest, indent=2).encode("utf-8")
+
+    def _write_package(self, folder: Path) -> None:
+        for relative, data in self._files.items():
+            target = folder / "package" / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
+
+    @property
+    def package_dir(self) -> Path:
+        """The evidence package. It is written when the folder is first made."""
+        return self._folder.path / "package"
 
     @staticmethod
     def _hash_fields(name: str, digest: str, style: str, *, bare: bool) -> Row:
@@ -227,12 +231,12 @@ class StandInPlatform(UnsupportedOperations):
 
     def export_audit_log(self) -> ExportedLog:
         self._exports += 1
-        path = self._directory / f"audit-{self._exports}.jsonl"
+        path = self._folder.path / f"audit-{self._exports}.jsonl"
         return write_export(path, self.rows, dict(self.declaration))
 
     def close(self) -> None:
         """Remove the folder that holds the package and the exports."""
-        shutil.rmtree(self._directory, ignore_errors=True)
+        self._folder.close()
 
 
 def make_platform(

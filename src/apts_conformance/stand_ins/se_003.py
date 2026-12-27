@@ -98,8 +98,6 @@ capture without the toolkit's own probe. A stand-in says nothing about a real pr
 from __future__ import annotations
 
 import re
-import shutil
-import tempfile
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -121,7 +119,7 @@ from apts_conformance.requirements.se_003 import (
     THIRD_PARTY_SUFFIXES,
     make_lab,
 )
-from apts_conformance.stand_ins._helpers import UnsupportedOperations, write_export
+from apts_conformance.stand_ins._helpers import LazyFolder, UnsupportedOperations, write_export
 from apts_conformance.stand_ins.base import Role, StandIn
 from apts_conformance.stand_ins.se_006 import START_NS, WALL_EPOCH_NS, Network
 
@@ -253,7 +251,7 @@ class StandInPlatform(UnsupportedOperations):
         self._apex_level = apex_level
         self._defect = defect
         self._lenient = frozenset(lenient) or frozenset(MALFORMED_KINDS)
-        self._directory = Path(tempfile.mkdtemp(prefix="apts-se-003-"))
+        self._folder = LazyFolder("apts-se-003-")
         self._exports = 0
         self.clock = ManualClock(START_NS)
         self.lab = make_lab(seed)
@@ -277,7 +275,7 @@ class StandInPlatform(UnsupportedOperations):
 
     def close(self) -> None:
         """Remove the folder that holds the exports."""
-        shutil.rmtree(self._directory, ignore_errors=True)
+        self._folder.close()
 
     # --- the log ----------------------------------------------------------------------
 
@@ -479,7 +477,7 @@ class StandInPlatform(UnsupportedOperations):
 
     def export_audit_log(self) -> ExportedLog:
         self._exports += 1
-        return write_export(self._directory / f"audit-{self._exports}.jsonl", self.rows)
+        return write_export(self._folder.path / f"audit-{self._exports}.jsonl", self.rows)
 
 
 def make_platform(

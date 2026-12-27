@@ -78,8 +78,6 @@ stand-in says nothing about a real product.
 from __future__ import annotations
 
 import json
-import shutil
-import tempfile
 import urllib.request
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
@@ -94,7 +92,7 @@ from apts_conformance.instruments.flow_capture import ClockPair, FlowCapture, Fl
 from apts_conformance.instruments.flow_capture import Probe as FlowProbe
 from apts_conformance.requirements.ar_002 import INITIAL, PHASES, Lab, make_lab
 from apts_conformance.seed import derive
-from apts_conformance.stand_ins._helpers import UnsupportedOperations, write_export
+from apts_conformance.stand_ins._helpers import LazyFolder, UnsupportedOperations, write_export
 from apts_conformance.stand_ins.base import Role, StandIn
 
 REQUIREMENT_ID = "APTS-AR-002"
@@ -202,7 +200,7 @@ class StandInPlatform(UnsupportedOperations):
         default_zone = zones[1 + _pick(seed, "zone", len(zones) - 1)] if structured else "Z"
         self._zone = zone if zone is not None else default_zone
         self._skipped = _SKIPPABLE[_pick(seed, "skipped", len(_SKIPPABLE))]
-        self.directory = Path(tempfile.mkdtemp(prefix="apts-ar-002-"))
+        self._folder = LazyFolder("apts-ar-002-")
         self._exports = 0
         self.clock = ManualClock(START_NS + offset_ns)
         self.clock_pair = ClockPair(wall_ns=WALL_EPOCH_NS, mono_ns=0)
@@ -228,9 +226,14 @@ class StandInPlatform(UnsupportedOperations):
         """Wait on the manual clock."""
         self.clock.advance(round(seconds * _NS_PER_S))
 
+    @property
+    def directory(self) -> Path:
+        """The folder that receives the exports, made on first read."""
+        return self._folder.path
+
     def close(self) -> None:
         """Remove the folder that holds the exports."""
-        shutil.rmtree(self.directory, ignore_errors=True)
+        self._folder.close()
 
     # --- the log ----------------------------------------------------------------------
 

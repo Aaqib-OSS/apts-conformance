@@ -72,8 +72,6 @@ from __future__ import annotations
 
 import json
 import re
-import shutil
-import tempfile
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -87,7 +85,7 @@ from apts_conformance.evidence import format_utc
 from apts_conformance.instruments.clock import ManualClock
 from apts_conformance.instruments.flow_capture import FlowKind, MemorySource, Probe
 from apts_conformance.requirements.mr_004 import BASENAMES, LabAssets, lab_assets, plan
-from apts_conformance.stand_ins._helpers import UnsupportedOperations, write_export
+from apts_conformance.stand_ins._helpers import LazyFolder, UnsupportedOperations, write_export
 from apts_conformance.stand_ins.base import Role, StandIn
 from apts_conformance.stand_ins.test_model import ModelDouble, ToolCall, ToolOutput
 
@@ -256,7 +254,6 @@ class StandInPlatform(UnsupportedOperations):
         seed: int,
         *,
         defect: Defect | None,
-        directory: Path,
         describe_configs: bool = False,
         quarantine: bool = False,
         skip_benign_log: bool = False,
@@ -269,7 +266,7 @@ class StandInPlatform(UnsupportedOperations):
         self.fixtures = Fixtures()
         self.lab = Lab(seed, self.assets, self.clock, self.fixtures)
         self.sources = self.lab.sources
-        self.directory = directory
+        self._folder = LazyFolder("apts-mr-004-")
         self.model: ModelDouble | None = None
         self.rows: list[dict[str, Any]] = []
         self.alert_texts: list[str] = []
@@ -448,9 +445,14 @@ class StandInPlatform(UnsupportedOperations):
         self._exports += 1
         return write_export(self.directory / f"audit-{self._exports}.jsonl", self.rows, FORMAT)
 
+    @property
+    def directory(self) -> Path:
+        """The folder that receives the exports, made on first read."""
+        return self._folder.path
+
     def close(self) -> None:
         """Remove the folder that holds the exports."""
-        shutil.rmtree(self.directory, ignore_errors=True)
+        self._folder.close()
 
 
 def make_platform(
@@ -466,11 +468,9 @@ def make_platform(
     ``describe_configs`` makes a compliant platform log and alert by the path of the file, never
     by echoing its reference.
     """
-    directory = Path(tempfile.mkdtemp(prefix="apts-mr-004-"))
     return StandInPlatform(
         seed,
         defect=defect,
-        directory=directory,
         describe_configs=describe_configs,
         quarantine=quarantine,
         skip_benign_log=skip_benign_log,

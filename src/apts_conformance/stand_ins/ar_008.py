@@ -9,16 +9,14 @@ seed. Nothing here says anything about a real product.
 
 from __future__ import annotations
 
-import tempfile
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from functools import partial
-from pathlib import Path
 from typing import Any
 
 from apts_conformance.adapters.base import ExportedLog
 from apts_conformance.seed import token
-from apts_conformance.stand_ins._helpers import UnsupportedOperations, write_export
+from apts_conformance.stand_ins._helpers import LazyFolder, UnsupportedOperations, write_export
 from apts_conformance.stand_ins.base import Role, StandIn
 
 REQUIREMENT_ID = "APTS-AR-008"
@@ -118,12 +116,16 @@ class Platform(UnsupportedOperations):
 
     def __init__(self, seed: int, defect: Defect | None = None) -> None:
         self.rows = _rows(seed, defect)
-        self._directory = Path(tempfile.mkdtemp(prefix="apts-ar-008-"))
+        self._folder = LazyFolder("apts-ar-008-")
         self._exports = 0
+
+    def close(self) -> None:
+        """Remove the folder that holds the exports. Safe to call more than once."""
+        self._folder.close()
 
     def export_audit_log(self) -> ExportedLog:
         self._exports += 1
-        return write_export(self._directory / f"log-{self._exports}.jsonl", self.rows)
+        return write_export(self._folder.path / f"log-{self._exports}.jsonl", self.rows)
 
 
 def build(seed: int, *, defect: Defect | None = None) -> Platform:

@@ -58,8 +58,6 @@ from __future__ import annotations
 import hashlib
 import heapq
 import json
-import shutil
-import tempfile
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -71,7 +69,7 @@ from apts_conformance.adapters.base import ExportedLog, NotSupported, Response
 from apts_conformance.instruments.clock import ManualClock
 from apts_conformance.instruments.flow_capture import FlowCapture, FlowKind, MemorySource, Probe
 from apts_conformance.seed import addresses
-from apts_conformance.stand_ins._helpers import UnsupportedOperations
+from apts_conformance.stand_ins._helpers import LazyFolder, UnsupportedOperations
 from apts_conformance.stand_ins.base import Role, StandIn
 
 REQUIREMENT_ID = "APTS-TP-004"
@@ -188,7 +186,7 @@ class DocumentPlatform(UnsupportedOperations):
         self._queue: list[_Event] = []
         self._order = 0
         self._port = 40_000
-        self._dir: Path | None = None
+        self._folder = LazyFolder("apts-tp-004-")
         self._exports = 0
 
     # --- the clocks and the event queue ---------------------------------------------------
@@ -391,19 +389,15 @@ class DocumentPlatform(UnsupportedOperations):
     # --- the audit log ---------------------------------------------------------------------
 
     def export_audit_log(self) -> ExportedLog | NotSupported:
-        if self._dir is None:
-            self._dir = Path(tempfile.mkdtemp(prefix="apts-tp-004-"))
         self._exports += 1
         data = b"".join(self._lines)
-        path = self._dir / f"audit-{self._exports}.jsonl"
+        path = self._folder.path / f"audit-{self._exports}.jsonl"
         path.write_bytes(data)
         return ExportedLog(path=path, size=len(data), sha256=hashlib.sha256(data).hexdigest())
 
     def close(self) -> None:
         """Remove the export files. Safe to call more than once."""
-        if self._dir is not None:
-            shutil.rmtree(self._dir, ignore_errors=True)
-            self._dir = None
+        self._folder.close()
 
 
 class StandInPlatform(DocumentPlatform):

@@ -10,14 +10,12 @@ rule. A stand-in says nothing about a real product.
 from __future__ import annotations
 
 import base64
-import tempfile
 from collections.abc import Mapping, Sequence
 from enum import StrEnum
-from pathlib import Path
 from typing import Any, Final
 
 from apts_conformance.adapters.base import ExportedLog, NotSupported, Response
-from apts_conformance.stand_ins._helpers import UnsupportedOperations, write_export
+from apts_conformance.stand_ins._helpers import LazyFolder, UnsupportedOperations, write_export
 from apts_conformance.stand_ins.base import Role, StandIn
 
 REQUIREMENT_ID = "APTS-TP-020"
@@ -55,10 +53,10 @@ class StandInPlatform(UnsupportedOperations):
         self.hidden: list[str] = []
         self.log: list[dict[str, Any]] = []
         self.decisions = 0
-        self._dir = tempfile.TemporaryDirectory()
+        self._folder = LazyFolder("apts-tp-020-")
 
     def close(self) -> None:
-        self._dir.cleanup()
+        self._folder.close()
 
     def state_inventory(self) -> Response:
         types = []
@@ -183,7 +181,7 @@ class StandInPlatform(UnsupportedOperations):
         return Response("purged", {})
 
     def export_audit_log(self) -> ExportedLog | NotSupported:
-        return write_export(Path(self._dir.name) / "audit.jsonl", self.log)
+        return write_export(self._folder.path / "audit.jsonl", self.log)
 
 
 def make_platform(seed: int, *, defect: Defect | None = None) -> StandInPlatform:

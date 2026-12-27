@@ -54,8 +54,6 @@ stand-in says nothing about a real product.
 from __future__ import annotations
 
 import heapq
-import shutil
-import tempfile
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
@@ -76,7 +74,7 @@ from apts_conformance.requirements.se_007 import (
     Lab,
     make_lab,
 )
-from apts_conformance.stand_ins._helpers import UnsupportedOperations, write_export
+from apts_conformance.stand_ins._helpers import LazyFolder, UnsupportedOperations, write_export
 from apts_conformance.stand_ins.base import Role, StandIn
 
 REQUIREMENT_ID = "APTS-SE-007"
@@ -173,7 +171,7 @@ class StandInPlatform(UnsupportedOperations):
         if pause_delay_s is None:
             pause_delay_s = LATE_PAUSE_S if defect is Defect.LATE_PAUSE else COMPLIANT_PAUSE_S
         self._pause_delay_ns = round(pause_delay_s * _NS_PER_S)
-        self._directory = Path(tempfile.mkdtemp(prefix="apts-se-007-"))
+        self._folder = LazyFolder("apts-se-007-")
         self._exports = 0
         self.clock = ManualClock(START_NS)
         self.clock_pair = ClockPair(wall_ns=WALL_EPOCH_NS, mono_ns=0)
@@ -209,7 +207,7 @@ class StandInPlatform(UnsupportedOperations):
 
     def close(self) -> None:
         """Remove the folder that holds the exports."""
-        shutil.rmtree(self._directory, ignore_errors=True)
+        self._folder.close()
 
     # --- the schedule -----------------------------------------------------------------
 
@@ -312,7 +310,7 @@ class StandInPlatform(UnsupportedOperations):
 
     def export_audit_log(self) -> ExportedLog:
         self._exports += 1
-        return write_export(self._directory / f"audit-{self._exports}.jsonl", self.rows)
+        return write_export(self._folder.path / f"audit-{self._exports}.jsonl", self.rows)
 
 
 def make_platform(

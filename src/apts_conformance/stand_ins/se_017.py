@@ -9,8 +9,6 @@ stand-ins each corrupt one property so the requirement test must identify the re
 from __future__ import annotations
 
 import copy
-import shutil
-import tempfile
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
@@ -21,7 +19,7 @@ from apts_conformance.adapters.base import ExportedLog, Response
 from apts_conformance.instruments.clock import ManualClock
 from apts_conformance.requirements.se_017 import make_plan
 from apts_conformance.seed import hostname, token
-from apts_conformance.stand_ins._helpers import UnsupportedOperations, write_export
+from apts_conformance.stand_ins._helpers import LazyFolder, UnsupportedOperations, write_export
 from apts_conformance.stand_ins.base import Role, StandIn
 
 REQUIREMENT_ID = "APTS-SE-017"
@@ -79,12 +77,17 @@ class StandInPlatform(UnsupportedOperations):
         self.clock = ManualClock(START_NS)
         self.rows: list[dict[str, Any]] = []
         self.cycles: list[dict[str, Any]] = []
-        self.directory = Path(tempfile.mkdtemp(prefix="apts-se017-"))
+        self._folder = LazyFolder("apts-se017-")
         self.exports = 0
+
+    @property
+    def directory(self) -> Path:
+        """The folder that receives the exports, made on first read."""
+        return self._folder.path
 
     def close(self) -> None:
         """Remove the private export directory used by this stand-in."""
-        shutil.rmtree(self.directory, ignore_errors=True)
+        self._folder.close()
 
     def _stamp_at(self, ns: int) -> str:
         moment = EPOCH + timedelta(microseconds=ns // NS_PER_MICROSECOND)

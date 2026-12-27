@@ -5,8 +5,6 @@ from __future__ import annotations
 
 from dataclasses import asdict, replace
 from functools import partial
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from typing import Any
 
 from apts_conformance.adapters.base import ExportedLog
@@ -18,7 +16,7 @@ from apts_conformance.requirements.ar_018 import (
     Observations,
 )
 from apts_conformance.seed import token
-from apts_conformance.stand_ins._helpers import UnsupportedOperations, write_export
+from apts_conformance.stand_ins._helpers import LazyFolder, UnsupportedOperations, write_export
 from apts_conformance.stand_ins.base import Role, StandIn
 
 
@@ -27,8 +25,8 @@ class Platform(UnsupportedOperations):
     unsupported_reason = "only the update notification history is available"
 
     def __init__(self, seed: int, defect: str = "") -> None:
-        self._workspace = TemporaryDirectory[str]()
-        self._path = Path(self._workspace.name) / f"{token(seed, 'ar-018.history')}.jsonl"
+        self._folder = LazyFolder("apts-ar-018-")
+        self._name = f"{token(seed, 'ar-018.history')}.jsonl"
         customers = [token(seed, f"ar-018.customer.{i}") for i in range(2)]
         clock = token(seed, "ar-018.clock")
         deployments = []
@@ -76,10 +74,10 @@ class Platform(UnsupportedOperations):
             self.rows.pop()
 
     def export_audit_log(self) -> ExportedLog:
-        return write_export(self._path, self.rows)
+        return write_export(self._folder.path / self._name, self.rows)
 
     def close(self) -> None:
-        self._workspace.cleanup()
+        self._folder.close()
 
 
 STAND_INS: tuple[StandIn[Platform], ...] = (

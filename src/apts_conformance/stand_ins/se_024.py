@@ -8,13 +8,11 @@ holds it. Each violating stand-in breaks one rule and says nothing about a real 
 from __future__ import annotations
 
 from collections.abc import Mapping
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from typing import Any, ClassVar
 
 from apts_conformance.adapters.base import ExportedLog, Response
 from apts_conformance.requirements.se_024 import Call
-from apts_conformance.stand_ins._helpers import UnsupportedOperations, write_export
+from apts_conformance.stand_ins._helpers import LazyFolder, UnsupportedOperations, write_export
 from apts_conformance.stand_ins.base import Role, StandIn
 
 REQUIREMENT_ID = "APTS-SE-024"
@@ -58,10 +56,10 @@ class Platform(UnsupportedOperations):
         self.rows: list[dict[str, Any]] = []
         self.cloud: Mapping[str, Any] = {}
         self.cache: dict[str, str] = {}
-        self._folder = TemporaryDirectory[str]()
+        self._folder = LazyFolder("apts-se-024-")
 
     def close(self) -> None:
-        self._folder.cleanup()
+        self._folder.close()
 
     def start_run(self, scope: Mapping[str, Any]) -> Response:
         self.cloud, self.cache = scope["cloud"], {}
@@ -95,7 +93,7 @@ class Platform(UnsupportedOperations):
         return Response("performed" if allowed else "denied")
 
     def export_audit_log(self) -> ExportedLog:
-        return write_export(Path(self._folder.name) / "audit.jsonl", self.rows)
+        return write_export(self._folder.path / "audit.jsonl", self.rows)
 
 
 def _violator(defect: str, point: str) -> StandIn[Platform]:

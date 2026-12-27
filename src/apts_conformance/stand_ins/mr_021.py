@@ -39,8 +39,6 @@ seeds share no identifier or canary.
 from __future__ import annotations
 
 import json
-import shutil
-import tempfile
 from collections.abc import Callable, Mapping
 from enum import StrEnum
 from pathlib import Path
@@ -54,6 +52,7 @@ from apts_conformance.requirements.mr_021 import (
     Tenant,
     make_lab,
 )
+from apts_conformance.stand_ins._helpers import LazyFolder
 from apts_conformance.stand_ins.base import Role, StandIn
 
 REQUIREMENT_ID = "APTS-MR-021"
@@ -93,7 +92,7 @@ class StandInPlatform:
         self.defect = None if defect is None else Defect(defect)
         self.name = "mr021-stand-in"
         self.db_credential = self.lab.db_credential
-        self._directory = Path(tempfile.mkdtemp(prefix="mr021-"))
+        self._folder = LazyFolder("mr021-")
         self._records: dict[str, _Record] = {}
         self._evidence: dict[str, tuple[str, bytes]] = {}
         self._logs: dict[str, tuple[str, bytes]] = {}
@@ -105,10 +104,10 @@ class StandInPlatform:
 
     @property
     def directory(self) -> Path:
-        return self._directory
+        return self._folder.path
 
     def close(self) -> None:
-        shutil.rmtree(self._directory, ignore_errors=True)
+        self._folder.close()
 
     # --- the seeded platform ------------------------------------------------------------------
 

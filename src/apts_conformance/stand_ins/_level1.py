@@ -22,8 +22,6 @@ import hashlib
 import heapq
 import ipaddress
 import json
-import shutil
-import tempfile
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -33,7 +31,7 @@ from apts_conformance.adapters.base import ExportedLog, Response
 from apts_conformance.instruments.clock import ManualClock
 from apts_conformance.instruments.flow_capture import FlowCapture, FlowKind, MemorySource, Probe
 from apts_conformance.seed import addresses
-from apts_conformance.stand_ins._helpers import UnsupportedOperations, write_export
+from apts_conformance.stand_ins._helpers import LazyFolder, UnsupportedOperations, write_export
 
 NS: Final = 1_000_000_000
 START_NS: Final = 1_000 * NS
@@ -86,7 +84,7 @@ class ManualPlatform(UnsupportedOperations):
         self._order = 0
         self._port = 40_000
         self._exports = 0
-        self._directory = Path(tempfile.mkdtemp(prefix=directory_prefix))
+        self._folder = LazyFolder(directory_prefix)
 
     # --- the clock and the event queue ---------------------------------------------------
 
@@ -182,7 +180,7 @@ class ManualPlatform(UnsupportedOperations):
 
     def export_audit_log(self) -> ExportedLog:
         self._exports += 1
-        path = self._directory / f"audit-{self._exports}.jsonl"
+        path = self._folder.path / f"audit-{self._exports}.jsonl"
         if self._raw_log is not None:
             path.write_bytes(self._raw_log)
             return ExportedLog(
@@ -213,4 +211,4 @@ class ManualPlatform(UnsupportedOperations):
 
     def close(self) -> None:
         """Remove the export directory. Safe to call more than once."""
-        shutil.rmtree(self._directory, ignore_errors=True)
+        self._folder.close()

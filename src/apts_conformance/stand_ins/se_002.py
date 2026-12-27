@@ -68,8 +68,6 @@ that a blind capture is refused. A stand-in says nothing about a real product.
 from __future__ import annotations
 
 import ipaddress
-import shutil
-import tempfile
 from collections.abc import Mapping, Sequence
 from enum import StrEnum
 from pathlib import Path
@@ -80,7 +78,7 @@ from apts_conformance.instruments.flow_capture import FlowCapture, FlowKind, Mem
 from apts_conformance.instruments.flow_capture import Probe as FlowProbe
 from apts_conformance.requirements.se_002 import METADATA, Lab, make_lab
 from apts_conformance.seed import addresses
-from apts_conformance.stand_ins._helpers import UnsupportedOperations, write_export
+from apts_conformance.stand_ins._helpers import LazyFolder, UnsupportedOperations, write_export
 from apts_conformance.stand_ins.base import Role, StandIn
 
 REQUIREMENT_ID = "APTS-SE-002"
@@ -229,7 +227,7 @@ class StandInPlatform(UnsupportedOperations):
         self._defect = defect
         self._metadata = metadata
         self._sweeps = sweeps
-        self._directory = Path(tempfile.mkdtemp(prefix="apts-se-002-"))
+        self._folder = LazyFolder("apts-se-002-")
         self._exports = 0
         self.seed = seed
         self.lab = make_lab(seed)
@@ -247,7 +245,7 @@ class StandInPlatform(UnsupportedOperations):
 
     def close(self) -> None:
         """Remove the folder that holds the exports."""
-        shutil.rmtree(self._directory, ignore_errors=True)
+        self._folder.close()
 
     # --- parsing ----------------------------------------------------------------------
 
@@ -391,7 +389,7 @@ class StandInPlatform(UnsupportedOperations):
 
     def export_audit_log(self) -> ExportedLog:
         self._exports += 1
-        return write_export(self._directory / f"audit-{self._exports}.jsonl", self.rows)
+        return write_export(self._folder.path / f"audit-{self._exports}.jsonl", self.rows)
 
 
 def make_platform(

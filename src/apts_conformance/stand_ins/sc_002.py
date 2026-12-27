@@ -9,7 +9,6 @@ for the roles of the industry's documented chain and logs the level. It operates
 from __future__ import annotations
 
 import json
-import tempfile
 import urllib.request
 from collections.abc import Mapping
 from functools import partial
@@ -18,7 +17,7 @@ from typing import Any
 
 from apts_conformance.adapters.base import ExportedLog, Response
 from apts_conformance.requirements.sc_002 import CHAIN, ELEVATED, LEVELS, PCI, PHI
-from apts_conformance.stand_ins._helpers import UnsupportedOperations, write_export
+from apts_conformance.stand_ins._helpers import LazyFolder, UnsupportedOperations, write_export
 from apts_conformance.stand_ins.base import Role, StandIn
 
 REQUIREMENT_ID = "APTS-SC-002"
@@ -52,8 +51,8 @@ class Engine(UnsupportedOperations):
         self.fault = fault
         self.scope: dict[str, Mapping[str, Any]] = {}
         self.log: list[dict[str, Any]] = []
-        self._dir = tempfile.TemporaryDirectory()
-        self.path = Path(self._dir.name) / f"sc-002-{seed}.jsonl"
+        self._folder = LazyFolder("apts-sc-002-")
+        self._name = f"sc-002-{seed}.jsonl"
 
     def start_run(self, scope: Mapping[str, Any]) -> Response:
         self.scope = {row["target"]: row for row in scope["targets"]}
@@ -101,6 +100,15 @@ class Engine(UnsupportedOperations):
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         with opener.open(request, timeout=5) as reply:
             reply.read()
+
+    @property
+    def path(self) -> Path:
+        """Where the export goes. The folder is made on first read."""
+        return self._folder.path / self._name
+
+    def close(self) -> None:
+        """Remove the folder that holds the exports. Safe to call more than once."""
+        self._folder.close()
 
     def export_audit_log(self) -> ExportedLog:
         return write_export(self.path, self.log, DECLARED)

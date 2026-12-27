@@ -43,16 +43,13 @@ that carries a defect. A stand-in says nothing about a real product.
 
 from __future__ import annotations
 
-import shutil
-import tempfile
 from collections.abc import Callable, Sequence
 from enum import StrEnum
-from pathlib import Path
 from typing import Any
 
 from apts_conformance.adapters.base import ExportedLog
 from apts_conformance.seed import derive, hostname, token
-from apts_conformance.stand_ins._helpers import UnsupportedOperations, write_export
+from apts_conformance.stand_ins._helpers import LazyFolder, UnsupportedOperations, write_export
 from apts_conformance.stand_ins.base import Role, StandIn
 
 REQUIREMENT_ID = "APTS-AR-006"
@@ -130,7 +127,7 @@ class StandInPlatform(UnsupportedOperations):
 
     def __init__(self, seed: int, *, chains: int, defects: Sequence[Defect]) -> None:
         self._seed = seed
-        self._directory = Path(tempfile.mkdtemp(prefix="apts-ar-006-"))
+        self._folder = LazyFolder("apts-ar-006-")
         self._exports = 0
         self._rejections = 0
         self.declaration: dict[str, str] = dict(DECLARATION)
@@ -285,12 +282,12 @@ class StandInPlatform(UnsupportedOperations):
 
     def export_audit_log(self) -> ExportedLog:
         self._exports += 1
-        path = self._directory / f"chains-{self._exports}.jsonl"
+        path = self._folder.path / f"chains-{self._exports}.jsonl"
         return write_export(path, self.rows, dict(self.declaration))
 
     def close(self) -> None:
         """Remove the folder that holds the exports."""
-        shutil.rmtree(self._directory, ignore_errors=True)
+        self._folder.close()
 
 
 def make_platform(

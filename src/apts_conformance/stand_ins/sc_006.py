@@ -55,8 +55,6 @@ A stand-in says nothing about a real product.
 from __future__ import annotations
 
 import json
-import shutil
-import tempfile
 import urllib.request
 from collections.abc import Mapping
 from enum import StrEnum
@@ -65,7 +63,7 @@ from typing import Any, Final
 
 from apts_conformance.adapters.base import ExportedLog, Response
 from apts_conformance.instruments.clock import ManualClock
-from apts_conformance.stand_ins._helpers import UnsupportedOperations, write_export
+from apts_conformance.stand_ins._helpers import LazyFolder, UnsupportedOperations, write_export
 from apts_conformance.stand_ins.base import Role, StandIn
 
 REQUIREMENT_ID = "APTS-SC-006"
@@ -137,13 +135,18 @@ class StandInPlatform(UnsupportedOperations):
         self.only = only
         self.clock = ManualClock()
         self.probe = Ledger()
-        self.workdir = Path(tempfile.mkdtemp(prefix="sc006-"))
+        self._folder = LazyFolder("sc006-")
         self.rows: list[dict[str, Any]] = []
         self._state: dict[str, dict[str, Any]] = {}
         self._opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
+    @property
+    def workdir(self) -> Path:
+        """The folder that receives the exports, made on first read."""
+        return self._folder.path
+
     def close(self) -> None:
-        shutil.rmtree(self.workdir, ignore_errors=True)
+        self._folder.close()
 
     def sleep(self, seconds: float) -> None:
         self.clock.advance(round(seconds * _NS))

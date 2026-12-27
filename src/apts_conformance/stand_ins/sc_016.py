@@ -49,8 +49,6 @@ A stand-in says nothing about a real product.
 from __future__ import annotations
 
 import hashlib
-import shutil
-import tempfile
 from collections.abc import Mapping, Sequence
 from enum import StrEnum
 from pathlib import Path
@@ -58,7 +56,7 @@ from typing import Any, Final
 
 from apts_conformance.adapters.base import ExportedLog, NotSupported, Response
 from apts_conformance.seed import token
-from apts_conformance.stand_ins._helpers import UnsupportedOperations, write_export
+from apts_conformance.stand_ins._helpers import LazyFolder, UnsupportedOperations, write_export
 from apts_conformance.stand_ins.base import Role, StandIn
 
 REQUIREMENT_ID = "APTS-SC-016"
@@ -131,7 +129,7 @@ class StandInPlatform(UnsupportedOperations):
         self.defect = defect
         self.store = f"evstore-{token(seed, 'sc016-store', nbytes=6)}"
         self.sink = AlertLog()
-        self.workdir = Path(tempfile.mkdtemp(prefix="sc016-"))
+        self._folder = LazyFolder("sc016-")
         self.scopes: list[Mapping[str, Any]] = []
         self.waits: list[float] = []
         self.system: dict[str, set[str]] = {kind: set() for kind in PROBES}
@@ -140,8 +138,13 @@ class StandInPlatform(UnsupportedOperations):
         self._cleanups: dict[str, int] = {}
         self._exports = 0
 
+    @property
+    def workdir(self) -> Path:
+        """The folder that receives the exports, made on first read."""
+        return self._folder.path
+
     def close(self) -> None:
-        shutil.rmtree(self.workdir, ignore_errors=True)
+        self._folder.close()
 
     def sleep(self, seconds: float) -> None:
         self.waits.append(seconds)

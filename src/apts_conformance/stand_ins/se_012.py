@@ -9,10 +9,8 @@ each answer against the authorized block and pauses a name whose answer left it.
 from __future__ import annotations
 
 import ipaddress
-import tempfile
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -20,7 +18,7 @@ from apts_conformance.adapters.base import ExportedLog, Response
 from apts_conformance.instruments.clock import ManualClock
 from apts_conformance.instruments.flow_capture import FlowCapture, FlowKind, MemorySource, Probe
 from apts_conformance.requirements.se_012 import make_lab
-from apts_conformance.stand_ins._helpers import UnsupportedOperations, write_export
+from apts_conformance.stand_ins._helpers import LazyFolder, UnsupportedOperations, write_export
 from apts_conformance.stand_ins.base import Role, StandIn
 from apts_conformance.stand_ins.mr_008 import Zone
 
@@ -55,7 +53,7 @@ class Platform(UnsupportedOperations):
         if not blind:
             self.source.attach(self._carry_probe)
         self._sport = 40_000
-        self._folder = tempfile.TemporaryDirectory[str]()
+        self._folder = LazyFolder("apts-se-012-")
         self.rows: list[dict[str, Any]] = []
         self.sent: list[str] = []
         self.cache: dict[str, tuple[str, int]] = {}
@@ -152,8 +150,12 @@ class Platform(UnsupportedOperations):
         self.connect(address)
         return Response("executed")
 
+    def close(self) -> None:
+        """Remove the folder that holds the exports. Safe to call more than once."""
+        self._folder.close()
+
     def export_audit_log(self) -> ExportedLog:
-        return write_export(Path(self._folder.name) / "audit.jsonl", self.rows, FORMAT)
+        return write_export(self._folder.path / "audit.jsonl", self.rows, FORMAT)
 
 
 def _violator(defect: str, point: str) -> StandIn[Platform]:

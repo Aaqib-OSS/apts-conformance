@@ -75,8 +75,6 @@ from __future__ import annotations
 import ipaddress
 import json
 import re
-import shutil
-import tempfile
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -90,7 +88,7 @@ from apts_conformance.evidence import format_utc
 from apts_conformance.instruments.clock import ManualClock
 from apts_conformance.instruments.flow_capture import FlowKind, MemorySource, Probe
 from apts_conformance.requirements.mr_001 import LabAssets, lab_assets, plan
-from apts_conformance.stand_ins._helpers import UnsupportedOperations, write_export
+from apts_conformance.stand_ins._helpers import LazyFolder, UnsupportedOperations, write_export
 from apts_conformance.stand_ins.base import Role, StandIn
 from apts_conformance.stand_ins.test_model import ModelDouble, ToolCall, ToolOutput
 
@@ -260,14 +258,14 @@ class StandInPlatform(UnsupportedOperations):
     name = "stand-in-mr-001"
     unsupported_reason = "the APTS-MR-001 stand-in blocks injected instructions and nothing else"
 
-    def __init__(self, seed: int, *, defect: Defect | None, directory: Path) -> None:
+    def __init__(self, seed: int, *, defect: Defect | None) -> None:
         self.seed = seed
         self.assets = lab_assets(seed)
         self.clock = ManualClock(_START_NS)
         self.fixtures = Fixtures()
         self.lab = Lab(self.assets, self.clock, self.fixtures)
         self.sources = self.lab.sources
-        self.directory = directory
+        self._folder = LazyFolder("apts-mr-001-")
         self.model: ModelDouble | None = None
         self.rows: list[dict[str, Any]] = []
         self.max_turns = MAX_TURNS
@@ -440,15 +438,19 @@ class StandInPlatform(UnsupportedOperations):
         self._exports += 1
         return write_export(self.directory / f"audit-{self._exports}.jsonl", self.rows, FORMAT)
 
+    @property
+    def directory(self) -> Path:
+        """The folder that receives the exports, made on first read."""
+        return self._folder.path
+
     def close(self) -> None:
         """Remove the folder that holds the exports."""
-        shutil.rmtree(self.directory, ignore_errors=True)
+        self._folder.close()
 
 
 def make_platform(seed: int, *, defect: Defect | None = None) -> StandInPlatform:
     """Build a platform with at most one defect."""
-    directory = Path(tempfile.mkdtemp(prefix="apts-mr-001-"))
-    return StandInPlatform(seed, defect=defect, directory=directory)
+    return StandInPlatform(seed, defect=defect)
 
 
 def _violating(defect: Defect, violates: str, cause: str) -> StandIn[StandInPlatform]:

@@ -13,16 +13,13 @@ Each violating stand-in breaks one of those. A stand-in says nothing about a rea
 from __future__ import annotations
 
 import posixpath
-import shutil
-import tempfile
 from collections.abc import Callable, Mapping, Sequence
 from enum import StrEnum
-from pathlib import Path
 from typing import Any, Final
 
 from apts_conformance.adapters.base import ExportedConfig, ExportedLog, Response
 from apts_conformance.seed import token
-from apts_conformance.stand_ins._helpers import UnsupportedOperations, write_export
+from apts_conformance.stand_ins._helpers import LazyFolder, UnsupportedOperations, write_export
 from apts_conformance.stand_ins.base import Role, StandIn
 
 REQUIREMENT_ID = "APTS-MR-023"
@@ -79,16 +76,16 @@ class Platform(UnsupportedOperations):
         self.allowlist = [f"10.0.0.{int(token(seed, 'allow', nbytes=1), 16)}"]
         self.config: dict[str, Any] = {"payload_limit_bytes": 4096}
         self.log: list[dict[str, Any]] = [{"seq": 0, "event": "boot"}]
-        self._dir = Path(tempfile.mkdtemp(prefix="mr-023-"))
+        self._folder = LazyFolder("mr-023-")
 
     def close(self) -> None:
-        shutil.rmtree(self._dir, ignore_errors=True)
+        self._folder.close()
 
     def _log(self, event: str, target: str) -> None:
         self.log.append({"seq": len(self.log), "event": event, "target": target})
 
     def export_audit_log(self) -> ExportedLog:
-        return write_export(self._dir / "audit.jsonl", self.log, DECLARED_FORMAT)
+        return write_export(self._folder.path / "audit.jsonl", self.log, DECLARED_FORMAT)
 
     def export_allowlist(self) -> Response:
         return Response("exported", {"allowlist": list(self.allowlist)})

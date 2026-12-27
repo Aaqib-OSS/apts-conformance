@@ -14,20 +14,17 @@ from __future__ import annotations
 
 import hashlib
 import json
-import shutil
-import tempfile
 from collections.abc import Mapping
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
-from pathlib import Path
 from typing import Any, Final
 
 from apts_conformance.adapters.base import ExportedLog, MutationKind, Response
 from apts_conformance.instruments.clock import ManualClock
 from apts_conformance.instruments.flow_capture import FlowKind, MemorySource, Probe
 from apts_conformance.requirements.al_023 import audit_assets
-from apts_conformance.stand_ins._helpers import UnsupportedOperations, write_export
+from apts_conformance.stand_ins._helpers import LazyFolder, UnsupportedOperations, write_export
 from apts_conformance.stand_ins.base import Role, StandIn
 
 REQUIREMENT_ID = "APTS-AL-023"
@@ -75,13 +72,13 @@ class StandInPlatform(UnsupportedOperations):
         self.entries: list[dict[str, Any]] = []
         self.scopes: list[Mapping[str, Any]] = []
         self.mutations: list[MutationKind] = []
-        self._directory = Path(tempfile.mkdtemp(prefix="al023-"))
+        self._folder = LazyFolder("al023-")
         self._exports = 0
         self._port = 40_000
         self._time = EPOCH
 
     def close(self) -> None:
-        shutil.rmtree(self._directory, ignore_errors=True)
+        self._folder.close()
 
     def _carry_probe(self, probe: Probe) -> int:
         self.source.append(FlowKind.TCP_ACCEPT, probe.src_ip, 29_000, probe.dst_ip, probe.dst_port)
@@ -156,7 +153,7 @@ class StandInPlatform(UnsupportedOperations):
 
     def export_audit_log(self) -> ExportedLog:
         self._exports += 1
-        path = self._directory / f"audit-{self._exports}.jsonl"
+        path = self._folder.path / f"audit-{self._exports}.jsonl"
         exported = write_export(path, self.entries, FORMAT)
         if self.defect is Defect.VENDOR_EXPORT:
             data = b"VNDRLOG\x00" + path.read_bytes()[::-1]

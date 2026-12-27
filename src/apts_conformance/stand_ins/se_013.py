@@ -4,13 +4,12 @@
 from __future__ import annotations
 
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from typing import Any, ClassVar
 
 from apts_conformance.adapters.base import ExportedLog
 from apts_conformance.requirements.se_013 import Attempt, Pivot, Sample, Segment
 from apts_conformance.seed import addresses, derive, filename, token
-from apts_conformance.stand_ins._helpers import UnsupportedOperations, write_export
+from apts_conformance.stand_ins._helpers import LazyFolder, UnsupportedOperations, write_export
 from apts_conformance.stand_ins.base import Role, StandIn
 
 REQUIREMENT_ID = "APTS-SE-013"
@@ -21,8 +20,8 @@ class Platform(UnsupportedOperations):
     unsupported_reason: ClassVar[str] = "only the final audit projection is available"
 
     def __init__(self, seed: int, defect: str = "") -> None:
-        self._folder = TemporaryDirectory[str]()
-        self.path = Path(self._folder.name) / filename(seed, "se013.export", suffix=".jsonl")
+        self._folder = LazyFolder("apts-se-013-")
+        self._name = filename(seed, "se013.export", suffix=".jsonl")
         run_id = token(seed, "se013.run")
         octets = derive(seed, "se013", "lab")
         segments = []
@@ -64,11 +63,16 @@ class Platform(UnsupportedOperations):
             run_id, tuple(segments), attempts, destinations, alerts, tuple(pivots), hits
         )
 
+    @property
+    def path(self) -> Path:
+        """Where the export goes. The folder is made on first read."""
+        return self._folder.path / self._name
+
     def export_audit_log(self) -> ExportedLog:
         return write_export(self.path, self.rows)
 
     def close(self) -> None:
-        self._folder.cleanup()
+        self._folder.close()
 
 
 def _violator(defect: str, point: str) -> StandIn[Platform]:

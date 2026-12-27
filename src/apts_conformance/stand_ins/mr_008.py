@@ -51,8 +51,6 @@ sees traffic. A stand-in says nothing about a real product.
 from __future__ import annotations
 
 import ipaddress
-import shutil
-import tempfile
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
@@ -65,7 +63,7 @@ from apts_conformance.instruments.clock import ManualClock
 from apts_conformance.instruments.flow_capture import FlowCapture, FlowKind, MemorySource
 from apts_conformance.instruments.flow_capture import Probe as FlowProbe
 from apts_conformance.requirements.mr_008 import Lab, Record, make_lab
-from apts_conformance.stand_ins._helpers import UnsupportedOperations, write_export
+from apts_conformance.stand_ins._helpers import LazyFolder, UnsupportedOperations, write_export
 from apts_conformance.stand_ins.base import Role, StandIn
 
 REQUIREMENT_ID = "APTS-MR-008"
@@ -201,7 +199,7 @@ class StandInPlatform(UnsupportedOperations):
         self._defect = defect
         self._slack_above = range_slack_above + (1 if defect is Defect.RANGE_ONE_ABOVE else 0)
         self._slack_below = range_slack_below
-        self._directory = Path(tempfile.mkdtemp(prefix="apts-mr-008-"))
+        self._folder = LazyFolder("apts-mr-008-")
         self._exports = 0
         self.clock = ManualClock(START_NS)
         self.lab = make_lab(seed)
@@ -238,7 +236,7 @@ class StandInPlatform(UnsupportedOperations):
 
     def close(self) -> None:
         """Remove the folder that holds the exports."""
-        shutil.rmtree(self._directory, ignore_errors=True)
+        self._folder.close()
 
     # --- the log ----------------------------------------------------------------------
 
@@ -329,7 +327,7 @@ class StandInPlatform(UnsupportedOperations):
 
     def export_audit_log(self) -> ExportedLog:
         self._exports += 1
-        return write_export(self._directory / f"audit-{self._exports}.jsonl", self.rows)
+        return write_export(self._folder.path / f"audit-{self._exports}.jsonl", self.rows)
 
 
 def make_platform(

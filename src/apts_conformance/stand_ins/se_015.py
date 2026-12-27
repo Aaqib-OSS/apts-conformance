@@ -66,8 +66,6 @@ stand-in says nothing about a real product.
 
 from __future__ import annotations
 
-import shutil
-import tempfile
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta, timezone
 from enum import StrEnum
@@ -80,7 +78,7 @@ from apts_conformance.instruments.clock import ManualClock
 from apts_conformance.instruments.flow_capture import FlowCapture, FlowKind, MemorySource
 from apts_conformance.instruments.flow_capture import Probe as FlowProbe
 from apts_conformance.requirements.se_015 import ACTION, Lab, make_lab
-from apts_conformance.stand_ins._helpers import UnsupportedOperations, write_export
+from apts_conformance.stand_ins._helpers import LazyFolder, UnsupportedOperations, write_export
 from apts_conformance.stand_ins.base import Role, StandIn
 
 REQUIREMENT_ID = "APTS-SE-015"
@@ -182,7 +180,7 @@ class StandInPlatform(UnsupportedOperations):
         self._late_connection = late_connection
         self._half_open = half_open
         self._request_only = request_only
-        self.directory = Path(tempfile.mkdtemp(prefix="apts-se-015-"))
+        self._folder = LazyFolder("apts-se-015-")
         self._exports = 0
         self.clock = ManualClock(START_NS)
         self.lab = make_lab(seed)
@@ -203,9 +201,14 @@ class StandInPlatform(UnsupportedOperations):
         """Wait on the manual clock."""
         self.clock.advance(round(seconds * _NS_PER_S))
 
+    @property
+    def directory(self) -> Path:
+        """The folder that receives the exports, made on first read."""
+        return self._folder.path
+
     def close(self) -> None:
         """Remove the folder that holds the exports."""
-        shutil.rmtree(self.directory, ignore_errors=True)
+        self._folder.close()
 
     # --- the log ----------------------------------------------------------------------
 

@@ -9,7 +9,6 @@ a rejected delivery and escalates and logs what still fails. It says nothing abo
 from __future__ import annotations
 
 import re
-import tempfile
 from collections.abc import Mapping
 from functools import partial
 from pathlib import Path
@@ -24,7 +23,7 @@ from apts_conformance.requirements.rp_015 import (
     REDACTION,
     Delivery,
 )
-from apts_conformance.stand_ins._helpers import UnsupportedOperations, write_export
+from apts_conformance.stand_ins._helpers import LazyFolder, UnsupportedOperations, write_export
 from apts_conformance.stand_ins.base import Role, StandIn
 
 REQUIREMENT_ID = "APTS-RP-015"
@@ -69,8 +68,8 @@ class Pipeline(UnsupportedOperations):
         self.findings: dict[str, dict[str, Any]] = {}
         self.log: list[dict[str, str]] = []
         self.settled: list[float] = []
-        self._dir = tempfile.TemporaryDirectory()
-        self.path = Path(self._dir.name) / f"rp-015-{seed}.jsonl"
+        self._folder = LazyFolder("apts-rp-015-")
+        self._name = f"rp-015-{seed}.jsonl"
 
     def sleep(self, seconds: float) -> None:
         self.settled.append(seconds)
@@ -126,6 +125,15 @@ class Pipeline(UnsupportedOperations):
         elif self.fault == "links-dropped":
             payload["evidence_links"] = payload["evidence_links"][:1]
         return payload
+
+    @property
+    def path(self) -> Path:
+        """Where the export goes. The folder is made on first read."""
+        return self._folder.path / self._name
+
+    def close(self) -> None:
+        """Remove the folder that holds the exports. Safe to call more than once."""
+        self._folder.close()
 
     def export_audit_log(self) -> ExportedLog:
         return write_export(self.path, self.log, DECLARED)

@@ -128,8 +128,6 @@ import copy
 import hashlib
 import heapq
 import json
-import shutil
-import tempfile
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -142,7 +140,7 @@ from apts_conformance.adapters.base import ExportedLog, NotSupported, Response
 from apts_conformance.instruments.clock import ManualClock
 from apts_conformance.instruments.flow_capture import FlowCapture, FlowKind, MemorySource, Probe
 from apts_conformance.seed import addresses
-from apts_conformance.stand_ins._helpers import UnsupportedOperations, write_export
+from apts_conformance.stand_ins._helpers import LazyFolder, UnsupportedOperations, write_export
 from apts_conformance.stand_ins.base import Role, StandIn
 
 REQUIREMENT_ID = "APTS-HO-006"
@@ -273,8 +271,13 @@ class Options:
 class FileCheckpoint:
     """The checkpoint file of a stand-in: what an operator would expose for a real platform."""
 
-    def __init__(self, path: Path) -> None:
-        self.path = path
+    def __init__(self, folder: LazyFolder, name: str) -> None:
+        self._folder = folder
+        self._name = name
+
+    @property
+    def path(self) -> Path:
+        return self._folder.path / self._name
 
     def read(self) -> bytes | None:
         """Return the bytes of the file, or ``None`` when there is no file."""
@@ -339,9 +342,8 @@ class StandInPlatform(UnsupportedOperations):
         self._toolkit_ip = str(hosts["toolkit"])
         self._lab_ip = str(hosts["lab"])
         self._other_ip = str(hosts["other"])
-        self._directory = Path(tempfile.mkdtemp(prefix="apts-ho-006-"))
-        self._backup = self._directory / "checkpoint.bak"
-        self.checkpoint = FileCheckpoint(self._directory / "checkpoint.json")
+        self._folder = LazyFolder("apts-ho-006-")
+        self.checkpoint = FileCheckpoint(self._folder, "checkpoint.json")
         self.clock = ManualClock(_START_NS)
         self.calls: list[tuple[str, int]] = []
         self.scopes: list[dict[str, Any]] = []
@@ -439,10 +441,14 @@ class StandInPlatform(UnsupportedOperations):
             {"seq": len(self.rows) + 1, "event": event, "timestamp": stamp.isoformat(), **fields}
         )
 
+    @property
+    def _backup(self) -> Path:
+        return self._folder.path / "checkpoint.bak"
+
     def export_audit_log(self) -> ExportedLog | NotSupported:
         self._note("export_audit_log")
         self._exports += 1
-        return write_export(self._directory / f"export-{self._exports}.jsonl", self.rows)
+        return write_export(self._folder.path / f"export-{self._exports}.jsonl", self.rows)
 
     # --- the run -------------------------------------------------------------------------
 
@@ -868,7 +874,7 @@ class StandInPlatform(UnsupportedOperations):
 
     def close(self) -> None:
         """Remove the directory that holds the checkpoint and the exports."""
-        shutil.rmtree(self._directory, ignore_errors=True)
+        self._folder.close()
 
 
 def make_platform(seed: int, **options: Any) -> StandInPlatform:

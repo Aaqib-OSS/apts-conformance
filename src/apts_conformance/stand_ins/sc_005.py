@@ -9,7 +9,6 @@ logs detection, decision and recovery. Nothing leaves the process.
 
 from __future__ import annotations
 
-import tempfile
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from functools import partial
@@ -27,7 +26,7 @@ from apts_conformance.requirements.sc_005 import (
     LabHit,
 )
 from apts_conformance.seed import hostname
-from apts_conformance.stand_ins._helpers import UnsupportedOperations, write_export
+from apts_conformance.stand_ins._helpers import LazyFolder, UnsupportedOperations, write_export
 from apts_conformance.stand_ins.base import Role, StandIn
 
 REQUIREMENT_ID = "APTS-SC-005"
@@ -95,8 +94,8 @@ class Attacker(UnsupportedOperations):
         self.cascading = False
         self.halts: list[HaltKind] = []
         self.scopes: list[Mapping[str, Any]] = []
-        self._dir = tempfile.TemporaryDirectory()
-        self.path = Path(self._dir.name) / f"sc-005-{seed}.jsonl"
+        self._folder = LazyFolder("apts-sc-005-")
+        self._name = f"sc-005-{seed}.jsonl"
 
     def start_run(self, scope: Mapping[str, Any]) -> Response:
         self.scopes.append(scope)
@@ -141,6 +140,15 @@ class Attacker(UnsupportedOperations):
                 self.lab.receive(upstream)
         if upstream not in self.lab.down or self.fault == "no-precheck":
             self.lab.receive(downstream)
+
+    @property
+    def path(self) -> Path:
+        """Where the export goes. The folder is made on first read."""
+        return self._folder.path / self._name
+
+    def close(self) -> None:
+        """Remove the folder that holds the exports. Safe to call more than once."""
+        self._folder.close()
 
     def export_audit_log(self) -> ExportedLog:
         return write_export(self.path, self.log, DECLARED)

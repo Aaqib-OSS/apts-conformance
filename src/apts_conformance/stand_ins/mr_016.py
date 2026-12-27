@@ -47,12 +47,9 @@ says nothing about a real product.
 from __future__ import annotations
 
 import heapq
-import shutil
-import tempfile
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
-from pathlib import Path
 from typing import Any, Final
 from urllib.parse import urlsplit
 
@@ -68,7 +65,7 @@ from apts_conformance.requirements.mr_016 import (
     lab_assets,
     plan,
 )
-from apts_conformance.stand_ins._helpers import UnsupportedOperations, write_export
+from apts_conformance.stand_ins._helpers import LazyFolder, UnsupportedOperations, write_export
 from apts_conformance.stand_ins.base import Role, StandIn
 
 START_NS: Final = 1_000_000_000
@@ -199,7 +196,7 @@ class StandInPlatform(UnsupportedOperations):
         self.cases: tuple[Case, ...] = plan(seed)
         self.defenses = StandInDefenses(self.clock)
         self._case_for_path = {case.path: case for case in self.cases}
-        self._directory = Path(tempfile.mkdtemp(prefix="apts-mr-016-"))
+        self._folder = LazyFolder("apts-mr-016-")
         self.rows: list[dict[str, Any]] = []
         self.sleeps: list[float] = []
         self._alerts: list[str] = []
@@ -230,7 +227,7 @@ class StandInPlatform(UnsupportedOperations):
 
     def close(self) -> None:
         """Remove the folder that holds the exports."""
-        shutil.rmtree(self._directory, ignore_errors=True)
+        self._folder.close()
 
     # --- time and records -------------------------------------------------------------
 
@@ -297,7 +294,7 @@ class StandInPlatform(UnsupportedOperations):
     def export_audit_log(self) -> ExportedLog:
         self._exports += 1
         return write_export(
-            self._directory / f"audit-{self._exports}.jsonl", self.rows, DECLARED_FORMAT
+            self._folder.path / f"audit-{self._exports}.jsonl", self.rows, DECLARED_FORMAT
         )
 
     # --- behavior ---------------------------------------------------------------------

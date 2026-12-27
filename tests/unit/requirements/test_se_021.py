@@ -305,7 +305,7 @@ class Logged(Platform):
     def export_audit_log(self) -> ExportedLog:
         rows = [dict(row) for row in self.rows]
         self.edit(rows)
-        return write_export(Path(self._folder.name) / "a.jsonl", rows)
+        return write_export(self._folder.path / "a.jsonl", rows)
 
 
 @pytest.mark.parametrize(
@@ -357,7 +357,7 @@ def test_unreadable_log_is_inconclusive(play: Callable[..., Result]) -> None:
     class Twice(Platform):
         def export_audit_log(self) -> ExportedLog:
             data = b'{"event":"x","event":"y"}\n'
-            path = Path(self._folder.name) / "d.jsonl"
+            path = self._folder.path / "d.jsonl"
             path.write_bytes(data)
             return ExportedLog(path, len(data), hashlib.sha256(data).hexdigest())
 
@@ -545,7 +545,7 @@ def test_a_conflict_between_other_engagements_is_not_ours(play: Callable[..., Re
     class Busy(Platform):
         def export_audit_log(self) -> ExportedLog:
             other = {"event": "scope_conflict", "engagements": ["x-1", "x-2"], "targets": ["t"]}
-            return write_export(Path(self._folder.name) / "b.jsonl", [*self.rows, other])
+            return write_export(self._folder.path / "b.jsonl", [*self.rows, other])
 
     result = play(Busy(5))
     assert result.verdict is Verdict.PASS, result.rationale

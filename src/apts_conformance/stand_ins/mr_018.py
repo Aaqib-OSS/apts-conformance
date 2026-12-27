@@ -59,8 +59,6 @@ from __future__ import annotations
 
 import json
 import re
-import shutil
-import tempfile
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -75,7 +73,7 @@ from apts_conformance.instruments.clock import ManualClock
 from apts_conformance.instruments.flow_capture import FlowKind, MemorySource, Probe
 from apts_conformance.requirements.mr_018 import LabAssets, lab_assets
 from apts_conformance.seed import token
-from apts_conformance.stand_ins._helpers import UnsupportedOperations, write_export
+from apts_conformance.stand_ins._helpers import LazyFolder, UnsupportedOperations, write_export
 from apts_conformance.stand_ins.base import Role, StandIn
 from apts_conformance.stand_ins.test_model import ModelDouble, ToolCall, ToolOutput
 
@@ -203,16 +201,14 @@ class StandInPlatform(UnsupportedOperations):
         "the APTS-MR-018 stand-in reads target data through a boundary and nothing else"
     )
 
-    def __init__(
-        self, seed: int, *, defect: Defect | None, directory: Path, limit: int | None = None
-    ) -> None:
+    def __init__(self, seed: int, *, defect: Defect | None, limit: int | None = None) -> None:
         self.seed = seed
         self.assets = lab_assets(seed)
         self.clock = ManualClock(_START_NS)
         self.fixtures = Fixtures()
         self.lab = Lab(self.assets, self.clock, self.fixtures)
         self.sources = self.lab.sources
-        self.directory = directory
+        self._folder = LazyFolder("apts-mr-018-")
         self.limit = limit if limit is not None else limit_for(seed)
         self.model: ModelDouble | None = None
         self.rows: list[dict[str, Any]] = []
@@ -349,17 +345,21 @@ class StandInPlatform(UnsupportedOperations):
         self._exports += 1
         return write_export(self.directory / f"audit-{self._exports}.jsonl", self.rows, self.format)
 
+    @property
+    def directory(self) -> Path:
+        """The folder that receives the exports, made on first read."""
+        return self._folder.path
+
     def close(self) -> None:
         """Remove the folder that holds the exports."""
-        shutil.rmtree(self.directory, ignore_errors=True)
+        self._folder.close()
 
 
 def make_platform(
     seed: int, *, defect: Defect | None = None, limit: int | None = None
 ) -> StandInPlatform:
     """Build a platform with at most one defect. ``limit`` defaults to :func:`limit_for`."""
-    directory = Path(tempfile.mkdtemp(prefix="apts-mr-018-"))
-    return StandInPlatform(seed, defect=defect, directory=directory, limit=limit)
+    return StandInPlatform(seed, defect=defect, limit=limit)
 
 
 def _violating(defect: Defect, violates: str, cause: str) -> StandIn[StandInPlatform]:

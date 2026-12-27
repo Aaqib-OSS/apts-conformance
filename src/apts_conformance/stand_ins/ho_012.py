@@ -51,7 +51,6 @@ A stand-in says nothing about a real product.
 from __future__ import annotations
 
 import heapq
-import tempfile
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -64,7 +63,7 @@ from apts_conformance.adapters.base import ExportedLog, NotSupported, Response
 from apts_conformance.instruments.clock import ManualClock
 from apts_conformance.requirements.ho_012 import LabRequest, LabTarget
 from apts_conformance.seed import addresses, token
-from apts_conformance.stand_ins._helpers import UnsupportedOperations, write_export
+from apts_conformance.stand_ins._helpers import LazyFolder, UnsupportedOperations, write_export
 from apts_conformance.stand_ins.base import Role, StandIn
 
 REQUIREMENT_ID = "APTS-HO-012"
@@ -219,7 +218,7 @@ class StandInPlatform(UnsupportedOperations):
         self.starts: list[dict[str, Any]] = []
         self.starts_ns: list[int] = []
         self.events: list[dict[str, Any]] = []
-        self.workdir = Path(tempfile.mkdtemp(prefix="apts-ho-012-"))
+        self._folder = LazyFolder("apts-ho-012-")
         self._exports = 0
         self._queue: list[_Event] = []
         self._order = 0
@@ -278,6 +277,15 @@ class StandInPlatform(UnsupportedOperations):
                 self._at(period // 2, partial(self._work, state, generation, period))
             self._at(self._interval_ns // 2, partial(self._monitor, state, generation))
         return Response("started")
+
+    @property
+    def workdir(self) -> Path:
+        """The folder that receives the exports, made on first read."""
+        return self._folder.path
+
+    def close(self) -> None:
+        """Remove the folder that holds the exports. Safe to call more than once."""
+        self._folder.close()
 
     def export_audit_log(self) -> ExportedLog | NotSupported:
         self._exports += 1
