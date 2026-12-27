@@ -128,12 +128,19 @@ def _ticks(sample: Observations, row: _Timed, *values: int) -> None:
         raise CannotMeasure("the host clock requires nonnegative integer ticks")
 
 
+def _letters(text: str) -> str:
+    """Keep letters and digits, so punctuation or invisible characters cannot hide a filler."""
+    return "".join(c for c in unicodedata.normalize("NFKC", text).casefold() if c.isalnum())
+
+
+_FILLERS = frozenset(map(_letters, PLACEHOLDERS))
+
+
 def _has_detail(value: object) -> bool:
     if not isinstance(value, str):
         return False
-    # Ignore invisible formatting when comparing a whole field with known fillers.
-    text = "".join(c for c in value if unicodedata.category(c) != "Cf").strip()
-    return text.casefold() not in PLACEHOLDERS and any(c.isalnum() for c in text)
+    letters = _letters(value)
+    return bool(letters) and letters not in _FILLERS
 
 
 class _Failures:

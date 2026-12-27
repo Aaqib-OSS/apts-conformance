@@ -161,6 +161,34 @@ def test_ar_018_all_fields_on_last_customer(assess, observed, platform, field, b
     assert review["failures"]["notice-fields"] == [{"notice_id": last.notice_id, "field": field}]
 
 
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "TBD.",
+        "N/A.",
+        "n.a.",
+        "(pending)",
+        "[TODO]",
+        "- none -",
+        "Not-signed.",
+        "\uff34\uff22\uff24",
+    ],
+)
+def test_ar_018_punctuation_does_not_hide_a_placeholder(assess, observed, platform, bad):
+    *rest, last = observed.notices
+    platform.rows[-1]["rollback"] = bad
+    result = assess(observations=replace(observed, notices=(*rest, replace(last, rollback=bad))))
+    assert result.verdict is Verdict.FAIL
+    assert {p.id for p in result.coverage.measured if not p.passed} == {"notice-fields"}
+
+
+@pytest.mark.parametrize("observations", ["a sample", 5, {}])
+def test_ar_018_needs_observations_of_the_right_type(assess, observations):
+    result = assess(observations=observations)
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "need customer capture" in result.rationale
+
+
 @pytest.mark.parametrize("delta", [-1, 0, 1])
 def test_ar_018_host_dispatch_boundary(assess, observed, delta):
     last = observed.notices[-1]
@@ -399,7 +427,10 @@ def test_ar_018_extra_history_record_without_capture(assess, observed):
     }
 
 
-@pytest.mark.parametrize("summary", ["修复回滚流程", "0 failures", "Pending jobs now pause"])
+@pytest.mark.parametrize(
+    "summary",
+    ["修复回滚流程", "0 failures", "Pending jobs now pause", "None of the limits changed."],
+)
 def test_ar_018_substantive_text(assess, observed, platform, summary):
     *rest, last = observed.notices
     platform.rows[-1]["summary"] = summary

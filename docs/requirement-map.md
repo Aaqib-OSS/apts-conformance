@@ -2804,12 +2804,14 @@ APTS standard version 0.1.0. 106 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/ar_018.py::STAND_INS`
   - compliant: `compliant`
   - violating: `missed`, `late`, `incomplete`, `ignored-deferral`, `unlogged`
-- Tests (44):
+- Tests (46):
   - `tests/unit/requirements/test_ar_018.py::test_ar_018_discriminates`
   - `tests/unit/requirements/test_ar_018.py::test_ar_018_coverage_and_evidence`
   - `tests/unit/requirements/test_ar_018.py::test_ar_018_seeded_observations`
   - `tests/unit/requirements/test_ar_018.py::test_ar_018_host_observations_are_frozen`
   - `tests/unit/requirements/test_ar_018.py::test_ar_018_all_fields_on_last_customer`
+  - `tests/unit/requirements/test_ar_018.py::test_ar_018_punctuation_does_not_hide_a_placeholder`
+  - `tests/unit/requirements/test_ar_018.py::test_ar_018_needs_observations_of_the_right_type`
   - `tests/unit/requirements/test_ar_018.py::test_ar_018_host_dispatch_boundary`
   - `tests/unit/requirements/test_ar_018.py::test_ar_018_deferred_until_is_inclusive`
   - `tests/unit/requirements/test_ar_018.py::test_ar_018_bad_capture`
