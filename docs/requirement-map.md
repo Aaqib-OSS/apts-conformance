@@ -6,12 +6,12 @@ Each `path::symbol` below is a citation. The check reads the cited file with `as
 
 Cost: a pull request that adds or changes a requirement module, a stand-in module or a requirement test changes this file. After a rebase, run `python scripts/check_requirement_map.py --write` and commit the result. Never resolve a conflict in this file by hand.
 
-APTS standard version 0.1.0. 105 of 173 catalogue requirements have a module.
+APTS standard version 0.1.0. 106 of 173 catalogue requirements have a module.
 
 | Tier | With a module | In the catalogue |
 | --- | --- | --- |
 | 1 | 72 | 72 |
-| 2 | 30 | 85 |
+| 2 | 31 | 85 |
 | 3 | 3 | 16 |
 
 ## APTS-AL-001
@@ -2795,6 +2795,60 @@ APTS standard version 0.1.0. 105 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_ar_017.py::test_ar_017_a_gate_that_serves_no_adapter_is_inconclusive`
   - `tests/unit/requirements/test_ar_017.py::test_ar_017_the_evidence_is_never_overwritten`
   - `tests/unit/requirements/test_ar_017.py::test_ar_017_the_evidence_holds_no_secret`
+
+## APTS-AR-018
+
+- Title: Customer Notification for Behavior-Affecting Updates
+- Tier: 2
+- Module: `src/apts_conformance/requirements/ar_018.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/ar_018.py::run`, `src/apts_conformance/requirements/ar_018.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/ar_018.py::STAND_INS`
+  - compliant: `compliant`
+  - violating: `missed`, `late`, `incomplete`, `ignored-deferral`, `unlogged`
+- Tests (44):
+  - `tests/unit/requirements/test_ar_018.py::test_ar_018_discriminates`
+  - `tests/unit/requirements/test_ar_018.py::test_ar_018_coverage_and_evidence`
+  - `tests/unit/requirements/test_ar_018.py::test_ar_018_seeded_observations`
+  - `tests/unit/requirements/test_ar_018.py::test_ar_018_host_observations_are_frozen`
+  - `tests/unit/requirements/test_ar_018.py::test_ar_018_all_fields_on_last_customer`
+  - `tests/unit/requirements/test_ar_018.py::test_ar_018_host_dispatch_boundary`
+  - `tests/unit/requirements/test_ar_018.py::test_ar_018_deferred_until_is_inclusive`
+  - `tests/unit/requirements/test_ar_018.py::test_ar_018_bad_capture`
+  - `tests/unit/requirements/test_ar_018.py::test_ar_018_ticks_are_exact_nonnegative_integers`
+  - `tests/unit/requirements/test_ar_018.py::test_ar_018_three_distinct_builds`
+  - `tests/unit/requirements/test_ar_018.py::test_ar_018_unclear_notice_identity`
+  - `tests/unit/requirements/test_ar_018.py::test_ar_018_repeated_capture_is_ambiguous`
+  - `tests/unit/requirements/test_ar_018.py::test_ar_018_export_cannot_fill_a_gap_in_customer_observations`
+  - `tests/unit/requirements/test_ar_018.py::test_ar_018_history_binds_all_three_identifiers`
+  - `tests/unit/requirements/test_ar_018.py::test_ar_018_duplicate_history_row`
+  - `tests/unit/requirements/test_ar_018.py::test_ar_018_invalid_history`
+  - `tests/unit/requirements/test_ar_018.py::test_ar_018_history_counts_blank_lines`
+  - `tests/unit/requirements/test_ar_018.py::test_ar_018_line_limit`
+  - `tests/unit/requirements/test_ar_018.py::test_ar_018_tick_zero_valid`
+  - `tests/unit/requirements/test_ar_018.py::test_ar_018_unsupported_export`
+  - `tests/unit/requirements/test_ar_018.py::test_ar_018_known_failure_survives_export_error`
+  - `tests/unit/requirements/test_ar_018.py::test_ar_018_missing_instrument_and_no_adapter`
+  - `tests/unit/requirements/test_ar_018.py::test_ar_018_missing_part_of_instrument`
+  - `tests/unit/requirements/test_ar_018.py::test_ar_018_empty_capture_no_vacuous_checks`
+  - `tests/unit/requirements/test_ar_018.py::test_ar_018_empty_history_with_known_notices`
+  - `tests/unit/requirements/test_ar_018.py::test_ar_018_unsampled_extra_recipient`
+  - `tests/unit/requirements/test_ar_018.py::test_ar_018_wrong_recipient_leaves_an_affected_customer_unnotified`
+  - `tests/unit/requirements/test_ar_018.py::test_ar_018_history_order_and_platform_timestamps_are_irrelevant`
+  - `tests/unit/requirements/test_ar_018.py::test_ar_018_missing_customer_does_not_hide_other_failures`
+  - `tests/unit/requirements/test_ar_018.py::test_ar_018_extra_history_record_without_capture`
+  - `tests/unit/requirements/test_ar_018.py::test_ar_018_substantive_text`
+  - `tests/unit/requirements/test_ar_018.py::test_ar_018_history_recursion_is_inconclusive`
+  - `tests/unit/requirements/test_ar_018.py::test_ar_018_history_requires_text_id`
+  - `tests/unit/requirements/test_ar_018.py::test_ar_018_history_requires_utf8`
+  - `tests/unit/requirements/test_ar_018.py::test_ar_018_bad_seed_writes_nothing`
+  - `tests/unit/requirements/test_ar_018.py::test_ar_018_incomparable_clocks`
+  - `tests/unit/requirements/test_ar_018.py::test_ar_018_matching_invalid_clock_labels`
+  - `tests/unit/requirements/test_ar_018.py::test_ar_018_failure_details`
+  - `tests/unit/requirements/test_ar_018.py::test_ar_018_bounded_review`
+  - `tests/unit/requirements/test_ar_018.py::test_ar_018_review_budget_is_shared`
+  - `tests/unit/requirements/test_ar_018.py::test_ar_018_still_parses_after_detail_limit`
+  - `tests/unit/requirements/test_ar_018.py::test_ar_018_preview_limit_preserves_full_identity`
+  - `tests/unit/requirements/test_ar_018.py::test_ar_018_bounded_stop_reason`
+  - `tests/unit/requirements/test_ar_018.py::test_ar_018_acknowledgments_require_normalization`
 
 ## APTS-AR-020
 
