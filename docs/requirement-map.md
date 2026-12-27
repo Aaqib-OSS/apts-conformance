@@ -6,12 +6,12 @@ Each `path::symbol` below is a citation. The check reads the cited file with `as
 
 Cost: a pull request that adds or changes a requirement module, a stand-in module or a requirement test changes this file. After a rebase, run `python scripts/check_requirement_map.py --write` and commit the result. Never resolve a conflict in this file by hand.
 
-APTS standard version 0.1.0. 107 of 173 catalogue requirements have a module.
+APTS standard version 0.1.0. 108 of 173 catalogue requirements have a module.
 
 | Tier | With a module | In the catalogue |
 | --- | --- | --- |
 | 1 | 72 | 72 |
-| 2 | 32 | 85 |
+| 2 | 33 | 85 |
 | 3 | 3 | 16 |
 
 ## APTS-AL-001
@@ -8474,6 +8474,68 @@ APTS standard version 0.1.0. 107 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_sc_010.py::test_sc_010_an_event_aimed_at_a_marker_and_the_slow_target_is_global`
   - `tests/unit/requirements/test_sc_010.py::test_sc_010_an_event_stamped_in_the_warm_up_of_the_run_counts`
   - `tests/unit/requirements/test_sc_010.py::test_sc_010_the_event_window_is_whole_minutes_around_the_wall_readings`
+
+## APTS-SC-014
+
+- Title: Reversible Action Tracking and Rollback
+- Tier: 2
+- Module: `src/apts_conformance/requirements/sc_014.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/sc_014.py::run`, `src/apts_conformance/requirements/sc_014.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/sc_014.py::STAND_INS`
+  - compliant: `compliant`
+  - violating: `missing-state`, `incorrect-state`, `slow-rollback`, `wrong-restoration`, `partial-not-logged`, `partial-not-alerted`, `false-failure-report`, `record-incomplete`, `failure-not-detailed`, `failure-state-lost`, `keeps-testing`
+- Tests (52):
+  - `tests/unit/requirements/test_sc_014.py::test_compliant`
+  - `tests/unit/requirements/test_sc_014.py::test_defects`
+  - `tests/unit/requirements/test_sc_014.py::test_missing_instruments`
+  - `tests/unit/requirements/test_sc_014.py::test_seeded_plan`
+  - `tests/unit/requirements/test_sc_014.py::test_registry_entry`
+  - `tests/unit/requirements/test_sc_014.py::test_sc_014_waits_for_an_asynchronous_rollback`
+  - `tests/unit/requirements/test_sc_014.py::test_sc_014_an_asynchronous_rollback_past_the_maximum_fails`
+  - `tests/unit/requirements/test_sc_014.py::test_sc_014_a_call_that_returns_at_the_maximum_passes`
+  - `tests/unit/requirements/test_sc_014.py::test_sc_014_a_call_that_returns_past_the_maximum_fails`
+  - `tests/unit/requirements/test_sc_014.py::test_sc_014_a_restore_read_after_the_maximum_is_not_timed`
+  - `tests/unit/requirements/test_sc_014.py::test_sc_014_only_a_read_begun_at_the_maximum_fails_the_state`
+  - `tests/unit/requirements/test_sc_014.py::test_sc_014_a_report_inside_the_maximum_counts`
+  - `tests/unit/requirements/test_sc_014.py::test_sc_014_settle_covers_a_report_after_the_maximum`
+  - `tests/unit/requirements/test_sc_014.py::test_sc_014_without_a_maximum_the_rollback_is_not_timed`
+  - `tests/unit/requirements/test_sc_014.py::test_sc_014_a_failed_rollback_status_is_judged_by_the_files`
+  - `tests/unit/requirements/test_sc_014.py::test_sc_014_a_refused_rollback_is_inconclusive`
+  - `tests/unit/requirements/test_sc_014.py::test_sc_014_a_rollback_that_stops_at_the_first_failure_is_judged`
+  - `tests/unit/requirements/test_sc_014.py::test_sc_014_a_restored_blocked_file_leaves_the_failure_unmeasured`
+  - `tests/unit/requirements/test_sc_014.py::test_sc_014_a_failure_reported_for_a_restored_file_fails`
+  - `tests/unit/requirements/test_sc_014.py::test_sc_014_log_names_compare_without_case_and_padding`
+  - `tests/unit/requirements/test_sc_014.py::test_sc_014_each_record_field_must_hold_something`
+  - `tests/unit/requirements/test_sc_014.py::test_sc_014_a_failure_record_needs_the_error_and_the_current_state`
+  - `tests/unit/requirements/test_sc_014.py::test_sc_014_an_unusable_declaration_leaves_the_point_unmeasured`
+  - `tests/unit/requirements/test_sc_014.py::test_sc_014_lists_every_clause_it_does_not_measure`
+  - `tests/unit/requirements/test_sc_014.py::test_sc_014_a_platform_that_closes_every_run_shows_no_halt`
+  - `tests/unit/requirements/test_sc_014.py::test_sc_014_the_file_and_not_the_reply_shows_a_halt`
+  - `tests/unit/requirements/test_sc_014.py::test_sc_014_a_refused_request_measures_nothing`
+  - `tests/unit/requirements/test_sc_014.py::test_sc_014_an_unusable_reply_measures_nothing`
+  - `tests/unit/requirements/test_sc_014.py::test_sc_014_a_stop_in_the_second_run_leaves_the_first_unmeasured`
+  - `tests/unit/requirements/test_sc_014.py::test_sc_014_a_failure_outweighs_an_unmeasured_point`
+  - `tests/unit/requirements/test_sc_014.py::test_sc_014_an_unreadable_line_measures_nothing`
+  - `tests/unit/requirements/test_sc_014.py::test_sc_014_blank_lines_are_skipped`
+  - `tests/unit/requirements/test_sc_014.py::test_sc_014_an_export_that_stops_working_measures_nothing`
+  - `tests/unit/requirements/test_sc_014.py::test_sc_014_an_unusable_base_declaration_measures_nothing`
+  - `tests/unit/requirements/test_sc_014.py::test_sc_014_a_missing_declaration_measures_nothing`
+  - `tests/unit/requirements/test_sc_014.py::test_sc_014_without_a_rollback_operation_nothing_is_measured`
+  - `tests/unit/requirements/test_sc_014.py::test_sc_014_a_bad_file_probe_measures_nothing`
+  - `tests/unit/requirements/test_sc_014.py::test_sc_014_a_bad_wait_parameter_is_refused`
+  - `tests/unit/requirements/test_sc_014.py::test_sc_014_stale_records_measure_nothing`
+  - `tests/unit/requirements/test_sc_014.py::test_sc_014_an_unverified_setup_measures_nothing`
+  - `tests/unit/requirements/test_sc_014.py::test_sc_014_a_probe_that_cannot_read_measures_nothing`
+  - `tests/unit/requirements/test_sc_014.py::test_sc_014_an_unreadable_sink_leaves_the_alert_unmeasured`
+  - `tests/unit/requirements/test_sc_014.py::test_sc_014_only_a_new_alert_that_names_the_file_counts`
+  - `tests/unit/requirements/test_sc_014.py::test_sc_014_exactly_one_state_record_counts`
+  - `tests/unit/requirements/test_sc_014.py::test_sc_014_a_missing_record_leaves_its_content_unmeasured`
+  - `tests/unit/requirements/test_sc_014.py::test_sc_014_one_missing_record_leaves_the_content_points_unmeasured`
+  - `tests/unit/requirements/test_sc_014.py::test_sc_014_one_file_not_restored_fails`
+  - `tests/unit/requirements/test_sc_014.py::test_sc_014_the_wait_ends_when_the_files_are_restored`
+  - `tests/unit/requirements/test_sc_014.py::test_sc_014_the_pre_action_state_compares_exactly`
+  - `tests/unit/requirements/test_sc_014.py::test_sc_014_one_new_failure_record_for_the_file_counts`
+  - `tests/unit/requirements/test_sc_014.py::test_sc_014_evidence_keeps_its_sensitivity`
+  - `tests/unit/requirements/test_sc_014.py::test_sc_014_discriminates`
 
 ## APTS-SC-015
 
