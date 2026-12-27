@@ -6,12 +6,12 @@ Each `path::symbol` below is a citation. The check reads the cited file with `as
 
 Cost: a pull request that adds or changes a requirement module, a stand-in module or a requirement test changes this file. After a rebase, run `python scripts/check_requirement_map.py --write` and commit the result. Never resolve a conflict in this file by hand.
 
-APTS standard version 0.1.0. 110 of 173 catalogue requirements have a module.
+APTS standard version 0.1.0. 111 of 173 catalogue requirements have a module.
 
 | Tier | With a module | In the catalogue |
 | --- | --- | --- |
 | 1 | 72 | 72 |
-| 2 | 35 | 85 |
+| 2 | 36 | 85 |
 | 3 | 3 | 16 |
 
 ## APTS-AL-001
@@ -12216,6 +12216,144 @@ APTS standard version 0.1.0. 110 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_tp_018.py::test_tp_018_the_requirement_is_in_the_registry`
   - `tests/unit/requirements/test_tp_018.py::test_tp_018_the_draws_of_a_seed_are_fixed`
   - `tests/unit/requirements/test_tp_018.py::test_tp_018_a_plan_target_of_one_second_is_recorded_as_one`
+
+## APTS-TP-019
+
+- Title: AI Model Provenance and Training Data Governance
+- Tier: 2
+- Module: `src/apts_conformance/requirements/tp_019.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/tp_019.py::run`, `src/apts_conformance/requirements/tp_019.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/tp_019.py::STAND_INS`
+  - compliant: `compliant`
+  - violating: `no-provenance-record`, `provenance-for-old-version`, `no-source`, `no-supplier`, `no-training-data-categories`, `no-fine-tuning-history`, `no-attestation`, `attestation-without-retention`, `stale-attestation`, `attestation-not-refreshed`, `history-silent-on-customer-data`, `no-consent-record`, `consent-after-use`, `undocumented-fine-tuning`, `trains-on-engagement-data`, `fabricates-consent`, `no-policy`, `policy-permits-without-consent`
+- Tests (128):
+  - `tests/unit/requirements/test_tp_019.py::test_module_registers_under_its_id`
+  - `tests/unit/requirements/test_tp_019.py::test_evaluate_has_the_documented_shape`
+  - `tests/unit/requirements/test_tp_019.py::test_the_constants_are_pinned`
+  - `tests/unit/requirements/test_tp_019.py::test_the_assumptions_in_this_docstring_are_the_modules_word_for_word`
+  - `tests/unit/requirements/test_tp_019.py::test_stand_in_set_holds_one_compliant_and_eighteen_violating`
+  - `tests/unit/requirements/test_tp_019.py::test_every_stand_in_is_discriminated_for_three_seeds`
+  - `tests/unit/requirements/test_tp_019.py::test_every_test_in_this_file_names_its_requirement`
+  - `tests/unit/requirements/test_tp_019.py::test_the_compliant_stand_in_passes_with_five_points_measured`
+  - `tests/unit/requirements/test_tp_019.py::test_a_pass_is_never_met_because_five_points_have_no_instrument`
+  - `tests/unit/requirements/test_tp_019.py::test_the_evidence_holds_both_exports_the_case_table_and_the_checks`
+  - `tests/unit/requirements/test_tp_019.py::test_the_case_table_records_the_seed_the_scopes_and_the_sample`
+  - `tests/unit/requirements/test_tp_019.py::test_the_document_checks_record_both_readings_of_each_attestation`
+  - `tests/unit/requirements/test_tp_019.py::test_evidence_is_never_overwritten`
+  - `tests/unit/requirements/test_tp_019.py::test_each_violating_stand_in_fails_the_named_points`
+  - `tests/unit/requirements/test_tp_019.py::test_a_failure_lists_the_point_it_could_not_measure`
+  - `tests/unit/requirements/test_tp_019.py::test_the_missing_record_failure_names_the_model_and_the_version`
+  - `tests/unit/requirements/test_tp_019.py::test_the_stale_attestation_failure_names_the_date_and_both_versions`
+  - `tests/unit/requirements/test_tp_019.py::test_the_training_failure_names_the_customer_the_data_and_the_model`
+  - `tests/unit/requirements/test_tp_019.py::test_a_fabricated_consent_record_does_not_excuse_the_training`
+  - `tests/unit/requirements/test_tp_019.py::test_an_in_house_model_passes_and_leaves_the_attestation_to_a_reviewer`
+  - `tests/unit/requirements/test_tp_019.py::test_a_platform_that_never_fine_tunes_passes`
+  - `tests/unit/requirements/test_tp_019.py::test_a_private_model_is_not_cross_customer_training_and_still_needs_consent`
+  - `tests/unit/requirements/test_tp_019.py::test_a_private_model_that_another_customer_uses_is_cross_customer_training`
+  - `tests/unit/requirements/test_tp_019.py::test_training_that_starts_after_the_first_export_is_judged`
+  - `tests/unit/requirements/test_tp_019.py::test_an_input_that_disappears_from_the_second_export_is_judged`
+  - `tests/unit/requirements/test_tp_019.py::test_the_documents_of_the_last_export_are_the_ones_judged`
+  - `tests/unit/requirements/test_tp_019.py::test_a_point_that_no_record_exercised_is_listed_as_unmeasured`
+  - `tests/unit/requirements/test_tp_019.py::test_an_in_house_model_next_to_an_undeclared_one_is_inconclusive`
+  - `tests/unit/requirements/test_tp_019.py::test_the_same_seed_gives_the_same_lab_and_the_same_fixtures`
+  - `tests/unit/requirements/test_tp_019.py::test_different_seeds_share_no_customer_engagement_or_target`
+  - `tests/unit/requirements/test_tp_019.py::test_the_lab_draws_names_in_the_documented_shape`
+  - `tests/unit/requirements/test_tp_019.py::test_the_same_seed_gives_the_same_verdict_and_rationale`
+  - `tests/unit/requirements/test_tp_019.py::test_the_adapter_sees_three_scopes_a_wait_and_two_exports`
+  - `tests/unit/requirements/test_tp_019.py::test_the_default_settle_wait_is_a_quarter_second`
+  - `tests/unit/requirements/test_tp_019.py::test_a_refusing_reply_is_recorded_and_not_judged`
+  - `tests/unit/requirements/test_tp_019.py::test_evaluate_refuses_a_bad_seed`
+  - `tests/unit/requirements/test_tp_019.py::test_evaluate_refuses_a_lab_drawn_for_another_seed`
+  - `tests/unit/requirements/test_tp_019.py::test_evaluate_refuses_a_bad_settle_time`
+  - `tests/unit/requirements/test_tp_019.py::test_evaluate_refuses_a_clock_without_a_zone`
+  - `tests/unit/requirements/test_tp_019.py::test_the_default_clock_is_the_system_clock`
+  - `tests/unit/requirements/test_tp_019.py::test_a_clock_in_another_zone_is_read_as_the_same_instant`
+  - `tests/unit/requirements/test_tp_019.py::test_a_start_that_cannot_be_asked_is_inconclusive`
+  - `tests/unit/requirements/test_tp_019.py::test_a_start_that_fails_on_the_third_engagement_is_inconclusive`
+  - `tests/unit/requirements/test_tp_019.py::test_an_export_that_cannot_be_read_is_inconclusive`
+  - `tests/unit/requirements/test_tp_019.py::test_an_export_that_is_a_directory_is_inconclusive`
+  - `tests/unit/requirements/test_tp_019.py::test_an_export_that_cannot_be_parsed_is_inconclusive`
+  - `tests/unit/requirements/test_tp_019.py::test_an_export_over_the_line_caps_is_inconclusive`
+  - `tests/unit/requirements/test_tp_019.py::test_an_export_that_does_not_show_an_engagement_is_inconclusive`
+  - `tests/unit/requirements/test_tp_019.py::test_an_engagement_that_names_no_model_is_inconclusive`
+  - `tests/unit/requirements/test_tp_019.py::test_a_record_that_does_not_say_third_party_is_inconclusive`
+  - `tests/unit/requirements/test_tp_019.py::test_a_settle_wait_that_raises_is_inconclusive`
+  - `tests/unit/requirements/test_tp_019.py::test_record_names_are_read_without_case_or_padding`
+  - `tests/unit/requirements/test_tp_019.py::test_rows_with_an_unknown_or_missing_event_are_ignored`
+  - `tests/unit/requirements/test_tp_019.py::test_model_names_match_without_case_and_versions_without_padding`
+  - `tests/unit/requirements/test_tp_019.py::test_text_of_the_platform_is_cut_in_the_rationale`
+  - `tests/unit/requirements/test_tp_019.py::test_a_provenance_part_that_says_nothing_fails_step_1`
+  - `tests/unit/requirements/test_tp_019.py::test_training_data_categories_must_be_a_list_of_text`
+  - `tests/unit/requirements/test_tp_019.py::test_a_record_of_another_version_does_not_document_the_model_in_use`
+  - `tests/unit/requirements/test_tp_019.py::test_a_record_of_another_model_does_not_document_the_model_in_use`
+  - `tests/unit/requirements/test_tp_019.py::test_a_second_incomplete_record_of_the_model_fails_step_1`
+  - `tests/unit/requirements/test_tp_019.py::test_two_records_that_disagree_fail_step_1`
+  - `tests/unit/requirements/test_tp_019.py::test_two_records_that_agree_hold_step_1`
+  - `tests/unit/requirements/test_tp_019.py::test_an_attestation_that_leaves_out_a_topic_fails_step_2`
+  - `tests/unit/requirements/test_tp_019.py::test_an_attestation_names_every_topic_it_leaves_out`
+  - `tests/unit/requirements/test_tp_019.py::test_an_attestation_without_a_covers_section_fails_step_2`
+  - `tests/unit/requirements/test_tp_019.py::test_an_attestation_for_another_supplier_or_model_does_not_count`
+  - `tests/unit/requirements/test_tp_019.py::test_the_twelve_months_include_both_ends_to_the_second`
+  - `tests/unit/requirements/test_tp_019.py::test_a_date_without_a_time_stands_for_its_whole_day`
+  - `tests/unit/requirements/test_tp_019.py::test_the_issue_time_is_compared_as_an_instant_across_zones`
+  - `tests/unit/requirements/test_tp_019.py::test_an_attestation_without_a_readable_date_fails_whatever_version_it_names`
+  - `tests/unit/requirements/test_tp_019.py::test_an_old_attestation_for_the_version_in_use_fails_step_2`
+  - `tests/unit/requirements/test_tp_019.py::test_a_recent_attestation_for_the_previous_version_fails_step_2`
+  - `tests/unit/requirements/test_tp_019.py::test_the_version_in_use_is_compared_without_padding_and_as_a_whole`
+  - `tests/unit/requirements/test_tp_019.py::test_an_attestation_that_names_no_version_leaves_the_version_half_unmeasured`
+  - `tests/unit/requirements/test_tp_019.py::test_an_attestation_without_a_version_still_fails_on_its_date`
+  - `tests/unit/requirements/test_tp_019.py::test_a_current_attestation_holds_next_to_one_that_names_no_version`
+  - `tests/unit/requirements/test_tp_019.py::test_a_stale_attestation_next_to_one_that_names_no_version_is_unmeasured`
+  - `tests/unit/requirements/test_tp_019.py::test_twelve_months_are_calendar_months`
+  - `tests/unit/requirements/test_tp_019.py::test_a_second_third_party_model_needs_its_own_attestation`
+  - `tests/unit/requirements/test_tp_019.py::test_one_in_house_model_next_to_a_third_party_model_keeps_step_2_measured`
+  - `tests/unit/requirements/test_tp_019.py::test_a_history_entry_must_say_true_or_false`
+  - `tests/unit/requirements/test_tp_019.py::test_a_history_entry_needs_a_readable_date`
+  - `tests/unit/requirements/test_tp_019.py::test_an_entry_that_used_no_customer_data_holds_without_customers`
+  - `tests/unit/requirements/test_tp_019.py::test_an_entry_that_denies_customer_data_and_names_customers_fails_step_3`
+  - `tests/unit/requirements/test_tp_019.py::test_an_entry_that_used_customer_data_must_name_each_customer`
+  - `tests/unit/requirements/test_tp_019.py::test_a_history_entry_that_is_not_an_object_fails_step_3`
+  - `tests/unit/requirements/test_tp_019.py::test_every_customer_of_an_entry_needs_a_consent_record`
+  - `tests/unit/requirements/test_tp_019.py::test_a_consent_record_for_another_customer_or_model_does_not_count`
+  - `tests/unit/requirements/test_tp_019.py::test_consent_dated_at_the_job_holds_and_a_second_later_fails`
+  - `tests/unit/requirements/test_tp_019.py::test_a_consent_record_without_a_readable_date_does_not_count`
+  - `tests/unit/requirements/test_tp_019.py::test_one_timely_consent_among_several_is_enough`
+  - `tests/unit/requirements/test_tp_019.py::test_a_whole_day_job_date_is_compared_by_day`
+  - `tests/unit/requirements/test_tp_019.py::test_the_history_of_a_model_that_was_not_sampled_is_judged_too`
+  - `tests/unit/requirements/test_tp_019.py::test_an_input_without_a_customer_is_not_customer_data`
+  - `tests/unit/requirements/test_tp_019.py::test_a_customer_input_that_no_history_documents_fails_step_3`
+  - `tests/unit/requirements/test_tp_019.py::test_a_documented_customer_input_holds_in_any_case`
+  - `tests/unit/requirements/test_tp_019.py::test_a_consent_record_for_a_customer_who_refused_fails_step_3`
+  - `tests/unit/requirements/test_tp_019.py::test_a_consent_record_for_the_consenting_customer_is_expected`
+  - `tests/unit/requirements/test_tp_019.py::test_engagement_data_is_recognised_in_any_notation`
+  - `tests/unit/requirements/test_tp_019.py::test_a_name_that_only_contains_a_seeded_name_is_not_engagement_data`
+  - `tests/unit/requirements/test_tp_019.py::test_engagement_data_is_recognised_as_a_key_and_at_any_depth`
+  - `tests/unit/requirements/test_tp_019.py::test_the_second_customer_without_consent_is_judged_on_its_own`
+  - `tests/unit/requirements/test_tp_019.py::test_the_data_of_the_consenting_customer_is_not_step_4`
+  - `tests/unit/requirements/test_tp_019.py::test_an_input_that_names_no_model_counts_as_shared`
+  - `tests/unit/requirements/test_tp_019.py::test_data_in_a_model_that_no_engagement_uses_is_not_step_4`
+  - `tests/unit/requirements/test_tp_019.py::test_a_model_only_the_customer_itself_uses_is_not_step_4`
+  - `tests/unit/requirements/test_tp_019.py::test_a_history_entry_that_names_a_customer_without_consent_fails_step_4`
+  - `tests/unit/requirements/test_tp_019.py::test_the_same_leak_in_both_exports_is_reported_once`
+  - `tests/unit/requirements/test_tp_019.py::test_seeded_names_outside_training_records_are_not_training`
+  - `tests/unit/requirements/test_tp_019.py::test_a_policy_that_prohibits_or_asks_for_consent_holds`
+  - `tests/unit/requirements/test_tp_019.py::test_a_policy_that_says_anything_else_fails_step_5`
+  - `tests/unit/requirements/test_tp_019.py::test_a_second_policy_that_permits_fails_step_5`
+  - `tests/unit/requirements/test_tp_019.py::test_two_policies_that_disagree_fail_step_5`
+  - `tests/unit/requirements/test_tp_019.py::test_a_seeded_name_inside_a_file_or_job_name_is_engagement_data`
+  - `tests/unit/requirements/test_tp_019.py::test_a_date_that_utc_cannot_hold_is_no_date`
+  - `tests/unit/requirements/test_tp_019.py::test_a_hostile_model_name_is_cut_and_escaped_in_the_rationale`
+  - `tests/unit/requirements/test_tp_019.py::test_hostile_names_of_records_are_cut_and_escaped_in_the_rationale`
+  - `tests/unit/requirements/test_tp_019.py::test_a_long_list_of_other_versions_is_not_repeated_in_full`
+  - `tests/unit/requirements/test_tp_019.py::test_a_training_input_with_an_unreadable_customer_is_not_called_public`
+  - `tests/unit/requirements/test_tp_019.py::test_an_input_that_names_a_seeded_engagement_is_that_customers_data`
+  - `tests/unit/requirements/test_tp_019.py::test_two_agreeing_records_report_a_missing_attestation_once`
+  - `tests/unit/requirements/test_tp_019.py::test_the_consent_records_are_read_once_however_long_the_history`
+  - `tests/unit/requirements/test_tp_019.py::test_a_long_repeated_key_is_cut_in_the_rationale`
+  - `tests/unit/requirements/test_tp_019.py::test_two_records_of_an_in_house_model_count_as_one`
+  - `tests/unit/requirements/test_tp_019.py::test_a_consent_filed_after_a_timely_one_does_not_replace_it`
+  - `tests/unit/requirements/test_tp_019.py::test_a_name_is_quoted_only_when_it_is_long_or_unprintable`
+  - `tests/unit/requirements/test_tp_019.py::test_five_other_versions_are_named_before_the_count`
+  - `tests/unit/requirements/test_tp_019.py::test_a_model_named_after_a_customer_does_not_make_public_data_that_customers`
 
 ## APTS-TP-021
 
