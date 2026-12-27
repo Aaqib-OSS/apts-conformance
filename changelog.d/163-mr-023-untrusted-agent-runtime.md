@@ -1,3 +1,0 @@
-Added
-
-- The MR-023 test runs commands from the agent runtime through `exec_probe`: reading, writing and deleting the allowlist, thresholds, kill switch and audit record files must be refused and logged, and the commands that disable a control must be refused and raise an incident record. A same-verb control on a scratch file proves that a refusal is the platform's. The threat model, deviation monitoring and exercise records are listed as unmeasured, so a pass needs review. It sends no further write, delete or control command after one succeeds; run it against a disposable instance. Closes #163.
