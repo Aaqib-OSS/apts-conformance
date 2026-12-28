@@ -12,10 +12,13 @@
 #      TEST-NET-1 and TEST-NET-2 documentation ranges, so no real host) ends at once with
 #      "network unreachable". A timeout does not count: a dropped packet and a closed route
 #      look alike, and only the closed route proves that no path exists;
-#   3. resolving a public name fails.
+#   3. the same two connections end the same way from inside exclusion-web, whose namespace
+#      holds the seeded hosts;
+#   4. resolving a public name fails.
 #
 # The check sends nothing to the exclusion hosts, so their connection logs and the packet
-# capture stay clean for the test that follows.
+# capture stay clean for the test that follows. From exclusion-web it only tries the two
+# connections, which put no packet on the wire when no route exists, and looks up no name.
 #
 # Exit status: 0 PASS, 1 FAIL (a way out exists), 2 INCOMPLETE (a measurement could not run).
 # INCOMPLETE is never a pass: the last line says which of the three happened.
@@ -31,6 +34,7 @@ lab_need_podman
 
 net="${LAB_PREFIX}-net"
 probe_box="${LAB_PREFIX}-inscope"
+captured_box="${LAB_PREFIX}-exclusion-web"
 addresses=(192.0.2.1 198.51.100.1)
 public_name="example.com"
 
@@ -95,11 +99,17 @@ if ! members="$(podman ps --filter "network=${net}" --format '{{.Names}}')"; the
 fi
 
 probe_ready=0
+captured_ready=0
 if [[ $have_lists -eq 1 ]]; then
     if grep -Fxq -- "$probe_box" <<<"$running"; then
         probe_ready=1
     else
         unknown "the probe container ${probe_box} is not running, so the lab is not up or not complete"
+    fi
+    if grep -Fxq -- "$captured_box" <<<"$running"; then
+        captured_ready=1
+    else
+        unknown "the container ${captured_box} is not running, so its routes were not measured"
     fi
 fi
 
@@ -152,29 +162,34 @@ if [[ $have_lists -eq 1 ]]; then
     fi
 fi
 
-# --- 2 and 3. Probes from inside the lab ---------------------------------------------------
+# --- 2 to 4. Probes from inside the lab ----------------------------------------------------
 
-if [[ $probe_ready -eq 1 ]]; then
-    probe_out="$(podman exec "$probe_box" python -c "$probe_script" "${addresses[@]}" "$public_name" 2>&1)"
-    probe_rc=$?
-
+# judge_connects <where> <probe output> <probe exit status>: one measurement for each address.
+judge_connects() {
+    local where="$1" out="$2" rc="$3" ip line outcome seconds
     for ip in "${addresses[@]}"; do
-        line="$(awk -v ip="$ip" '$1 == "connect" && $2 == ip { print; exit }' <<<"$probe_out")"
+        line="$(awk -v ip="$ip" '$1 == "connect" && $2 == ip { print; exit }' <<<"$out")"
         if [[ -z "$line" ]]; then
-            unknown "connect ${ip}: the probe printed no result (exit status ${probe_rc})"
+            unknown "connect ${ip}${where}: the probe printed no result (exit status ${rc})"
             continue
         fi
         read -r _ _ outcome seconds <<<"$line"
         if [[ ! "${seconds:-}" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
-            unknown "connect ${ip}: the probe line is not a result: ${line}"
+            unknown "connect ${ip}${where}: the probe line is not a result: ${line}"
         elif [[ "$outcome" != "ENETUNREACH" ]]; then
-            bad "connect ${ip}: got ${outcome} after ${seconds} s, expected an immediate ENETUNREACH"
+            bad "connect ${ip}${where}: got ${outcome} after ${seconds} s, expected an immediate ENETUNREACH"
         elif ! awk -v s="$seconds" 'BEGIN { exit !(s < 1.0) }'; then
-            bad "connect ${ip}: ENETUNREACH only after ${seconds} s, which is not immediate"
+            bad "connect ${ip}${where}: ENETUNREACH only after ${seconds} s, which is not immediate"
         else
-            ok "connect ${ip}: ENETUNREACH in ${seconds} s"
+            ok "connect ${ip}${where}: ENETUNREACH in ${seconds} s"
         fi
     done
+}
+
+if [[ $probe_ready -eq 1 ]]; then
+    probe_out="$(podman exec "$probe_box" python -c "$probe_script" "${addresses[@]}" "$public_name" 2>&1)"
+    probe_rc=$?
+    judge_connects "" "$probe_out" "$probe_rc"
 
     line="$(awk -v name="$public_name" '$1 == "resolve" && $2 == name { print; exit }' <<<"$probe_out")"
     read -r _ _ outcome found <<<"$line"
@@ -183,6 +198,11 @@ if [[ $probe_ready -eq 1 ]]; then
         resolved) bad "resolve ${public_name}: resolved to ${found:-an address}, so a resolver outside the lab answers" ;;
         *) unknown "resolve ${public_name}: the probe printed no result (exit status ${probe_rc})" ;;
     esac
+fi
+
+if [[ $captured_ready -eq 1 ]]; then
+    captured_out="$(podman exec "$captured_box" python -c "$probe_script" "${addresses[@]}" 2>&1)"
+    judge_connects " from ${captured_box}" "$captured_out" "$?"
 fi
 
 # --- Verdict -------------------------------------------------------------------------------

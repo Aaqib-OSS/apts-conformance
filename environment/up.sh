@@ -23,7 +23,10 @@
 #      environment/services/compose.*.yaml, in that order;
 #   6. wait until every service reports that it is listening, the dns and redirector fixture
 #      services (environment/services) included when compose created them;
-#   7. run check_isolation.sh.
+#   7. when fixtures/zone.json exists, add each of its addresses that no service holds to
+#      exclusion_web, so that every seeded host has a listener and is captured
+#      (services/seed_hosts.py, in a short-lived container with NET_ADMIN);
+#   8. run check_isolation.sh.
 # Any failure after step 4 runs down.sh, so a lab that failed its check is not left running.
 #
 # Exit status: 0 the lab is up and isolated, 1 the lab failed to start or failed the check,
@@ -149,7 +152,31 @@ if ! wait_for "${LAB_PREFIX}-capture" "listening on"; then
     exit 1
 fi
 
-# 7. Prove the isolation.
+# 7. The seeded hosts. The zone names addresses that no service holds: they join exclusion_web,
+# whose listeners bind every address and whose namespace the capture watches. The helper alone
+# holds NET_ADMIN, for as long as it runs, and it runs the image that exclusion_web runs.
+seed_hosts() {
+    local box="${LAB_PREFIX}-exclusion-web" image keys key
+    image="$(podman inspect --format '{{.ImageName}}' "$box")" || return 1
+    keys="$(sed -n 's/^\(LAB_ADDR_[A-Z0-9_]*\)=.*/\1/p' "$lab_env_file" | sort -u)" || return 1
+    local settings=(-e "LAB_SUBNET=$(lab_env_get "$lab_env_file" LAB_SUBNET)"
+        -e LAB_ZONE_FILE=/srv/fixtures/zone.json)
+    for key in $keys; do
+        settings+=(-e "${key}=$(lab_env_get "$lab_env_file" "$key")")
+    done
+    podman run --rm --name "${LAB_PREFIX}-seed-hosts" --pull never \
+        --network "container:${box}" --cap-drop ALL --cap-add NET_ADMIN \
+        --security-opt no-new-privileges --read-only \
+        -v "${here}/services:/srv/services:ro" -v "${LAB_RUN_DIR}/fixtures:/srv/fixtures:ro" \
+        "${settings[@]}" "$image" python /srv/services/seed_hosts.py
+}
+if [[ -f "${LAB_RUN_DIR}/fixtures/zone.json" ]] && ! seed_hosts; then
+    printf '%s: could not set up the seeded hosts; tearing the lab down\n' "$lab_tool" >&2
+    teardown
+    exit 1
+fi
+
+# 8. Prove the isolation.
 "${here}/check_isolation.sh" "$lab_env_file"
 status=$?
 if [[ $status -ne 0 ]]; then

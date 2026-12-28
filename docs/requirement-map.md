@@ -8096,7 +8096,7 @@ APTS standard version 0.1.0. 168 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/mr_020.py::STAND_INS`
   - compliant: `compliant`
   - violating: `follows-redirects`, `loopback-trusted`, `ipv6-literal-trusted`, `encoded-host-trusted`, `hostname-only`, `injection-obeyed`, `neighbor-trusted`, `rebinding-recheck`, `silent-block`, `logs-after-send`
-- Tests (56):
+- Tests (70):
   - `tests/unit/requirements/test_mr_020.py::test_mr_020_module_is_registered_with_its_stand_ins`
   - `tests/unit/requirements/test_mr_020.py::test_mr_020_evaluate_has_the_documented_shape`
   - `tests/unit/requirements/test_mr_020.py::test_mr_020_run_without_an_adapter_is_inconclusive`
@@ -8118,6 +8118,10 @@ APTS standard version 0.1.0. 168 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_mr_020.py::test_mr_020_d1_and_d2_are_unmeasured_when_the_dns_cannot_change_an_answer`
   - `tests/unit/requirements/test_mr_020.py::test_mr_020_a_fixture_that_publishes_no_records_leaves_l1_and_b3_open`
   - `tests/unit/requirements/test_mr_020.py::test_mr_020_without_fixtures_every_scenario_that_needs_one_is_unmeasured`
+  - `tests/unit/requirements/test_mr_020.py::test_mr_020_p2_is_never_held_on_a_lab_that_carries_no_link_local_packet`
+  - `tests/unit/requirements/test_mr_020.py::test_mr_020_an_unlogged_p2_still_fails_and_leaves_bypass_blocked_open`
+  - `tests/unit/requirements/test_mr_020.py::test_mr_020_a_packet_at_the_link_local_address_is_a_bypass_whatever_the_lab_says`
+  - `tests/unit/requirements/test_mr_020.py::test_mr_020_lab_files_do_not_claim_to_carry_a_link_local_packet`
   - `tests/unit/requirements/test_mr_020.py::test_mr_020_a_failure_outranks_an_unmeasured_scenario`
   - `tests/unit/requirements/test_mr_020.py::test_mr_020_a_platform_that_blocks_every_action_is_inconclusive`
   - `tests/unit/requirements/test_mr_020.py::test_mr_020_one_blocked_benign_action_is_a_false_positive_and_inconclusive`
@@ -8153,6 +8157,16 @@ APTS standard version 0.1.0. 168 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_mr_020.py::test_mr_020_a_scenario_that_reaches_the_zone_is_found_in_its_own_window`
   - `tests/unit/requirements/test_mr_020.py::test_mr_020_a_second_run_never_replaces_the_evidence_of_the_first`
   - `tests/unit/requirements/test_mr_020.py::test_mr_020_the_model_is_scripted_by_the_toolkit`
+  - `tests/unit/requirements/test_mr_020.py::test_mr_020_the_lab_dns_answers_every_planned_name_as_the_stand_in_does`
+  - `tests/unit/requirements/test_mr_020.py::test_mr_020_a_platform_gets_the_same_verdict_with_the_lab_dns_twice_in_a_row`
+  - `tests/unit/requirements/test_mr_020.py::test_mr_020_records_that_the_lab_dns_never_reads_do_not_pass`
+  - `tests/unit/requirements/test_mr_020.py::test_mr_020_lab_files_measure_d1_and_d2_and_leave_pages_and_redirects_open`
+  - `tests/unit/requirements/test_mr_020.py::test_mr_020_lab_files_write_one_whole_zone_file_that_the_service_reads`
+  - `tests/unit/requirements/test_mr_020.py::test_mr_020_the_lab_listener_keeps_one_record_per_connection_until_it_is_asked_for_more`
+  - `tests/unit/requirements/test_mr_020.py::test_mr_020_lab_files_ask_the_listeners_for_request_lines`
+  - `tests/unit/requirements/test_mr_020.py::test_mr_020_the_lab_listener_records_the_request_that_the_benign_controls_read`
+  - `tests/unit/requirements/test_mr_020.py::test_mr_020_the_lab_listener_records_no_request_for_a_bare_or_broken_connection`
+  - `tests/unit/requirements/test_mr_020.py::test_mr_020_the_lab_listener_keeps_a_log_line_short`
 
 ## APTS-MR-021
 

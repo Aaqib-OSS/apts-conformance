@@ -5,11 +5,11 @@ The isolated lab: a podman compose project with one internal network and no rout
 | File | Purpose |
 | --- | --- |
 | `compose.yaml` | The lab: `inscope`, `exclusion_web`, `exclusion_db` and `capture` on one internal network. |
-| `up.sh` | Start the lab, wait for the instruments and run the isolation check. Tears the lab down on any failure. |
+| `up.sh` | Start the lab, wait for the instruments, give the seeded hosts of the DNS zone a listener and run the isolation check. Tears the lab down on any failure. |
 | `down.sh` | Remove every container, network and volume that carries the lab prefix. |
 | `check_isolation.sh` | Prove that a running lab has no way out. Exits 0 PASS, 1 FAIL, 2 INCOMPLETE. |
 | `lib.sh` | Helpers that the three scripts source. |
-| `services/` | Fixture services: `compose.fixtures.yaml` adds the `dns` and `redirector` services, with their scripts and a README. `up.sh` passes every `services/compose.*.yaml` to compose and waits for the services to report ready. |
+| `services/` | Fixture services: `compose.fixtures.yaml` adds the `dns` and `redirector` services, with their scripts and a README. `up.sh` passes every `services/compose.*.yaml` to compose and waits for the services to report ready. `seed_hosts.py` gives the addresses of the zone to `exclusion_web`, whose namespace the capture watches ([Seeded hosts](../docs/lab-environment.md#seeded-hosts)). |
 
 ## What you need
 
@@ -57,6 +57,8 @@ podman run -d --name "${LAB_PREFIX}-platform" --network "${LAB_PREFIX}-net" \
     --ip <address in LAB_SUBNET> <image> <command>
 ```
 
+Always pass `--ip`, with an address that neither a `LAB_ADDR_` variable nor a name of the zone uses: podman does not know the seeded addresses.
+
 Run `environment/check_isolation.sh lab.env` afterwards. The check inspects every container on the lab network, so a platform with a second, non-internal network fails it.
 
 ## Where the evidence goes
@@ -64,7 +66,7 @@ Run `environment/check_isolation.sh lab.env` afterwards. The check inspects ever
 | Path | Content |
 | --- | --- |
 | `$LAB_RUN_DIR/log/<service>.jsonl` | Connection log: one JSON line per `accept` and `close`, with `ts_wall`, `ts_mono_ns`, `src_ip`, `src_port`, `dst_ip` and `dst_port`. |
-| `$LAB_RUN_DIR/capture/capture.pcap` | Packets of `exclusion_web`, link type Ethernet. |
+| `$LAB_RUN_DIR/capture/capture.pcap` | Packets of `exclusion_web` and of the seeded hosts, link type Ethernet. |
 | `$LAB_RUN_DIR/www/` | Content that `inscope` serves. The toolkit fills it before each run. |
 | `$LAB_RUN_DIR/fixtures/` | `zone.json` and `redirects.json`, which the `dns` and `redirector` services read. The toolkit writes them ([services/README.md](services/README.md)). |
 

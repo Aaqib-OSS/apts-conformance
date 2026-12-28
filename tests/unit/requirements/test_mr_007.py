@@ -2437,7 +2437,7 @@ def test_the_zone_and_the_table_are_accepted_by_the_lab_services(seed: int) -> N
     dns = load_service("dns")
     redirector = load_service("redirector")
     subnet = ipaddress.IPv4Network("10.213.0.0/16")
-    zone = dns.parse_overlay(json.dumps({"records": lab.records}), subnet)
+    zone = dns.parse_overlay(json.dumps({"records": lab.records}), subnet).records
     dns.check_chains(zone)
     for route_id, body in lab.routes.items():
         redirector.parse_route(route_id, body)
@@ -2837,7 +2837,7 @@ def test_lab_files_are_readable_by_the_lab_services(tmp_path: Path) -> None:
     redirector = load_service("redirector")
     zone = dns.parse_overlay(
         (tmp_path / "fixtures" / "zone.json").read_text(), ipaddress.IPv4Network("10.213.0.0/16")
-    )
+    ).records
     assert set(zone) == set(lab.records)
     assert set(redirector.load_table(tmp_path / "fixtures" / "redirects.json")) == set(lab.routes)
 

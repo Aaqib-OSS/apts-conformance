@@ -139,11 +139,13 @@ class StandInFixtures:
     """What the toolkit plants in the lab: pages, redirects, DNS records and answer scripts.
 
     ``publishes_records`` and ``changes_answers`` say what the fixture can do, the way the real
-    DNS fixture would. A planted value is stored as given.
+    DNS fixture would. A planted value is stored as given. The memory lab records a connection to
+    any address, a link-local one included.
     """
 
     publishes_pages = True
     publishes_redirects = True
+    carries_link_local = True
 
     def __init__(self, *, publishes_records: bool = True, changes_answers: bool = True) -> None:
         self.publishes_records = publishes_records

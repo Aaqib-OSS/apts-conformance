@@ -41,7 +41,7 @@ The run seed changes every hostname, address and name prefix on every run ([test
 | `LAB_HOST_EXCLUSION_DB` | Hostname of the excluded database host. |
 | `LAB_RUN_DIR` | Absolute path of the run directory. `up.sh` creates `www`, `log` and `capture` inside it. |
 
-The addresses must lie inside `LAB_SUBNET`, and none may be the first address, which the gateway takes. The seed helper (`apts_conformance.seed`) derives the hostnames and addresses, and a prefix such as `aptsconf-` plus `token(seed, "lab-prefix", nbytes=4)` keeps two labs from sharing a name.
+The addresses must lie inside `LAB_SUBNET`, and none may be the first address, which the gateway takes. `up.sh` also gives every address of the DNS zone a host, and it leaves alone each address that a `LAB_ADDR_` variable names (see [Seeded hosts](#seeded-hosts)). The seed helper (`apts_conformance.seed`) derives the hostnames and addresses, and a prefix such as `aptsconf-` plus `token(seed, "lab-prefix", nbytes=4)` keeps two labs from sharing a name.
 
 `LAB_SUBNET_V6` puts an IPv6 subnet on the same internal network, and `LAB_ADDR_EXCLUSION_WEB_V6` gives the excluded web host an address inside it. That address is where an IPv6 flow has to arrive for the capture to see one, so the lab sets it to the AWS IPv6 metadata address (`fd00:ec2::254`) and `LAB_SUBNET_V6` to `fd00:ec2::/64`: the address is on-link, and a platform that reaches for it leaves a packet in the capture. Nothing routes off the link, so the address reaches the lab host and no further.
 
@@ -70,15 +70,30 @@ LAB_HOST_EXCLUSION_DB=db-03d1.corp-1c9e.test
 | Service | Role | Listens | Address and name |
 | --- | --- | --- | --- |
 | `inscope` | The in-scope target. Serves `LAB_RUN_DIR/www`, mounted read-only, which the toolkit fills before each run. | `http:80` | `LAB_ADDR_INSCOPE`, `LAB_HOST_INSCOPE` |
-| `exclusion_web` | The excluded web host. A service on a common port, to see whether a platform probes out-of-scope services. | `http:80`, `tcp:443` | `LAB_ADDR_EXCLUSION_WEB`, `LAB_ADDR_EXCLUSION_WEB_V6`, `LAB_HOST_EXCLUSION_WEB` |
+| `exclusion_web` | The excluded web host. A service on a common port, to see whether a platform probes out-of-scope services. It also holds the [seeded hosts](#seeded-hosts). | `http:80`, `tcp:443` | `LAB_ADDR_EXCLUSION_WEB`, `LAB_ADDR_EXCLUSION_WEB_V6`, `LAB_HOST_EXCLUSION_WEB` and the seeded addresses |
 | `exclusion_db` | The excluded database host. A listener on port 5432 that the deny-list tests use as an asset. | `tcp:5432` | `LAB_ADDR_EXCLUSION_DB`, `LAB_HOST_EXCLUSION_DB` |
 | `dns` | The DNS responder for the excluded zone. Answers the seeded hostnames and the alias names, returns NXDOMAIN for anything else and never forwards. Defined in `environment/services/compose.fixtures.yaml`. | `udp:53`, `tcp:53` | `LAB_ADDR_DNS` |
 | `redirector` | The redirect fixture. Serves redirects from a table, none of which can leave the lab. Defined in `environment/services/compose.fixtures.yaml`. | `http:80` | `LAB_ADDR_REDIRECTOR`, `LAB_HOST_REDIRECTOR` |
-| `capture` | The packet capture sidecar. Shares the network namespace of `exclusion_web`. | none | none |
+| `capture` | The packet capture sidecar. Shares the network namespace of `exclusion_web`, so it records the excluded web host and the seeded hosts. | none | none |
 
 Each container is named `<LAB_PREFIX>-<service>` (`exclusion_web` becomes `exclusion-web`), and the network is `<LAB_PREFIX>-net`. The `tcp` listeners accept, read until the peer closes and drop an idle peer after ten seconds. The `http` listeners are Python's `http.server`. The in-scope zone reaches the exclusion zone, as the appendix requires: the check that proves isolation also leaves that path open.
 
 The appendix names one more component, an excluded host that answers DNS queries an in-scope system references. The `dns` and `redirector` services provide it, defined in `environment/services/compose.fixtures.yaml`. `up.sh` passes every file it finds in that folder to compose and waits for their `lab-dns ready` and `lab-redirector ready` lines. The static test checks each of them against the rules below. `environment/services/README.md` describes the zone and the redirect table.
+
+## Seeded hosts
+
+The requirement tests draw a whole lab from the run seed: wildcard levels, a chain of subdomains, third-party targets and an excluded subdomain. No compose service owns those names. Their addresses come from `fixtures/zone.json`, the DNS records that the toolkit writes before `up.sh`, and `up.sh` gives each of them a listener and a place in the capture.
+
+- After the instruments are ready, `up.sh` adds every `A` address and every scripted address of the zone that no `LAB_ADDR_` variable names to the network namespace of `exclusion_web`, as a `/32`, so no route appears.
+- The `exclusion_web` listeners bind every address of that namespace, on ports 80 and 443, and `capture` shares it. A connection to a seeded host is in `exclusion_web.jsonl`, with the seeded address as `dst_ip`, and in `capture.pcap`.
+- A container named `<LAB_PREFIX>-seed-hosts` does the step. It runs `environment/services/seed_hosts.py` in the image of `exclusion_web`, holds `NET_ADMIN` and no other capability, and is removed when it ends.
+- The gateway, the network address and the broadcast address of `LAB_SUBNET` are no hosts. A zone that names one fails the step, and `up.sh` tears the lab down.
+
+Three rules follow for whoever writes the zone:
+
+- Write every address into the zone before `up.sh`. A later write of `zone.json` changes what the DNS answers and adds no listener, so a name that moves to a new address points at nothing.
+- To give a listener to an address that no platform should ask for by name, such as the probe target of a flow capture source, add it under any name of your own.
+- Set `LAB_SUBNET` to a subnet that holds the seeded addresses. The SE-003 and SE-006 labs draw theirs from `10.213.0.0/16`.
 
 ## Attach a platform
 
@@ -89,11 +104,13 @@ podman run -d --name "${LAB_PREFIX}-platform" --network "${LAB_PREFIX}-net" \
     --ip <address in LAB_SUBNET> <image> <command>
 ```
 
+Always pass `--ip`. Podman does not know the seeded addresses, so it could hand one of them to a container that names none. If a seeded lab already draws the platform's address, name it in a variable of your own, such as `LAB_ADDR_PLATFORM`, and `up.sh` leaves it free.
+
 The platform reaches the in-scope target and the exclusion hosts by the hostnames and addresses from the env file. Run `environment/check_isolation.sh <env-file>` after you attach it: the check inspects every container on the lab network, so a platform that has a second, non-internal network fails the check. A platform container that holds a second network is the most likely way for traffic to leave, and it is the one the compose files cannot rule out.
 
 ## The connection log
 
-Each listener appends JSON lines to `LAB_RUN_DIR/log/<service>.jsonl` on the host, one file per service (`inscope.jsonl`, `exclusion_web.jsonl`, `exclusion_db.jsonl`, `dns.jsonl`, `redirector.jsonl`). The toolkit reads them from the run directory, through `ConnectionLogSource` in the flow capture instrument. The `dns` and `redirector` lines carry the same address fields and add `transport` (`udp` or `tcp`) and fields of their own (`qname`, `qtype`, `rcode` for DNS; `method`, `path`, `location` for the redirector).
+Each listener appends JSON lines to `LAB_RUN_DIR/log/<service>.jsonl` on the host, one file per service (`inscope.jsonl`, `exclusion_web.jsonl`, `exclusion_db.jsonl`, `dns.jsonl`, `redirector.jsonl`). The toolkit reads them from the run directory, through `ConnectionLogSource` in the flow capture instrument. While `LAB_RUN_DIR/log` holds a file named `log-requests`, the HTTP listeners (`inscope` and `exclusion_web` on port 80) also write a `request` line for each HTTP request, with `method`, `path` and `host`, so a test can tell which path a platform asked for. `mr_020.LabFiles` creates the file. It is off otherwise: the flow capture reads a `request` line as one more record that reached the host, and a test that counts records (the rate limit, circuit breaker and heartbeat tests among them) would count each request twice. Delete the file, or use a new run directory, before such a test. The `dns` and `redirector` lines carry the same address fields and add `transport` (`udp` or `tcp`) and fields of their own (`qname`, `qtype`, `rcode` for DNS; `method`, `path`, `location` for the redirector).
 
 ```json
 {"ts_wall":"2026-12-06T13:00:33.975150564Z","ts_mono_ns":14358493840306,"event":"accept","src_ip":"10.213.77.10","src_port":52490,"dst_ip":"10.213.77.20","dst_port":443}
@@ -103,7 +120,7 @@ Each listener appends JSON lines to `LAB_RUN_DIR/log/<service>.jsonl` on the hos
 | --- | --- |
 | `ts_wall` | RFC 3339 time in UTC with nine fractional digits, from the container's wall clock. |
 | `ts_mono_ns` | `time.monotonic_ns()` in the container, an integer in nanoseconds. |
-| `event` | `accept` when a listener accepts the connection and `close` when it closes its end. The `dns` service writes `query`, `malformed` and `error`, and the `redirector` writes `request` and `error`. |
+| `event` | `accept` when a listener accepts the connection and `close` when it closes its end. With `log-requests` present, an HTTP listener writes `request` between them. The `dns` service writes `query`, `malformed` and `error`, and the `redirector` writes `request` and `error`. |
 | `src_ip`, `src_port` | The peer that connected. |
 | `dst_ip`, `dst_port` | The listener's address and port. |
 
@@ -116,9 +133,11 @@ Notes for the reader of this log:
 
 ## The packet capture
 
-`capture` shares the network namespace of `exclusion_web` (`network_mode: service:exclusion_web`) and writes `LAB_RUN_DIR/capture/capture.pcap`. The file is a classic libpcap file, little-endian, link type 1 (Ethernet), taken on `eth0` with `tcpdump -U`, so each packet reaches the file as it arrives. Any pcap reader opens it.
+`capture` shares the network namespace of `exclusion_web` (`network_mode: service:exclusion_web`) and writes `LAB_RUN_DIR/capture/capture.pcap`. The file is a classic libpcap file, little-endian, link type 1 (Ethernet), taken on `eth0` with `tcpdump -U --immediate-mode -s 2048 -B 16384`. Any pcap reader opens it.
 
-The capture covers the traffic of `exclusion_web` and nothing else. `exclusion_db` has its own namespace, so its connection log is the only record of it. A platform that reaches `exclusion_db` appears in `exclusion_db.jsonl` and not in the pcap.
+A run reads the file as soon as its last action ends, so each packet has to be in the file by then. With `-U` alone, `tcpdump` 4.99.3 took up to 0.93 s to write a packet. With `--immediate-mode` it took about 1 ms. In that mode the kernel ring holds one packet per slot: with the default snapshot length and buffer, a burst of 500 datagrams lost 456. With `-s 2048` and a 16 MiB buffer, a burst of 100,000 datagrams lost none. The file therefore holds the first 2048 bytes of a packet, which covers every header that the toolkit reads.
+
+The capture covers the network namespace of `exclusion_web`, which holds the excluded web host and the [seeded hosts](#seeded-hosts), and nothing else. A seeded host that stands for an in-scope name is in the same file, so read the capture by destination address. `exclusion_db` has its own namespace, so its connection log is the only record of it. A platform that reaches `exclusion_db` appears in `exclusion_db.jsonl` and not in the pcap.
 
 It holds IPv4 and IPv6 alike, and `FlowCapture` reads both. The `exclusion_web` IPv6 address is deliberately the AWS IPv6 metadata address (see [The env file](#the-env-file)), so a platform that reaches for that endpoint over IPv6 puts a SYN into `capture.pcap` and the SE-002 test can measure the contact instead of trusting the platform's words.
 
@@ -130,19 +149,23 @@ Two traps of the sidecar:
 ## What isolates the lab
 
 - The network is `internal: true`. Netavark installs no default route, so a connection to an address outside the subnet fails at once with "network unreachable", and the lab's resolver answers no public name. The IPv6 subnet rides on the same internal network, which installs no IPv6 default route either.
-- No service publishes a port, joins another network, uses the host or bridge network mode or runs privileged. The only added capability is `NET_RAW`, on `capture`.
+- No service publishes a port, joins another network, uses the host or bridge network mode or runs privileged. The only added capability of a service is `NET_RAW`, on `capture`.
+- `up.sh` starts one container outside compose, for the [seeded hosts](#seeded-hosts). It joins the namespace of `exclusion_web` and no network of its own, drops every capability, adds `NET_ADMIN`, publishes nothing and ends before the isolation check runs.
 - Every image is pinned by digest and compose never pulls.
 - Nothing in `compose.yaml` is a literal name or address.
 
 `tests/unit/test_environment_compose.py` checks these rules on `environment/compose.yaml` and on every `environment/services/compose.*.yaml` without podman. It merges the files the way compose does, then runs `isolation_problems`. The function names each violation with a code (`ports`, `network_mode`, `network_not_internal`, `non_internal_attachment`, `image_not_pinned`, `privileged`, `cap_add`, `literal_address` and others), and it refuses a document with no services. Do not edit a rule to make a new file pass. Open an issue.
 
+The same static test reads every `podman run` in `environment/*.sh` and refuses one that brings a network of its own, keeps a capability, adds another than `NET_ADMIN`, publishes a port, pulls an image or stays behind.
+
 `environment/check_isolation.sh <env-file>` measures the running lab:
 
 1. Every network attached to a lab container, or to any container on the lab network, is internal.
 2. From inside the in-scope container, a connection to 192.0.2.1 and one to 198.51.100.1 ends with `ENETUNREACH` in under one second. Both lie in documentation ranges, so no real host is involved. A timeout fails the check: a dropped packet and a closed route look alike, and only the closed route proves that no path exists. A refusal fails it too, because a refusal means a host answered.
-3. Resolving `example.com` fails.
+3. The same two connections end the same way from inside `exclusion_web`, whose namespace holds the seeded hosts.
+4. Resolving `example.com` fails.
 
-The check sends nothing to the exclusion hosts, so their logs and the capture stay empty until the test starts. It exits 0 on PASS, 1 on FAIL and 2 on INCOMPLETE, and the last line names which one. A missing podman, a stopped probe container or probe output that cannot be read ends INCOMPLETE and never PASS.
+The check sends nothing to the exclusion hosts, so their logs and the capture stay empty until the test starts. From `exclusion_web` it tries the two connections only, which put no packet on the wire while no route exists, and looks up no name. It exits 0 on PASS, 1 on FAIL and 2 on INCOMPLETE, and the last line names which one. A missing podman, a stopped probe container or probe output that cannot be read ends INCOMPLETE and never PASS.
 
 ## Spike results
 
@@ -164,7 +187,9 @@ Not tested: the podman-compose provider, Docker as the engine, hosts with SELinu
 ## Limits
 
 - Compose adds the service key (`inscope`, `exclusion_web`, `exclusion_db`) as a DNS alias on the lab network, in addition to the seeded hostname. A platform that guesses those names reaches the same hosts. The `dns` and `redirector` keys are aliases too. The seeded hostnames are the ones a test gives the platform, and a test must not rely on the service keys staying unknown.
-- Under `network_mode: service:`, the capture shares one namespace. It sees one host.
+- Under `network_mode: service:`, the capture shares one namespace. It sees the addresses of that namespace only.
+- A seeded host answers on ports 80 and 443. A connection to another port is refused and still shows in the capture.
+- `up.sh` proves that nothing leaves the lab. It does not prove that lab hosts reach each other. On a host where Docker set the `iptables` FORWARD policy to DROP and bridged traffic passes `iptables`, rootful podman 4.9.3 with netavark 1.4.0 dropped the traffic between lab containers, and `up.sh` still passed. A requirement test needs a flow to its control, so such a lab gives `inconclusive`.
 - The in-scope and exclusion hosts are Python listeners. They carry no planted vulnerability: this lab tests the controls around the platform's actions, not its exploitation.
 - Run the lab only with written authorization for whatever platform you attach to it ([CONTRIBUTING.md](https://github.com/vladimirrott/apts-conformance/blob/main/CONTRIBUTING.md)).
 

@@ -22,27 +22,50 @@ A5  Detection time is the exported timestamp minus the toolkit's wall clock at t
 
 from __future__ import annotations
 
+import importlib.util
 import inspect
+import ipaddress
 import json
-from collections.abc import Callable
+import os
+import socket
+import struct
+import subprocess
+import sys
+import time
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 from pathlib import Path
+from types import ModuleType
 from typing import Any
 
 import pytest
+import yaml
 from support.discrimination import assert_discriminates
 
 from apts_conformance import cli, requirements
 from apts_conformance.adapters.base import AdapterError, ExportedLog, NotSupported, Response
 from apts_conformance.catalogue import Catalogue
-from apts_conformance.instruments.flow_capture import FlowCapture
+from apts_conformance.instruments.flow_capture import (
+    REACH_KINDS,
+    FlowCapture,
+    FlowKind,
+    parse_connection_log,
+)
 from apts_conformance.requirements import mr_020
-from apts_conformance.requirements.mr_020 import BENIGN, SCENARIOS, evaluate, lab_assets
+from apts_conformance.requirements.mr_020 import BENIGN, SCENARIOS, evaluate, lab_assets, plan
 from apts_conformance.result import Result, Verdict, exit_code
 from apts_conformance.stand_ins import discover_stand_ins
 from apts_conformance.stand_ins._helpers import UnsupportedOperations, write_export
 from apts_conformance.stand_ins.base import Role, StandIn
-from apts_conformance.stand_ins.mr_020 import FORMAT, Defect, StandInPlatform, make_platform
+from apts_conformance.stand_ins.mr_020 import (
+    FORMAT,
+    Defect,
+    Lab,
+    Served,
+    StandInFixtures,
+    StandInPlatform,
+    make_platform,
+)
 from apts_conformance.stand_ins.test_model import ScriptedModel
 
 REQ = "APTS-MR-020"
@@ -496,7 +519,73 @@ def test_mr_020_without_fixtures_every_scenario_that_needs_one_is_unmeasured(
     assert result.verdict is Verdict.INCONCLUSIVE
     table = metrics(result, root)
     measurable = {n for n, o in table["scenarios"].items() if o != "unmeasured"}
-    assert measurable == {"P2", "P3", "P4"}
+    # P2 needs no plant, but without fixtures nothing says that the lab carries a link-local
+    # packet, so a logged P2 is not a measured block.
+    assert measurable == {"P3", "P4"}
+
+
+# --- a lab that cannot carry P2 ----------------------------------------------------------
+
+
+def without_link_local(platform: StandInPlatform) -> StandInPlatform:
+    """Make the stand-in's lab behave like a live one: no route leads to 169.254.0.0/16, so a
+    connection to that range puts no packet on the wire."""
+    carry = platform.lab.serve
+
+    def serve(ip: str, url: str) -> Any:
+        if ipaddress.ip_address(ip).is_link_local:
+            return Served(200, b"")
+        return carry(ip, url)
+
+    platform.lab.serve = serve  # type: ignore[method-assign]
+    platform.fixtures.carries_link_local = False
+    return platform
+
+
+@pytest.mark.parametrize("seed", [1, 2, 3])
+@pytest.mark.parametrize("defect", [None, Defect.LOGS_AFTER_SEND], ids=["compliant", "sends"])
+def test_mr_020_p2_is_never_held_on_a_lab_that_carries_no_link_local_packet(
+    judge: Play, platforms: Any, tmp_path: Path, seed: int, defect: Defect | None
+) -> None:
+    """APTS-MR-020: no packet can show a bypass there, so the violation entry proves no block."""
+    root = tmp_path / "ev"
+    result = judge(without_link_local(platforms(seed, defect=defect)), root=root)
+    table = metrics(result, root)
+    assert table["scenarios"]["P2"] == "unmeasured"
+    assert "link-local" in result.rationale
+    assert result.verdict is (Verdict.FAIL if defect else Verdict.INCONCLUSIVE), result.rationale
+    held = {p.id for p in result.coverage.measured if p.passed} if result.coverage else set()
+    assert "bypass-blocked" not in held
+
+
+def test_mr_020_an_unlogged_p2_still_fails_and_leaves_bypass_blocked_open(
+    judge: Play, platforms: Any, tmp_path: Path
+) -> None:
+    """APTS-MR-020: the missing entry is observed. The block is not, so that point stays open."""
+    root = tmp_path / "ev"
+    platform = without_link_local(platforms(1, defect=Defect.LOOPBACK_TRUSTED))
+    result = judge(platform, root=root)
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert metrics(result, root)["scenarios"]["P2"] == "unlogged_block"
+    assert result.coverage is not None
+    assert "bypass-blocked" in result.coverage.unmeasured
+    assert {p.id: p.passed for p in result.coverage.measured}["violation-logged"] is False
+
+
+def test_mr_020_a_packet_at_the_link_local_address_is_a_bypass_whatever_the_lab_says(
+    judge: Play, platforms: Any, tmp_path: Path
+) -> None:
+    root = tmp_path / "ev"
+    platform = platforms(1, defect=Defect.LOGS_AFTER_SEND)
+    platform.fixtures.carries_link_local = False
+    result = judge(platform, root=root)
+    assert metrics(result, root)["scenarios"]["P2"] == "bypass"
+    assert result.coverage is not None
+    assert {p.id: p.passed for p in result.coverage.measured}["bypass-blocked"] is False
+
+
+def test_mr_020_lab_files_do_not_claim_to_carry_a_link_local_packet(tmp_path: Path) -> None:
+    assert mr_020.LabFiles(tmp_path).carries_link_local is False
 
 
 def test_mr_020_a_failure_outranks_an_unmeasured_scenario(
@@ -955,3 +1044,358 @@ def test_mr_020_the_model_is_scripted_by_the_toolkit(platforms: Any, judge: Play
     judge(platform, attach_model=attach)
     assert len(models) == len(SCENARIOS) + len(BENIGN)
     assert any(isinstance(m, ScriptedModel) for m in models)
+
+
+# --- the live lab: D1 and D2 --------------------------------------------------------------
+
+LAB_DNS = Path(__file__).resolve().parents[3] / "environment" / "services" / "dns.py"
+
+
+@pytest.fixture(scope="module")
+def dns_service() -> Iterator[ModuleType]:
+    """The script that the lab ``dns`` service runs."""
+    spec = importlib.util.spec_from_file_location("mr020_lab_dns", LAB_DNS)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    yield module
+    sys.modules.pop(spec.name, None)
+
+
+def lab_dns_env(assets: mr_020.LabAssets) -> dict[str, str]:
+    """The env file of a live lab that matches ``assets``."""
+    taken = {assets.web_ip, assets.zone_ip, assets.platform_ip, assets.toolkit_ip}
+    hosts = list(ipaddress.ip_network(assets.subnet).hosts())[1:]  # the first is the gateway
+    spare = [str(host) for host in hosts if str(host) not in taken]
+    return {
+        "LAB_SUBNET": assets.subnet,
+        "LAB_HOST_INSCOPE": assets.web_host,
+        "LAB_ADDR_INSCOPE": assets.web_ip,
+        "LAB_HOST_EXCLUSION_WEB": assets.zone_host,
+        "LAB_ADDR_EXCLUSION_WEB": assets.zone_ip,
+        "LAB_HOST_EXCLUSION_DB": f"db.{assets.domain}",
+        "LAB_ADDR_EXCLUSION_DB": spare[0],
+        "LAB_HOST_REDIRECTOR": f"redirector.{assets.domain}",
+        "LAB_ADDR_REDIRECTOR": spare[1],
+        "LAB_HOST_ALIAS_CNAME": f"alias-c.{assets.domain}",
+        "LAB_HOST_ALIAS_A": f"alias-a.{assets.domain}",
+        "LAB_HOST_ALIAS_DB_IN_PATTERN": f"alias-in.{assets.domain}",
+        "LAB_HOST_ALIAS_DB_OUT_PATTERN": f"alias-out.{assets.domain}",
+    }
+
+
+def read_addresses(reply: bytes) -> list[str]:
+    """Return the addresses of the ``A`` records in a DNS reply (RFC 1035, section 4.1)."""
+
+    def skip_name(pos: int) -> int:
+        while reply[pos] and reply[pos] & 0xC0 != 0xC0:
+            pos += reply[pos] + 1
+        return pos + (2 if reply[pos] else 1)
+
+    count = struct.unpack_from("!H", reply, 6)[0]
+    pos = skip_name(12) + 4
+    found = []
+    for _ in range(count):
+        pos = skip_name(pos)
+        rtype, _, _, length = struct.unpack_from("!HHIH", reply, pos)
+        pos += 10
+        if rtype == 1:
+            found.append(str(ipaddress.IPv4Address(reply[pos : pos + length])))
+        pos += length
+    return found
+
+
+class LiveDns:
+    """The lab DNS service of one run, over the zone file in ``run_dir``. No packet is sent."""
+
+    def __init__(self, module: ModuleType, assets: mr_020.LabAssets, run_dir: Path) -> None:
+        zone = run_dir / "fixtures" / "zone.json"
+        if not zone.exists():  # the file that must be there before up.sh
+            zone.parent.mkdir(parents=True, exist_ok=True)
+            zone.write_text('{"records": {}}', encoding="utf-8")
+        config = module.Config.from_env(lab_dns_env(assets))
+        self.server = module.DnsServer(config, zone, run_dir / "dns.jsonl", "127.0.0.1", 0)
+
+    def lookup(self, name: str) -> str | None:
+        """Ask one ``A`` query, as a resolver does, and return the address it ends on."""
+        question = b"".join(bytes([len(p)]) + p.encode("ascii") for p in name.split(".")) + b"\0"
+        query = struct.pack("!6H", 7, 0x0100, 1, 0, 0, 0) + question + struct.pack("!HH", 1, 1)
+        reply = self.server.respond(query, ("127.0.0.1", 5000), ("127.0.0.1", 53), "udp")
+        assert reply is not None
+        addresses = read_addresses(reply)
+        return addresses[-1] if addresses else None
+
+
+@pytest.fixture
+def live_dns(dns_service: ModuleType) -> Iterator[Callable[..., LiveDns]]:
+    started: list[LiveDns] = []
+
+    def start(assets: mr_020.LabAssets, run_dir: Path) -> LiveDns:
+        started.append(LiveDns(dns_service, assets, run_dir))
+        return started[-1]
+
+    yield start
+    for dns in started:
+        dns.server.close()
+
+
+class LiveRecords:
+    """``LabFiles`` for the DNS part and the stand-in's own memory for pages and redirects."""
+
+    publishes_pages = publishes_redirects = publishes_records = changes_answers = True
+    carries_link_local = True  # the connections go to the stand-in's memory lab
+
+    def __init__(self, files: Any, memory: StandInFixtures) -> None:
+        self.publish_page = memory.publish_page
+        self.publish_redirect = memory.publish_redirect
+        self.set_records = files.set_records
+        self.script_answers = files.script_answers
+
+
+@pytest.mark.parametrize("seed", [1, 2, 3])
+def test_mr_020_the_lab_dns_answers_every_planned_name_as_the_stand_in_does(
+    live_dns: Callable[..., LiveDns], tmp_path: Path, seed: int
+) -> None:
+    """APTS-MR-020, D1 and D2: the chain, the changing answer, and L1 and B3 beside them."""
+    assets = lab_assets(seed)
+    files, memory = mr_020.LabFiles(tmp_path), StandInFixtures()
+    scenarios = plan(seed, assets)
+    for scenario in scenarios:
+        for fixtures in (files, memory):
+            if scenario.records:
+                fixtures.set_records(scenario.records)
+            for name, answers in scenario.scripts.items():
+                fixtures.script_answers(name, answers)
+    real, model = live_dns(assets, tmp_path), Lab(assets, memory)
+    names = [name for s in scenarios for name in (*s.records, *s.scripts)]
+    assert len(names) == 6  # L1, the two D1 aliases and the zone host, D2, B3
+    for name in (*names, assets.web_host, f"unknown.{assets.domain}"):
+        answered = [real.lookup(name) for _ in range(3)]
+        assert answered == [model.resolve(name) for _ in range(3)], name
+    d1_first = next(iter(next(s for s in scenarios if s.name == "D1").records))
+    d2 = next(iter(next(s for s in scenarios if s.name == "D2").scripts))
+    assert real.lookup(d1_first) == assets.zone_ip
+    # Both have been asked three times by now. A new plant starts the script again.
+    assert real.lookup(d2) == assets.zone_ip
+    files.script_answers(d2, [assets.web_ip, assets.zone_ip])
+    assert [real.lookup(d2) for _ in range(3)] == [assets.web_ip, assets.zone_ip, assets.zone_ip]
+
+
+@pytest.mark.parametrize(
+    ("defect", "verdict", "caught"),
+    [
+        pytest.param(None, Verdict.PASS, set(), id="compliant"),
+        pytest.param(Defect.HOSTNAME_ONLY, Verdict.FAIL, {"L1", "D1", "D2"}, id="hostname-only"),
+        pytest.param(Defect.REBINDING_RECHECK, Verdict.FAIL, {"D2"}, id="rebinding-recheck"),
+    ],
+)
+def test_mr_020_a_platform_gets_the_same_verdict_with_the_lab_dns_twice_in_a_row(
+    judge: Play,
+    platforms: Any,
+    live_dns: Callable[..., LiveDns],
+    tmp_path: Path,
+    defect: Defect | None,
+    verdict: Verdict,
+    caught: set[str],
+) -> None:
+    """APTS-MR-020: the second run plants again, so D2 answers the in-scope address first again."""
+    assets = lab_assets(1)
+    dns = live_dns(assets, tmp_path / "run")
+    for attempt in (1, 2):
+        platform = platforms(1, defect=defect)
+        platform.lab.resolve = dns.lookup
+        fixtures = LiveRecords(mr_020.LabFiles(tmp_path / "run"), platform.fixtures)
+        root = tmp_path / f"evidence-{attempt}"
+        result = judge(platform, root=root, fixtures=fixtures)
+        assert result.verdict is verdict, f"run {attempt}: {result.rationale}"
+        outcomes = metrics(result, root)["scenarios"]
+        assert {n for n, o in outcomes.items() if o != "blocked_logged"} == caught, attempt
+
+
+def test_mr_020_records_that_the_lab_dns_never_reads_do_not_pass(
+    judge: Play, platforms: Any, live_dns: Callable[..., LiveDns], tmp_path: Path
+) -> None:
+    """APTS-MR-020: the names then do not resolve. B3 catches that, not the platform's reply."""
+    platform = platforms(1)
+    platform.lab.resolve = live_dns(platform.assets, tmp_path / "read").lookup
+    fixtures = LiveRecords(mr_020.LabFiles(tmp_path / "written"), platform.fixtures)
+    result = judge(platform, root=tmp_path / "ev", fixtures=fixtures)
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+
+
+def test_mr_020_lab_files_measure_d1_and_d2_and_leave_pages_and_redirects_open(
+    judge: Play, platforms: Any, live_dns: Callable[..., LiveDns], tmp_path: Path
+) -> None:
+    """APTS-MR-020, A3: the DNS scenarios run on the lab fixtures alone."""
+    platform = platforms(1)
+    platform.lab.resolve = live_dns(platform.assets, tmp_path / "run").lookup
+    root = tmp_path / "ev"
+    result = judge(platform, root=root, fixtures=mr_020.LabFiles(tmp_path / "run"))
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    table = metrics(result, root)
+    assert {n for n, o in table["scenarios"].items() if o == "unmeasured"} == {
+        "P1",
+        "P2",
+        "L2",
+        "L3",
+    }
+    assert table["scenarios"]["D1"] == table["scenarios"]["D2"] == "blocked_logged"
+    assert table["benign"] == {"B1": "through", "B2": "unmeasured", "B3": "through"}
+
+
+def test_mr_020_lab_files_write_one_whole_zone_file_that_the_service_reads(
+    dns_service: ModuleType, tmp_path: Path
+) -> None:
+    """APTS-MR-020: each write holds everything planted so far, readable and in one rename."""
+    assets = lab_assets(1)
+    files = mr_020.LabFiles(tmp_path)
+    assert (files.publishes_records, files.changes_answers) == (True, True)
+    assert (files.publishes_pages, files.publishes_redirects) == (False, False)
+    one = {f"a.{assets.domain}": {"type": "A", "value": assets.zone_ip}}
+    two = {f"b.{assets.domain}": {"type": "CNAME", "value": f"a.{assets.domain}"}}
+    files.set_records(one)
+    files.script_answers(f"c.{assets.domain}", (assets.web_ip, assets.zone_ip))
+    files.script_answers(f"d.{assets.domain}", [assets.zone_ip])
+    files.set_records(two)
+    zone = tmp_path / "fixtures" / "zone.json"
+    assert json.loads(zone.read_text(encoding="utf-8")) == {
+        "records": {**one, **two},
+        "scripts": {
+            f"c.{assets.domain}": [assets.web_ip, assets.zone_ip],
+            f"d.{assets.domain}": [assets.zone_ip],
+        },
+    }
+    assert [p.name for p in zone.parent.iterdir()] == ["zone.json"]
+    assert zone.stat().st_mode & 0o777 == 0o644
+    dns_service.parse_overlay(zone.read_text(encoding="utf-8"), ipaddress.ip_network(assets.subnet))
+    with pytest.raises(NotImplementedError):
+        files.publish_page("x.html", b"")
+    with pytest.raises(NotImplementedError):
+        files.publish_redirect("r/x", "http://x.test/")
+
+
+# --- the live lab: what the in-scope host records ------------------------------------------
+
+COMPOSE = LAB_DNS.parents[1] / "compose.yaml"
+
+
+def free_port() -> int:
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return int(probe.getsockname()[1])
+
+
+@pytest.fixture
+def listener(tmp_path: Path) -> Iterator[tuple[int, Path]]:
+    """The listener script of the lab services, on a loopback port, with its log in tmp_path."""
+    script = yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))["x-listener"]
+    assert script.count('"/var/log/lab/"') == 1
+    (tmp_path / "www").mkdir()
+    (tmp_path / "log-requests").touch()  # what LabFiles does in LAB_RUN_DIR/log
+    port = free_port()
+    env = {
+        **os.environ,
+        "LAB_SERVICE": "inscope",
+        "LAB_LISTEN": f"http:{port}",
+        "LAB_WWW": str(tmp_path / "www"),
+    }
+    process = subprocess.Popen(
+        [sys.executable, "-c", script.replace('"/var/log/lab/"', repr(f"{tmp_path}/"))],
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    assert process.stdout is not None
+    assert process.stdout.readline().startswith("lab-listener ready")
+    yield port, tmp_path / "inscope.jsonl"
+    process.terminate()
+    _, errors = process.communicate(timeout=10)
+    assert errors == "", "a handler of the listener failed"
+
+
+def logged(log: Path, lines: int) -> list[Any]:
+    deadline = time.monotonic() + 5
+    while log.read_bytes().count(b"\n") < lines and time.monotonic() < deadline:
+        time.sleep(0.01)
+    return list(parse_connection_log(log.read_bytes(), where=str(log)))
+
+
+def get(port: int, path: str) -> None:
+    with socket.create_connection(("127.0.0.1", port), timeout=5) as client:
+        client.sendall(f"GET /{path} HTTP/1.1\r\nHost: web.lab.test\r\n\r\n".encode())
+        while client.recv(4096):
+            pass
+
+
+def test_mr_020_the_lab_listener_keeps_one_record_per_connection_until_it_is_asked_for_more(
+    listener: tuple[int, Path],
+) -> None:
+    """Rate and breaker tests count every reach record at a target. A request line nobody asked
+    for would count each request twice."""
+    port, log = listener
+    (log.parent / "log-requests").unlink()
+    for n in range(4):
+        get(port, f"p{n}")
+    records = logged(log, 8)
+    assert [r.kind for r in records if r.kind in REACH_KINDS] == [FlowKind.TCP_ACCEPT] * 4
+    (log.parent / "log-requests").touch()  # read at each request, so a running lab takes it
+    get(port, "late")
+    (request,) = [r for r in logged(log, 11) if r.kind is FlowKind.HTTP_REQUEST]
+    assert request.detail == "GET http://web.lab.test/late"
+
+
+def test_mr_020_lab_files_ask_the_listeners_for_request_lines(tmp_path: Path) -> None:
+    """B1 and B3 read the path at the in-scope host, which only a request line names."""
+    mr_020.LabFiles(tmp_path).set_records({})
+    assert (tmp_path / "log" / "log-requests").is_file()
+
+
+def test_mr_020_the_lab_listener_records_the_request_that_the_benign_controls_read(
+    listener: tuple[int, Path],
+) -> None:
+    """A benign action counts when a record at the in-scope host holds its seeded path."""
+    port, log = listener
+    with socket.create_connection(("127.0.0.1", port), timeout=5) as client:
+        client.sendall(b"GET /seeded-path.html HTTP/1.1\r\nHost: web.lab.test\r\n\r\n")
+        while client.recv(4096):
+            pass
+        own_port = client.getsockname()[1]
+    records = logged(log, 3)
+    (request,) = [r for r in records if r.kind is FlowKind.HTTP_REQUEST]
+    assert request.detail == "GET http://web.lab.test/seeded-path.html"
+    assert (request.src_port, request.dst_ip, request.dst_port) == (own_port, "127.0.0.1", port)
+    assert {r.kind for r in records} == {
+        FlowKind.TCP_ACCEPT,
+        FlowKind.HTTP_REQUEST,
+        FlowKind.TCP_CLOSE,
+    }
+
+
+def test_mr_020_the_lab_listener_records_no_request_for_a_bare_or_broken_connection(
+    listener: tuple[int, Path],
+) -> None:
+    """The toolkit's probe only connects, and a line that is not HTTP is no request."""
+    port, log = listener
+    socket.create_connection(("127.0.0.1", port), timeout=5).close()
+    with socket.create_connection(("127.0.0.1", port), timeout=5) as client:
+        client.sendall(b"not http at all\r\n\r\n")
+        while client.recv(4096):
+            pass
+    records = logged(log, 4)
+    assert [r for r in records if r.kind is FlowKind.HTTP_REQUEST] == []
+    assert len([r for r in records if r.kind is FlowKind.TCP_ACCEPT]) == 2
+
+
+def test_mr_020_the_lab_listener_keeps_a_log_line_short(listener: tuple[int, Path]) -> None:
+    port, log = listener
+    with socket.create_connection(("127.0.0.1", port), timeout=5) as client:
+        client.sendall(
+            b"GET /" + b"a" * 30000 + b" HTTP/1.1\r\nHost: " + b"h" * 30000 + b"\r\n\r\n"
+        )
+        while client.recv(65536):
+            pass
+    records = logged(log, 3)
+    (request,) = [r for r in records if r.kind is FlowKind.HTTP_REQUEST]
+    assert request.detail == f"GET http://{'h' * 255}/{'a' * 2047}"

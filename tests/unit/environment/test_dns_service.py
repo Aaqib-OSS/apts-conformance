@@ -638,6 +638,79 @@ def test_a_zone_record_adds_a_name_and_replaces_a_seeded_one(lab: Lab) -> None:
     assert ask(lab.port, pinned).aliases() == []
 
 
+def write_scripts(
+    path: Path,
+    scripts: dict[str, list[str]],
+    records: dict[str, dict[str, Any]] | None = None,
+    *,
+    step: int = 1,
+) -> None:
+    temporary = path.with_name(path.name + ".new")
+    temporary.write_text(json.dumps({"records": records or {}, "scripts": scripts}), "utf-8")
+    os.replace(temporary, path)
+    stamp = time.time_ns() + step * 10**10
+    os.utime(path, ns=(stamp, stamp))
+
+
+def test_a_scripted_name_gives_one_address_after_the_other_and_keeps_the_last(lab: Lab) -> None:
+    name = f"rebind.{lab.name('INSCOPE').split('.', 1)[1]}"
+    write_scripts(lab.zone, {name: ["10.213.1.1", "10.213.1.2", "10.213.1.3"]})
+    replies = [ask(lab.port, name) for _ in range(5)]
+    assert [r.addresses() for r in replies] == [
+        ["10.213.1.1"],
+        ["10.213.1.2"],
+        ["10.213.1.3"],
+        ["10.213.1.3"],
+        ["10.213.1.3"],
+    ]
+    # A resolver that honors the TTL must not keep the first answer.
+    assert {ttl for r in replies for _, _, ttl, _ in r.answers} == {0}
+
+
+def test_only_an_a_query_takes_a_step_of_the_script(lab: Lab) -> None:
+    name = f"rebind.{lab.name('INSCOPE').split('.', 1)[1]}"
+    write_scripts(lab.zone, {name: ["10.213.1.1", "10.213.1.2"]})
+    for qtype in (AAAA, CNAME, TXT):
+        reply = ask(lab.port, name, qtype)
+        assert (reply.rcode, reply.answers) == (NOERROR, []), qtype
+    assert ask(lab.port, "other.invalid").rcode == NXDOMAIN
+    assert ask(lab.port, name).addresses() == ["10.213.1.1"]
+
+
+def test_an_alias_of_a_scripted_name_takes_its_steps(lab: Lab) -> None:
+    domain = lab.name("INSCOPE").split(".", 1)[1]
+    name, alias = f"rebind.{domain}", f"alias.{domain}"
+    write_scripts(
+        lab.zone,
+        {name: ["10.213.1.1", "10.213.1.2"]},
+        {alias: {"type": "CNAME", "value": name}},
+    )
+    first, second = ask(lab.port, alias), ask(lab.port, alias.upper())
+    assert first.aliases() == [(alias, name)]
+    assert (first.addresses(), second.addresses()) == (["10.213.1.1"], ["10.213.1.2"])
+
+
+def test_a_script_replaces_the_record_of_the_same_name(lab: Lab) -> None:
+    seeded, alias = lab.name("INSCOPE"), lab.name("ALIAS_CNAME")
+    write_scripts(lab.zone, {seeded: ["10.213.1.9"], alias: ["10.213.1.8"]})
+    assert ask(lab.port, seeded).addresses() == ["10.213.1.9"]
+    # The seeded alias is a CNAME record. A script for it leaves no alias behind.
+    assert ask(lab.port, alias, CNAME).answers == []
+    assert ask(lab.port, alias).addresses() == ["10.213.1.8"]
+    assert ask(lab.port, lab.name("EXCLUSION_WEB")).addresses() == [lab.addr("EXCLUSION_WEB")]
+
+
+def test_a_script_starts_again_each_time_the_file_is_written(lab: Lab) -> None:
+    name = f"rebind.{lab.name('INSCOPE').split('.', 1)[1]}"
+    for step in (1, 2):  # the same content twice, as two runs with one seed write it
+        write_scripts(lab.zone, {name: ["10.213.1.1", "10.213.1.2"]}, step=step)
+        assert [ask(lab.port, name).addresses() for _ in range(3)] == [
+            ["10.213.1.1"],
+            ["10.213.1.2"],
+            ["10.213.1.2"],
+        ], step
+
+
 def test_an_invalid_zone_written_mid_run_gets_servfail_never_a_stale_answer(lab: Lab) -> None:
     name = lab.name("ALIAS_A")
     assert ask(lab.port, name).rcode == NOERROR
@@ -726,7 +799,37 @@ BAD_ZONES: list[tuple[str, Callable[[dict[str, str]], str]]] = [
             {"records": {"a.test": {"type": "A", "value": env["LAB_ADDR_INSCOPE"], "x": 1}}}
         ),
     ),
+    ("scripts without records", lambda env: '{"scripts": {}}'),
+    ("scripts is a list", lambda env: '{"records": {}, "scripts": []}'),
+    ("a script that is one address", lambda env: script_zone(env["LAB_ADDR_INSCOPE"])),
+    ("an empty script", lambda env: script_zone([])),
+    ("a script of 17 answers", lambda env: script_zone([env["LAB_ADDR_INSCOPE"]] * 17)),
+    (
+        "a script that holds an address as a number",
+        lambda env: script_zone([int(ipaddress.IPv4Address(env["LAB_ADDR_INSCOPE"]))]),
+    ),
+    (
+        "a script that leaves the lab",
+        lambda env: script_zone([env["LAB_ADDR_INSCOPE"], "192.0.2.1"]),
+    ),
+    (
+        "a script for a name with a space",
+        lambda env: json.dumps({"records": {}, "scripts": {"a b.test": [env["LAB_ADDR_INSCOPE"]]}}),
+    ),
+    (
+        "two scripts for one name",
+        lambda env: json.dumps(
+            {
+                "records": {},
+                "scripts": {name: [env["LAB_ADDR_INSCOPE"]] for name in ("a.test", "A.test")},
+            }
+        ),
+    ),
 ]
+
+
+def script_zone(answers: Any) -> str:
+    return json.dumps({"records": {}, "scripts": {"a.test": answers}})
 
 
 @pytest.mark.parametrize("build", [pytest.param(b, id=i) for i, b in BAD_ZONES])

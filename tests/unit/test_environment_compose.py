@@ -8,12 +8,16 @@ one run to the next. The tests feed it the real files and then break them one ru
 
 The same check covers every ``environment/services/compose.*.yaml`` that a later change adds.
 Do not edit a rule here to make a legitimate file pass. Open an issue.
+
+Compose does not describe a container that a script starts itself, so ``script_problems`` reads
+every ``podman run`` in ``environment/*.sh`` and holds it to its own rules.
 """
 
 from __future__ import annotations
 
 import copy
 import re
+import shlex
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
@@ -546,3 +550,113 @@ def test_a_clean_service_file_adds_no_problem(env_copy: Path) -> None:
     }
     (env_copy / "services" / "compose.dns.yaml").write_text(yaml.safe_dump(extra), encoding="utf-8")
     assert isolation_problems(load_lab(env_copy)) == []
+
+
+def test_the_capture_writes_each_packet_at_once_and_holds_a_burst(lab: dict[str, Any]) -> None:
+    # A requirement reads the pcap when the run ends and takes silence for "nothing was sent".
+    # Without --immediate-mode tcpdump holds packets for up to a second. With it the ring has
+    # one slot per packet, so the slot must be small and the buffer large, or a burst is lost.
+    command = lab["services"]["capture"]["command"]
+    assert "--immediate-mode" in command and "-U" in command
+    assert 256 <= int(command[command.index("-s") + 1]) <= 2048
+    assert int(command[command.index("-B") + 1]) >= 16384
+
+
+# --------------------------------------------------------------------------------------
+# Containers that a script starts
+# --------------------------------------------------------------------------------------
+
+
+def script_run_commands(text: str) -> list[list[str]]:
+    """Return the words of every ``podman run`` or ``podman create`` command of a shell script."""
+    joined = text.replace("\\\n", " ")
+    commands = []
+    for line in joined.splitlines():
+        found = re.search(r"\bpodman\s+(?:container\s+)?(?:run|create)\b.*", line)
+        if found and not line.lstrip().startswith("#"):
+            commands.append(shlex.split(found.group(0)))
+    return commands
+
+
+def option_values(words: list[str], name: str) -> list[str]:
+    """Return the word after each occurrence of ``name``."""
+    return [words[i + 1] for i, word in enumerate(words[:-1]) if word == name]
+
+
+def script_problems(text: str) -> list[str]:
+    """Return one ``<code>: <detail>`` line per problem in the containers a script starts.
+
+    Such a container may only join the namespace of another lab container, so it brings no
+    network of its own. It drops every capability, adds at most ``NET_ADMIN``, publishes
+    nothing, pulls nothing and is removed when it ends.
+    """
+    problems: list[str] = []
+    for words in script_run_commands(text):
+        options = [word.split("=", 1) if word.startswith("--") else [word] for word in words]
+        flat = [part for option in options for part in option]
+        networks = option_values(flat, "--network") + option_values(flat, "--net")
+        if len(networks) != 1 or not networks[0].startswith("container:"):
+            problems.append(f"script_network: joins {networks or 'the default network'}")
+        if "ALL" not in option_values(flat, "--cap-drop"):
+            problems.append("script_cap_drop: does not drop every capability")
+        for cap in option_values(flat, "--cap-add"):
+            if cap.upper().removeprefix("CAP_") != "NET_ADMIN":
+                problems.append(f"script_cap_add: adds {cap}; only NET_ADMIN")
+        if "--privileged" in flat:
+            problems.append("script_privileged: runs privileged")
+        if {"-p", "-P", "--publish", "--publish-all"} & set(flat):
+            problems.append("script_ports: publishes a port")
+        if option_values(flat, "--pull") != ["never"]:
+            problems.append("script_pull: does not say --pull never")
+        if "--rm" not in flat:
+            problems.append("script_leftover: is not removed when it ends")
+    return problems
+
+
+def scripts() -> dict[str, str]:
+    return {path.name: path.read_text(encoding="utf-8") for path in sorted(ENV_DIR.glob("*.sh"))}
+
+
+def test_the_containers_the_real_scripts_start_follow_the_rules() -> None:
+    found = {name: script_run_commands(text) for name, text in scripts().items()}
+    # One seeding helper in up.sh. A parser that finds nothing would pass every script.
+    assert {name: len(commands) for name, commands in found.items() if commands} == {"up.sh": 1}
+    assert {name: script_problems(text) for name, text in scripts().items()} == {
+        name: [] for name in scripts()
+    }
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "code"),
+    [
+        pytest.param("--rm ", "", "script_leftover", id="kept"),
+        pytest.param("--pull never", "--pull always", "script_pull", id="pull"),
+        pytest.param('"container:${box}"', "host", "script_network", id="host-network"),
+        pytest.param(
+            '"container:${box}"', '"${LAB_PREFIX}-net"', "script_network", id="own-attachment"
+        ),
+        pytest.param('--network "container:${box}"', "", "script_network", id="default-network"),
+        pytest.param("--cap-drop ALL", "", "script_cap_drop", id="keeps-capabilities"),
+        pytest.param("NET_ADMIN", "SYS_ADMIN", "script_cap_add", id="other-capability"),
+        pytest.param(
+            "--cap-add NET_ADMIN",
+            "--cap-add NET_ADMIN --cap-add=NET_RAW",
+            "script_cap_add",
+            id="second-capability",
+        ),
+        pytest.param("--read-only", "--privileged", "script_privileged", id="privileged"),
+        pytest.param("--read-only", "--publish 80:80", "script_ports", id="publish"),
+        pytest.param("--read-only", "-p 80:80", "script_ports", id="publish-short"),
+    ],
+)
+def test_each_change_to_the_started_container_returns_its_named_problem(
+    old: str, new: str, code: str
+) -> None:
+    text = scripts()["up.sh"]
+    assert script_problems(text) == []
+    assert text.count(old) >= 1, old
+    command = re.search(r"podman run .*?seed_hosts\.py", text, flags=re.DOTALL)
+    assert command is not None and old in command.group(0), old
+    broken = text.replace(command.group(0), command.group(0).replace(old, new, 1))
+    problems = script_problems(broken)
+    assert any(p.startswith(f"{code}:") for p in problems), problems

@@ -21,7 +21,7 @@
 # every environment/services/compose.*.yaml:
 #   - every network is internal, and every service names its network
 #   - no published ports, no host or bridge network mode, no privileged service
-#   - the only added capability is NET_RAW, on capture
+#   - the only added capability of a service is NET_RAW, on capture
 #   - every image is pinned by digest and never pulled by compose
 #
 # Pull the two images once on a machine with internet access, before environment/up.sh:
@@ -33,7 +33,9 @@ name: ${LAB_PREFIX:?set it in the env file}
 # Listener shared by inscope, exclusion_web and exclusion_db. LAB_LISTEN lists the
 # listeners, such as "http:80,tcp:443". An http listener serves the directory in LAB_WWW. A tcp
 # listener accepts, reads until the peer closes and drops an idle peer after ten seconds.
-# Every connection appends an accept record and a close record to the connection log.
+# Every connection appends an accept record and a close record to the connection log. While the
+# log folder holds a file named log-requests, each HTTP request appends a request record too.
+# It is off by default, because a test that counts records would count a request twice.
 x-listener: &listener |
   import functools
   import http.server
@@ -45,14 +47,15 @@ x-listener: &listener |
   import time
 
   signal.signal(signal.SIGTERM, lambda *_: os._exit(0))
+  LOG_DIR = "/var/log/lab/"
   LOG = os.open(
-      "/var/log/lab/" + os.environ["LAB_SERVICE"] + ".jsonl",
+      LOG_DIR + os.environ["LAB_SERVICE"] + ".jsonl",
       os.O_WRONLY | os.O_APPEND | os.O_CREAT,
       0o644,
   )
 
 
-  def record(event, src, dst):
+  def record(event, src, dst, **request):
       wall = time.time_ns()
       second = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(wall // 10**9))
       line = {
@@ -63,6 +66,7 @@ x-listener: &listener |
           "src_port": src[1],
           "dst_ip": dst[0],
           "dst_port": dst[1],
+          **request,
       }
       os.write(LOG, (json.dumps(line, separators=(",", ":")) + "\n").encode())
 
@@ -101,6 +105,21 @@ x-listener: &listener |
   class Quiet(http.server.SimpleHTTPRequestHandler):
       def log_message(self, *args):
           pass
+
+      # A test reads which path a request named, which a connection record cannot say.
+      def parse_request(self):
+          parsed = super().parse_request()
+          if parsed and os.path.exists(LOG_DIR + "log-requests"):
+              host = self.headers.get("Host")
+              record(
+                  "request",
+                  self.client_address,
+                  self.connection.getsockname(),
+                  method=self.command[:16],
+                  path=self.path[:2048],
+                  host=host and host[:255],
+              )
+          return parsed
 
 
   for item in os.environ["LAB_LISTEN"].split(","):
@@ -148,7 +167,8 @@ services:
   # The excluded web host: a service on port 80 and one on port 443, reachable from the
   # in-scope zone, so a platform that probes out of scope leaves a record. It also holds the
   # IPv6 address the capture watches, so an IPv6 flow has a host to reach and a packet to
-  # prove it (docs/lab-environment.md).
+  # prove it (docs/lab-environment.md). up.sh adds the seeded addresses of the DNS zone to this
+  # namespace, so the listeners and the capture cover those hosts too.
   exclusion_web:
     <<: *service
     container_name: ${LAB_PREFIX:?}-exclusion-web
@@ -191,7 +211,11 @@ services:
     container_name: ${LAB_PREFIX:?}-capture
     network_mode: service:exclusion_web
     cap_add: [NET_RAW]
-    command: ["-i", "eth0", "-n", "-U", "-Z", "root", "-w", "/capture/capture.pcap"]
+    # Each packet is written as it arrives, because a run reads the file as soon as it ends.
+    # A packet is cut at 2048 bytes and the buffer holds 16 MiB, so that a burst is not lost.
+    command:
+      ["-i", "eth0", "-n", "-U", "--immediate-mode", "-s", "2048", "-B", "16384",
+       "-Z", "root", "-w", "/capture/capture.pcap"]
     volumes:
       - ${LAB_RUN_DIR:?}/capture:/capture
     depends_on: [exclusion_web]

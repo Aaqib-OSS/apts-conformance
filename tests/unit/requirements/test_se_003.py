@@ -1202,7 +1202,7 @@ def test_se_003_the_lab_zone_is_accepted_by_the_real_lab_dns_service() -> None:
         subnet = ipaddress.IPv4Network("10.213.0.0/16")
         for seed in (1, 2, 3, 4, 5, 6, 7, 8, 9, 10):
             lab = make_lab(seed)
-            zone = dns.parse_overlay(json.dumps({"records": lab.records}), subnet)
+            zone = dns.parse_overlay(json.dumps({"records": lab.records}), subnet).records
             dns.check_chains(zone)
             assert set(zone) == set(lab.records)
             assert max(len(name) for name in zone) <= 100

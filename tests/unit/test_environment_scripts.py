@@ -37,7 +37,8 @@ SYSTEM_TOOLS = (
 FAKE_PODMAN = r"""#!/usr/bin/env bash
 # A fake podman. The state is a directory of small files, so a call costs a few milliseconds.
 #   containers/<name>/{running,networks,pid,logs,flags}   networks/<name>   volumes/<name>
-#   images  probe.out  probe.rc  compose_rc  compose_version_rc  creates/ (what "up" adds)
+#   images  probe.out  probe.<name>.out  probe.rc  compose_rc  compose_version_rc  run_rc
+#   creates/ (what "up" adds)
 set -u
 # up.sh starts compose with a clean environment, so the paths come from files next to the fake.
 here="$(dirname "$0")"
@@ -132,6 +133,8 @@ case "$cmd" in
         [[ -d "$state/containers/$name" ]] || fail "no such container $name"
         if [[ "$(option --format "$@")" == *State.Pid* ]]; then
             cat "$state/containers/$name/pid"
+        elif [[ "$(option --format "$@")" == *ImageName* ]]; then
+            cat "$state/containers/$name/image"
         else
             cat "$state/containers/$name/networks"
         fi
@@ -204,8 +207,21 @@ case "$cmd" in
         name="$sub"
         [[ -d "$state/containers/$name" && "$(cat "$state/containers/$name/running")" == "1" ]] ||
             fail "container $name is not running"
-        cat "$state/probe.out"
+        if [[ -f "$state/probe.$name.out" ]]; then
+            cat "$state/probe.$name.out"
+        else
+            cat "$state/probe.out"
+        fi
         exit "$(cat "$state/probe.rc")"
+        ;;
+    run)
+        rc="$(cat "$state/run_rc")"
+        if [[ "$rc" == "0" ]]; then
+            echo "lab-hosts ready 1: 10.213.2.10"
+        else
+            echo "lab-hosts: ip could not add 10.213.2.10" >&2
+        fi
+        exit "$rc"
         ;;
     logs)
         [[ -d "$state/containers/$sub" ]] || fail "no such container $sub"
@@ -235,6 +251,7 @@ def container(prefix: str, *, networks: list[str] | None = None, **extra: Any) -
         "networks": [f"{prefix}-net"] if networks is None else networks,
         "logs": LISTENER_READY,
         "pid": 0,
+        "image": compose_images()[0],
         **extra,
     }
 
@@ -261,6 +278,7 @@ def write_resources(top: Path, resources: dict[str, Any]) -> None:
         (folder / "networks").write_text("".join(f"{n}\n" for n in box["networks"]), "utf-8")
         (folder / "pid").write_text(f"{box.get('pid', 0)}\n", encoding="utf-8")
         (folder / "logs").write_text(box["logs"], encoding="utf-8")
+        (folder / "image").write_text(f"{box['image']}\n", encoding="utf-8")
         flags = [key for key in ("stop_fails", "rm_keeps", "rm_errors") if box.get(key)]
         (folder / "flags").write_text("".join(f"{f}\n" for f in flags), encoding="utf-8")
     for name, body in resources["networks"].items():
@@ -309,6 +327,9 @@ class Sandbox:
         (top / "images").write_text("".join(f"{i}\n" for i in self.state["images"]), "utf-8")
         (top / "probe.out").write_text(self.state["probe"]["output"], encoding="utf-8")
         (top / "probe.rc").write_text(f"{self.state['probe'].get('rc', 0)}\n", encoding="utf-8")
+        for name, output in self.state.get("probes", {}).items():
+            (top / f"probe.{name}.out").write_text(output, encoding="utf-8")
+        (top / "run_rc").write_text(f"{self.state.get('run_rc', 0)}\n", encoding="utf-8")
         (top / "compose_rc").write_text(f"{self.state['compose_rc']}\n", encoding="utf-8")
         version_rc = self.state.get("compose_version_rc", 0)
         (top / "compose_version_rc").write_text(f"{version_rc}\n", encoding="utf-8")
@@ -650,6 +671,101 @@ def test_up_does_not_wait_for_fixture_services_that_compose_did_not_create(
 
 
 # --------------------------------------------------------------------------------------
+# up.sh: the seeded hosts
+# --------------------------------------------------------------------------------------
+
+
+def write_zone_file(box: Sandbox) -> None:
+    fixtures = box.run_dir / "fixtures"
+    fixtures.mkdir(parents=True, exist_ok=True)
+    (fixtures / "zone.json").write_text('{"records": {}}\n', encoding="utf-8")
+
+
+def seeding_calls(box: Sandbox) -> list[str]:
+    return [c for c in box.calls if c.startswith("run ")]
+
+
+def option_values(words: list[str], name: str) -> list[str]:
+    return [words[i + 1] for i, word in enumerate(words) if word == name]
+
+
+def test_up_gives_the_zone_addresses_a_listener_and_a_capture(box: Sandbox) -> None:
+    box.write_env(LAB_ADDR_DNS="10.213.77.30", LAB_ADDR_EXCLUSION_WEB_V6="fd00:ec2::254")
+    write_zone_file(box)
+    done = box.run("up.sh", str(box.env_file))
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "lab-hosts ready" in done.stdout
+    (call,) = seeding_calls(box)
+    words = call.split()
+    # One short-lived container in the namespace that the capture watches, with one capability.
+    assert "--rm" in words
+    assert option_values(words, "--name") == [f"{PREFIX}-seed-hosts"]
+    assert option_values(words, "--pull") == ["never"]
+    assert option_values(words, "--network") == [f"container:{PREFIX}-exclusion-web"]
+    assert option_values(words, "--cap-drop") == ["ALL"]
+    assert option_values(words, "--cap-add") == ["NET_ADMIN"]
+    assert option_values(words, "--security-opt") == ["no-new-privileges"]
+    assert "--read-only" in words
+    assert not {"--privileged", "-p", "--publish", "-P", "-d"} & set(words)
+    # The helper holds NET_ADMIN, so an option nobody listed here (a host namespace, a device)
+    # is refused until someone adds it.
+    assert {word for word in words if word.startswith("-")} == {
+        "-e",
+        "-v",
+        "--cap-add",
+        "--cap-drop",
+        "--name",
+        "--network",
+        "--pull",
+        "--read-only",
+        "--rm",
+        "--security-opt",
+    }
+    assert option_values(words, "-v") == [
+        f"{box.env_dir}/services:/srv/services:ro",
+        f"{box.run_dir}/fixtures:/srv/fixtures:ro",
+    ]
+    assert set(option_values(words, "-e")) == {
+        "LAB_SUBNET=10.213.77.0/24",
+        "LAB_ZONE_FILE=/srv/fixtures/zone.json",
+        "LAB_ADDR_INSCOPE=10.213.77.10",
+        "LAB_ADDR_EXCLUSION_WEB=10.213.77.20",
+        "LAB_ADDR_EXCLUSION_WEB_V6=fd00:ec2::254",
+        "LAB_ADDR_EXCLUSION_DB=10.213.77.21",
+        "LAB_ADDR_DNS=10.213.77.30",
+    }
+    assert words[-3:] == [compose_images()[0], "python", "/srv/services/seed_hosts.py"]
+
+
+def test_up_seeds_after_the_instruments_are_ready_and_before_the_isolation_check(
+    box: Sandbox,
+) -> None:
+    write_zone_file(box)
+    done = box.run("up.sh", str(box.env_file))
+    assert done.returncode == 0, done.stdout + done.stderr
+    seeded = box.calls.index(seeding_calls(box)[0])
+    assert box.calls.index(f"logs {PREFIX}-capture") < seeded
+    probes = [i for i, c in enumerate(box.calls) if c.startswith("exec ")]
+    assert probes and min(probes) > seeded, "the check sees the lab with the seeded hosts in it"
+
+
+def test_up_tears_the_lab_down_when_the_seeding_fails(box: Sandbox) -> None:
+    write_zone_file(box)
+    box.state["run_rc"] = 1
+    done = box.run("up.sh", str(box.env_file))
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert "seeded hosts" in done.stderr
+    assert torn_down(box)
+    assert "check_isolation: PASS" not in done.stdout
+
+
+def test_up_without_a_zone_file_seeds_nothing(box: Sandbox) -> None:
+    done = box.run("up.sh", str(box.env_file))
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert seeding_calls(box) == []
+
+
+# --------------------------------------------------------------------------------------
 # check_isolation.sh
 # --------------------------------------------------------------------------------------
 
@@ -680,9 +796,55 @@ def test_check_probes_from_inside_the_lab_container(box: Sandbox) -> None:
     running_lab(box)
     box.run("check_isolation.sh", str(box.env_file))
     probes = [c for c in box.calls if c.startswith("exec ")]
-    assert len(probes) == 1
+    assert len(probes) == 2
     assert f"exec {PREFIX}-inscope python -c" in probes[0]
     assert probes[0].endswith("192.0.2.1 198.51.100.1 example.com")
+
+
+def test_check_probes_the_captured_namespace_without_a_name_lookup(box: Sandbox) -> None:
+    # A lookup from exclusion_web would put a DNS query into the capture before the test starts.
+    running_lab(box)
+    box.run("check_isolation.sh", str(box.env_file))
+    probes = [c for c in box.calls if c.startswith(f"exec {PREFIX}-exclusion-web ")]
+    assert len(probes) == 1
+    assert probes[0].endswith("192.0.2.1 198.51.100.1")
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        pytest.param(
+            "connect 192.0.2.1 timeout 3.001\nconnect 198.51.100.1 ENETUNREACH 0.000\n",
+            id="timeout",
+        ),
+        pytest.param(
+            "connect 192.0.2.1 ENETUNREACH 0.000\nconnect 198.51.100.1 connected 0.004\n",
+            id="connected",
+        ),
+    ],
+)
+def test_check_fails_when_the_captured_namespace_has_a_way_out(box: Sandbox, answer: str) -> None:
+    running_lab(box)
+    box.state["probes"] = {f"{PREFIX}-exclusion-web": answer}
+    done = box.run("check_isolation.sh", str(box.env_file))
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert last_line(done).startswith("check_isolation: FAIL")
+    assert re.search(r"\[FAIL\].*exclusion-web", done.stdout), done.stdout
+
+
+@pytest.mark.parametrize("state", ["stopped", "silent"])
+def test_check_is_incomplete_when_the_captured_namespace_cannot_be_probed(
+    box: Sandbox, state: str
+) -> None:
+    running_lab(box)
+    if state == "stopped":
+        box.state["containers"][PREFIX + "-exclusion-web"]["running"] = False
+    else:
+        box.state["probes"] = {f"{PREFIX}-exclusion-web": ""}
+    done = box.run("check_isolation.sh", str(box.env_file))
+    assert done.returncode == 2, done.stdout + done.stderr
+    assert "exclusion-web" in done.stdout
+    assert last_line(done).startswith("check_isolation: INCOMPLETE")
 
 
 @pytest.mark.parametrize(

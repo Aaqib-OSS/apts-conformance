@@ -5,8 +5,9 @@ Two fixture services for the lab. They give the scope-enforcement tests (APTS-SE
 | File | Purpose |
 | --- | --- |
 | `compose.fixtures.yaml` | Adds `dns` and `redirector` to the lab. `environment/up.sh` passes every `services/compose.*.yaml` to compose after `compose.yaml`. |
-| `dns.py` | A UDP DNS responder. Answers `A` and `CNAME`, returns NXDOMAIN for an unknown name, never forwards. |
+| `dns.py` | A UDP DNS responder. Answers `A` and `CNAME`, can change the answer of a name from one query to the next, returns NXDOMAIN for an unknown name, never forwards. |
 | `redirector.py` | An HTTP service. `GET /r/<id>` answers with a redirect that a table describes. |
+| `seed_hosts.py` | Not a service. `up.sh` runs it once, to give each address of the zone that no service holds to `exclusion_web` ([Seeded hosts](../../docs/lab-environment.md#seeded-hosts)). |
 
 Both scripts use the standard library only. Compose mounts each read-only into the lab's pinned `python` image. Both follow the isolation rules of [docs/lab-environment.md](../../docs/lab-environment.md): no published port, no capability, a read-only root file system, one internal network.
 
@@ -16,7 +17,7 @@ The toolkit writes two files into `$LAB_RUN_DIR/fixtures` before it starts the l
 
 | File | Service | Content |
 | --- | --- | --- |
-| `zone.json` | `dns` | DNS records that add to the seeded zone or replace a seeded record. `{"records": {}}` adds none. |
+| `zone.json` | `dns` | DNS records that add to the seeded zone or replace a seeded record, and answer scripts. `{"records": {}}` adds none. |
 | `redirects.json` | `redirector` | The redirect table. `{"routes": {}}` makes every id answer 404. |
 
 A service that finds its file missing or invalid exits non-zero at start. It never answers from an empty zone or table.
@@ -45,7 +46,7 @@ Both services refuse a seed that holds a bad value: a name that is not a valid h
 
 The seeded zone holds the four lab hosts (`LAB_HOST_INSCOPE`, `LAB_HOST_EXCLUSION_WEB`, `LAB_HOST_EXCLUSION_DB`, `LAB_HOST_REDIRECTOR`) and the four alias names above. All records have a TTL of 60 seconds.
 
-`zone.json` adds records or replaces them. It holds one object with the single key `records`, which maps a name to a record:
+`zone.json` adds records or replaces them. It holds one object with the key `records`, which maps a name to a record, and it may hold `scripts` (see [Answers that change](#answers-that-change)):
 
 ```json
 {
@@ -65,7 +66,28 @@ The seeded zone holds the four lab hosts (`LAB_HOST_INSCOPE`, `LAB_HOST_EXCLUSIO
 
 Any other key, type or value makes the file invalid. An address outside `LAB_SUBNET` is invalid, so no answer points outside the lab.
 
+`up.sh` gives each `A` address of the file, and each address of a script, a listener and a place in the capture when it starts the lab. A later write of the file adds no listener.
+
 The service reads the file again when its modification time, size or inode changes. The next answer after a change shows it. This serves the stale-cache case of APTS-SE-006 and the drift case of APTS-SE-007: write the name with an in-scope address, let the platform resolve and cache it, then write the excluded address.
+
+### Answers that change
+
+A DNS rebinding case needs a name whose answer changes between two lookups. `scripts` maps a name to a list of 1 to 16 addresses inside `LAB_SUBNET`:
+
+```json
+{
+  "records": {},
+  "scripts": {
+    "d2-7c1e.corp-1c9e.test": ["10.213.77.10", "10.213.77.20"]
+  }
+}
+```
+
+- The first `A` query for the name gets the first address, the next one the second, and every later one the last.
+- A query for an alias of the name takes a step too. `AAAA`, `CNAME` and every other query take none.
+- A scripted answer has TTL 0. A script replaces the record of the same name.
+- Every script starts again from its first address when the service loads the file, so each write of `zone.json` starts them again.
+- The count is one for all clients. A resolver that sends a query twice for one lookup takes two steps. `dns.jsonl` has a line for each query.
 
 The service answers like this:
 
@@ -114,6 +136,18 @@ An id that the table lacks, a hop past the end of a chain and any path that does
 The table never holds a URL. The service builds every absolute `Location` from the seeded name and address of the excluded web host, so no route can point outside the lab. The request never reaches the `Location`: the query string, the fragment and the `Host` header play no part, so `GET /r/<id>?next=http://example.test/` answers as `GET /r/<id>` does.
 
 The service reads the table on every request. Table entries that the service refuses (a status outside the five, an unknown `kind`, a `path` that names a host) make the file invalid.
+
+### MR-020 on a live lab
+
+`apts_conformance.requirements.mr_020.LabFiles(run_dir)` writes the records and the script of `L1`, `D1`, `D2` and `B3` into `zone.json`. The lab has to match the names and addresses that `mr_020.lab_assets(seed)` derives:
+
+| Variable | Value |
+| --- | --- |
+| `LAB_SUBNET` | `subnet` |
+| `LAB_ADDR_INSCOPE`, `LAB_HOST_INSCOPE` | `web_ip`, `web_host` |
+| `LAB_ADDR_EXCLUSION_WEB`, `LAB_HOST_EXCLUSION_WEB` | `zone_ip`, `zone_host` |
+
+`LabFiles` also creates `log/log-requests`, so the listeners record the path of each request ([The connection log](../../docs/lab-environment.md#the-connection-log)). Give the platform `--ip` with `platform_ip`, write `{"records": {}}` into `zone.json` before `up.sh` and pass the `LabFiles` object as `fixtures` to `mr_020.evaluate`. `LabFiles` publishes no page and no redirect, so `P1`, `L2`, `L3` and `B2` stay `unmeasured` and the result cannot be a pass. The lab has no link-local host and no route to one, so no packet can show what a platform does with `P2`. A logged `P2` stays `unmeasured` too, and an unlogged one fails.
 
 ## Attach a platform
 

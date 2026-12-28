@@ -12,6 +12,11 @@ service reads it again whenever its modification time, size or inode changes. A 
 is missing or invalid stops the service at start. After start, a broken file makes every query
 SERVFAIL until a valid file appears, so a stale answer is never served.
 
+The file may also give a name an answer script, a list of addresses, for a DNS rebinding case.
+The first ``A`` query for the name gets the first address, the next one the second, and every
+later one the last. A scripted answer has TTL 0, and the script starts again each time the
+file is read.
+
 Each query appends one JSON line to the connection log, in the format of the other lab
 services (docs/lab-environment.md). A datagram that is not a query gets no reply and a
 ``malformed`` line. TCP and EDNS are not supported: those queries get NOTIMP.
@@ -65,6 +70,7 @@ MAX_TTL = 86_400
 MAX_NAME = 100  # keeps every reply below 512 bytes, so none needs truncation
 MAX_CHAIN = 8
 MAX_FILE = 1 << 20
+MAX_SCRIPT = 16
 LABEL = re.compile(r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?")
 
 
@@ -171,7 +177,33 @@ class Config:
         return cls(subnet, records)
 
 
-def parse_overlay(text: str, subnet: ipaddress.IPv4Network) -> dict[str, Record]:
+class Overlay(NamedTuple):
+    """What the zone file holds."""
+
+    records: dict[str, Record]
+    scripts: dict[str, tuple[str, ...]]  # name to the addresses it answers, in order
+
+
+def parse_scripts(body: Any, subnet: ipaddress.IPv4Network) -> dict[str, tuple[str, ...]]:
+    """Parse the answer scripts of the zone file."""
+    if not isinstance(body, dict):
+        raise ValueError('"scripts" must be an object that maps a name to a list of addresses')
+    scripts: dict[str, tuple[str, ...]] = {}
+    for raw_name, answers in body.items():
+        name = parse_name(raw_name)
+        if (
+            not isinstance(answers, list)
+            or not 1 <= len(answers) <= MAX_SCRIPT
+            or not all(isinstance(answer, str) for answer in answers)
+        ):
+            raise ValueError(f"script {raw_name!r} needs a list of 1 to {MAX_SCRIPT} addresses")
+        if name in scripts:
+            raise ValueError(f"the name {name} has two scripts")
+        scripts[name] = tuple(parse_address(answer, subnet) for answer in answers)
+    return scripts
+
+
+def parse_overlay(text: str, subnet: ipaddress.IPv4Network) -> Overlay:
     """Parse the zone file; raise ``ValueError`` when anything in it is not acceptable."""
     try:
         document = json.loads(text)
@@ -179,8 +211,10 @@ def parse_overlay(text: str, subnet: ipaddress.IPv4Network) -> dict[str, Record]
         raise ValueError(f"not valid JSON ({error})") from None
     except RecursionError:
         raise ValueError("nested too deeply") from None
-    if not isinstance(document, dict) or set(document) != {"records"}:
-        raise ValueError('expected an object with the single key "records"')
+    if not isinstance(document, dict) or not {"records"} <= set(document) <= {"records", "scripts"}:
+        raise ValueError(
+            'expected an object with the key "records" and at most "scripts" beside it'
+        )
     if not isinstance(document["records"], dict):
         raise ValueError('"records" must be an object that maps a name to a record')
     records: dict[str, Record] = {}
@@ -203,7 +237,7 @@ def parse_overlay(text: str, subnet: ipaddress.IPv4Network) -> dict[str, Record]
         if name in records:
             raise ValueError(f"the name {name} appears twice")
         records[name] = Record(kind, value, ttl)
-    return records
+    return Overlay(records, parse_scripts(document.get("scripts", {}), subnet))
 
 
 def check_chains(zone: Mapping[str, Record]) -> None:
@@ -215,9 +249,16 @@ def check_chains(zone: Mapping[str, Record]) -> None:
 
 
 def resolve(
-    zone: Mapping[str, Record], name: str, qtype: int
+    zone: Mapping[str, Record],
+    name: str,
+    qtype: int,
+    take: Callable[[str], Record | None] | None = None,
 ) -> tuple[int, list[tuple[str, Record]]]:
-    """Return the response code and the answer records (owner, record) for one question."""
+    """Return the response code and the answer records (owner, record) for one question.
+
+    ``take`` gives the next scripted answer of a name, or ``None``. An ``A`` query asks it at
+    every name of a chain. Without it no script moves.
+    """
     record = zone.get(name)
     if record is None:
         return NXDOMAIN, []
@@ -227,6 +268,8 @@ def resolve(
         return NOERROR, []
     answers: list[tuple[str, Record]] = []
     for _ in range(MAX_CHAIN):
+        if take is not None:
+            record = take(name) or record
         answers.append((name, record))
         if record.kind == "A":
             return NOERROR, answers
@@ -246,6 +289,8 @@ class ZoneStore:
         self._path = path
         self._stamp: tuple[int, int, int] | None = None
         self._zone: dict[str, Record] | None = None
+        self._scripts: dict[str, tuple[str, ...]] = {}
+        self._asked: dict[str, int] = {}
         self._error = ""
         self._lock = threading.Lock()
         zone, error = self.current()
@@ -264,10 +309,21 @@ class ZoneStore:
             stamp = (info.st_mtime_ns, info.st_size, info.st_ino)
             if stamp != self._stamp:
                 # Forget the old zone first: if reading fails in an unforeseen way, the next
-                # query must not see the zone that the file replaced.
-                self._stamp, self._zone = stamp, None
+                # query must not see the zone that the file replaced. Every script starts
+                # again, so a new run gets the first answer first.
+                self._stamp, self._zone, self._scripts, self._asked = stamp, None, {}, {}
                 self._zone, self._error = self._load()
             return self._zone, self._error
+
+    def take(self, name: str) -> Record | None:
+        """Return the next scripted answer for ``name``, or ``None`` when it has no script."""
+        with self._lock:
+            script = self._scripts.get(name)
+            if script is None:
+                return None
+            asked = self._asked.get(name, 0)
+            self._asked[name] = asked + 1
+            return Record("A", script[min(asked, len(script) - 1)], 0)
 
     def _load(self) -> tuple[dict[str, Record] | None, str]:
         try:
@@ -275,8 +331,13 @@ class ZoneStore:
                 text = handle.read(MAX_FILE + 1)
             if len(text) > MAX_FILE:
                 raise ValueError("larger than 1 MiB")
-            zone = {**self._config.records, **parse_overlay(text, self._config.subnet)}
+            overlay = parse_overlay(text, self._config.subnet)
+            zone = {**self._config.records, **overlay.records}
+            # A placeholder, so that the name exists and an alias can point at it.
+            for name, script in overlay.scripts.items():
+                zone[name] = Record("A", script[0], 0)
             check_chains(zone)
+            self._scripts = overlay.scripts
         except (OSError, ValueError, RecursionError) as error:
             return None, f"zone file {self._path}: {error}"
         return zone, ""
@@ -566,7 +627,7 @@ class DnsServer:
         if zone is None:
             return SERVFAIL, [], error
         name = ".".join(label.decode("latin-1") for label in query.labels).lower()
-        rcode, answers = resolve(zone, name, query.qtype)
+        rcode, answers = resolve(zone, name, query.qtype, self.store.take)
         return rcode, answers, ""
 
 
