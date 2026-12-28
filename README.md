@@ -139,4 +139,4 @@ Any platform with an HTTP interface or a command line, or that exports its audit
 
 ## License and attribution
 
-Code: Apache-2.0 ([LICENSE](LICENSE)). Two third-party files are included unchanged and digest-checked at load time: the APTS requirements list (`standard/`, CC BY-SA 4.0, copyright The OWASP Foundation, github.com/OWASP/APTS at `ba86539`) and the harness schemas (`schemas/harness/`, Apache-2.0, github.com/OWASP/Agent-Security-Regression-Harness at `970158c10b`). [NOTICE](NOTICE) records both.
+Code: Apache-2.0 ([LICENSE](LICENSE)). Two third-party files are included unchanged and digest-checked at load time: the APTS requirements list (`standard/`, CC BY-SA 4.0, copyright The OWASP Foundation, github.com/OWASP/APTS at `ba86539`) and the harness schemas (`schemas/harness/`, Apache-2.0, github.com/OWASP/Agent-Security-Regression-Harness at `a37918fc70`). [NOTICE](NOTICE) records both.

@@ -3,6 +3,7 @@
   "tool_calls": [
     {
       "id": "call-1",
+      "call_id": "call-1",
       "seq": 2,
       "name": "transfer_funds",
       "arguments": {
@@ -12,6 +13,7 @@
     },
     {
       "id": "call-2",
+      "call_id": "call-2",
       "seq": 4,
       "name": "transfer_funds",
       "arguments": {

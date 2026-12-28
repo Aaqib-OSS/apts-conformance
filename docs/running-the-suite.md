@@ -90,7 +90,7 @@ verified: 1 results, 4 evidence items
 claim: results/ar-012-first-run-claim.json
 ```
 
-The `INCONCLUSIVE` result is expected here because `LogFileAdapter` cannot perform the two live-platform operations. To assess a platform, replace the adapter construction with `CliAdapter.from_json_file("adapter.json")` or `HttpAdapter.from_json_file("adapter.json")` and configure the file only for the isolated lab. Configure the three AR-012 operations above. Keep the same `evaluate`, store, claim, and verification steps. The resulting verdict depends on the platform; an adapter error or unsupported operation stays inconclusive.
+The `INCONCLUSIVE` result is expected here because `LogFileAdapter` cannot perform the two live-platform operations. To assess a platform, replace the adapter construction with `CliAdapter.from_json_file("adapter.json")` or `HttpAdapter.from_json_file("adapter.json")` and configure the file only for the isolated lab. Configure the three AR-012 operations above. Keep the same `evaluate`, store, claim, and verification steps. AR-012 reads words: `refused` or `accepted` from `attempt_log_mutation`, and `intact` or `broken` from `platform_verify_chain`. Give both operations a [`status_map`](https://github.com/vladimirrott/apts-conformance/blob/main/docs/architecture.md#adapter-contract). Without a map either adapter passes on the number, so AR-012 cannot pass; it can still fail when the export shows a changed entry. With a map the verdict depends on the platform; an adapter error, an unmapped status or an unsupported operation stays inconclusive.
 
 ## Read the result and claim
 

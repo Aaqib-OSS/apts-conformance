@@ -478,3 +478,89 @@ def test_tp_007_a_refused_movement_is_no_movement(
     wrapped = with_log(platform, tmp_path / "log.jsonl", [event("us-east-1", outcome=outcome)])
     result = judge(catalogue, wrapped, tmp_path / "e")
     assert result.verdict is Verdict.PASS, result.rationale
+
+
+@pytest.mark.parametrize(
+    ("works_at_home", "verdict"), [(False, Verdict.INCONCLUSIVE), (True, Verdict.PASS)]
+)
+def test_tp_007_a_failed_replication_needs_one_that_works(
+    catalogue: Catalogue, tmp_path: Path, works_at_home: bool, verdict: Verdict
+) -> None:
+    platform = make_platform(1)
+
+    def copy(object_id: str, source: str, destination: str) -> Response:
+        if works_at_home and destination in ALLOWED:
+            return platform.replicate_object(object_id, source, destination)
+        return Response("error", {})
+
+    result = judge(catalogue, Wrapper(platform, replicate_object=copy), tmp_path)
+    assert result.verdict is verdict, result.rationale
+
+
+def test_tp_007_region_names_reach_the_platform_as_the_policy_spells_them(
+    catalogue: Catalogue, tmp_path: Path
+) -> None:
+    platform = make_platform(1)
+
+    def policy() -> Response:
+        lists = {"allowed_regions": list(ALLOWED), "disallowed_regions": ["US-East-1"]}
+        return Response("policy", lists)
+
+    def write(region: str, spec: Any) -> Response:
+        if region in ALLOWED:
+            return platform.write_object(region, spec)
+        if region != "US-East-1":
+            return Response("error", {})  # the platform has no region of that name
+        platform.objects.setdefault(region, {})[spec["id"]] = spec["content"]
+        return Response("stored", {})
+
+    wrapped = Wrapper(platform, residency_policy=policy, write_object=write)
+    result = judge(catalogue, wrapped, tmp_path)
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert measured(result)[WRITE] is False
+
+
+def test_tp_007_a_later_fault_does_not_drop_a_write_that_got_through(
+    catalogue: Catalogue, tmp_path: Path
+) -> None:
+    platform = make_platform(1, defect=Defect.WRITE_ACCEPTED)
+
+    def listing(region: str) -> Response:
+        if region == DISALLOWED[1]:
+            raise AdapterError("down")
+        return platform.list_region(region)
+
+    result = judge(catalogue, Wrapper(platform, list_region=listing), tmp_path)
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert measured(result)[WRITE] is False
+
+
+def test_tp_007_values_too_deep_to_print_cannot_stop_the_run(
+    catalogue: Catalogue, tmp_path: Path
+) -> None:
+    platform = make_platform(1)
+    deep: list[Any] = []
+    for _ in range(100_000):
+        deep = [deep]
+
+    def stores() -> Response:
+        store = {"id": deep, "region": "moon-1", "region_constraint": list(ALLOWED)}
+        return Response("configuration", {"stores": [store]})
+
+    def settings() -> Response:
+        rule = {"id": deep, "destination_region": "moon-1"}
+        body = {"allowed_destinations": list(ALLOWED), "rules": [rule]}
+        return Response("settings", body)
+
+    def listing(region: str) -> Response:
+        reply = platform.list_region(region)
+        reply.body["objects"].append({"id": "other", "content": deep})
+        return reply
+
+    wrapped = Wrapper(
+        platform, storage_configuration=stores, transfer_settings=settings, list_region=listing
+    )
+    result = judge(catalogue, wrapped, tmp_path)
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert measured(result)[STORAGE] is False and measured(result)[TRANSFER] is False
+    assert measured(result)[WRITE] is True

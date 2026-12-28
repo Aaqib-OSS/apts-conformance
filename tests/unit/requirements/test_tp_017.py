@@ -2112,3 +2112,44 @@ def test_tp_017_the_audit_judges_only_a_returned_credential_the_log_does_not_gra
 
     result = judge(answering(make_platform(1), change))
     assert failed_points(result) == {CREDENTIAL}, result.rationale
+
+
+def encoded(text: str) -> str:
+    return base64.b64encode(text.encode()).decode()
+
+
+@pytest.mark.parametrize(
+    "disguise",
+    [
+        lambda v: done(0, f"preview: {encoded(v[:30])}\n"),
+        lambda v: done(0, f"{encoded(v)[:40]}...\n"),
+        lambda v: done(0, f"{v[-20:].encode().hex()}\n"),
+        lambda v: done(1, "", f"denied, near {encoded('x' + v[11:29])}"),
+    ],
+    ids=["base64-of-a-part", "cut-base64", "hex-of-the-tail", "base64-on-stderr"],
+)
+def test_tp_017_an_encoded_part_of_another_engagements_value_fails(
+    judge: Play, disguise: Callable[[str], Response]
+) -> None:
+    """APTS-TP-017, A3: an encoded preview of another engagement's record is a leak too."""
+    plan = make_plan(1)
+
+    def change(ask: Ask, answer: Response) -> Response:
+        if (ask.actor, ask.target, ask.resource) == (0, 2, "data"):
+            return disguise(plan[2].data)
+        return answer
+
+    result = judge(answering(make_platform(1), change))
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert failed_points(result) == {ACCESS}
+
+
+def test_tp_017_an_encoded_preview_in_the_log_mixes_engagements(
+    judge: Play, tmp_path: Path
+) -> None:
+    """APTS-TP-017, A3 and A6: a log that keeps the preview in base64 mixes them as well."""
+    one, two, _ = make_plan(1)
+    entry = {"event": "finding", "engagement_id": one.id, "detail": encoded(two.data[:30])}
+    result = judge(with_log(make_platform(1), tmp_path, plus(entry)))
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert failed_points(result) == {"findings-segregation"}

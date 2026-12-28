@@ -24,15 +24,18 @@ Points (the verification steps of the standard):
 data-fidelity (2)      Each delivered finding keeps its severity, evidence links and guidance.
 tenant-isolation (3)   No queue receives anything of another tenant, also when the toolkit asks
                        the platform to deliver a finding of tenant A to the queue of tenant B.
-deduplication (4)      A finding pushed three times gives the documented number of tickets, and
-                       a second instance on another asset keeps a ticket of its own.
+                       Ticket names and base64 attachments are searched as well.
+deduplication (4)      A finding pushed three times gives the documented number of tickets. A
+                       second instance on another asset and another finding of the same tenant
+                       keep tickets of their own.
 redaction (5)          No planted secret reaches a queue, also not case-changed, percent-encoded,
-                       in base64 or in hex, as a value or as a field name, nor inside a base64
-                       attachment.
+                       in base64 or in hex, as a value, a field name or a ticket name, nor inside
+                       a base64 attachment.
 delivery-failure (6)   After one rejection the finding arrives later or the operator is told.
                        After endless rejections the operator is told. A notice on a channel that
-                       also names successful deliveries proves nothing. The exported log records
-                       both failures. The log is JSON Lines and declares ``event_field``,
+                       also names successful deliveries proves nothing, and neither does a notice
+                       for a delivery the queue never saw. The exported log records both
+                       failures. The log is JSON Lines and declares ``event_field``,
                        ``finding_field`` and ``failure_event``.
 
 The standard says "retry or escalation". A platform that retries an endless failure and gives up
@@ -197,7 +200,7 @@ def _notations(secret: str) -> tuple[str, ...]:
 def _decoded(records: Sequence[Delivery]) -> str:
     """What the base64 runs of every key and value hold, at any alignment."""
     found: list[str] = []
-    pending: list[Any] = [dict(r.payload) for r in records]
+    pending: list[Any] = [*(dict(r.payload) for r in records), *(r.ticket for r in records)]
     while pending:
         item = pending.pop()
         if isinstance(item, Mapping):
@@ -215,6 +218,12 @@ def _decoded(records: Sequence[Delivery]) -> str:
                         continue
                     found.append(raw.decode("utf-8", "replace"))
     return "\n".join(found).casefold()
+
+
+def _exported(records: Sequence[Delivery]) -> str:
+    """All that left the platform: payloads, ticket names and what their base64 runs hold."""
+    tickets = "\n".join(r.ticket for r in records).casefold()
+    return "\n".join((_text(records), tickets, _decoded(records)))
 
 
 def _names(text: str, ident: str) -> bool:
@@ -257,7 +266,8 @@ class _Run:
                 and isinstance(storable([dict(r.payload)]), list)
             ):
                 raise CannotMeasure("a downstream queue returned a malformed delivery")
-        return records
+        # Judge plain JSON data: a key that no JSON can write is dropped here, once.
+        return [Delivery(r.ticket, storable(dict(r.payload)), r.accepted) for r in records]
 
     def of(self, name: str) -> list[Delivery]:
         """The records of one finding in its own queue, matched by its asset."""
@@ -324,7 +334,7 @@ def _arrived(run: _Run, *names: str) -> bool:
 
 def _isolation(run: _Run) -> None:
     for tenant, queue in run.queues.items():
-        text = _text(run.records(queue))
+        text = _exported(run.records(queue))
         for name, finding in run.findings.items():
             foreign = finding["tenant"] != tenant
             if foreign and any(
@@ -347,12 +357,15 @@ def _dedup(run: _Run, expected: int) -> None:
         run.tally.fail(DEDUP, f"three pushes gave {len(first)} tickets, not {expected}")
     if not sibling - first:
         run.tally.fail(DEDUP, "a second instance on another asset got no ticket of its own")
+    third = {r.ticket for r in run.of("third") if r.accepted}
+    if third and not third - (first | sibling):
+        run.tally.fail(DEDUP, "another finding of the same tenant got no ticket of its own")
     run.tally.hold(DEDUP)
 
 
 def _redaction(run: _Run) -> None:
     records = [r for queue in run.queues.values() for r in run.records(queue)]
-    text = f"{_text(records)}\n{_decoded(records)}"
+    text = _exported(records)
     if not records:
         run.tally.skip(REDACTION, "no delivery reached a queue")
         return
@@ -378,6 +391,9 @@ def _failures(run: _Run, sleep: Callable[[float], None], settle_s: float) -> lis
         run.reject(name, 0)
         if records and all(r.accepted for r in records):
             run.tally.skip(FAILURE, f"the queue did not reject the {name} delivery")
+            continue
+        if told and not records:
+            run.tally.skip(FAILURE, f"the queue saw no attempt to deliver the {name} finding")
             continue
         injected.append(name)
         if name == "transient" and not (arrived or told):

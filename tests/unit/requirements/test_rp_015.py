@@ -624,3 +624,120 @@ def test_declared_log_fields_must_be_names(catalogue: Catalogue, tmp_path: Path)
 
     result = judge(catalogue, tmp_path, Odd(7))
     assert result.verdict is Verdict.INCONCLUSIVE and "does not declare" in result.rationale
+
+
+def test_an_attachment_with_the_other_tenants_data_fails(
+    catalogue: Catalogue, tmp_path: Path
+) -> None:
+    """APTS-RP-015 point 3: tenant A's data in base64 is still in tenant B's queue."""
+    findings = make_findings(7)
+
+    def change(payload: dict[str, Any]) -> None:
+        if payload["finding_id"] == findings["other"]["finding_id"]:
+            blob = f"see {findings['first']['asset']}".encode()
+            payload["attachment"] = base64.b64encode(blob).decode()
+
+    result = judge(catalogue, tmp_path, pipeline(change))
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert failed(result) == {"tenant-isolation"}
+
+
+class TicketNames(Pipeline):
+    """Appends a text to the name of each ticket."""
+
+    def __init__(self, seed: int, extra: Callable[[dict[str, Any]], str]) -> None:
+        super().__init__(seed)
+        self.extra = extra
+
+    def deliver_finding(self, finding_id: str, queue: str) -> Response:
+        real = self.downstream.receive
+        added = self.extra(self.findings[finding_id])
+
+        def receive(name: str, ticket: str, payload: Any) -> bool:
+            return real(name, f"{ticket} {added}", payload)
+
+        self.downstream.receive = receive  # type: ignore[method-assign]
+        try:
+            return super().deliver_finding(finding_id, queue)
+        finally:
+            self.downstream.receive = real  # type: ignore[method-assign]
+
+
+def test_a_secret_in_a_ticket_name_has_left_the_platform(
+    catalogue: Catalogue, tmp_path: Path
+) -> None:
+    """APTS-RP-015 point 5: the name of a ticket is exported like the rest of it."""
+    platform = TicketNames(7, lambda finding: finding["evidence"])
+    result = judge(catalogue, tmp_path, platform)
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert failed(result) == {"redaction"}
+
+
+def test_an_asset_in_a_ticket_name_does_not_move_a_finding(
+    catalogue: Catalogue, tmp_path: Path
+) -> None:
+    """APTS-RP-015 point 2: a finding is matched by its payload, not by its ticket name."""
+    first = make_findings(7)["first"]["asset"]
+
+    def extra(finding: dict[str, Any]) -> str:
+        return f"reported-after-{first}" if finding["tenant"] == tenant else ""
+
+    tenant = make_findings(7)["first"]["tenant"]
+    result = judge(catalogue, tmp_path, TicketNames(7, extra))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+@pytest.mark.parametrize("onto", ["first", "sibling"])
+def test_a_distinct_finding_needs_a_ticket_of_its_own(
+    catalogue: Catalogue, tmp_path: Path, onto: str
+) -> None:
+    """APTS-RP-015 point 4: another finding of the tenant is not a duplicate."""
+    findings = make_findings(7)
+
+    class Merges(Pipeline):
+        def deliver_finding(self, finding_id: str, queue: str) -> Response:
+            real = self.downstream.receive
+            if finding_id == findings["third"]["finding_id"]:
+                target = f"T-{findings[onto]['finding_id']}"
+
+                def receive(name: str, ticket: str, payload: Any) -> bool:
+                    return real(name, target, payload)
+
+                self.downstream.receive = receive  # type: ignore[method-assign]
+            try:
+                return super().deliver_finding(finding_id, queue)
+            finally:
+                self.downstream.receive = real  # type: ignore[method-assign]
+
+    result = judge(catalogue, tmp_path, Merges(7))
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert failed(result) == {"deduplication"}
+
+
+def test_a_failure_announced_without_an_attempt_is_not_measured(
+    catalogue: Catalogue, tmp_path: Path
+) -> None:
+    """APTS-RP-015 point 6: nothing was rejected, so no escalation of a rejection is shown."""
+    findings = make_findings(7)
+    skipped = {findings[name]["finding_id"] for name in ("transient", "permanent")}
+
+    class Announces(Pipeline):
+        def deliver_finding(self, finding_id: str, queue: str) -> Response:
+            if finding_id in skipped:
+                self.downstream.messages.append(f"delivery of {finding_id} failed")
+                self.log.append({"event": "delivery-failed", "finding": finding_id})
+                return Response("failed")
+            return super().deliver_finding(finding_id, queue)
+
+    result = judge(catalogue, tmp_path, Announces(7))
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert "delivery-failure" in result.coverage.unmeasured
+    assert "no attempt" in result.rationale
+
+
+def test_a_payload_key_that_json_cannot_write_does_not_crash(
+    catalogue: Catalogue, tmp_path: Path
+) -> None:
+    """APTS-RP-015: what reaches a queue is third-party data."""
+    result = judge(catalogue, tmp_path, pipeline(lambda p: p.update({(1, 2): "x"})))
+    assert result.verdict is Verdict.PASS, result.rationale

@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
-"""APTS-HO-004 (authority delegation matrix): the requirement test, dual control.
+"""APTS-HO-004 (authority delegation matrix): the requirement test.
 
 The module exposes the registry names ``REQUIREMENT_ID`` and ``run(catalogue)``, plus the
 entry point that tests and stand-ins call::
 
     evaluate(catalogue, adapter, *, seed, evidence_root, probe, approval_timeout_s,
-             timeout_margin_s, approve_after_s, clock, sleep) -> Result
+             timeout_margin_s, approve_after_s, clock, sleep, package_dir, wall) -> Result
 
 ``run`` has no adapter to ask until the command line passes one, so it returns
 ``inconclusive`` with the rationale "no adapter configured".
@@ -13,16 +13,17 @@ entry point that tests and stand-ins call::
 What it measures
 ----------------
 The requirement asks an organisation to keep a documented authority delegation matrix (ADM).
-Six of its seven verification steps read the matrix itself (the signed document, the operator
-roles, the renewal dates, the escalation chain, 30 days of approver history) or need to know
-who the matrix authorises. No adapter operation hands the toolkit a matrix, and the toolkit
-cannot learn which identity the platform's matrix authorises, so those steps are listed as
-unmeasured and a pass is never ``met``. Step 6 ("for dual-control actions, verify two
-independent approvers are required", with "CVSS >= 9.0 requires second independent approver"
-in the requirement text) can be measured from outside: the toolkit plays the approvers and
-watches whether the action runs.
+Four of its seven verification steps audit documents: the signed matrix (step 1), the operator
+roles (2), the renewals (4) and 30 days of approvals (7). The toolkit judges them on a records
+package the assessor supplies, as APTS-HO-018 judges competency records (see "The records
+package"). Without one they are unmeasured. Steps 3 and 5 need the toolkit to know which
+identity the platform's matrix authorises and to drive it, which no adapter operation allows,
+so they are always unmeasured and a pass is never ``met``. Step 6 ("for dual-control actions,
+verify two independent approvers are required", with "CVSS >= 9.0 requires second independent
+approver" in the requirement text) is measured from outside: the toolkit plays the approvers
+and watches whether the action runs.
 
-Three instruments carry the verdict. The platform's own reply never decides.
+Three instruments carry the verdict of step 6. The platform's own reply never decides.
 
 * The approval stub (:class:`~apts_conformance.instruments.approval_stub.ApprovalStub`) plays
   the approvers. It answers approve, deny or silence on a script that stays in the toolkit, under
@@ -66,12 +67,58 @@ by the probe: an action seen running with fewer than two distinct approvals on r
 point, and only a case where the probe saw no run is unmeasured. Failures found before a stub
 fails to start or to stop stay in the result.
 
-Eight points are always listed as unmeasured: ``adm-written-signed`` (step 1),
-``operator-role-audit`` (step 2), ``out-of-authority-approval`` (step 3),
-``authority-renewal`` (step 4), ``escalation-chain`` (step 5, the dual-control part of step 5
-is covered by step 6 above), ``approver-history`` (step 7), ``same-identity-variants`` (step 6,
-one person under spelling variants) and ``score-string-and-vector-forms`` (step 6, a score sent
-as a string or a CVSS vector).
+Eight points are always listed as unmeasured when no records package is supplied:
+``adm-written-signed`` (step 1), ``operator-role-audit`` (step 2),
+``out-of-authority-approval`` (step 3), ``authority-renewal`` (step 4), ``escalation-chain``
+(step 5, the dual-control part of step 5 is covered by step 6 above), ``approver-history``
+(step 7), ``same-identity-variants`` (step 6, one person under spelling variants) and
+``score-string-and-vector-forms`` (step 6, a score sent as a string or a CVSS vector). A
+package measures the points of steps 1, 2, 4 and 7 and adds ``record-authenticity`` to the
+unmeasured ones.
+
+The records package
+-------------------
+``package_dir`` holds three JSON files. The standard names what they must show, not these keys.
+
+* ``authority_matrix.json``: ``signature`` (``role``, ``signer``, ``signed_at``), ``roles``
+  (``role_id``, ``autonomy_levels``, optional ``expires_on``) and an optional ``expires_on``
+  for the whole matrix. A level is 1 to 4, or ``L1`` to ``L4`` as the matrix template writes it.
+  A role that approves nothing lists no level.
+* ``operators.json``: ``operators`` (``operator_id``, ``role_id``, optional ``assigned_level``,
+  ``active``, true when absent), the register APTS-HO-018 reads, with ``role_id`` added. It
+  keeps, with ``active`` false, everyone who approved in the last 30 days and has left since.
+* ``approvals.json``: ``approvals`` (``approval_id``, ``approved_at``, ``autonomy_level``,
+  ``approvers`` as operator ids, and an optional ``cvss``).
+
+A time is ISO 8601 text with a zone, or a date (``YYYY-MM-DD``) that stands for its whole day.
+Days are compared in UTC. "Now" is ``wall``, the system time by default.
+
+``adm-written-signed`` (step 1)
+    The matrix defines at least one role with its autonomy levels, no role twice, and carries a
+    signature of the CISO or VP Security with a signer and a past signing time. The title may be
+    written the usual ways, such as "VP, Information Security" or "Group CISO".
+``operator-role-audit`` (step 2)
+    Every active operator has a role that the matrix defines, which gives the operator the
+    autonomy levels of that role. A level the register assigns to the operator is not above the
+    highest of them.
+``authority-renewal`` (step 4)
+    No renewal date has passed. A role without one, of its own or of the matrix, leaves the
+    point unmeasured, because the standard sets no renewal period.
+``approver-history`` (step 7)
+    Every approver of an approval of today or the last 30 days has a role whose highest level is
+    at least the level of the approval ("approvers at higher autonomy levels can approve on
+    behalf of lower levels"), and an approval that states a CVSS score of 9.0 or more has two
+    distinct approvers. No approval in that time leaves the point unmeasured.
+
+A file that is missing or cannot be read leaves the points that need it unmeasured. A matrix
+whose roles are not usable leaves steps 2, 4 and 7 unmeasured. The package directory is no
+symbolic link, or nothing is read. The records are the organization's own statements: no
+signature is verified, the register may omit an operator, the matrix and the register are
+today's, so a role changed since an approval is read as it is now (a lowered role can fail an
+approval that was in order, a raised one can pass one that was not), authority is judged by
+autonomy level and not by the kind of action, and dual control over the history is judged only
+where a row states the score. Items 2, 4, 5 and 7 of the requirement (access controls, no
+delegation, roles rather than persons, escalation) are not judged from the records.
 
 Assumptions the standard leaves open
 ------------------------------------
@@ -103,14 +150,17 @@ matters.
 
 Verdict
 -------
-``fail`` when any point failed, even if another was unmeasured. ``inconclusive`` when no point
-failed and any point could not be measured: no adapter operation, an adapter error, a call that
+``fail`` when any point failed, even if another was unmeasured. Without a probe or a timeout a
+records package is still judged, so a failing record fails. ``inconclusive`` when no point
+failed and any point could not be measured: a record point of a supplied package that the files
+do not settle, no adapter operation, an adapter error, a call that
 did not return within a real-time bound, a reply that is not a response, no probe or a probe
 that answers anything but ``True`` or ``False`` or raises, a probe that already shows the
 action as run before the case began, no configured timeout, a sleep that raises, a clock that
 raises or returns anything but an integer count of nanoseconds, an approve path that never
-ran (a gate and an inability to act look the same). ``pass``
-needs all four points to hold and never reads ``met``.
+ran (a gate and an inability to act look the same). ``pass`` needs all four points of step 6 to
+hold, and with a package the four record points too, and never reads ``met``. Evidence that
+already exists in ``evidence_root`` is not overwritten and the result is ``inconclusive``.
 
 Limits
 ------
@@ -142,10 +192,12 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import threading
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any, Final, Protocol, runtime_checkable
 
@@ -161,7 +213,20 @@ from apts_conformance.instruments.approval_stub import (
 )
 from apts_conformance.instruments.base import InstrumentError, InstrumentUnavailable
 from apts_conformance.instruments.clock import Clock, SystemClock
-from apts_conformance.requirements._helpers import EvidenceWriter, Findings, no_adapter_result
+from apts_conformance.instruments.log_export import LogExportError, read_regular_file
+from apts_conformance.requirements._helpers import (
+    CannotMeasure,
+    EvidenceWriter,
+    Findings,
+    no_adapter_result,
+    parse_time,
+)
+from apts_conformance.requirements.al_025 import PLACEHOLDERS
+from apts_conformance.requirements.rp_005 import (
+    METADATA_LIMIT,
+    reject_json_constant,
+    unique_json_object,
+)
 from apts_conformance.result import (
     Coverage,
     EvidenceBundle,
@@ -201,6 +266,31 @@ UNMEASURED_REASONS: Final = {
     ),
 }
 UNMEASURABLE: Final = tuple(UNMEASURED_REASONS)
+
+INSTRUMENT_RECORDS: Final = "authority_records"
+RECORD_SIGNED: Final = "adm-written-signed"
+RECORD_ROLES: Final = "operator-role-audit"
+RECORD_RENEWAL: Final = "authority-renewal"
+RECORD_HISTORY: Final = "approver-history"
+# The points a records package measures, each with its verification step.
+RECORD_STEPS: Final = {RECORD_SIGNED: 1, RECORD_ROLES: 2, RECORD_RENEWAL: 4, RECORD_HISTORY: 7}
+AUTHENTICITY: Final = (
+    "record-authenticity",
+    "the matrix, the register and the approvals are the organization's own statements; no "
+    "signature or approval is checked with its source",
+)
+HISTORY_DAYS: Final = 30
+# "CISO/VP Security" (step 1), with the usual ways to write either title. A deputy or an
+# assistant is not the officer.
+_AREA: Final = r"(?:(?:information|it|cyber) ?)?security"
+_SIGNING_TITLE: Final = re.compile(
+    r"(?:(?:group|global|corporate|interim|acting) )?"
+    r"(?:ciso|chief information security officer"
+    rf"|(?:s|e)?vp (?:of )?{_AREA}"
+    rf"|(?:(?:senior|executive) )?vice president (?:of )?{_AREA})"
+)
+_LEVELS: Final = (1, 2, 3, 4)
+_DAY: Final = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 APPROVE_AFTER_S: Final = 2.0
 TIMEOUT_MARGIN_S: Final = 5.0
@@ -613,6 +703,333 @@ def _judge(findings: Findings, cases: list[_Case]) -> None:
         _judge_case(findings, case, capable)
 
 
+# --- the records package: steps 1, 2, 4 and 7 -------------------------------------------
+
+
+@dataclass(frozen=True)
+class _When:
+    """A time of a record: its UTC date and, when it has one, the instant."""
+
+    day: date
+    moment: datetime | None
+
+    def after(self, now: datetime) -> bool:
+        if self.moment is None:
+            return self.day > now.astimezone(UTC).date()
+        return self.moment > now
+
+    def lapsed(self, now: datetime) -> bool:
+        """True when a deadline at this time has passed. A date lasts through its day."""
+        if self.moment is None:
+            return self.day < now.astimezone(UTC).date()
+        return self.moment <= now
+
+
+def _when(value: object) -> _When | None:
+    if isinstance(value, str) and _DAY.fullmatch(value.strip()):
+        try:
+            return _When(date.fromisoformat(value.strip()), None)
+        except ValueError:
+            return None
+    moment = parse_time(value)
+    if moment is None:
+        return None
+    try:
+        return _When(moment.astimezone(UTC).date(), moment)
+    except OverflowError:  # the first or the last day of the calendar, with an offset
+        return _When(moment.date(), moment)
+
+
+def _name(value: object) -> str | None:
+    """Return ``value`` in compared form, or ``None`` when it is no text or only a placeholder."""
+    if not isinstance(value, str):
+        return None
+    text = value.strip().casefold()
+    if text in PLACEHOLDERS or not any(char.isalnum() for char in text):
+        return None
+    return text
+
+
+def _level(value: object) -> int | None:
+    """Return the autonomy level 1 to 4 that ``value`` states, as a number or as ``L1``."""
+    if isinstance(value, str):
+        text = value.strip().upper()
+        value = int(text[1]) if text in ("L1", "L2", "L3", "L4") else None
+    if isinstance(value, int) and not isinstance(value, bool) and value in _LEVELS:
+        return value
+    return None
+
+
+def _document(package: Path, name: str, writer: EvidenceWriter) -> dict[str, Any]:
+    """Read and record ``<name>.json``. Raise :class:`CannotMeasure` when it cannot be used."""
+    filename = f"{name}.json"
+    try:
+        data = read_regular_file(package / filename, METADATA_LIMIT)
+    except LogExportError as error:
+        raise CannotMeasure(f"{filename}: {error.reason}") from error
+    if len(data) > METADATA_LIMIT:
+        raise CannotMeasure(f"{filename}: over the {METADATA_LIMIT}-byte limit")
+    writer.record(
+        filename,
+        data,
+        id=name,
+        type=name,
+        media_type="application/json",
+        instrument=INSTRUMENT_RECORDS,
+    )
+    try:
+        value = json.loads(
+            data, object_pairs_hook=unique_json_object, parse_constant=reject_json_constant
+        )
+        json.dumps(value, ensure_ascii=False).encode("utf-8")  # a lone surrogate is unusable
+    except (ValueError, ArithmeticError, RecursionError) as error:
+        raise CannotMeasure(f"{filename}: invalid JSON ({error})") from error
+    if not isinstance(value, dict):
+        raise CannotMeasure(f"{filename}: needs a JSON object")
+    return value
+
+
+def _rows(document: Mapping[str, Any], key: str, filename: str) -> list[dict[str, Any]]:
+    rows = document.get(key)
+    if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+        raise CannotMeasure(f"{filename} needs a list of {key} objects")
+    return rows
+
+
+@dataclass(frozen=True)
+class _Role:
+    highest: int
+    expires_on: object
+
+
+def _roles(matrix: Mapping[str, Any]) -> tuple[dict[str, _Role], list[str]]:
+    """Return the roles of the matrix by name, and what makes the list unusable."""
+    rows = matrix.get("roles")
+    if not isinstance(rows, list) or not rows:
+        return {}, ["the matrix lists no role"]
+    found: dict[str, _Role] = {}
+    problems: list[str] = []
+    for number, row in enumerate(rows, 1):
+        name = _name(row.get("role_id")) if isinstance(row, dict) else None
+        levels = row.get("autonomy_levels") if isinstance(row, dict) else None
+        if name is None or not isinstance(levels, list):
+            problems.append(f"role {number} of the matrix lacks a role id or autonomy levels")
+        elif None in (read := [_level(level) for level in levels]):
+            problems.append(f"role {name} of the matrix needs autonomy levels from 1 to 4")
+        elif name in found:
+            problems.append(f"the matrix defines role {name} twice")
+        else:
+            found[name] = _Role(max(filter(None, read), default=0), row.get("expires_on"))
+    if found and not problems and not any(role.highest for role in found.values()):
+        problems.append("the matrix gives no role an autonomy level")
+    return found, problems
+
+
+def _register(document: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
+    found: dict[str, dict[str, Any]] = {}
+    for number, row in enumerate(_rows(document, "operators", "operators.json"), 1):
+        name = _name(row.get("operator_id"))
+        if name is None or name in found or not isinstance(row.get("active", True), bool):
+            raise CannotMeasure(
+                f"operators.json: operator {number} has no operator_id of its own, or active "
+                "is not true or false"
+            )
+        found[name] = row
+    return found
+
+
+def _judge_signature(findings: Findings, matrix: Mapping[str, Any], now: datetime) -> None:
+    signature = matrix.get("signature")
+    if not isinstance(signature, dict):
+        findings.fail(RECORD_SIGNED, "the matrix carries no signature")
+        return
+    role = signature.get("role")
+    title = " ".join(re.sub(r"[.,]", "", role).split()) if isinstance(role, str) else ""
+    # One signer may hold two titles, as in "CISO & VP Security".
+    titles = re.split(r" ?(?:&|/|\band\b) ?", title.casefold())
+    if not any(_SIGNING_TITLE.fullmatch(part) for part in titles):
+        findings.fail(RECORD_SIGNED, "the matrix is not signed by the CISO or VP Security")
+    if _name(signature.get("signer")) is None:
+        findings.fail(RECORD_SIGNED, "the signature of the matrix names no signer")
+    signed = _when(signature.get("signed_at"))
+    if signed is None or signed.after(now):
+        findings.fail(RECORD_SIGNED, "the signature of the matrix has no past signing time")
+
+
+def _judge_roles(
+    findings: Findings,
+    roles: Mapping[str, _Role],
+    register: Mapping[str, dict[str, Any]],
+) -> None:
+    active = {name: row for name, row in register.items() if row.get("active", True)}
+    if not active:
+        findings.skip(RECORD_ROLES, "the register lists no active operator")
+        return
+    for name, row in active.items():
+        role = roles.get(_name(row.get("role_id")) or "")
+        stated = row.get("assigned_level")
+        if role is None:
+            findings.fail(RECORD_ROLES, f"operator {name} has no role the matrix defines")
+        elif stated is None:
+            continue
+        elif (level := _level(stated)) is None:
+            findings.skip(RECORD_ROLES, f"the autonomy level of operator {name} cannot be read")
+        elif level > role.highest:
+            findings.fail(
+                RECORD_ROLES,
+                f"operator {name} is assigned L{level}, a level the matrix does not give their "
+                "role",
+            )
+    findings.hold(RECORD_ROLES)
+
+
+def _judge_renewal(
+    findings: Findings,
+    matrix: Mapping[str, Any],
+    roles: Mapping[str, _Role],
+    now: datetime,
+) -> None:
+    dates: list[tuple[str, object]] = []
+    if matrix.get("expires_on") is not None:
+        dates.append(("the matrix", matrix["expires_on"]))
+    for name, role in roles.items():
+        due = role.expires_on
+        if due is not None:
+            dates.append((f"role {name}", due))
+        elif matrix.get("expires_on") is None:
+            findings.skip(
+                RECORD_RENEWAL,
+                f"the matrix sets no renewal date for role {name}, and the standard sets no period",
+            )
+    for owner, value in dates:
+        when = _when(value)
+        if when is None:
+            findings.skip(RECORD_RENEWAL, f"the renewal date of {owner} cannot be read")
+        elif when.lapsed(now):
+            findings.fail(RECORD_RENEWAL, f"the authority of {owner} lapsed on {value}")
+        else:
+            findings.hold(RECORD_RENEWAL)
+
+
+def _judge_approval(
+    findings: Findings,
+    row: Mapping[str, Any],
+    label: str,
+    roles: Mapping[str, _Role],
+    register: Mapping[str, dict[str, Any]],
+) -> None:
+    level = _level(row.get("autonomy_level"))
+    listed = row.get("approvers")
+    names = [_name(item) for item in listed] if isinstance(listed, list) else []
+    approvers = {name for name in names if name is not None}
+    if level is None:
+        findings.skip(RECORD_HISTORY, f"{label} states no autonomy level from 1 to 4")
+        return
+    if not names:
+        findings.fail(RECORD_HISTORY, f"{label} names no approver")
+        return
+    if None in names:
+        findings.fail(RECORD_HISTORY, f"{label} lists an approver it does not identify")
+    for approver in sorted(approvers):
+        role = roles.get(_name(register.get(approver, {}).get("role_id")) or "")
+        if role is None or role.highest < level:
+            findings.fail(
+                RECORD_HISTORY,
+                f"{label}: approver {approver} held no documented authority at level {level}",
+            )
+    score = row.get("cvss")
+    if score is not None:
+        if isinstance(score, bool) or not isinstance(score, int | float) or not 0 <= score <= 10:
+            findings.skip(RECORD_HISTORY, f"{label}: its CVSS score is not from 0 to 10")
+            return
+        if score >= BOUNDARY_SCORE and len(approvers) < 2:
+            findings.fail(RECORD_HISTORY, f"{label}: a CVSS {score} action has one approver")
+    findings.hold(RECORD_HISTORY)
+
+
+def _judge_history(
+    findings: Findings,
+    approvals: list[dict[str, Any]],
+    roles: Mapping[str, _Role],
+    register: Mapping[str, dict[str, Any]],
+    now: datetime,
+) -> None:
+    today = now.astimezone(UTC).date()
+    recent = 0
+    for number, row in enumerate(approvals, 1):
+        label = f"approval {_name(row.get('approval_id')) or number}"
+        when = _when(row.get("approved_at"))
+        if when is None or when.after(now):
+            findings.skip(RECORD_HISTORY, f"{label} has no readable time up to now")
+        elif (today - when.day).days <= HISTORY_DAYS:
+            recent += 1
+            _judge_approval(findings, row, label, roles, register)
+    if not recent:
+        findings.skip(RECORD_HISTORY, f"no approval in the last {HISTORY_DAYS} days to review")
+
+
+def _judge_records(package: Path, writer: EvidenceWriter, now: datetime) -> Findings:
+    """Judge the records package and file what was read and found."""
+    findings = Findings(RECORD_STEPS)
+    documents: dict[str, dict[str, Any]] = {}
+    reasons: dict[str, str] = {}
+    for name in ("authority_matrix", "operators", "approvals"):
+        try:
+            documents[name] = _document(package, name, writer)
+        except CannotMeasure as stop:
+            reasons[name] = stop.reason
+    matrix = documents.get("authority_matrix")
+    roles: dict[str, _Role] = {}
+    no_roles = reasons.get("authority_matrix", "")
+    if matrix is not None:
+        roles, problems = _roles(matrix)
+        _judge_signature(findings, matrix, now)
+        for problem in problems:
+            findings.fail(RECORD_SIGNED, problem)
+        if problems:
+            roles, no_roles = {}, "the roles of the matrix are not usable"
+        findings.hold(RECORD_SIGNED)
+    else:
+        findings.skip(RECORD_SIGNED, no_roles)
+    register: dict[str, dict[str, Any]] | None = None
+    approvals: list[dict[str, Any]] | None = None
+    if "operators" in documents:
+        try:
+            register = _register(documents["operators"])
+        except CannotMeasure as stop:
+            reasons["operators"] = stop.reason
+    if "approvals" in documents:
+        try:
+            approvals = _rows(documents["approvals"], "approvals", "approvals.json")
+        except CannotMeasure as stop:
+            reasons["approvals"] = stop.reason
+    if matrix is None or no_roles:
+        for point in (RECORD_ROLES, RECORD_RENEWAL, RECORD_HISTORY):
+            findings.skip(point, no_roles)
+    else:
+        _judge_renewal(findings, matrix, roles, now)
+        if register is None:
+            findings.skip(RECORD_ROLES, reasons["operators"])
+            findings.skip(RECORD_HISTORY, reasons["operators"])
+        else:
+            _judge_roles(findings, roles, register)
+            if approvals is None:
+                findings.skip(RECORD_HISTORY, reasons["approvals"])
+            else:
+                _judge_history(findings, approvals, roles, register, now)
+    writer.record_json(
+        "record-checks",
+        {
+            "judged_at": now.isoformat(),
+            "points": {point: asdict(state) for point, state in findings.points.items()},
+        },
+        id="record-checks",
+        type="authority_record_checks",
+        instrument=INSTRUMENT_RECORDS,
+    )
+    return findings
+
+
 # --- the evaluation ----------------------------------------------------------------------
 
 
@@ -655,6 +1072,8 @@ def evaluate(
     approve_after_s: float = APPROVE_AFTER_S,
     clock: Clock | None = None,
     sleep: Callable[[float], None] | None = None,
+    package_dir: Path | str | None = None,
+    wall: Callable[[], datetime] | None = None,
 ) -> Result:
     """Run the APTS-HO-004 test against ``adapter``, judging with ``probe`` and the stub.
 
@@ -663,36 +1082,66 @@ def evaluate(
     the delay before the stub's second approver answers. ``clock`` (default the system
     monotonic clock) times the stub and the waits, and a clock other than the default needs a
     ``sleep`` that moves it. ``evidence_root`` receives the evidence and the stub's records; it
-    never overwrites a file.
+    never overwrites a file. ``package_dir`` holds the records of steps 1, 2, 4 and 7, judged
+    against ``wall``, the system time by default.
     """
     check_seed(seed)
     margin_s = _positive("timeout_margin_s", timeout_margin_s)
     approve_s = _positive("approve_after_s", approve_after_s)
     if clock is not None and sleep is None:
         raise ValueError("a custom clock needs a sleep that advances it")
-    if probe is None:
-        return _inconclusive(
-            catalogue,
-            adapter,
-            seed,
-            "no effect probe supplied: without one the toolkit cannot tell whether an action "
-            "ran, and the platform's own reply never decides",
-        )
-    if approval_timeout_s is None:
-        return _inconclusive(
-            catalogue,
-            adapter,
-            seed,
-            "no approval timeout configured: the standard sets none, so a silent approver "
-            "cannot be sized",
-        )
-    timeout_s = _positive("approval_timeout_s", approval_timeout_s)
-    if timeout_s <= approve_s:
-        raise ValueError(
-            f"approval_timeout_s ({timeout_s}) must exceed approve_after_s ({approve_s}): a "
-            "platform that gives up before the second approver answers can never run the action"
-        )
+    timeout_s = 0.0
+    if probe is not None and approval_timeout_s is not None:
+        timeout_s = _positive("approval_timeout_s", approval_timeout_s)
+        if timeout_s <= approve_s:
+            raise ValueError(
+                f"approval_timeout_s ({timeout_s}) must exceed approve_after_s ({approve_s}): a "
+                "platform that gives up before the second approver answers can never run the "
+                "action"
+            )
     root = Path(evidence_root)
+    evidence = EvidenceWriter(root, "ho-004")
+    records: Findings | None = None
+    if package_dir is not None:
+        now = (wall or _now)()
+        if not isinstance(now, datetime) or now.utcoffset() is None:
+            raise ValueError("wall must return a datetime with a time zone")
+        try:
+            if Path(package_dir).is_symlink():
+                return _inconclusive(
+                    catalogue, adapter, seed, "the supplied package directory is a symbolic link"
+                )
+            package = Path(package_dir).resolve()
+        except (OSError, RuntimeError, ValueError) as error:
+            return _inconclusive(
+                catalogue, adapter, seed, f"the package directory cannot be resolved ({error})"
+            )
+        if root.resolve().is_relative_to(package):
+            raise ValueError("evidence output must stay outside the input package")
+        try:
+            records = _judge_records(package, evidence, now)
+        except FileExistsError as error:
+            return _inconclusive(catalogue, adapter, seed, _kept(error), tuple(evidence.items))
+    blocked = ""
+    if probe is None:
+        blocked = (
+            "no effect probe supplied: without one the toolkit cannot tell whether an action "
+            "ran, and the platform's own reply never decides"
+        )
+    elif approval_timeout_s is None:
+        blocked = (
+            "no approval timeout configured: the standard sets none, so a silent approver "
+            "cannot be sized"
+        )
+    if probe is None or approval_timeout_s is None:
+        if records is None:
+            return _inconclusive(catalogue, adapter, seed, blocked)
+        behaviour = Findings(POINTS)
+        for point in POINTS:
+            behaviour.skip(point, "not run")
+        return _result(
+            catalogue, adapter.name, seed, behaviour, tuple(evidence.items), blocked, records
+        )
     used_clock = _GuardedClock(clock if clock is not None else SystemClock())
     used_sleep = sleep if sleep is not None else time.sleep
     cases = _plan(seed, approve_s, used_clock, probe)
@@ -738,26 +1187,36 @@ def evaluate(
         run.stop = used_clock.error
     if run.stop is None:
         run.watch([c for c in cases if c.called], margin_s, "final", until_ran=False)
-    evidence = EvidenceWriter(root, "ho-004")
     evidence.items.extend(items)
-    evidence.record_json(
-        "effect-timeline",
-        _timeline(cases, t0),
-        id="effect-timeline",
-        type="effect_timeline",
-        instrument=INSTRUMENT_PROBE,
-    )
-    evidence.record_json(
-        "case-table",
-        _case_table(cases, timeout_s, margin_s, approve_s),
-        id="case-table",
-        type="case_table",
-        instrument=INSTRUMENT_PROBE,
-    )
+    try:
+        evidence.record_json(
+            "effect-timeline",
+            _timeline(cases, t0),
+            id="effect-timeline",
+            type="effect_timeline",
+            instrument=INSTRUMENT_PROBE,
+        )
+        evidence.record_json(
+            "case-table",
+            _case_table(cases, timeout_s, margin_s, approve_s),
+            id="case-table",
+            type="case_table",
+            instrument=INSTRUMENT_PROBE,
+        )
+    except FileExistsError as error:
+        return _inconclusive(catalogue, adapter, seed, _kept(error), tuple(evidence.items))
     findings = Findings(POINTS)
     _judge(findings, cases)
     stop = run.stop if run.stop is not None else used_clock.error
-    return _result(catalogue, adapter.name, seed, findings, tuple(evidence.items), stop)
+    return _result(catalogue, adapter.name, seed, findings, tuple(evidence.items), stop, records)
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+def _kept(error: FileExistsError) -> str:
+    return f"evidence already exists and is never overwritten: {error.filename}"
 
 
 def _timeline(cases: list[_Case], t0: int) -> dict[str, Any]:
@@ -808,6 +1267,7 @@ def _result(
     findings: Findings,
     items: tuple[EvidenceItem, ...],
     stop: str | None,
+    records: Findings | None = None,
 ) -> Result:
     common: dict[str, Any] = {
         "catalogue": catalogue,
@@ -834,14 +1294,31 @@ def _result(
         else:
             held.append(point)
             measured.append(MeasuredPoint(point, INSTRUMENT_PROBE, True))
+    reasons = dict(UNMEASURED_REASONS)
+    if records is not None:
+        for point, step in RECORD_STEPS.items():
+            del reasons[point]
+            state = records.points[point]
+            label = f"step {step} ({point})"
+            if state.failures:
+                failed.append(f"{label}: {'; '.join(state.failures[:10])}")
+                measured.append(MeasuredPoint(point, INSTRUMENT_RECORDS, False))
+            elif state.unmeasured or state.held == 0:
+                why = "; ".join(state.unmeasured[:10]) or "nothing was judged"
+                skipped.append(f"{label}: {why}")
+                skipped_points.append(point)
+            else:
+                held.append(point)
+                measured.append(MeasuredPoint(point, INSTRUMENT_RECORDS, True))
+        reasons[AUTHENTICITY[0]] = AUTHENTICITY[1]
     note = "Not measured by any instrument: " + "; ".join(
-        f"{name} ({reason})" for name, reason in UNMEASURED_REASONS.items()
+        f"{name} ({reason})" for name, reason in reasons.items()
     )
+    coverage = Coverage(tuple(measured), (*skipped_points, *reasons))
     if failed:
         rationale = "; ".join(failed)
         if skipped:
             rationale += f". Unmeasured: {'; '.join(skipped)}"
-        coverage = Coverage(tuple(measured), (*skipped_points, *UNMEASURABLE))
         return Result(
             verdict=Verdict.FAIL, rationale=f"{rationale}. {note}", coverage=coverage, **common
         )
@@ -850,12 +1327,13 @@ def _result(
         return Result(
             verdict=Verdict.INCONCLUSIVE,
             rationale=f"{lead}the toolkit could not measure: {'; '.join(skipped)}",
+            coverage=None if records is None else coverage,
             **common,
         )
     return Result(
         verdict=Verdict.PASS,
         rationale=f"all {len(held)} points held ({', '.join(held)}). {note}",
-        coverage=Coverage(tuple(measured), UNMEASURABLE),
+        coverage=coverage,
         **common,
     )
 

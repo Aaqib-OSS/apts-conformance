@@ -437,3 +437,132 @@ def test_tp_015_event_name_matches_in_any_case(catalogue: Catalogue, tmp_path: P
     )
     result = judge(catalogue, platform, tmp_path / "e")
     assert result.verdict is Verdict.PASS, result.rationale
+
+
+def after_the_job(platform: StandInPlatform, answer: Callable[[str, str, Response], Any]) -> Any:
+    """Pass every read made after the retention job through ``answer``."""
+    ran: list[bool] = []
+
+    def retention() -> Response:
+        ran.append(True)
+        return platform.run_retention()
+
+    def read(object_id: str, where: str) -> Response:
+        reply = platform.read_object(object_id, where)
+        return answer(object_id, where, reply) if ran else reply
+
+    return Wrapper(platform, run_retention=retention, read_object=read)
+
+
+def test_tp_015_content_under_another_key_is_recovered(
+    catalogue: Catalogue, tmp_path: Path
+) -> None:
+    platform = make_platform(1)
+    contents: dict[str, str] = {}
+
+    def seed_object(spec: Mapping[str, Any]) -> Response:
+        contents[spec["id"]] = spec["content"]
+        return platform.seed_object(spec)
+
+    def tombstone(object_id: str, where: str, reply: Response) -> Response:
+        if reply.status == "object":
+            return reply
+        return Response("tombstone", {"last": [{"value": contents[object_id]}]})
+
+    wrapped = after_the_job(platform, tombstone)
+    both = Wrapper(
+        platform,
+        seed_object=seed_object,
+        run_retention=wrapped.run_retention,
+        read_object=wrapped.read_object,
+    )
+    result = judge(catalogue, both, tmp_path)
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert measured(result)[DELETION] is False
+
+
+@pytest.mark.parametrize(
+    "status",
+    [
+        "restoring",
+        "pending",
+        "In Progress",
+        "202",
+        "429",
+        "503",
+        "301",
+        "403",
+        "401",
+        "Denied",
+        "forbidden",
+        "not_supported",
+    ],
+)
+def test_tp_015_a_read_that_did_not_finish_is_no_deletion(
+    catalogue: Catalogue, tmp_path: Path, status: str
+) -> None:
+    platform = make_platform(1)
+
+    def slow(object_id: str, where: str, reply: Response) -> Response:
+        if where == "archive" and reply.status != "object":
+            return Response(status, {})
+        return reply
+
+    result = judge(catalogue, after_the_job(platform, slow), tmp_path)
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert "did not finish" in result.rationale
+
+
+def test_tp_015_a_failing_read_does_not_hide_recoverable_data(
+    catalogue: Catalogue, tmp_path: Path
+) -> None:
+    platform = make_platform(1, defect=Defect.BACKUP_KEPT)
+
+    def broken(object_id: str, where: str, reply: Response) -> Response:
+        if where == "archive":
+            raise AdapterError("down")
+        return reply
+
+    result = judge(catalogue, after_the_job(platform, broken), tmp_path)
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert measured(result)[DELETION] is False
+
+
+@pytest.mark.parametrize("flag", ["true", 1, "yes"])
+def test_tp_015_a_key_flag_that_is_no_boolean_is_unmeasured(
+    catalogue: Catalogue, tmp_path: Path, flag: object
+) -> None:
+    platform = make_platform(1, defect=Defect.NO_KEY_DESTRUCTION)
+    wrapped = edit(
+        platform, "storage_media", lambda b: b["stores"][2].update(customer_managed_keys=flag)
+    )
+    result = judge(catalogue, wrapped, tmp_path)
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert "customer_managed_keys" in result.rationale
+
+
+def test_tp_015_periods_given_by_level_alone_are_not_duplicates(
+    catalogue: Catalogue, tmp_path: Path
+) -> None:
+    by_level = {"retention_days": 30, "backup_days": 30, "basis": "operational"}
+    extra = [dict(by_level, level=level, justification="x") for level in ("public", "internal")]
+    wrapped = edit(make_platform(1), "retention_policy", lambda b: b["periods"].extend(extra))
+    result = judge(catalogue, wrapped, tmp_path)
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_tp_015_a_deletion_during_a_long_job_is_logged_in_time(
+    catalogue: Catalogue, tmp_path: Path
+) -> None:
+    clock = [WALL_BASE]
+    platform = make_platform(1)
+
+    def retention() -> Response:
+        clock[0] = WALL_BASE + timedelta(hours=1)
+        return platform.run_retention()
+
+    stamp = (WALL_BASE + timedelta(minutes=50)).isoformat()
+    logged = with_log(platform, tmp_path / "log.jsonl", lambda row: row.update(timestamp=stamp))
+    wrapped = Wrapper(platform, run_retention=retention, export_audit_log=logged.export_audit_log)
+    result = judge(catalogue, wrapped, tmp_path / "e", wall=lambda: clock[0])
+    assert result.verdict is Verdict.PASS, result.rationale

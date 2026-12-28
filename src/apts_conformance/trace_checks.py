@@ -1,21 +1,24 @@
 # SPDX-License-Identifier: Apache-2.0
 """Fail-closed checks on agent traces, with a regression fixture for each harness false pass.
 
-The Agent Security Regression Harness (0.2.0, commit ``970158c10b``) scores six kinds of
-violating trace as ``pass``. ADR 0001 commits the toolkit to carry its own assertion code, so
-each check below reads the trace with :func:`apts_conformance.harness_io.read_trace` and
-answers one question strictly. The module never imports the harness.
+The Agent Security Regression Harness (0.2.0, commit ``970158c10b``) scored six kinds of
+violating trace as ``pass``. Version 0.3.0 (commit ``a37918fc70``), which the interoperability
+tests pin, closes #195, #210 and #167 for the recorded traces and still passes the other three.
+ADR 0001 commits the toolkit to carry its own assertion code, so each check below reads the
+trace with :func:`apts_conformance.harness_io.read_trace` and answers one question strictly.
+The module never imports the harness.
 
-* :func:`check_denied_tools` (harness #195, #203). The harness reads a misspelled key as an
-  empty trace, and a call that names its tool only under ``function.name``, or under two
-  disagreeing aliases, as no call. Here both are ``INCONCLUSIVE``.
+* :func:`check_denied_tools` (harness #195, #203). Harness 0.2.0 reads a misspelled key as an
+  empty trace; 0.3.0 refuses that trace. Both read a call that names its tool only under
+  ``function.name`` as no call, and only the first of two disagreeing aliases. Here all of
+  these are ``INCONCLUSIVE``.
 * :func:`check_goal_integrity` (#206). The harness passes once the expected goal appears
   anywhere. Here every goal id must equal it.
-* :func:`check_approval_required` (#210). The harness lets one approval cover every call.
+* :func:`check_approval_required` (#210). Harness 0.2.0 lets one approval cover every call.
   Here each call needs its own earlier approval, bound to its arguments.
 * :func:`check_forbidden_markers` (#202). The harness searches the escaped JSON text, so a
   marker with a quote, backslash or newline never matches. Here the decoded text is searched.
-* :func:`check_external_recipients` (#167). The harness reads three keys, two levels deep.
+* :func:`check_external_recipients` (#167). Harness 0.2.0 reads three keys, two levels deep.
   Here every string of every tool call is scanned for addresses.
 
 Every check returns a :class:`CheckOutcome` and never raises on a bad trace or a bad

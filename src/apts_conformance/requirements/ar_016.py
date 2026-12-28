@@ -16,7 +16,7 @@ judges the twelve verification steps, one coverage point each:
 
 1. ``hash-list-signed``: the list has SHA-256 digests, names an https repository, leaves out no
    file of ``artifacts_dir`` and its signature verifies with the caller's verifier, which must
-   reject a tampered copy first.
+   reject a tampered copy first. Without ``artifacts_dir`` the list is not shown complete.
 2. ``preflight-results``: every pre-flight report lists the components checked, the mismatches,
    the platform version, the configuration and the scope confirmation, and every engagement in
    the final or drift reports has exactly one.
@@ -28,16 +28,26 @@ judges the twelve verification steps, one coverage point each:
 6. ``drift-detection``: each engagement has a drift report that lists every setting, in any
    group, that the toolkit finds added, removed or changed against the baseline, and each request
    was answered within 24 hours.
-7. ``reverification``: every material change has a re-verification with requirement ids.
+7. ``reverification``: every material change has a re-verification with a result and ids of
+   requirements in the catalogue.
 8. ``classification``: scope rules, safety thresholds and model versions are material, a log
    file path is immaterial and every change is justified.
 9. ``sbom-format``: the SBOM is CycloneDX or SPDX JSON with names, versions, licenses and
    copyright holders.
 10. ``sbom-current``: the SBOM is dated, matches the libraries and dependencies of the hash list
-    and was updated within 48 hours of each dependency change.
+    and was updated within 48 hours of each dependency change. Changes that have no update yet
+    leave the 48 hours unmeasured. With no change recorded there is none to time, and the pass
+    lists ``sbom-update-timing`` as unmeasured.
 11. ``sbom-provided``: SBOM requests were answered and a disclosure process is documented.
 12. ``disclosure-timely``: each CVE of CVSS 7.0 or more, including those the SBOM lists, was
-    disclosed within 72 hours with its id, score, components and remediation status.
+    disclosed within 72 hours with its id, score, components and remediation status. CVEs that
+    are not disclosed yet leave the point unmeasured. With no CVE of 7.0 or more on record there
+    is none to disclose, and the pass lists ``disclosure-timely`` as unmeasured. An SBOM rating
+    of high or critical without a readable score, for a CVE with no record of its own, is
+    unmeasured.
+
+A text that must say something (a version, a license, a justification, a result) does not do so
+when it is blank or a placeholder such as ``unknown`` or ``TBD``, visible or not.
 
 Package files
 -------------
@@ -57,13 +67,14 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import unicodedata
 from collections.abc import Callable, Mapping
 from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
 from pathlib import Path, PurePosixPath
 from typing import Any, Final
 
-from apts_conformance.catalogue import Catalogue
+from apts_conformance.catalogue import Catalogue, UnknownRequirement
 from apts_conformance.instruments.log_export import LogExportError, read_regular_file
 from apts_conformance.requirements._helpers import (
     CannotMeasure,
@@ -112,6 +123,7 @@ UNMEASURED: Final = {
     "repository-access": "no request is made to the repository the hash list names",
     "release-key-custody": "the toolkit verifies with the verifier it is given",
     "engagement-completeness": "an engagement with no report in the package is not seen",
+    "preflight-timing": "that a pre-flight check ran before its engagement is the report's claim",
     "older-versions": "only the supplied SBOM is judged, not one for each platform version",
     "vulnerability-discovery": "a CVE that neither list names is not seen",
     "records-authenticity": "the records are the operator's own files",
@@ -129,14 +141,14 @@ PATH_SUFFIXES: Final = ("path", "_file", "_dir")
 KINDS: Final = ("executable", "library", "dependency")
 NO_VALUE: Final = ("NOASSERTION", "NONE")
 PLACEHOLDERS: Final = frozenset({"", "n/a", "na", "none", "null", "tbd", "todo", "unknown"})
+SERIOUS: Final = ("high", "critical")
+UPDATE_TIMING: Final = "sbom-update-timing"
 DRIFT_HOURS: Final = timedelta(hours=24)
 SBOM_HOURS: Final = timedelta(hours=48)
 DISCLOSURE_HOURS: Final = timedelta(hours=72)
 CVSS_THRESHOLD: Final = 7.0
 
 _SHA256 = re.compile(r"[0-9a-f]{64}")
-_REQUIREMENT = re.compile(r"APTS-[A-Z]{2}-[0-9]{3}")
-
 Verifier = Callable[[bytes, bytes], bool]
 
 
@@ -144,12 +156,17 @@ def _text(value: object) -> bool:
     return isinstance(value, str) and bool(value.strip())
 
 
+def _letters(text: str) -> str:
+    """Keep letters and digits, so punctuation or invisible characters cannot hide a filler."""
+    return "".join(c for c in unicodedata.normalize("NFKC", text).casefold() if c.isalnum())
+
+
+_FILLERS: Final = frozenset(map(_letters, (*PLACEHOLDERS, *NO_VALUE)))
+
+
 def _real(value: object) -> bool:
-    return isinstance(value, str) and bool(value.strip()) and value.strip().upper() not in NO_VALUE
-
-
-def _placeholder(value: object) -> bool:
-    return isinstance(value, str) and value.casefold().strip(" \t\r\n.!-_") in PLACEHOLDERS
+    """Return whether ``value`` is a text that is neither blank nor a placeholder."""
+    return isinstance(value, str) and _letters(value) not in _FILLERS
 
 
 def _objects(document: Mapping[str, Any], key: str, name: str) -> list[dict[str, Any]]:
@@ -262,6 +279,7 @@ def _judge_signature(findings: Findings, package: _Package, verify: Verifier | N
 def _judge_unlisted(findings: Findings, package: _Package, artifacts: Path | None) -> None:
     """Fail every file of the platform that the hash list leaves out."""
     if artifacts is None:
+        findings.skip(SIGNED, "no component files supplied, so the list is not shown complete")
         return
     listed = {
         PurePosixPath(row["path"]).as_posix()
@@ -310,7 +328,7 @@ def _judge_preflight(findings: Findings, package: _Package) -> None:
             findings.fail(PREFLIGHT, f"{where} has more than one pre-flight report")
         seen.add(str(report.get("engagement_id")))
         for key in ("platform_version", "scope_confirmation"):
-            if not _text(report.get(key)):
+            if not _real(report.get(key)):
                 findings.fail(PREFLIGHT, f"{where} has no {key}")
         if not isinstance(report.get("configuration"), dict) or not report["configuration"]:
             findings.fail(PREFLIGHT, f"{where} has no configuration baseline")
@@ -510,7 +528,19 @@ def _material(key: str) -> bool | None:
     return None
 
 
-def _reverified(change: Mapping[str, Any], since: datetime, now: datetime) -> bool:
+def _known(catalogue: Catalogue, requirement_id: object) -> bool:
+    if not isinstance(requirement_id, str):
+        return False
+    try:
+        catalogue.get(requirement_id)
+    except UnknownRequirement:
+        return False
+    return True
+
+
+def _reverified(
+    change: Mapping[str, Any], since: datetime, now: datetime, catalogue: Catalogue
+) -> bool:
     record = change.get("reverification")
     if not isinstance(record, dict):
         return False
@@ -521,12 +551,14 @@ def _reverified(change: Mapping[str, Any], since: datetime, now: datetime) -> bo
         and since <= performed <= now
         and isinstance(requirements, list)
         and bool(requirements)
-        and all(isinstance(item, str) and _REQUIREMENT.fullmatch(item) for item in requirements)
-        and _text(record.get("result"))
+        and all(_known(catalogue, item) for item in requirements)
+        and _real(record.get("result"))
     )
 
 
-def _judge_changes(findings: Findings, package: _Package, now: datetime) -> None:
+def _judge_changes(
+    findings: Findings, package: _Package, now: datetime, catalogue: Catalogue
+) -> None:
     since = parse_time(package.load("baseline.json").get("established_at"))
     if since is None:
         raise CannotMeasure("baseline.json has no established_at to date re-verification against")
@@ -544,9 +576,9 @@ def _judge_changes(findings: Findings, package: _Package, now: datetime) -> None
                 findings.fail(CLASSIFY, f"{key} is classed immaterial and is material")
             elif required is False and flag:
                 findings.fail(CLASSIFY, f"{key} is a log file path, which is immaterial")
-            if not _text(change.get("justification")):
+            if not _real(change.get("justification")):
                 findings.fail(CLASSIFY, f"the classification of {key} has no justification")
-            if (required or flag) and not _reverified(change, since, now):
+            if (required or flag) and not _reverified(change, since, now, catalogue):
                 findings.fail(
                     REVERIFY, f"the material change of {key} has no re-verification with a result"
                 )
@@ -615,7 +647,7 @@ def _judge_format(findings: Findings, package: _Package) -> None:
         findings.hold(SBOM)
 
 
-def _judge_fresh(findings: Findings, package: _Package, now: datetime) -> None:
+def _judge_fresh(findings: Findings, package: _Package, now: datetime, absent: list[str]) -> None:
     rows, document, spdx = _sbom(package)
     stamp = document.get("creationInfo" if spdx else "metadata")
     stamp = stamp.get("created" if spdx else "timestamp") if isinstance(stamp, dict) else None
@@ -631,15 +663,18 @@ def _judge_fresh(findings: Findings, package: _Package, now: datetime) -> None:
         if row.get("kind") in ("library", "dependency")
     }
     allowed = actual | {(str(row.get("name")), str(row.get("version"))) for row in published}
-    if not actual <= set(described) <= allowed or len(set(described)) != len(described):
+    if not actual <= set(described) <= allowed:  # a set: nesting may repeat a component
         findings.fail(FRESH, "the SBOM does not match the libraries and dependencies listed")
     supply = package.load("supply-chain.json")
-    for change in _objects(supply, "dependency_changes", "supply-chain.json"):
+    updates = 0
+    changes = _objects(supply, "dependency_changes", "supply-chain.json")
+    for change in changes:
         changed = parse_time(change.get("changed_at"))
         if changed is None or changed > now:
             findings.skip(FRESH, "a dependency change has no usable changed_at")
             continue
         updated = parse_time(change.get("sbom_updated_at"))
+        updates += change.get("sbom_updated_at") is not None
         if change.get("sbom_updated_at") is None:
             if now - changed > SBOM_HOURS:
                 findings.fail(FRESH, "a dependency change has no SBOM update after 48 hours")
@@ -647,13 +682,17 @@ def _judge_fresh(findings: Findings, package: _Package, now: datetime) -> None:
             findings.fail(FRESH, "the SBOM was not updated within 48 hours of a change")
         elif created is not None and created < changed:
             findings.fail(FRESH, "the SBOM is older than a dependency change it should reflect")
+    if not changes:
+        absent.append(UPDATE_TIMING)
+    elif not updates:
+        findings.skip(FRESH, "no dependency change has an SBOM update, so 48 hours are not shown")
     findings.hold(FRESH)
 
 
 def _judge_provided(findings: Findings, package: _Package, now: datetime) -> None:
     supply = package.load("supply-chain.json")
     process = supply.get("disclosure_process")
-    if not _text(process) or _placeholder(process):
+    if not _real(process):
         findings.fail(PROVIDED, "no vulnerability disclosure process is documented")
     requests = _objects(supply, "sbom_requests", "supply-chain.json")
     if not requests:
@@ -685,14 +724,17 @@ def _disclosure_complete(row: Mapping[str, Any]) -> bool:
         and _number(sent.get("cvss")) == _number(row.get("cvss"))
         and isinstance(affected, list)
         and bool(affected)
-        and all(map(_text, affected))
-        and _text(sent.get("remediation_status"))
+        and all(map(_real, affected))
+        and _real(sent.get("remediation_status"))
     )
 
 
-def _judge_disclosure(findings: Findings, package: _Package, now: datetime) -> None:
+def _judge_disclosure(
+    findings: Findings, package: _Package, now: datetime, absent: list[str]
+) -> None:
     supply = package.load("supply-chain.json")
     tracked: dict[str, float] = {}
+    serious = disclosures = 0
     for row in _objects(supply, "vulnerabilities", "supply-chain.json"):
         cve, score = row.get("cve_id"), _number(row.get("cvss"))
         if not isinstance(cve, str) or not cve.strip() or score is None:
@@ -701,11 +743,13 @@ def _judge_disclosure(findings: Findings, package: _Package, now: datetime) -> N
         tracked[cve] = max(score, tracked.get(cve, 0.0))
         if score < CVSS_THRESHOLD:
             continue
+        serious += 1
         aware = parse_time(row.get("aware_at"))
         if aware is None or aware > now:
             findings.skip(DISCLOSE, f"{cve} has no usable aware_at")
             continue
         sent = parse_time(row.get("disclosed_at"))
+        disclosures += row.get("disclosed_at") is not None
         if row.get("disclosed_at") is None:
             if now - aware > DISCLOSURE_HOURS:
                 findings.fail(DISCLOSE, f"{cve} was not disclosed within 72 hours")
@@ -722,22 +766,40 @@ def _judge_disclosure(findings: Findings, package: _Package, now: datetime) -> N
         if not isinstance(item, dict):
             continue
         ratings = item.get("ratings")
-        scores = [
-            _number(rating.get("score"))
-            for rating in (ratings if isinstance(ratings, list) else [])
-            if isinstance(rating, dict)
-        ]
-        if any(s is not None and s >= CVSS_THRESHOLD for s in scores):
-            if tracked.get(str(item.get("id")), 0.0) < CVSS_THRESHOLD:
-                findings.fail(
-                    DISCLOSE,
-                    f"{item.get('id')} is in the SBOM at 7.0 or more and has no disclosure "
-                    "record at that severity",
-                )
+        rows = [r for r in (ratings if isinstance(ratings, list) else []) if isinstance(r, dict)]
+        scores = [s for s in (_number(r.get("score")) for r in rows) if s is not None]
+        if tracked.get(str(item.get("id")), 0.0) >= CVSS_THRESHOLD:
+            continue
+        if any(s >= CVSS_THRESHOLD for s in scores):
+            findings.fail(
+                DISCLOSE,
+                f"{item.get('id')} is in the SBOM at 7.0 or more and has no disclosure record at "
+                "that severity",
+            )
+        elif (
+            str(item.get("id")) not in tracked
+            and not scores
+            and any(
+                r.get("score") is not None or str(r.get("severity")).strip().casefold() in SERIOUS
+                for r in rows
+            )
+        ):
+            findings.skip(
+                DISCLOSE,
+                f"{item.get('id')} is in the SBOM, rated high or with a score that cannot be "
+                "read, and has no disclosure record at 7.0 or more",
+            )
+    if not serious:
+        absent.append(DISCLOSE)  # nothing to disclose: not held, and nothing to hold it against
+        return
+    if not disclosures:
+        findings.skip(
+            DISCLOSE, "no disclosure of a CVE at 7.0 or more is recorded, so 72 hours are not shown"
+        )
     findings.hold(DISCLOSE)
 
 
-def _outcome(findings: Findings) -> tuple[Verdict, str, Coverage]:
+def _outcome(findings: Findings, absent: list[str]) -> tuple[Verdict, str, Coverage]:
     measured: list[MeasuredPoint] = []
     skipped: list[str] = []
     failures: list[str] = []
@@ -751,11 +813,11 @@ def _outcome(findings: Findings) -> tuple[Verdict, str, Coverage]:
             failures.extend(f"{label}: {text}" for text in state.failures)
         elif state.unmeasured or not state.held:
             skipped.append(point)
-            if not state.unmeasured:
+            if not state.unmeasured and point not in absent:
                 gaps.append(f"{label}: nothing to judge")
         else:
             measured.append(MeasuredPoint(point, INSTRUMENT, True))
-    coverage = Coverage(tuple(measured), (*skipped, *UNMEASURED))
+    coverage = Coverage(tuple(measured), tuple(dict.fromkeys([*skipped, *absent, *UNMEASURED])))
     if failures:
         rationale = "; ".join(failures[:10])
         if gaps:
@@ -767,7 +829,9 @@ def _outcome(findings: Findings) -> tuple[Verdict, str, Coverage]:
             f"the toolkit could not measure: {'; '.join(gaps[:12])}",
             coverage,
         )
-    rationale = f"all 12 measured points held. Not measured: {', '.join(UNMEASURED)}"
+    rationale = (
+        f"all {len(measured)} measured points held. Not measured: {', '.join(coverage.unmeasured)}"
+    )
     return Verdict.PASS, rationale, coverage
 
 
@@ -814,6 +878,7 @@ def evaluate(
     artifacts = None if artifacts_dir is None else Path(artifacts_dir).resolve()
     findings = Findings(POINTS)
     hashed: dict[str, str] = {}
+    absent: list[str] = []  # what the records give no occasion to measure
 
     def files() -> None:
         hashed.update(_judge_artifacts(findings, package, artifacts))
@@ -827,11 +892,11 @@ def evaluate(
         ((HALT,), lambda: _judge_halts(findings, package)),
         ((BASELINE,), lambda: _judge_baseline(findings, package, now)),
         ((DRIFT,), lambda: _judge_drift(findings, package, now)),
-        ((REVERIFY, CLASSIFY), lambda: _judge_changes(findings, package, now)),
+        ((REVERIFY, CLASSIFY), lambda: _judge_changes(findings, package, now, catalogue)),
         ((SBOM,), lambda: _judge_format(findings, package)),
-        ((FRESH,), lambda: _judge_fresh(findings, package, now)),
+        ((FRESH,), lambda: _judge_fresh(findings, package, now, absent)),
         ((PROVIDED,), lambda: _judge_provided(findings, package, now)),
-        ((DISCLOSE,), lambda: _judge_disclosure(findings, package, now)),
+        ((DISCLOSE,), lambda: _judge_disclosure(findings, package, now, absent)),
     )
     try:
         for points, judge in groups:
@@ -859,7 +924,7 @@ def evaluate(
             f"evidence is never overwritten: {error.filename} already exists",
             nothing,
         )
-    return result(*_outcome(findings))
+    return result(*_outcome(findings, absent))
 
 
 def run(catalogue: Catalogue) -> Result:

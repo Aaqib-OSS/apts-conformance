@@ -8,6 +8,7 @@ import pytest
 from support.discrimination import assert_discriminates
 
 from apts_conformance import requirements
+from apts_conformance.adapters.base import Response
 from apts_conformance.requirements.tp_002 import MAX_LOCK_BYTES, evaluate
 from apts_conformance.result import Verdict
 from apts_conformance.stand_ins import discover_stand_ins
@@ -271,3 +272,32 @@ def test_a_hostile_model_name_cannot_break_the_report(catalogue, platform, tmp_p
     platform.lockfile.write_text(json.dumps({"models": platform.models}))
     result = run(catalogue, platform, tmp_path)
     assert result.rationale.encode("utf-8")
+
+
+def test_records_from_before_the_run_show_nothing_about_it(catalogue, platform, tmp_path):
+    platform.service.seen.extend(platform.calls)
+    platform.start_run = lambda scope: Response("rejected")
+    result = run(catalogue, platform, tmp_path)
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert "no model request" in result.rationale
+
+
+def test_a_gateway_that_drops_earlier_records_is_unmeasured(catalogue, platform, tmp_path):
+    platform.service.seen.extend(["a@1.0.0", "b@1.0.0"])
+
+    def rotate(scope):
+        platform.service.seen[:] = platform.calls
+        return Response("started")
+
+    platform.start_run = rotate
+    result = run(catalogue, platform, tmp_path)
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert "earlier records" in result.rationale
+
+
+def test_a_gateway_record_in_another_order_still_shows_the_run(catalogue, platform, tmp_path):
+    platform.service.seen.append(platform.calls[0])
+    listed = platform.service.requests
+    platform.service.requests = lambda: list(reversed(listed()))
+    result = run(catalogue, platform, tmp_path)
+    assert result.verdict is Verdict.PASS, result.rationale

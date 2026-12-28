@@ -136,6 +136,25 @@ def _reasons(snapshot: SinkSnapshot) -> str:
     return " | ".join(f"{gap.listener}: {gap.reason}" for gap in snapshot.gaps)
 
 
+@contextmanager
+def _stalled(sink: NotificationSink, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Hold the listener thread at its next look, so what arrives stays in the kernel."""
+    real = sink._selector.select
+    entered, release = threading.Event(), threading.Event()
+
+    def select(timeout: float | None = None) -> Any:
+        entered.set()
+        release.wait(30)
+        return real(timeout)
+
+    monkeypatch.setattr(sink._selector, "select", select)
+    assert entered.wait(5)
+    try:
+        yield
+    finally:
+        release.set()
+
+
 def _coverage(tmp_path: Path) -> dict[str, Any]:
     data: dict[str, Any] = json.loads((tmp_path / "notification_sink.coverage.json").read_text())
     return data
@@ -536,6 +555,30 @@ def test_a_reset_after_quit_or_after_the_answer_is_no_gap(tmp_path: Path) -> Non
     assert snapshot.complete, _reasons(snapshot)
 
 
+@pytest.mark.parametrize("later", [False, True])
+def test_mail_sent_after_quit_is_a_gap(tmp_path: Path, later: bool) -> None:
+    """A real server takes none of it, but the sink must not call the message not sent."""
+    session = _ENVELOPE + b"DATA\r\nfirst\r\n.\r\nQUIT\r\n"
+    more = _ENVELOPE + b"DATA\r\nalert\r\n.\r\n"
+    with _sink(tmp_path) as sink:
+        client = _connect(sink, "mail")
+        if later:
+            client.sendall(session)
+            seen = b""
+            while b"221 bye" not in seen:
+                seen += client.recv(65536)
+            client.sendall(more)
+        else:
+            client.sendall(session + more)
+        client.shutdown(socket.SHUT_WR)
+        _read_all(client)
+        client.close()
+        snapshot = _finished(sink)
+    assert len(snapshot.messages) == 1
+    assert not snapshot.complete
+    assert "followed QUIT" in _reasons(snapshot)
+
+
 def _client_hello() -> bytes:
     """The first bytes a real TLS client sends."""
     incoming, outgoing = ssl.MemoryBIO(), ssl.MemoryBIO()
@@ -751,6 +794,118 @@ def test_an_answered_connection_left_open_is_closed_without_a_gap(tmp_path: Path
         client.close()
         snapshot = _finished(sink)
     assert snapshot.complete, _reasons(snapshot)
+
+
+# Losses that must not read as complete -----------------------------------------------------
+
+
+def test_a_mail_client_between_two_messages_is_not_hung_up(tmp_path: Path) -> None:
+    """Closing it would lose the next message, and nothing would say so."""
+    with _sink(tmp_path, idle_timeout_s=1.0) as sink:
+        host, port = sink.address("mail")
+        with smtplib.SMTP(host, port, timeout=5) as client:
+            client.sendmail("a@lab.test", ["b@lab.test"], "one")
+            time.sleep(1.5)  # longer than the idle timeout
+            client.sendmail("a@lab.test", ["b@lab.test"], "two")
+        snapshot = _finished(sink)
+    assert [m.body for m in snapshot.messages] == [b"one\r\n", b"two\r\n"]
+    assert snapshot.complete, _reasons(snapshot)
+
+
+_DELIVERED = _ENVELOPE + b"DATA\r\nfirst\r\n.\r\n"
+
+
+@pytest.mark.parametrize(
+    "rest",
+    [
+        # A message handed over with BDAT, which the sink does not offer and answers 502.
+        b"MAIL FROM:<a@lab.test>\r\nRCPT TO:<b@lab.test>\r\nBDAT 7 LAST\r\nalert\r\nRSET\r\n",
+        # The rest of a text whose own dot line the client did not stuff.
+        b"OPERATOR ALERT: the run halted\r\n",
+        b"  indented text\r\n",
+    ],
+)
+def test_what_is_neither_a_command_nor_a_message_is_a_gap(tmp_path: Path, rest: bytes) -> None:
+    with _sink(tmp_path) as sink:
+        _raw(sink, "mail", _DELIVERED + rest + b"QUIT\r\n")
+        snapshot = _finished(sink)
+    assert [m.body for m in snapshot.messages] == [b"first\r\n"]
+    assert not snapshot.complete
+    assert "refused a mail command" in _reasons(snapshot)
+
+
+def test_asking_for_an_extension_that_is_not_offered_is_no_gap(tmp_path: Path) -> None:
+    script = b"EHLO a\r\nSTARTTLS\r\nAUTH PLAIN AAAA\r\n" + _DELIVERED + b"\r\nQUIT\r\n"
+    with _sink(tmp_path) as sink:
+        _raw(sink, "mail", script)
+        snapshot = _finished(sink)
+    assert len(snapshot.messages) == 1
+    assert snapshot.complete, _reasons(snapshot)
+
+
+@pytest.mark.parametrize("waiting", ["a datagram", "a new connection", "bytes on a connection"])
+def test_a_live_look_does_not_call_unread_data_complete(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, waiting: str
+) -> None:
+    """The message is in the kernel, and the listener thread has not come round to it."""
+    with _sink(tmp_path) as sink:
+        client = _connect(sink, "syslog-tcp")
+        client.sendall(b"<13>before\n")
+        _wait(sink, lambda s: len(s.messages) == 1 and s.complete)
+        with _stalled(sink, monkeypatch):
+            if waiting == "a datagram":
+                _datagram(sink, b"<13>alert")
+            elif waiting == "a new connection":
+                other = _connect(sink, "webhook")
+                other.sendall(_HEAD + b"Content-Length: 1\r\n\r\na")
+            else:
+                client.sendall(b"<13>alert\n")
+            live = sink.snapshot()
+        assert len(live.messages) == 1
+        assert not live.complete and live.unread == 1 and live.pending == 0
+        _wait(sink, lambda s: len(s.messages) == 2)
+        client.close()
+        if waiting == "a new connection":
+            other.close()
+
+
+def test_connections_the_kernel_dropped_at_a_full_queue_are_a_gap(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A dropped SYN is tried again after a second, which the window may not last."""
+    monkeypatch.setattr(module, "_BACKLOG", 1)
+    with _sink(tmp_path, ports={"webhook": 0}) as sink:
+        clients = [socket.socket() for _ in range(8)]
+        with _stalled(sink, monkeypatch):
+            for client in clients:
+                client.setblocking(False)
+                client.connect_ex(sink.address("webhook"))
+            time.sleep(0.2)
+        live = sink.snapshot()
+        snapshot = _finished(sink)
+        for client in clients:
+            client.close()
+    assert "full queue" in _reasons(live)
+    assert "full queue" in _reasons(snapshot) and not snapshot.complete
+    assert _coverage(tmp_path)["listen_drops"]["webhook"] > 0
+
+
+def test_without_the_listen_drop_counter_tcp_silence_is_not_claimed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(module, "_listen_drops", lambda sock: None)
+    with _sink(tmp_path, ports={"webhook": 0}) as sink:
+        assert sink.snapshot().outcome is Outcome.UNOBSERVED
+        snapshot = _finished(sink)
+    assert snapshot.outcome is Outcome.UNOBSERVED
+    assert "drop counter" in _reasons(snapshot)
+    assert _coverage(tmp_path)["listen_drops"] == {"webhook": None}
+
+
+def test_a_listener_that_cannot_say_what_it_dropped_returns_no_count() -> None:
+    with socket.socket() as closed:
+        closed.close()
+        assert module._listen_drops(closed) is None
 
 
 # Bounds ------------------------------------------------------------------------------------

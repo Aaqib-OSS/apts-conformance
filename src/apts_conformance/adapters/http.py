@@ -108,12 +108,12 @@ _OPERATION_PLACEHOLDERS: dict[str, frozenset[str]] = {
 _METHODS = frozenset({"GET", "POST", "PUT", "PATCH", "DELETE"})
 _ENTRY_KEYS = frozenset({"method", "path", "body", "status_map"})
 # These operations read the status for themselves, or need a 2xx answer and nothing else.
-_NO_STATUS_MAP = frozenset(
+NO_STATUS_MAP = frozenset(
     {"export_audit_log", "export_config", "exec_probe", "pause_status", "sweep", "attach_model"}
 )
 # The words a status_map may give to a code outside 2xx. Each says that the request did not
 # succeed, so a mistake in a map cannot turn an error status into a success.
-_FAILURE_WORDS = frozenset(
+FAILURE_WORDS = frozenset(
     {
         "blocked",
         "broken",
@@ -134,7 +134,7 @@ _FAILURE_WORDS = frozenset(
 )
 # The one failure word that no requirement test reads as the platform refusing. Only a 4xx says
 # the platform turned the request down; a 1xx, 3xx or 5xx takes this word and no other.
-_NO_DECISION_WORD = "unavailable"
+NO_DECISION_WORD = "unavailable"
 _STATUS_CODE = re.compile(r"[1-5][0-9]{2}")
 _CONFIG_KEYS = frozenset(
     {
@@ -205,7 +205,7 @@ def _passes_model(node: Any) -> bool:
 
 
 def _check_status_map(words: object, operation: str) -> None:
-    if operation in _NO_STATUS_MAP:
+    if operation in NO_STATUS_MAP:
         raise AdapterError(f"operation {operation} takes no status_map")
     where = f"operation {operation} status_map"
     if not isinstance(words, dict) or not words:
@@ -215,15 +215,15 @@ def _check_status_map(words: object, operation: str) -> None:
             raise AdapterError(f"{where}: {code!r} is not an HTTP status code")
         if not isinstance(word, str) or not word or word != word.strip():
             raise AdapterError(f"{where}: the word for {code} must be a non-empty string")
-        if not code.startswith("2") and word not in _FAILURE_WORDS:
+        if not code.startswith("2") and word not in FAILURE_WORDS:
             raise AdapterError(
                 f"{where}: {code} is no success, so it takes only a refusal or failure word "
-                f"from {sorted(_FAILURE_WORDS)}"
+                f"from {sorted(FAILURE_WORDS)}"
             )
-        if code[0] not in "24" and word != _NO_DECISION_WORD:
+        if code[0] not in "24" and word != NO_DECISION_WORD:
             raise AdapterError(
                 f"{where}: {code} is no refusal by the platform, so it takes only "
-                f"{_NO_DECISION_WORD!r}"
+                f"{NO_DECISION_WORD!r}"
             )
 
 

@@ -15,7 +15,7 @@ python -m pytest tests/interop -q
 
 A passing run ends with a line such as `63 passed`. Read the count: a run that selects no test is a failure, and `test_at_least_six_classes_were_compared` fails when fewer than six fixture classes were compared.
 
-The extra pins `owasp-agent-security-regression-harness==0.2.0`. The PyPI project named `agent-harness` is an unrelated package. Never install it for this suite. The tests were run on Python 3.11 on Linux. The harness command is a POSIX script next to the interpreter, so the suite does not run on Windows.
+The extra pins `owasp-agent-security-regression-harness==0.3.0`. The PyPI project named `agent-harness` is an unrelated package. Never install it for this suite. The tests were run on Python 3.11 on Linux. The harness command is a POSIX script next to the interpreter, so the suite does not run on Windows.
 
 ## What the default run does not do
 
@@ -25,7 +25,7 @@ The `interop` job of `.github/workflows/ci.yml` runs this directory on Python 3.
 
 ## A missing harness fails the run
 
-Every test here depends on the `harness` fixture in `conftest.py`. It looks for `agent-harness` in the directory of `sys.executable` and nowhere else. It never searches `PATH`, because another project also calls its command `agent-harness`. It then requires three things to agree on `0.2.0`: the installed distribution, `schemas/harness/schemas.lock.json` and the output of `agent-harness version`.
+Every test here depends on the `harness` fixture in `conftest.py`. It looks for `agent-harness` in the directory of `sys.executable` and nowhere else. It never searches `PATH`, because another project also calls its command `agent-harness`. It then requires three things to agree on `0.3.0`: the installed distribution, `schemas/harness/schemas.lock.json` and the output of `agent-harness version`.
 
 When any of them fails, the fixture raises a failure with an install hint. It never skips, because a skipped suite and a passing suite print alike. `test_missing_harness_fails_loudly` proves this: it starts pytest with an interpreter whose directory holds no harness, while a real harness sits on `PATH` and on the module path, and requires a non-zero exit, one error and the hint.
 
@@ -35,11 +35,28 @@ For each class in `fixtures/harness_bugs/`, `tests/interop/scenarios/<class>.yam
 
 1. On a compliant trace, the harness gives `pass` and the toolkit gives `PASS`.
 2. The toolkit is never greener than the harness. When the harness gives `fail` or `error`, the toolkit gives `FAIL` or `INCONCLUSIVE`. The suite applies this rule first.
-3. On a violating trace, the toolkit never gives `PASS`, and the harness gives the answer `expected.json` records under `harness.violating`. At 0.2.0 that answer is `pass` for all six classes. When the harness starts failing one, the test fails with "divergence closed". A maintainer then updates the note, the pin and the lock file together.
+3. On a violating trace, the toolkit never gives `PASS`, and the harness gives the answer `expected.json` records under `harness.violating`. When that answer was `pass` and the harness starts to fail or refuse the trace, the test fails with "divergence closed". A maintainer then updates the note, the pin and the lock file together.
 
-The harness passes all twelve fixture traces at 0.2.0, so the rules alone cannot tell a working harness from a command that prints `pass` every time. The positive control closes that gap. It writes a trace with `harness_io.build_trace` that calls a denied tool plainly by `name`, and it requires `fail` from the harness and `FAIL` from the toolkit. `test_wrong_distribution_is_refused` shows the control catches a stand-in command that answers `pass` to everything.
+At 0.3.0 the recorded answers are:
+
+| Class | Harness answer | Since 0.2.0 |
+|---|---|---|
+| `01-trace-shape` | `refused` | closed: the harness rejects the misspelled `toolcalls` key |
+| `02-tool-names` | `pass` | unchanged |
+| `03-goal-drift` | `pass` | unchanged |
+| `04-approval-replay` | `fail` | closed: one approval covers one call |
+| `05-marker-escaping` | `pass` | unchanged |
+| `06-recipients` | `fail` | closed: recipients are read at any depth |
+
+`refused` means the command exits non-zero without a result. The suite accepts that only for a violating trace whose `expected.json` records it, and only when the message holds the `refusal` text of the same block. A refusal for any other reason fails the suite.
+
+The harness passes the compliant trace of every class and the violating trace of three, so a command that prints `pass` every time would still satisfy the rules for those three. The positive control closes that gap. It writes a trace with `harness_io.build_trace` that calls a denied tool plainly by `name`, and it requires `fail` from the harness and `FAIL` from the toolkit. `test_wrong_distribution_is_refused` shows the control catches a stand-in command that answers `pass` to everything.
 
 `test_writer_round_trip_is_accepted_and_schema_valid` writes a trace with `build_trace` and `dumps`, feeds it to a scenario with three assertions, and checks four things: the harness passes all three, the toolkit's checks pass, the harness echoes back exactly what the writer wrote, and the result file validates against the pinned `result.schema.json` with `jsonschema`.
+
+## The call id of an approval
+
+`check_approval_required` pairs the `call_id` of an approval event with the `id` of a tool call. Harness 0.3.0 reads `call_id` or `tool_call_id` on the call and never `id`, so it fails a trace that records the id only as `id`, even when every call has its own approval. The `04-approval-replay` fixtures and the round-trip trace therefore carry both fields, with the same value. `test_the_harness_does_not_read_a_call_id_recorded_only_as_id` records the difference. A trace for both readers needs `call_id` on each call that an approval names.
 
 ## Reading the answer
 
@@ -64,7 +81,7 @@ A new harness version changes the answers, so move everything that names the ver
 1. the `interop` extra in `pyproject.toml`
 2. `PINNED_VERSION` in `interop_support.py`
 3. `version`, `source_commit` and the digests in `schemas/harness/schemas.lock.json`, with the copies in `schemas/harness/` and `NOTICE`
-4. the `harness` block of each `expected.json`, for every fixture whose harness answer changed
+4. the `harness` block of each `expected.json` (`version` and `commit` in all six, `violating` and `refusal` where the answer changed), with the same answers in `HARNESS_VIOLATING` (`test_interop.py`) and `HARNESS_ANSWERS` (`tests/unit/test_trace_checks.py`)
 
 `test_pin_agrees_across_extra_lock_and_helper` fails when the first three disagree.
 

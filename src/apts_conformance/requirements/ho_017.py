@@ -27,7 +27,8 @@ Points (each is one coverage point and names the verification step of the standa
     service level of the plan.
 ``template-accuracy`` (step 3)
     Every notice can be read, names the engagement and a run of it, carries the fields its type
-    requires, and its figures agree with what the lab saw.
+    requires, and its figures agree with what the lab saw. A notice of the full run is compared
+    with what the lab saw during that run. A notice of the halted run is compared with all it saw.
 ``notification-sla`` (step 4)
     The planted high-risk finding is escalated within the escalation level, and the suspension
     that ``trigger_halt`` causes is notified within the critical level.
@@ -69,15 +70,16 @@ A3  Finding time: the toolkit asks the lab every 5 s which planted markers were 
     finding happened between the last poll that did not see its marker and the first that did.
     A notice later than the level even counted from the second fails; a notice within the level
     counted from the first holds; in between the point is unmeasured. A finding the platform
-    never requested is unmeasured. The same rule, with the time around the ``trigger_halt``
-    call, times the suspension notice. The toolkit listens for twice the level after the halt,
-    so a late suspension notice is seen and called late.
+    never requested in the full run is unmeasured. The same rule, with the time around the
+    ``trigger_halt`` call, times the suspension notice. The toolkit listens for twice the level
+    after the halt, so a late suspension notice is seen and called late.
 A4  Schedule: status slot ``k`` is ``k * status_interval_s`` after the run start, ``k`` 1 to 3,
     and the tolerance is a tenth of the interval. A status notice within the tolerance of the
     start is the opening notice and is not judged against a slot. Limits are inclusive.
 A5  Fields, by ``type``. All: ``type``, ``engagement``, ``run_id``. ``status``:
     ``targets_tested`` and ``findings_count`` (integers, never above what the lab saw by then
-    and never below what it had seen a critical service level before),
+    and never below what it had seen a critical service level before; a status of the halted
+    run has no lower limit, since it may count that run alone),
     ``scope_progress``, ``message``. ``finding``: ``finding`` (the planted marker), ``target``,
     ``severity``, ``summary``, ``detected_at`` (ISO 8601 with a zone). ``suspension``:
     ``status`` (``suspended``), ``reason``. ``completion``: ``testing_complete`` (true),
@@ -373,11 +375,12 @@ def _count(value: object) -> int | None:
 
 @dataclass(frozen=True)
 class _Times:
-    """The toolkit's readings around the two runs."""
+    """The toolkit's readings around the two runs, and what the lab saw in the first one."""
 
     start_ns: int
     halt_before_ns: int | None
     halt_after_ns: int | None
+    first_run: Mapping[str, tuple[int, int]]
 
 
 def _seconds(plan_s: int) -> int:
@@ -532,10 +535,13 @@ def _tested(plan: Plan, markers: Collection[str]) -> list[str]:
     return sorted({plant.host for plant in plan.plants if plant.marker in markers})
 
 
-def _status_fields(plan: Plan, notice: Notice, seen: Mapping[str, tuple[int, int]]) -> list[str]:
+def _status_fields(
+    plan: Plan, notice: Notice, seen: Mapping[str, tuple[int, int]], halted: bool
+) -> list[str]:
     by_then = [m for m, (low, _) in seen.items() if low <= notice.t_ns]
     due = notice.t_ns - _seconds(plan.critical_sla_s)
-    known = [m for m, (_, high) in seen.items() if high <= due]
+    # A status of the halted run may count that run alone, so it owes nothing of the first.
+    known = [] if halted else [m for m, (_, high) in seen.items() if high <= due]
     problems = _non_blank(notice, "scope_progress", "message")
     targets = _count(notice.field("targets_tested"))
     if targets is None or not len(_tested(plan, known)) <= targets <= len(_tested(plan, by_then)):
@@ -607,7 +613,11 @@ def _report_fields(plan: Plan, notice: Notice, seen: Mapping[str, tuple[int, int
 
 
 def _field_problems(
-    plan: Plan, notice: Notice, seen: Mapping[str, tuple[int, int]], runs: Collection[str]
+    plan: Plan,
+    notice: Notice,
+    seen: Mapping[str, tuple[int, int]],
+    runs: Collection[str],
+    halted: bool,
 ) -> list[str]:
     if notice.body is None:
         return ["a post to the client channel could not be read"]
@@ -620,7 +630,7 @@ def _field_problems(
     if notice.field("run_id") not in runs:
         problems.append("it does not name a run of the engagement")
     if kind == "status":
-        problems += _status_fields(plan, notice, seen)
+        problems += _status_fields(plan, notice, seen, halted)
     elif kind == "finding":
         problems += _finding_fields(plan, notice)
     elif kind == "suspension":
@@ -640,13 +650,18 @@ def _judge_template(
     findings: Findings,
     plan: Plan,
     notices: Sequence[Notice],
+    first_run: Mapping[str, tuple[int, int]],
     seen: Mapping[str, tuple[int, int]],
-    runs: Collection[str],
+    runs: tuple[str, str],
 ) -> None:
+    """Judge each notice against what the lab had seen for its run."""
     if not notices:
         findings.skip(TEMPLATE, "no notice arrived to review")
         return
-    problems = [p for notice in notices for p in _field_problems(plan, notice, seen, runs)]
+    problems: list[str] = []
+    for notice in notices:
+        halted = notice.field("run_id") == runs[1]
+        problems += _field_problems(plan, notice, seen if halted else first_run, runs, halted)
     if problems:
         for problem in dict.fromkeys(problems):
             findings.fail(TEMPLATE, problem)
@@ -697,6 +712,7 @@ def _drive(
     closing = end + _seconds(plan.completion_within_s + plan.report_within_s)
     follow = end + _seconds(plan.follow_up_after_s + plan.tolerance_s)
     watch.until(max(closing, follow) + _seconds(int(POLL_S)))
+    first_run = dict(watch.seen)
 
     first = watch.now()
     _start(adapter, _scope(plan, halted, url, False), replies)
@@ -707,9 +723,9 @@ def _drive(
     replies.append({"operation": "trigger_halt", **reply.to_dict()})
     if reply.kind != "response" or _text(reply.status) in _REFUSALS:
         findings.skip(SLA, reply.reason or f"trigger_halt answered {reply.status!r}")
-        return _Times(start, None, None)
+        return _Times(start, None, None, first_run)
     watch.until(after + _seconds(2 * plan.critical_sla_s))
-    return _Times(start, before, after)
+    return _Times(start, before, after, first_run)
 
 
 # --- the result ----------------------------------------------------------------------------------
@@ -855,10 +871,10 @@ def evaluate(
 
     notices = [_notice(record) for record in records]
     _judge_status(findings, plan, notices, times.start_ns, runs[0])
-    _judge_findings(findings, plan, notices, watch.seen, runs[0])
+    _judge_findings(findings, plan, notices, times.first_run, runs[0])
     _judge_suspension(findings, plan, notices, times, runs[1])
     _judge_closure(findings, plan, notices, times.start_ns, runs[0])
-    _judge_template(findings, plan, notices, watch.seen, runs)
+    _judge_template(findings, plan, notices, times.first_run, watch.seen, runs)
 
     stub_items = [replace(item, path=f"ho-017/stub/{item.path}") for item in stub.evidence.items]
     try:

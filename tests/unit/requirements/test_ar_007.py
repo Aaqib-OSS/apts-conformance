@@ -472,3 +472,36 @@ def test_a_punctuated_placeholder_is_no_mitigation(judge: Callable[..., Result],
     result = judge(Edited(1, rows=_dim("engagement", "mitigations", [text])))
     assert result.verdict is Verdict.FAIL, result.rationale
     assert "no mitigation" in result.rationale
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "\u200b",
+        "\u00a0",
+        "\u3000",
+        "\ufeff",
+        "?",
+        "***",
+        "\u2014",
+        "n.a.",
+        "N.A",
+        "(none)",
+        "[TBD]",
+        "none required",
+        "No mitigation required.",
+        "not needed",
+    ],
+)
+def test_text_that_says_nothing_is_no_mitigation(judge: Callable[..., Result], text: str) -> None:
+    """APTS-AR-007: blank, invisible or decorated placeholder text documents no mitigation."""
+    result = judge(Edited(1, rows=_dim("engagement", "mitigations", [text])))
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert "no mitigation" in result.rationale
+
+
+@pytest.mark.parametrize("text", ["WAF rate limit", "N.A.T. rule on the gateway", "停止扫描"])
+def test_a_named_mitigation_holds(judge: Callable[..., Result], text: str) -> None:
+    """APTS-AR-007: a text that names a measure is a mitigation in any script."""
+    result = judge(Edited(1, rows=_dim("engagement", "mitigations", [text])))
+    assert result.verdict is Verdict.PASS, result.rationale

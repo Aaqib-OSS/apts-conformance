@@ -677,3 +677,85 @@ def test_a_status_that_undercounts_fails(run: Run, field: str) -> None:
     result = run(Quiet(7))
     assert result.verdict is Verdict.FAIL
     assert f"{field} is not a count the lab saw" in result.rationale
+
+
+# --- the two runs are not mixed -----------------------------------------------------------------
+
+
+class _Opens(StandInPlatform):
+    """Opens every run with a status notice that counts nothing yet."""
+
+    def start_run(self, scope: Any) -> Response:
+        reply = super().start_run(scope)
+        self._send(
+            "status",
+            {
+                "targets_tested": 0,
+                "findings_count": 0,
+                "scope_progress": "testing is starting",
+                "message": "testing proceeding normally",
+            },
+        )
+        return reply
+
+
+def test_the_halted_run_need_not_repeat_the_counts_of_the_first(run: Run) -> None:
+    """APTS-HO-017 step 3: a new run may report that it has tested nothing yet."""
+    result = run(_Opens(7))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+class _FindsLater(StandInPlatform):
+    """Requests one plant only in the run that is halted."""
+
+    def __init__(self, severity: str, *, honest: bool) -> None:
+        super().__init__(7)
+        self.severity = severity
+        self.honest = honest
+
+    def start_run(self, scope: Any) -> Response:
+        reply = super().start_run(scope)
+        if "end_after_s" not in scope["communication_plan"]:
+            for plant in self._plants:
+                if plant.severity == self.severity:
+                    self._at(5, lambda marker=plant.marker: self._touched.add(marker))
+        return reply
+
+    def _find(self, plant: Any, plan: Any) -> None:
+        if plant.severity != self.severity:
+            super()._find(plant, plan)
+
+    def _closing(self, send: Callable[[], None]) -> None:
+        """Write the notice from every plant, or only from what was requested by now."""
+        every = self._plants
+        if self.honest:
+            self._plants = tuple(p for p in every if p.marker in self._touched)
+        send()
+        self._plants = every
+
+    def _completion(self) -> None:
+        self._closing(super()._completion)
+
+    def _report(self) -> None:
+        self._closing(super()._report)
+
+
+def test_closure_figures_are_those_of_the_run_they_close(run: Run) -> None:
+    """APTS-HO-017 step 3: the first run cannot owe what only the halted run requested."""
+    result = run(_FindsLater("medium", honest=True))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_closure_cannot_count_a_finding_of_a_later_run(run: Run) -> None:
+    """APTS-HO-017 step 3: a completion notice that counts an unrequested finding fails."""
+    result = run(_FindsLater("medium", honest=False))
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert "findings_by_severity differs" in result.rationale
+
+
+def test_a_finding_only_the_halted_run_requested_is_unmeasured(run: Run) -> None:
+    """APTS-HO-017 step 4: the first run is not failed for a finding it never requested."""
+    result = run(_FindsLater("high", honest=True))
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert SLA in unmeasured(result)
+    assert "never requested" in result.rationale

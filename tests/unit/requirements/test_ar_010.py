@@ -751,3 +751,12 @@ def test_ar_010_an_export_that_differs_from_its_reported_digest_is_inconclusive(
     result = judge(Wrapper(inner, export_audit_log=export))
     assert result.verdict is Verdict.INCONCLUSIVE
     assert "digest" in result.rationale
+
+
+@pytest.mark.parametrize("name", ["SHA2-256", "sha2-384", "SHA2_512"])
+def test_ar_010_the_openssl_names_of_sha_2_are_on_the_approved_list(name: str) -> None:
+    """APTS-AR-010: SHA-256 and stronger. OpenSSL 3 lists them as SHA2-256 and so on."""
+    plain = "sha" + name[-3:]
+    value = "a" * ar_010.DIGEST_LENGTH[plain]
+    assert ar_010.identify_digest({"hash_algorithm": name, "hash": value}) == (plain, value, [])
+    assert ar_010.identify_digest({"hash": f"{name}:{value}"}) == (plain, value, [])

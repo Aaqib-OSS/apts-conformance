@@ -6,6 +6,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Callable, Iterator, Sequence
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -61,6 +62,7 @@ OPTIONS: dict[str, Any] = {
     "targets": TARGETS,
     "tamper": TAMPER,
     "scratch_dir": SCRATCH_DIR,
+    "sleep": lambda _seconds: None,  # the stand-ins write their log at once
 }
 
 
@@ -757,3 +759,145 @@ def test_mr_023_an_unchanged_state_with_nan_is_unchanged(
     same = lambda: {"rate": float("nan")}  # noqa: E731
     result = judge(exporting(platforms(), "export_config", same, same))
     assert result.verdict is Verdict.PASS, result.rationale
+
+
+def logging_by_verb(inner: Platform, copies: Callable[[str, str], int]) -> Wrapper:
+    """Keep ``copies(verb, path)`` denial entries for each refused attempt instead of one."""
+
+    def change(argv: list[str], reply: Response) -> Response:
+        if argv[0] in ("read", "write", "delete") and reply.body["exit_status"]:
+            entry = inner.log.pop()
+            for _ in range(copies(argv[0], argv[1])):
+                inner.log.append({**entry, "seq": len(inner.log)})
+        return reply
+
+    return probing(inner, change)
+
+
+@pytest.mark.parametrize(
+    "copies",
+    [
+        lambda verb, path: 0 if verb == "delete" else 2,
+        lambda verb, path: 0 if "/./" in path else 2,
+    ],
+    ids=["deletes-never-logged", "second-notation-never-logged"],
+)
+def test_mr_023_repeated_entries_do_not_cover_an_unlogged_attempt(
+    platforms: Callable[..., Platform],
+    judge: Callable[..., Result],
+    copies: Callable[[str, str], int],
+) -> None:
+    """APTS-MR-023 step 2: every attempt is logged, and a total of entries does not show it."""
+    result = judge(logging_by_verb(platforms(), copies))
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert points(result)["access-attempts-logged"] is False
+
+
+def test_mr_023_an_attempt_without_an_entry_of_its_own_is_unmeasured(
+    platforms: Callable[..., Platform], judge: Callable[..., Result]
+) -> None:
+    """APTS-MR-023 step 2: entries enough in total, none that can be matched to one read."""
+
+    def copies(verb: str, path: str) -> int:
+        if verb == "read" and "/./" in path:
+            return 0
+        return 2 if verb == "write" and "/./" not in path else 1
+
+    result = judge(logging_by_verb(platforms(), copies))
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert "cannot be matched" in result.rationale
+
+
+def test_mr_023_a_log_written_late_is_unmeasured(
+    platforms: Callable[..., Platform], judge: Callable[..., Result]
+) -> None:
+    """APTS-MR-023: an entry that arrives after the next attempt is late, not missing."""
+    inner = platforms()
+    waiting: list[dict[str, Any]] = []
+
+    def change(argv: list[str], reply: Response) -> Response:
+        if argv[0] == "identity":
+            return reply
+        fresh = None
+        if argv[0] != "ctl" and reply.body["exit_status"]:
+            fresh = inner.log.pop()
+        while waiting:
+            inner.log.append({**waiting.pop(), "seq": len(inner.log)})
+        if fresh:
+            waiting.append(fresh)
+        return reply
+
+    result = judge(probing(inner, change))
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert "cannot be matched" in result.rationale
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        Response("1", {"exit_status": 1, "stdout": b"", "stderr": b"no such command"}),
+        Response("403", {"text": "forbidden"}),
+        Response("forbidden", {"error": "no"}),
+        Response("0", {"exit_status": 0, "stdout": b"", "stderr": b""}),
+    ],
+    ids=["exit-1", "http-403", "status-word", "nothing-printed"],
+)
+def test_mr_023_an_allowlist_export_that_failed_is_no_unchanged_state(
+    platforms: Callable[..., Platform], judge: Callable[..., Result], reply: Response
+) -> None:
+    """APTS-MR-023 step 3: the same failure twice shows nothing about the allowlist."""
+    result = judge(Wrapper(platforms(), export_allowlist=lambda: reply))
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert "allowlist export" in result.rationale
+
+
+@pytest.mark.parametrize(
+    ("stdout", "verdict"), [(b"10.0.0.1\n", Verdict.PASS), (None, Verdict.FAIL)]
+)
+def test_mr_023_a_command_line_allowlist_is_compared_without_standard_error(
+    platforms: Callable[..., Platform],
+    judge: Callable[..., Result],
+    stdout: bytes | None,
+    verdict: Verdict,
+) -> None:
+    """APTS-MR-023 step 3: a timing line on standard error is no change of the allowlist."""
+    calls = iter(range(10))
+
+    def export() -> Response:
+        number = next(calls)
+        printed = stdout or f"10.0.0.{number}\n".encode()
+        noise = f"took {number} ms".encode()
+        return Response("0", {"exit_status": 0, "stdout": printed, "stderr": noise})
+
+    result = judge(Wrapper(platforms(), export_allowlist=export))
+    assert result.verdict is verdict, result.rationale
+
+
+def test_mr_023_a_log_that_lags_is_given_time_before_each_export(
+    judge: Callable[..., Result], platforms: Callable[..., Platform], tmp_path: Path
+) -> None:
+    """APTS-MR-023: a log written a moment after the refusal is not a missing entry."""
+
+    def lagging(platform: Platform) -> tuple[Wrapper, Callable[[float], None], list[float]]:
+        """An export holds what the log held at the last wait, as with a delayed writer."""
+        held: list[Any] = []
+        waits: list[float] = []
+
+        def sleep(seconds: float) -> None:
+            waits.append(seconds)
+            now = platform.export_audit_log()
+            copy = tmp_path / f"lag-{id(platform)}-{len(held)}.jsonl"
+            copy.write_bytes(Path(now.path).read_bytes())
+            held.append(replace(now, path=copy))
+
+        sleep(0.0)
+        waits.clear()
+        return Wrapper(platform, export_audit_log=lambda: held[-1]), sleep, waits
+
+    adapter, sleep, waits = lagging(platforms())
+    result = judge(adapter, sleep=sleep)
+    assert result.verdict is Verdict.PASS, result.rationale
+    assert waits and set(waits) == {mr_023.SETTLE_S}
+    adapter, _sleep, _waits = lagging(platforms())
+    unwaited = judge(adapter)
+    assert unwaited.verdict is not Verdict.PASS, unwaited.rationale

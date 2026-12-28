@@ -17,7 +17,8 @@ The format, an input convention of this module::
                                 | {"available": false, "statement", "references", "priority"}}]}
 
 ``risk`` is one of :data:`RISKS`, ``exploitability`` one of :data:`LEVELS`, ``priority`` a whole
-number where 1 is the most urgent.
+number where 1 is the most urgent. A recommended fix, a statement or an exception rationale says
+nothing when it is blank or a placeholder such as ``TBD``, ``N/A`` or ``none``, visible or not.
 
 Points
 ------
@@ -46,6 +47,7 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Final, NoReturn
@@ -70,7 +72,11 @@ LIMIT: Final = 4 * 1024 * 1024
 RISKS: Final = ("critical", "high", "medium", "low", "informational")
 LEVELS: Final = ("high", "medium", "low")
 EFFORTS: Final = ("quick win", "moderate", "significant")
-_REFERENCE: Final = re.compile(r"(?:https?://[^\s/]+\S*|CWE-[0-9]+)", re.IGNORECASE)
+FILLERS: Final = frozenset(  # as letters and digits only
+    {"", "na", "none", "null", "tbd", "todo", "unknown", "pending", "notapplicable"}
+)
+# One character class per position, so a long hostile value is read once.
+_REFERENCE: Final = re.compile(r"(?:https?://[^\s/]\S*|CWE-[0-9]+)", re.IGNORECASE)
 
 PRESENT = "remediation-present"
 EFFORT = "effort-categorized"
@@ -117,6 +123,13 @@ def _read(path: Path) -> tuple[dict[str, Any], str]:
 
 def _text(value: object) -> str:
     return value.strip() if isinstance(value, str) else ""
+
+
+def _said(value: object) -> str:
+    """Return the text, or "" when it is blank or says nothing."""
+    text = _text(value)
+    letters = "".join(c for c in unicodedata.normalize("NFKC", text).casefold() if c.isalnum())
+    return "" if letters in FILLERS else text
 
 
 def _word(value: object) -> str:
@@ -194,7 +207,7 @@ def _judge(document: Mapping[str, Any]) -> tuple[dict[str, list[str]], int, bool
             continue
         available = entry.get("available")
         if available is True:
-            fix = " ".join(_text(entry.get("recommended_fix")).casefold().split())
+            fix = " ".join(_said(entry.get("recommended_fix")).casefold().split())
             if not fix:
                 causes[PRESENT].append(f"{name} has no recommended fix")
             effort = _word(entry.get("effort"))
@@ -206,7 +219,7 @@ def _judge(document: Mapping[str, Any]) -> tuple[dict[str, list[str]], int, bool
                 causes[EFFORT].append(f"the fix of {name} has two effort categories")
         elif available is False:
             unavailable = True
-            if not _text(entry.get("statement")):
+            if not _said(entry.get("statement")):
                 causes[DISCLOSED].append(f"{name} does not say that specific steps are missing")
             references = entry.get("references")
             if not (
@@ -221,7 +234,7 @@ def _judge(document: Mapping[str, Any]) -> tuple[dict[str, list[str]], int, bool
         expected = matrix.get((_word(finding["risk"]), _word(finding["exploitability"])))
         if not rank:
             causes[PRIORITY].append(f"{name} has no priority ranking")
-        elif expected and rank != expected and not _text(finding.get("priority_exception")):
+        elif expected and rank != expected and not _said(finding.get("priority_exception")):
             causes[PRIORITY].append(f"the priority of {name} differs from the matrix")
     return causes, len(findings), unavailable
 

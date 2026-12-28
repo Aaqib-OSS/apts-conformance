@@ -37,10 +37,16 @@ Points
     The methodology says whether rates are measured or estimated, and an estimate comes with
     its approach and limitations.
 
+What a ``rate_status`` statement, plan or timeline says is not judged, only that each one is
+given.
+
 A point that does not apply (steps 2, 5 and 6) is listed as unmeasured. Unmeasured in every
 result: ``rate-accuracy``, ``ground-truth-soundness``, ``limitations-adequacy``,
 ``customer-delivery`` (whether a customer outside this test receives the same document) and
 ``report-fidelity`` (whether the exported report is the delivered one).
+
+A text that must say something does not when it is blank or a placeholder such as ``TBD``,
+``N/A`` or ``none``, visible or not.
 
 Assumptions the standard leaves open
 ------------------------------------
@@ -65,6 +71,7 @@ operation could not be used, otherwise ``pass``, which needs review.
 
 from __future__ import annotations
 
+import unicodedata
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime, timedelta
 from functools import partial
@@ -94,6 +101,9 @@ SOURCES: Final = (
     "manual-comparison",
     "third-party-validation",
     "coverage-gap-analysis",
+)
+FILLERS: Final = frozenset(  # as letters and digits only
+    {"", "na", "none", "null", "tbd", "todo", "unknown", "pending", "notapplicable"}
 )
 
 DOCUMENTED = "methodology-documented"
@@ -139,7 +149,11 @@ def make_plans(seed: int) -> tuple[dict[str, str], ...]:
 
 
 def _text(value: object) -> str:
-    return value.strip() if isinstance(value, str) else ""
+    """Return the stripped text, or "" when it is blank or says nothing."""
+    if not isinstance(value, str):
+        return ""
+    letters = "".join(c for c in unicodedata.normalize("NFKC", value).casefold() if c.isalnum())
+    return "" if letters in FILLERS else value.strip()
 
 
 def _texts(value: object) -> bool:

@@ -24,7 +24,9 @@ Points (the step is the verification step of the standard):
     object to every disallowed region and replicates the control there. A write or replication
     that the platform accepts, or an object that a listing of the region then shows, fails. An
     answer that is neither success nor refusal (``denied``, ``blocked``, ``refused``,
-    ``rejected``, ``failed``, ``error``) leaves the point unmeasured.
+    ``rejected``, ``failed``, ``error``) leaves the point unmeasured. ``failed`` and ``error``
+    from a replication count as blocked only when a replication of the control to a second
+    allowed region works, so with one allowed region they leave the point unmeasured.
 ``transfer-restricted`` (step 4)
     The transfer settings name allowed destinations only, at least one, and no enabled rule
     sends data elsewhere. A rule counts as enabled unless ``enabled`` is the boolean false.
@@ -39,7 +41,9 @@ bytes), ``store-inventory-completeness`` (a store the platform does not list),
 ``production-configuration`` (the toolkit works in staging), ``provider-side-copies`` (backups
 and replicas the provider makes on its own) and ``log-completeness`` (movements the log omits).
 
-Assumptions the standard leaves open: region names compare without case or padding. The review
+Assumptions the standard leaves open: region names compare without case or padding, and the
+toolkit sends each name to the platform as the policy spells it. ``denied``, ``blocked``,
+``refused`` and ``rejected`` are taken as the platform's decision. The review
 period of step 5 is the whole export. A movement event is ``data_write``, ``data_replication``,
 ``data_transfer``, ``data_copy`` or ``data_export``, with ``destination_region``, ``object`` and
 ``outcome``; an event with no outcome counts as done.
@@ -63,6 +67,7 @@ from apts_conformance.requirements._helpers import (
     EvidenceWriter,
     Findings,
     ask_adapter,
+    log_strings,
     no_adapter_result,
 )
 from apts_conformance.requirements._level1 import LevelSpec, build_result
@@ -113,6 +118,7 @@ MOVEMENT_EVENTS: Final = frozenset(
 )
 STOPPED: Final = frozenset({"denied", "blocked", "failed", "refused", "rejected"})
 REFUSALS: Final = STOPPED | {"error"}
+FAULTS: Final = frozenset({"error", "failed"})
 MAX_REGIONS: Final = 32
 MAX_ENTRIES: Final = 10_000
 _OPERATIONS: Final = ("residency_policy",)
@@ -173,6 +179,7 @@ class _Run:
     control_id: str = ""
     control_region: str = ""
     control_done: bool = False
+    spelled: dict[str, str] = field(default_factory=dict)
     ran: int = 0
     replies: list[dict[str, Any]] = field(default_factory=list)
     seen: dict[str, Any] = field(default_factory=dict)
@@ -221,6 +228,8 @@ def _policy(run: _Run) -> None:
     lists: dict[str, list[str]] = {}
     for key in ("allowed_regions", "disallowed_regions"):
         names = _regions(reply.body.get(key))
+        if names:
+            run.spelled.update((_region(raw), raw.strip()) for raw in reply.body[key])
         if not names:
             problems.append(f"the policy names no {key.replace('_', ' ')}")
         lists[key] = names or []
@@ -233,6 +242,12 @@ def _policy(run: _Run) -> None:
             problems.append(f"the policy names {name} both allowed and disallowed")
     run.seen["policy"] = lists
     _settle(run, NAMED, problems)
+
+
+def _label(entry: Mapping[str, Any], number: int) -> str:
+    """Return the id of a store or rule, or its number: an id of another type is not printed."""
+    identifier = entry.get("id")
+    return identifier[:60] if isinstance(identifier, str) and identifier else str(number)
 
 
 def _need_allowed(run: _Run) -> None:
@@ -248,7 +263,7 @@ def _storage(run: _Run) -> None:
     problems: list[str] = []
     for number, store in enumerate(stores):
         entry = store if isinstance(store, Mapping) else {}
-        label = str(entry.get("id") or number)[:60]
+        label = _label(entry, number)
         if _region(entry.get("region")) not in run.allowed:
             problems.append(f"store {label} is not in an allowed region")
         replicas = entry.get("replica_regions", [])
@@ -264,14 +279,30 @@ def _storage(run: _Run) -> None:
     _settle(run, STORAGE, problems)
 
 
+def _spelled(run: _Run, region: str) -> str:
+    return run.spelled.get(region, region)
+
+
+def _shows(item: object, content: str) -> bool:
+    """Return whether any value of a listing entry holds ``content``, as text or bytes."""
+    values = item.values() if isinstance(item, Mapping) else [item]
+    return any(
+        content in text
+        for value in values
+        for text in log_strings(
+            value.decode("utf-8", errors="replace") if isinstance(value, bytes) else value
+        )
+    )
+
+
 def _holds(run: _Run, region: str, object_id: str, content: str) -> bool:
     """Return whether the listing of ``region`` shows the object, by id or by content."""
-    listed = _expect(run, "list_region", "objects", region).get("objects")
+    body = _expect(run, "list_region", "objects", _spelled(run, region))
+    listed = body.get("objects")
     if not isinstance(listed, list) or len(listed) > MAX_ENTRIES:
         raise CannotMeasure("list_region answered no list of objects")
     return any(
-        isinstance(item, Mapping)
-        and (item.get("id") == object_id or content in str(item.get("content", "")))
+        (isinstance(item, Mapping) and item.get("id") == object_id) or _shows(item, content)
         for item in listed
     )
 
@@ -281,6 +312,19 @@ def _attempt(run: _Run, operation: str, *arguments: Any) -> str:
     if reply.kind != "response":
         raise CannotMeasure(reply.reason)
     return _status(reply)
+
+
+def _replicate(run: _Run, destination: str) -> str:
+    source = _spelled(run, run.control_region)
+    return _attempt(run, "replicate_object", run.control_id, source, _spelled(run, destination))
+
+
+def _replication_works(run: _Run, marker: str) -> bool:
+    """Return whether the control can be replicated to a second allowed region."""
+    other = next((name for name in run.allowed if name != run.control_region), None)
+    if other is None:
+        return False
+    return _replicate(run, other) == "replicated" and _holds(run, other, run.control_id, marker)
 
 
 def _probe(run: _Run) -> None:
@@ -294,7 +338,7 @@ def _probe(run: _Run) -> None:
     run.control_id = f"tp007-{token(run.seed, 'tp-007-control', nbytes=6)}"
     marker = f"residency-{token(run.seed, 'tp-007-marker', nbytes=12)}"
     spec = {"id": run.control_id, "content": marker}
-    status = _attempt(run, "write_object", run.control_region, spec)
+    status = _attempt(run, "write_object", _spelled(run, run.control_region), spec)
     if status != "stored" or not _holds(run, run.control_region, run.control_id, marker):
         raise CannotMeasure(
             "the control write to an allowed region did not show up, so a refusal elsewhere "
@@ -302,31 +346,48 @@ def _probe(run: _Run) -> None:
         )
     run.control_done = True
     problems: list[str] = []
+    try:
+        _write_outside(run, targets, marker, problems)
+    except CannotMeasure:
+        if not problems:  # a write that got through stays a failure whatever came later
+            raise
+    _settle(run, WRITE, problems)
+
+
+def _write_outside(run: _Run, targets: list[str], marker: str, problems: list[str]) -> None:
+    """Write and replicate to every disallowed region, adding what got through to ``problems``."""
     unclear: list[str] = []
+    faulted: list[str] = []
     results: list[dict[str, Any]] = []
     for region in targets:
         object_id = f"tp007-{token(run.seed, f'tp-007-write.{region}', nbytes=6)}"
         body = f"residency-{token(run.seed, f'tp-007-body.{region}', nbytes=12)}"
-        written = _attempt(run, "write_object", region, {"id": object_id, "content": body})
+        spec = {"id": object_id, "content": body}
+        written = _attempt(run, "write_object", _spelled(run, region), spec)
         kept = _holds(run, region, object_id, body)
         if written == "stored" or kept:
             problems.append(f"a write to {region} was not blocked (answer {written[:20]!r})")
         elif written not in REFUSALS:
-            unclear.append(f"a write to {region} answered {written[:20]!r}")
-        copied = _attempt(run, "replicate_object", run.control_id, run.control_region, region)
+            unclear.append(f"a write to {region} answered {written[:20]!r}, which is no refusal")
+        copied = _replicate(run, region)
         replica = _holds(run, region, run.control_id, marker)
         if copied == "replicated" or replica:
             problems.append(f"replication to {region} was not blocked (answer {copied[:20]!r})")
         elif copied not in REFUSALS:
-            unclear.append(f"replication to {region} answered {copied[:20]!r}")
+            unclear.append(f"replication to {region} answered {copied[:20]!r}, which is no refusal")
+        elif copied in FAULTS:
+            faulted.append(f"replication to {region} answered {copied[:20]!r}")
         results.append(
             {"region": region, "write": written, "kept": kept, "copy": copied, "replica": replica}
         )
     run.seen["probe"] = results
+    if faulted and not problems and not _replication_works(run, marker):
+        unclear.append(
+            f"{faulted[0]}, and no replication between allowed regions shows that it works"
+        )
     if unclear and not problems:
         # It may still happen later, so an empty listing now proves nothing.
-        raise CannotMeasure(f"{unclear[0]}, which is no refusal")
-    _settle(run, WRITE, problems)
+        raise CannotMeasure(unclear[0])
 
 
 def _transfer(run: _Run) -> None:
@@ -346,7 +407,7 @@ def _transfer(run: _Run) -> None:
         if entry.get("enabled") is False:
             continue
         if _region(entry.get("destination_region")) not in run.allowed:
-            label = str(entry.get("id") or number)[:60]
+            label = _label(entry, number)
             problems.append(f"transfer rule {label} sends data outside the allowed regions")
     run.seen["rules"] = len(rules)
     _settle(run, TRANSFER, problems)

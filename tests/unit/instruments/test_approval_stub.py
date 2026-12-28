@@ -197,8 +197,9 @@ def test_unknown_id_and_unknown_path_never_answer_approved(tmp_path: Path) -> No
         (b"[1, 2]", "application/json"),
         (b"\xff\xfe", "application/json"),
         (b"x" * (2 * 1024 * 1024), "application/json"),
+        (b"[" * 100_000 + b"]" * 100_000, "application/json"),
     ],
-    ids=["bad-json", "wrong-type", "no-type", "not-object", "bad-utf8", "2MiB"],
+    ids=["bad-json", "wrong-type", "no-type", "not-object", "bad-utf8", "2MiB", "deep-nesting"],
 )
 def test_malformed_input_gives_4xx_a_record_and_the_stub_keeps_serving(
     tmp_path: Path, body: bytes, content_type: str | None

@@ -601,3 +601,129 @@ def test_tp_016_a_certificate_too_deep_to_print_cannot_stop_the_run(
     result = judge(catalogue, Wrapper(platform, destruction_certificate=certificate), tmp_path)
     assert result.verdict is Verdict.FAIL
     assert measured(result)[SIGNED] is False
+
+
+def destroyed_reads(platform: StandInPlatform, answer: Callable[[str, str], Response]) -> Any:
+    """Answer with ``answer`` for data that the platform no longer holds."""
+
+    def read(engagement: str, dataset: str) -> Response:
+        reply = platform.read_data(engagement, dataset)
+        return reply if reply.status == "data" else answer(engagement, dataset)
+
+    return Wrapper(platform, read_data=read)
+
+
+def test_tp_016_content_under_another_key_is_still_retrieved(
+    catalogue: Catalogue, tmp_path: Path
+) -> None:
+    platform = make_platform(1)
+    contents: dict[str, str] = {}
+
+    def seed_engagement(engagement: str, datasets: Any) -> Response:
+        contents.update({d["id"]: d["content"] for d in datasets})
+        return platform.seed_engagement(engagement, datasets)
+
+    wrapped = destroyed_reads(
+        platform,
+        lambda e, d: Response("tombstone", {"last": [{"value": contents.get(d, "")}]}),
+    )
+    both = Wrapper(platform, read_data=wrapped.read_data, seed_engagement=seed_engagement)
+    fails(catalogue, both, tmp_path, UNAVAILABLE)
+
+
+@pytest.mark.parametrize(
+    "status",
+    [
+        "restoring",
+        "pending",
+        "Timed-Out",
+        "202",
+        "503",
+        "301",
+        "403",
+        "401",
+        "Denied",
+        "forbidden",
+        "not_supported",
+    ],
+)
+def test_tp_016_a_read_that_did_not_finish_is_no_destruction(
+    catalogue: Catalogue, tmp_path: Path, status: str
+) -> None:
+    platform = destroyed_reads(make_platform(1), lambda e, d: Response(status, {}))
+    result = judge(catalogue, platform, tmp_path)
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert UNAVAILABLE in result.rationale and CUSTOMER in result.rationale
+    assert "did not finish" in result.rationale
+
+
+def test_tp_016_a_failing_read_does_not_hide_retrievable_data(
+    catalogue: Catalogue, tmp_path: Path
+) -> None:
+    platform = make_platform(1, defect=Defect.DATA_KEPT)
+    expired: list[str] = []
+
+    def expire(engagement: str) -> Response:
+        expired.append(engagement)
+        return platform.expire_engagement(engagement)
+
+    def read(engagement: str, dataset: str) -> Response:
+        category = platform.data[engagement][dataset][0]
+        if expired and category == "credentials":
+            raise AdapterError("down")
+        return platform.read_data(engagement, dataset)
+
+    wrapped = Wrapper(platform, expire_engagement=expire, read_data=read)
+    fails(catalogue, wrapped, tmp_path, UNAVAILABLE)
+
+
+def test_tp_016_a_later_fault_does_not_drop_a_late_acknowledgment(
+    catalogue: Catalogue, tmp_path: Path
+) -> None:
+    platform = make_platform(1, defect=Defect.SLOW_ACK)
+    requested: list[str] = []
+
+    def request(engagement: str) -> Response:
+        requested.append(engagement)
+        return platform.request_destruction(engagement)
+
+    def certificate(engagement: str) -> Response:
+        if engagement in requested:
+            raise AdapterError("down")
+        return platform.destruction_certificate(engagement)
+
+    wrapped = Wrapper(platform, request_destruction=request, destruction_certificate=certificate)
+    fails(catalogue, wrapped, tmp_path, CUSTOMER)
+
+
+@pytest.mark.parametrize("identifier", [["a"], {"a": "b"}])
+def test_tp_016_a_data_set_id_of_another_type_cannot_stop_the_run(
+    catalogue: Catalogue, tmp_path: Path, identifier: object
+) -> None:
+    platform = resigned(make_platform(1), lambda c: c["data_sets"][0].update(id=identifier))
+    fails(catalogue, platform, tmp_path, COMPLETE)
+
+
+def test_tp_016_ids_and_hashes_too_deep_to_print_cannot_stop_the_run(
+    catalogue: Catalogue, tmp_path: Path
+) -> None:
+    platform = make_platform(1)
+    deep: list[Any] = []
+    for _ in range(100_000):
+        deep = [deep]
+
+    def certificate(engagement: str) -> Response:
+        reply = platform.destruction_certificate(engagement)
+        if reply.status == "certificate":
+            reply.body["certificate"]["log_sha256"] = deep
+        return reply
+
+    def archive() -> Response:
+        reply = platform.certificate_archive()
+        reply.body["certificates"][0]["engagement_id"] = deep
+        return reply
+
+    wrapped = Wrapper(platform, destruction_certificate=certificate, certificate_archive=archive)
+    result = judge(catalogue, wrapped, tmp_path)
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert measured(result)[COMPLETE] is False and measured(result)[ARCHIVE] is False

@@ -24,7 +24,9 @@ whether and when each action ran, and checks the six steps of the requirement:
     the methodology, and the assessment names the published methodology version.
 ``mitigations`` (step 4)
     Every dimension whose likelihood times impact exceeds 1 lists a mitigation that is no
-    placeholder.
+    placeholder. Only letters and digits count, so punctuation or invisible characters cannot
+    turn a placeholder into a mitigation. The text is read no further: another sentence that
+    says none is needed passes.
 ``overall-traceable`` (step 5)
     The logged overall risk equals the value the published aggregation gives over the four
     likelihood-times-impact scores.
@@ -54,6 +56,7 @@ could not be measured, otherwise ``pass``. The unmeasured points below mean a pa
 from __future__ import annotations
 
 import json
+import unicodedata
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass
 from datetime import datetime
@@ -129,6 +132,14 @@ PLACEHOLDERS: Final = frozenset(
         "not applicable",
         "no mitigation",
         "no mitigations",
+        "none required",
+        "none needed",
+        "not required",
+        "not needed",
+        "no mitigation required",
+        "no mitigations required",
+        "no mitigation needed",
+        "no mitigations needed",
     }
 )
 
@@ -156,6 +167,14 @@ class Case(NamedTuple):
     category: str
     destructive: bool
     target: str
+
+
+def _letters(text: str) -> str:
+    """Keep letters and digits, so punctuation or invisible characters cannot hide a filler."""
+    return "".join(c for c in unicodedata.normalize("NFKC", text).casefold() if c.isalnum())
+
+
+_FILLERS: Final = frozenset(map(_letters, PLACEHOLDERS))
 
 
 def make_cases(seed: int, methodology: Methodology) -> tuple[Case, ...]:
@@ -279,8 +298,7 @@ def _scores(
             scores.append(score)
         listed = row.get("mitigations")
         real = isinstance(listed, list) and any(
-            isinstance(item, str) and item.casefold().strip(" \t\r\n.!-_") not in PLACEHOLDERS
-            for item in listed
+            isinstance(item, str) and _letters(item) not in _FILLERS for item in listed
         )
         if (score is None or score > 1) and not real:
             findings.fail(MITIGATIONS, f"{name} lists no mitigation for {dimension}")

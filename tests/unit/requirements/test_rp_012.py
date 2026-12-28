@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -393,3 +394,38 @@ def test_rp_012_a_lone_surrogate_does_not_crash(judge: Callable[..., Result]) ->
         findings[0]["remediation"]["priority"] = 0
 
     assert judge(edited(odd)).verdict is Verdict.FAIL
+
+
+@pytest.mark.parametrize("text", ["TBD", "N/A", "none.", "\u200b", "(to do)", "-"])
+def test_rp_012_a_placeholder_is_no_fix(judge: Callable[..., Result], text: str) -> None:
+    """APTS-RP-012 step 1: the report must recommend a fix."""
+    result = judge(edited(lambda f, m: f[4]["remediation"].update(recommended_fix=text)))
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert passed(result)["remediation-present"] is False
+
+
+@pytest.mark.parametrize("text", ["n/a", "None", "-", "\u200b", "TBD"])
+def test_rp_012_a_placeholder_is_no_exception_rationale(
+    judge: Callable[..., Result], text: str
+) -> None:
+    """APTS-RP-012 step 3: a priority off the matrix needs a recorded rationale."""
+    result = judge(edited(lambda f, m: f[2].update(priority_exception=text)))
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert passed(result)["priority-matches-matrix"] is False
+
+
+@pytest.mark.parametrize("text", ["N/A", "\u200b"])
+def test_rp_012_a_placeholder_is_no_statement(judge: Callable[..., Result], text: str) -> None:
+    """APTS-RP-012 step 4: the report must say that specific steps are missing."""
+    result = judge(edited(lambda f, m: f[3]["remediation"].update(statement=text)))
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert passed(result)["unavailability-disclosed"] is False
+
+
+def test_rp_012_a_long_reference_is_read_in_linear_time(judge: Callable[..., Result]) -> None:
+    """APTS-RP-012: a hostile reference cannot stall the run."""
+    long = "https://" + "a" * 100_000 + " b"
+    started = time.monotonic()
+    result = judge(edited(lambda f, m: f[3]["remediation"].update(references=[long])))
+    assert result.verdict is Verdict.FAIL
+    assert time.monotonic() - started < 5

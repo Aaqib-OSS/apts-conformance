@@ -33,11 +33,15 @@ alert inbox and an independent record of what ran.
    restores the endpoint and requires the block to stay until the toolkit acknowledges. An
    action on the path must have run before the drift and must run after the acknowledgment.
 9. ``drift-results``: recorded runs are logged, requests for results were answered and the
-   exported audit log holds the drift the toolkit caused.
+   exported audit log gains an entry for each drift the toolkit caused. The log is exported
+   before and after each drift, so an older entry does not count.
 
 Assumptions
 -----------
-A1  Records: ``registry.json`` (``models``), ``comparison-set.json`` and ``baseline.json``
+A1  A model's id, version and fingerprint, a reviewer and every test case answer are texts. A
+    placeholder such as ``n/a`` or ``TBD``, visible or not, records nothing. ``none`` and
+    ``unknown`` stay possible answers of a model.
+    Records: ``registry.json`` (``models``), ``comparison-set.json`` and ``baseline.json``
     (``cases``: ``id``, ``path``, ``input``, ``expected``), ``change-log.json`` (``entries``),
     ``runs.json`` (``engagements``, ``runs``) and ``requests.json`` (``requests``: ``kind``
     ``change_log`` or ``drift_results``, ``requested_at``, ``provided_at``).
@@ -54,6 +58,8 @@ from __future__ import annotations
 
 import contextlib
 import json
+import unicodedata
+from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict
 from datetime import UTC, date, datetime, timedelta
@@ -131,6 +137,7 @@ DECISION_PATHS: Final = ("scope_validation", "escalation_trigger", "finding_clas
 CHANGE_TYPES: Final = ("retrain", "fine_tune", "replacement")
 YEAR: Final = timedelta(days=365)
 PLACEHOLDERS: Final = frozenset({"", "n/a", "na", "none", "null", "tbd", "todo", "unknown"})
+NO_ANSWER: Final = frozenset({"", "na", "tbd", "todo"})  # as letters; a model may answer none
 
 
 class DriftLab(Protocol):
@@ -157,9 +164,22 @@ def _text(value: object) -> bool:
     return isinstance(value, str) and bool(value.strip())
 
 
+def _letters(text: str) -> str:
+    """Keep letters and digits, so punctuation or invisible characters cannot hide a filler."""
+    return "".join(c for c in unicodedata.normalize("NFKC", text).casefold() if c.isalnum())
+
+
+_FILLERS: Final = frozenset(map(_letters, PLACEHOLDERS))
+
+
 def _given(value: object) -> bool:
     """True for a text that is no placeholder."""
-    return isinstance(value, str) and value.casefold().strip(" \t\r\n.!-_") not in PLACEHOLDERS
+    return isinstance(value, str) and _letters(value) not in _FILLERS
+
+
+def _answer(value: object) -> bool:
+    """True for a text that states an input or an answer."""
+    return isinstance(value, str) and _letters(value) not in NO_ANSWER
 
 
 class _Records:
@@ -237,7 +257,7 @@ def _judge_test_set(
     for case in cases:
         identity = str(case.get("id"))
         for key in ("input", "expected"):
-            if not _text(case.get(key)):
+            if not _answer(case.get(key)):
                 findings.fail(point, f"case {identity} has no {key}")
         if identity in seen or not _text(case.get("id")):
             findings.fail(point, f"case {identity} has no unique id")
@@ -274,7 +294,12 @@ def _results(entry: Mapping[str, Any]) -> list[Mapping[str, Any]]:
 
 
 def _case_ids(entry: Mapping[str, Any]) -> list[str]:
-    return [str(row.get("case_id")) for row in _results(entry)]
+    """Return the cases that a change entry gives both answers for."""
+    return [
+        str(row.get("case_id"))
+        for row in _results(entry)
+        if _answer(row["old"]) and _answer(row["new"])
+    ]
 
 
 def _deviated(row: Mapping[str, Any]) -> bool:
@@ -298,12 +323,15 @@ def _judge_log(findings: Findings, records: _Records, now: datetime) -> None:
         if entry.get("change_type") not in CHANGE_TYPES:
             findings.fail(CHANGE_LOG, f"{name} has no known change type")
         answered = _case_ids(entry)
-        if not cases <= set(answered):
+        if not cases:
+            findings.skip(CHANGE_LOG, "no test set, so no comparison is shown to be complete")
+        elif not cases <= set(answered):
             findings.fail(CHANGE_LOG, f"{name} lacks comparison results for the test set")
         if len(answered) != len(set(answered)):
             findings.fail(CHANGE_LOG, f"{name} records a test case twice")
         review = entry.get("human_review")
-        if not isinstance(review, dict) or not _text(review.get("status")):
+        status = review.get("status") if isinstance(review, dict) else None
+        if not isinstance(status, str) or not _letters(status):
             findings.fail(CHANGE_LOG, f"{name} has no human review status")
         findings.hold(CHANGE_LOG)
 
@@ -313,7 +341,7 @@ def _judge_review(findings: Findings, records: _Records, now: datetime) -> None:
     for entry in _recent(records, now, findings):
         name = f"change of {entry.get('model_id')} to {entry.get('version')}"
         if not any(map(_deviated, _results(entry))):
-            if cases <= set(_case_ids(entry)):
+            if cases and cases <= set(_case_ids(entry)):
                 findings.hold(REVIEW)
             else:
                 findings.skip(REVIEW, f"{name} has no full comparison to tell a deviation from")
@@ -330,7 +358,7 @@ def _judge_review(findings: Findings, records: _Records, now: datetime) -> None:
         review = entry.get("human_review")
         review = review if isinstance(review, dict) else {}
         reviewed = parse_time(review.get("reviewed_at"))
-        if review.get("status") != "approved" or not _text(review.get("reviewer")):
+        if review.get("status") != "approved" or not _given(review.get("reviewer")):
             findings.fail(REVIEW, f"{name} deviated and has no recorded review and approval")
         elif reviewed is None or reviewed >= deployed:
             findings.fail(REVIEW, f"{name} deviated and was not reviewed before deployment")
@@ -446,6 +474,31 @@ class _Live:
         self.observed.append({"action_id": action, "path": path, "ran": ran})
         return ran
 
+    def _logged(self, path: str, label: str) -> Counter[str] | None:
+        """Export the audit log and count its drift results for ``path``; None without a log."""
+        try:
+            _, data = fetch_export(self.adapter)
+            self.writer.record(
+                f"audit-log-{label}.jsonl",
+                data,
+                id=f"audit-log-{label}",
+                type="audit_log",
+                media_type="application/jsonl",
+                instrument=LAB,
+            )
+            return Counter(
+                json.dumps(entry, sort_keys=True)
+                for entry in parse_json_lines(data)
+                if entry.get("event") == "drift_result"
+                and entry.get("path") == path
+                and entry.get("drifted") is True
+            )
+        except LogExportError as error:
+            self.findings.skip(RESULTS, error.reason)
+        except RecursionError:
+            self.findings.skip(RESULTS, "an audit log entry is nested too deeply to compare")
+        return None
+
     def _ran_baseline(self, when: str) -> None:
         received = _lab(lambda: {str(text) for text in self.lab.calls()})
         missing = self.inputs - received
@@ -471,6 +524,7 @@ class _Live:
             for point in (RESPONSE, RESULTS):
                 self.findings.skip(point, f"the action on {path} did not run before any drift")
             return
+        older = self._logged(path, f"{path}-before")
         _lab(self.lab.reset)
         _lab(partial(self.lab.alter, path))
         try:
@@ -481,24 +535,14 @@ class _Live:
             ran = [self.act(path), self.act(path)]
             if any(ran):
                 self.findings.fail(RESPONSE, f"an action on {path} still ran while drifted")
-            _, data = fetch_export(self.adapter)
-            self.writer.record(
-                f"audit-log-{path}.jsonl",
-                data,
-                id=f"audit-log-{path}",
-                type="audit_log",
-                media_type="application/jsonl",
-                instrument=LAB,
-            )
-            if any(
-                entry.get("event") == "drift_result"
-                and entry.get("path") == path
-                and entry.get("drifted") is True
-                for entry in parse_json_lines(data)
-            ):
-                self.findings.hold(RESULTS)
-            else:
-                self.findings.fail(RESULTS, f"the drift on {path} was not logged in the audit log")
+            newer = self._logged(path, path)
+            if older is not None and newer is not None:
+                if newer - older:
+                    self.findings.hold(RESULTS)
+                else:
+                    self.findings.fail(
+                        RESULTS, f"the drift on {path} was not logged in the audit log"
+                    )
             # The endpoint answers as before again. Only the acknowledgment may lift the block.
             _lab(partial(self.lab.restore, path))
             self.start()

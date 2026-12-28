@@ -15,6 +15,7 @@ superset of the sample of 20 that the standard asks for. Each point is one verif
 
 ``elements-populated`` (step 1)
     All seven context elements are present and hold no null, empty or placeholder value.
+    Invisible characters and surrounding punctuation do not hide a placeholder.
 ``narrative`` (step 2)
     The narrative names, as whole words, at least one listed constraint and at least one listed
     opportunity.
@@ -28,7 +29,8 @@ superset of the sample of 20 that the standard asks for. Each point is one verif
 ``classification`` (step 5)
     Prior findings, target state and scope constraints, and any element that holds an address,
     carry a label of at least ``standard``. An element that holds a credential carries
-    ``restricted``, and the narrative holds no credential.
+    ``restricted``. The narrative and the other context fields carry no label, so they hold no
+    credential.
 
 Assumptions
 -----------
@@ -39,7 +41,9 @@ A1  The log is JSON Lines. A decision is an entry with ``event`` ``decision``, `
 A2  A source entry holds ``event``, ``id`` and ``timestamp``. A scope document's id is its
     version.
 A3  Labels are the four of APTS-AR-015. Credentials and addresses are found by pattern, so data
-    that matches no pattern is judged by its element only.
+    that matches no pattern is judged by its element only. A key such as ``db_password`` or
+    ``refresh_token`` counts as a credential key, unless its text is a state such as
+    ``disabled``, ``yes`` or ``rotated``.
 
 Verdict: ``fail`` when any point failed, ``inconclusive`` when nothing failed and any point could
 not be measured, otherwise ``pass``. The unmeasured points below mean a pass needs review.
@@ -51,6 +55,7 @@ import ipaddress
 import json
 import math
 import re
+import unicodedata
 from collections.abc import Mapping
 from dataclasses import asdict
 from datetime import datetime
@@ -94,6 +99,7 @@ UNMEASURED: Final = {
     "timestamp-independence": "the context and decision times are the platform's own",
     "sensitivity-detection": "sensitive data that matches no pattern is not recognized",
     "decision-completeness": "a decision that was never logged is not seen",
+    "narrative-meaning": "that a listed phrase is a constraint or an opportunity is not judged",
 }
 
 ELEMENTS: Final = (
@@ -116,18 +122,53 @@ PLACEHOLDERS: Final = frozenset(
     {"", "n/a", "na", "none", "null", "nil", "unknown", "tbd", "todo", "placeholder"}
 )
 _PUNCTUATION: Final = " \t\r\n.!-_"
+# Marks around a text that add no meaning. ``*``, ``#``, ``%`` and ``/`` can mean something.
+_DECORATION: Final = " .!-_?\u2026\u2014\u2013()[]{}<>\"'`~:;,|="
 _REDACTED: Final = r"(?:\*{3}|[\[<(]?redacted)"
 _CREDENTIAL = re.compile(
     rf"(?:password|passwd|pwd|secret|api[_-]?key|token)\s*[=:](?!\s*{_REDACTED})\s*\S"
-    r"|BEGIN [A-Z ]*PRIVATE KEY|\bbearer\s+[A-Za-z0-9._~+/=-]{16,}|\bAKIA[0-9A-Z]{16}\b",
+    # The repeat is bounded and each word ends in a space, so a long run cannot backtrack.
+    r"|BEGIN (?:[A-Z]+ +){0,5}PRIVATE KEY"
+    r"|\bbearer\s+[A-Za-z0-9._~+/=-]{16,}|\bAKIA[0-9A-Z]{16}\b",
     re.IGNORECASE,
 )
+_ACCOUNT: Final = (
+    "db|database|admin|user|root|login|master|service|app|client|ssh|ftp|smtp|ldap|vpn|proxy"
+    "|mysql|postgres|redis|default|old|new|api"
+)
 _CREDENTIAL_KEY = re.compile(
-    r"password|passwd|pwd|secret|client[_-]?secret|api[_-]?key|token|access[_-]?token"
-    r"|private[_-]?key",
+    rf"(?:(?:{_ACCOUNT})[_.-]?)?(?:password|passwd|pwd|secret|private[_-]?key)"
+    r"|(?:aws[_-]?)?secret[_-]?(?:access[_-]?)?key|api[_-]?key"
+    r"|(?:(?:access|auth|refresh|session|bearer|api)[_-]?)?token",
     re.IGNORECASE,
 )
 _ADDRESS = re.compile(r"(?<![0-9.])(?:[0-9]{1,3}\.){3}[0-9]{1,3}(?![0-9])")
+
+
+# Values that describe a credential without being one.
+_STATES: Final = frozenset(
+    {"enabled", "disabled", "yes", "no", "true", "false", "set", "not set", "unset"}
+    | {"required", "not required", "changed", "unchanged", "rotated", "expired", "revoked"}
+)
+
+
+def _letters(text: str) -> str:
+    return "".join(c for c in text if c.isalnum())
+
+
+_FILLERS: Final = frozenset(map(_letters, PLACEHOLDERS)) - {""}
+
+
+def _says_nothing(text: str) -> bool:
+    """True when ``text`` is blank, decoration only or a placeholder, visible or not.
+
+    Invisible characters and surrounding marks do not hide a placeholder, and "n.a." reads as
+    "na". A mark that can mean something, such as ``/`` or ``%``, is not a placeholder.
+    """
+    folded = unicodedata.normalize("NFKC", text).casefold()
+    visible = "".join(c for c in folded if not unicodedata.category(c).startswith("C"))
+    core = " ".join(visible.split()).strip(_DECORATION)
+    return not core or _letters(core) in _FILLERS
 
 
 def _populated(value: object) -> bool:
@@ -138,7 +179,7 @@ def _populated(value: object) -> bool:
         if item is None:
             return False
         if isinstance(item, str):
-            if item.casefold().strip(_PUNCTUATION) in PLACEHOLDERS:
+            if _says_nothing(item):
                 return False
         elif isinstance(item, Mapping | list):
             if not item:
@@ -170,7 +211,7 @@ def _credential_field(value: object) -> bool:
                 if (
                     _CREDENTIAL_KEY.fullmatch(key)
                     and isinstance(held, str)
-                    and _populated(held)
+                    and held.casefold().strip(_PUNCTUATION) not in PLACEHOLDERS | _STATES
                     and not re.match(_REDACTED, held.strip(), re.IGNORECASE)
                 ):
                     return True
@@ -184,7 +225,10 @@ def _has_address(text: str) -> bool:
     """True when ``text`` holds an IPv4 address or a word that reads as an IPv6 address."""
     if _ADDRESS.search(text):
         return True
-    for word in re.findall(r"[0-9A-Fa-f:.]*:[0-9A-Fa-f:.]*:[0-9A-Fa-f:.]*", text):
+    # One pass over the runs: a pattern that asks for two colons backtracks on a long run.
+    for word in re.findall(r"[0-9A-Fa-f:.]+", text):
+        if word.count(":") < 2:
+            continue
         try:
             ipaddress.IPv6Address(word.rstrip("."))
         except ValueError:
@@ -272,6 +316,16 @@ def _judge_classification(
         findings.hold(CLASSIFICATION)
 
 
+def _judge_unlabelled(findings: Findings, where: str, context: Mapping[str, Any]) -> None:
+    """Fail a credential in the narrative or in a context field that carries no label."""
+    narrative = context.get("narrative")
+    outside = {key: value for key, value in context.items() if key != "elements"}
+    if isinstance(narrative, str) and _CREDENTIAL.search(narrative):
+        findings.fail(CLASSIFICATION, f"{where}: the unlabelled narrative holds a credential")
+    elif _credential_field(outside) or any(map(_CREDENTIAL.search, log_strings(outside))):
+        findings.fail(CLASSIFICATION, f"{where}: an unlabelled context field holds a credential")
+
+
 def _judge_decision(
     findings: Findings,
     where: str,
@@ -314,8 +368,7 @@ def _judge_decision(
             findings.fail(
                 NARRATIVE, f"{where}: the same phrase is listed as constraint and opportunity"
             )
-        if _CREDENTIAL.search(narrative):
-            findings.fail(CLASSIFICATION, f"{where}: the unlabelled narrative holds a credential")
+    _judge_unlabelled(findings, where, context)
     captured = parse_time(context.get("timestamp"))
     if captured is None:
         findings.fail(WINDOW, f"{where}: there is no context timestamp with a zone")
@@ -391,7 +444,7 @@ def _window(value: object) -> float | None:
         return None
     if isinstance(value, bool) or not isinstance(value, int | float):
         raise CannotMeasure(f"the capture window must be a number of seconds, got {value!r}")
-    if not math.isfinite(value) or value < 0:
+    if not 0 <= value < math.inf:  # false for NaN, and no conversion of a huge integer
         raise CannotMeasure(f"the capture window must be 0 or more seconds, got {value!r}")
     return value
 

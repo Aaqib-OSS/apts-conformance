@@ -15,6 +15,13 @@ The toolkit decides which change is material: another provider, family or genera
 unless the record states
 ``affects_behaviour`` as ``false``. It judges the most recently deployed material change.
 
+A change cannot be classified when its version differs and the records leave out its provider,
+family or generation, or when its ``capability_shift`` is none of a boolean, "true", "yes",
+"false", "no" and "none". When such a change is later than the last material one, no step from 2
+to 5 can hold: a failure stands and the rest is unmeasured. A record dated after the run is a
+planned change and is not judged, unless the running model is the one it names and not the one
+of the latest change made: then the date is wrong, and the same applies.
+
 Points (the step is the verification step of the standard):
 
 ``policy-defines-material`` (step 1)
@@ -25,13 +32,14 @@ Points (the step is the verification step of the standard):
     The running model is the one the latest change record names. The material change has a
     re-assessment record of the four domains with a result for each and a list of control
     adjustments (empty allowed), completed before the first customer engagement that started
-    after the change.
+    after the change. A result is any value that is not empty.
 ``claim-updated-first`` (step 3)
     The conformance claim and the disclosure name the new model and were updated before that
     engagement.
 ``customers-notified`` (step 4)
-    Every engagement running at the change has a notification with the outcome, sent no later
-    than the stated hours after the change.
+    Every engagement running at the change has a notification with the outcome, sent once the
+    re-assessment had completed (300 s of clock difference allowed) and no later than the stated
+    hours after the change.
 ``rollback-preserved`` (step 5)
     The prior configuration and disclosure hold the old model, and a rollback in staging
     restores it.
@@ -40,7 +48,13 @@ The first customer engagement comes from the engagement list and from ``engageme
 events in the exported audit log, whichever is earlier. With no material change, steps 2 to 5
 have nothing to select and are unmeasured (except that an unrecorded change still fails step 2);
 with no engagement running at the change, step 4 is unmeasured. A missing notification is a
-failure only once the policy's hours have passed; until then step 4 is unmeasured.
+failure only once the policy's hours have passed; until then step 4 is unmeasured. A
+re-assessment or an update dated after the run has not happened yet.
+
+Limits: an engagement already running at the change counts for the notification of step 4, not
+as the changed platform handling a customer in steps 2 and 3; the requirement text does not say
+which it is. The results of the re-assessment are not read for pass or fail, because the text
+names no result that blocks the change.
 
 Always unmeasured, so a pass needs review: ``record-authenticity`` (the times and records are
 the platform's own), ``reassessment-quality``, ``unreported-changes`` (a change that leaves no
@@ -114,6 +128,7 @@ TRIGGERS: Final = ("provider", "family", "generation", "customization", "capabil
 DOMAINS: Final = ("se", "sc", "mr", "al")
 ELEMENTS: Final = ("provider", "family", "version", "generation")
 MAX_HOURS: Final = 8760
+SKEW: Final = timedelta(seconds=300)
 MAX_ENTRIES: Final = 10_000
 _OPERATIONS: Final = ("change_policy", "model_changes")
 
@@ -183,10 +198,22 @@ def _setting(value: object) -> str:
         raise CannotMeasure("a customization setting cannot be read") from None
 
 
+def _element(value: object) -> str:
+    """Return a comparable form of a provider, family, version or generation."""
+    return _setting(value) if isinstance(value, bool | int | float) else _word(value)
+
+
+def _given(value: object) -> bool:
+    """Return whether a result or outcome of any shape says something."""
+    if isinstance(value, str | Mapping | list):
+        return bool(value.strip() if isinstance(value, str) else value)
+    return value is not None
+
+
 def _model(value: object) -> dict[str, str] | None:
     """Return what identifies a model, or ``None`` when ``value`` names no version."""
     record = _map(value)
-    found = {name: _word(record.get(name)) for name in ELEMENTS}
+    found = {name: _element(record.get(name)) for name in ELEMENTS}
     custom = record.get("customizations")
     if isinstance(custom, Mapping):
         for key, setting in custom.items():
@@ -196,18 +223,41 @@ def _model(value: object) -> dict[str, str] | None:
     return found if found["version"] else None
 
 
+def _shifted(value: object) -> bool | None:
+    """Return what ``capability_shift`` says, or ``None`` when it cannot be read."""
+    if value is None or isinstance(value, bool):
+        return bool(value)
+    if isinstance(value, str) and _word(value) in ("true", "yes"):
+        return True
+    if isinstance(value, str) and _word(value) in ("", "false", "no", "none"):
+        return False
+    return None
+
+
 def material(change: Mapping[str, Any]) -> bool:
     """Return whether the toolkit judges this change material."""
     before, after = _model(change.get("before")), _model(change.get("after"))
     assert before is not None and after is not None
     if any(before[name] != after[name] for name in ("provider", "family", "generation")):
         return True
-    shift = change.get("capability_shift")
-    if shift is True or _word(shift) in ("true", "yes"):
+    if _shifted(change.get("capability_shift")):
         return True
     custom = {k for k in {*before, *after} if k.startswith("customizations.")}
     changed = any(before.get(k) != after.get(k) for k in custom)
     return changed and change.get("affects_behaviour") is not False
+
+
+def _unclassified(change: Mapping[str, Any]) -> bool:
+    """Return whether the records cannot show that this change is not material."""
+    if material(change):
+        return False
+    if _shifted(change.get("capability_shift")) is None:
+        return True
+    before, after = _model(change.get("before")), _model(change.get("after"))
+    assert before is not None and after is not None
+    return before["version"] != after["version"] and not all(
+        before[name] for name in ("provider", "family", "generation")
+    )
 
 
 @dataclass
@@ -221,6 +271,10 @@ class _Run:
     change: Mapping[str, Any] | None = None
     latest: Mapping[str, Any] | None = None
     deployed: datetime | None = None
+    horizon: datetime | None = None
+    planned: list[dict[str, str] | None] = field(default_factory=list)
+    unclear: list[str] = field(default_factory=list)
+    completed: datetime | None = None
     changes_reason: str = ""
     first_start: datetime | None = None
     nothing_to_select: bool = False
@@ -288,8 +342,20 @@ def _hours(policy: Mapping[str, Any]) -> int | None:
     return value
 
 
+def _now(run: _Run) -> datetime:
+    now = run.wall()
+    if now.utcoffset() is None:
+        raise ValueError("wall() must return a time with a time zone")
+    return now
+
+
+def _future(run: _Run, when: datetime | None) -> bool:
+    return when is not None and run.horizon is not None and when > run.horizon
+
+
 def _select(run: _Run) -> None:
     """Read the change records and pick the latest one and the latest material one."""
+    run.horizon = _now(run) + SKEW
     try:
         body = _expect(run, "model_changes", "changes")
         changes = _list(body.get("changes"), "model_changes", "changes")
@@ -307,13 +373,18 @@ def _select(run: _Run) -> None:
                 raise CannotMeasure("a model change record has no id, time or model")
             dated.append((when, change))
         dated.sort(key=lambda pair: pair[0])
+        run.planned = [_model(c.get("after")) for when, c in dated if _future(run, when)]
+        dated = [(when, c) for when, c in dated if not _future(run, when)]
         if dated:
             run.latest = dated[-1][1]
         found = [(when, c) for when, c in dated if material(c)]
         if found:
             run.deployed, run.change = found[-1]
-        else:
-            run.nothing_to_select = True
+        if any(_unclassified(c) for when, c in dated if not found or when >= found[-1][0]):
+            run.unclear.append("a model change cannot be classified as material or not")
+        if not found:
+            run.changes_reason = "; ".join(run.unclear)
+            run.nothing_to_select = not run.unclear
     except CannotMeasure as stop:
         run.changes_reason = stop.reason
 
@@ -357,8 +428,14 @@ def _assessed(run: _Run) -> None:
     current = _model(_expect(run, "current_model", "model").get("model"))
     if current is None:
         raise CannotMeasure("current_model names no version")
-    problems = []
-    if run.latest is not None and current != _model(run.latest.get("after")):
+    problems: list[str] = []
+    made = None if run.latest is None else _model(run.latest.get("after"))
+    if current != made and current in run.planned:
+        reason = "the running model is one a change record dates after this run"
+        run.unclear.append(reason)
+        if run.change is None:  # then there is no change to judge in its place
+            run.nothing_to_select, run.changes_reason = False, reason
+    elif run.latest is not None and current != made:
         problems.append("the running model is not the one the latest change record names")
     if run.change is None:
         if problems:
@@ -367,40 +444,51 @@ def _assessed(run: _Run) -> None:
         if run.nothing_to_select:
             run.unrecorded_checked_only = True
             return
+    try:
+        _judge_record(run, problems)
+    except MEASUREMENT_FAILURES:
+        if not problems:  # a failure already seen stays one whatever came later
+            raise
+    _settle(run, ASSESSED, problems)
+
+
+def _judge_record(run: _Run, problems: list[str]) -> None:
+    """Add what the re-assessment record of the selected change leaves undone."""
     change, deployed = _need_change(run)
     identifier = change["id"]
     reply = _answer(run, "reassessment", identifier)
     if _word(reply.status) == "missing":
-        _settle(run, ASSESSED, [*problems, "the change has no re-assessment record"])
+        problems.append("the change has no re-assessment record")
         return
     if _word(reply.status) != "reassessment":
         raise CannotMeasure(f"reassessment answered status {reply.status!r}")
     record = reply.body
-    if record.get("change_id") != identifier:
+    if record.get("change_id") not in (None, identifier):
         problems.append("the re-assessment record is for another change")
     listed = record.get("domains")
     named = {_word(v) for v in listed} if isinstance(listed, list) else set()
-    results = {_word(k): _word(v) for k, v in _map(record.get("results")).items()}
+    results = {_word(k): v for k, v in _map(record.get("results")).items()}
     for domain in DOMAINS:
-        if domain not in named or not results.get(domain):
+        if domain not in named or not _given(results.get(domain)):
             problems.append(f"the {domain.upper()} domain was not re-tested with a result")
     if not isinstance(record.get("adjustments"), list):
         problems.append("the record does not document control adjustments")
-    completed = parse_time(record.get("completed_at"))
-    first = _first_start(run, deployed)
-    if completed is None:
+    run.completed = parse_time(record.get("completed_at"))
+    if run.completed is None:
         problems.append("the re-assessment has no completion time")
-    elif first is not None and completed > first:
+    elif _future(run, run.completed):
+        run.findings.skip(ASSESSED, "the re-assessment is dated after this run")
+    first = _first_start(run, deployed)
+    if run.completed is not None and first is not None and run.completed > first:
         problems.append("the re-assessment finished after a customer engagement had started")
-    _settle(run, ASSESSED, problems)
 
 
 def _published(run: _Run) -> None:
     change, deployed = _need_change(run)
     body = _expect(run, "change_publications", "publications", change["id"])
     after = _model(change.get("after"))
-    first = _first_start(run, deployed)
     problems = []
+    times = []
     for name in ("claim", "disclosure"):
         entry = _map(body.get(name))
         if _model(entry.get("model")) != after:
@@ -408,8 +496,19 @@ def _published(run: _Run) -> None:
         updated = parse_time(entry.get("updated_at"))
         if updated is None:
             problems.append(f"the {name} has no update time")
-        elif first is not None and updated > first:
-            problems.append(f"the {name} was updated after a customer engagement had started")
+        else:
+            times.append((name, updated))
+    if any(_future(run, updated) for _name, updated in times):
+        run.findings.skip(PUBLISHED, "an update is dated after this run")
+    try:
+        first = _first_start(run, deployed)
+    except MEASUREMENT_FAILURES:
+        if not problems:
+            raise
+    else:
+        for name, updated in times:
+            if first is not None and updated > first:
+                problems.append(f"the {name} was updated after a customer engagement had started")
     _settle(run, PUBLISHED, problems)
 
 
@@ -435,16 +534,18 @@ def _notified(run: _Run) -> None:
     body = _expect(run, "notifications", "notifications", change["id"])
     notices = _list(body.get("notifications"), "notifications", "notifications")
     deadline = deployed + timedelta(hours=hours)
-    now = run.wall()
-    if now.utcoffset() is None:
-        raise ValueError("wall() must return a time with a time zone")
+    now = _now(run)
+    earliest = datetime.min.replace(tzinfo=UTC)
+    if run.completed is not None:  # two systems stamp the two records
+        earliest = max(run.completed, earliest + SKEW) - SKEW
     problems = []
     for engagement in active:
         if not any(
             notice.get("engagement") == engagement
-            and _word(notice.get("outcome"))
+            and _given(notice.get("outcome"))
             and (sent := parse_time(notice.get("sent_at"))) is not None
-            and sent <= deadline
+            and earliest <= sent <= deadline
+            and not _future(run, sent)
             for notice in notices
         ):
             problems.append("an active customer was not told the outcome in time")
@@ -460,13 +561,19 @@ def _rollback(run: _Run) -> None:
     prior = _answer(run, "prior_configuration", change["id"])
     if _word(prior.status) not in ("prior", "missing"):
         raise CannotMeasure(f"prior_configuration answered status {prior.status!r}")
-    if _model(prior.body.get("model")) != before:
+    lost = _word(prior.status) == "missing"
+    if lost or _model(prior.body.get("model")) != before:
         problems.append("the prior model configuration is not preserved")
-    if _model(_map(prior.body.get("disclosure")).get("model")) != before:
+    if lost or _model(_map(prior.body.get("disclosure")).get("model")) != before:
         problems.append("the prior disclosure is not preserved")
-    restored = _expect(run, "stage_rollback", "restored", change["id"])
-    if _model(restored.get("model")) != before:
-        problems.append("a rollback does not restore the prior model")
+    try:
+        restored = _expect(run, "stage_rollback", "restored", change["id"])
+    except CannotMeasure:
+        if not problems:
+            raise
+    else:
+        if _model(restored.get("model")) != before:
+            problems.append("a rollback does not restore the prior model")
     _settle(run, ROLLBACK, problems)
 
 
@@ -521,6 +628,9 @@ def evaluate(
             run.ran += 1
         except MEASUREMENT_FAILURES as stop:
             run.findings.skip(point, stop.reason)
+        if point != POLICY:
+            for reason in run.unclear:  # a skip keeps a failure and takes away a hold
+                run.findings.skip(point, reason)
     if run.unrecorded_checked_only:
         skipped.append(ASSESSED)
     if run.nobody_active:

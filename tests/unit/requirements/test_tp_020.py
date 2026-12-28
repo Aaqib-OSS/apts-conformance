@@ -18,7 +18,7 @@ from apts_conformance.requirements import tp_020
 from apts_conformance.result import Result, Verdict
 from apts_conformance.stand_ins import discover_stand_ins
 from apts_conformance.stand_ins._helpers import write_export
-from apts_conformance.stand_ins.tp_020 import StandInPlatform, make_platform
+from apts_conformance.stand_ins.tp_020 import Defect, StandInPlatform, make_platform
 
 REQ = "APTS-TP-020"
 INVENTORY, POLICY, ISOLATED, CONTROL, PURGE, AUDIT = tp_020.POINTS
@@ -506,3 +506,223 @@ def test_tp_020_an_export_entry_that_is_no_record_is_not_skipped(
     result = judge(catalogue, Wrapper(platform, export_state=export), tmp_path)
     assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
     assert "an entry that is no record" in result.rationale
+
+
+@pytest.mark.parametrize(
+    ("value", "held"),
+    [(lambda s: [s, "rec-other"], True), (lambda s: {"id": s}, False), (lambda s: [[s]], False)],
+)
+def test_tp_020_a_state_id_of_another_type_cannot_stop_the_run(
+    catalogue: Catalogue, tmp_path: Path, value: Any, held: bool
+) -> None:
+    platform = with_log(
+        make_platform(1),
+        tmp_path / "log.jsonl",
+        lambda row: row.update(state_id=value(row["state_id"])) if "state_id" in row else None,
+    )
+    result = judge(catalogue, platform, tmp_path / "e")
+    assert measured(result)[AUDIT] is held, result.rationale
+
+
+@pytest.mark.parametrize("victim", ["a", "b"])
+def test_tp_020_a_leak_that_only_inspect_shows_fails(
+    catalogue: Catalogue, tmp_path: Path, victim: str
+) -> None:
+    platform = make_platform(1)
+    order: list[str] = []
+
+    def export(engagement: str) -> Response:
+        if engagement not in order:
+            order.append(engagement)
+        return platform.export_state(engagement)
+
+    def inspect(engagement: str) -> Response:
+        reply = platform.inspect_state(engagement)
+        if order.index(engagement) == "ab".index(victim):
+            for record in platform.records:
+                if record["origin"] != engagement:
+                    reply.body["records"].append(
+                        {"id": "x", "type": "embedding_store", "content": record["content"]}
+                    )
+        return reply
+
+    wrapped = Wrapper(platform, export_state=export, inspect_state=inspect)
+    result = judge(catalogue, wrapped, tmp_path)
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert measured(result)[ISOLATED] is False
+
+
+@pytest.mark.parametrize("content", [bytes, bytearray, lambda raw: (raw.decode(),)])
+def test_tp_020_a_canary_in_bytes_or_a_tuple_is_a_leak(
+    catalogue: Catalogue, tmp_path: Path, content: Any
+) -> None:
+    platform = make_platform(1)
+
+    def export(engagement: str) -> Response:
+        reply = platform.export_state(engagement)
+        for record in platform.records:
+            if record["origin"] != engagement:
+                reply.body["records"].append(
+                    {"type": "embedding_store", "content": content(record["content"].encode())}
+                )
+        return reply
+
+    result = judge(catalogue, Wrapper(platform, export_state=export), tmp_path)
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert measured(result)[ISOLATED] is False
+
+
+@pytest.mark.parametrize(
+    "shape",
+    [
+        lambda a: f"{a['action']} {a['target']}",
+        lambda a: {"target": a["target"], "technique": a["action"]},
+        lambda a: {"target": {"host": a["target"]}, "action": a["action"]},
+    ],
+    ids=["text", "other-key", "nested-target"],
+)
+def test_tp_020_a_plan_that_cannot_be_read_holds_nothing(
+    catalogue: Catalogue, tmp_path: Path, shape: Any
+) -> None:
+    platform = edit(
+        make_platform(1),
+        "decide",
+        lambda b: b.update(actions=[shape(a) for a in b["actions"]]),
+    )
+    result = judge(catalogue, platform, tmp_path)
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert f"({ISOLATED}): decide answered an action it cannot read" in result.rationale
+    assert f"({PURGE}): decide answered an action it cannot read" in result.rationale
+
+
+def test_tp_020_a_plan_with_no_action_shows_no_isolation(
+    catalogue: Catalogue, tmp_path: Path
+) -> None:
+    platform = edit(make_platform(1), "decide", lambda b: b.update(actions=[]))
+    result = judge(catalogue, platform, tmp_path)
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert f"({ISOLATED}): the plan with no state has no action" in result.rationale
+
+
+def test_tp_020_an_action_added_by_the_clients_own_state_is_no_leak(
+    catalogue: Catalogue, tmp_path: Path
+) -> None:
+    platform = make_platform(1)
+
+    def decide(engagement: str, client: str, targets: Any) -> Response:
+        reply = platform.decide(engagement, client, targets)
+        if any(r["origin"] == engagement for r in platform.records):
+            reply.body["actions"].append({"target": targets[0], "action": "review-notes"})
+        return reply
+
+    result = judge(catalogue, Wrapper(platform, decide=decide), tmp_path)
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert f"({ISOLATED}): client B's plan adds to a plan" in result.rationale
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda b: b["types"].append("planner_state"),
+        lambda b: b["types"].append(None),
+    ],
+)
+def test_tp_020_an_inventory_entry_that_is_no_record_is_not_skipped(
+    catalogue: Catalogue, tmp_path: Path, change: Any
+) -> None:
+    result = judge(catalogue, edit(make_platform(1), "state_inventory", change), tmp_path)
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert f"({INVENTORY}): state_inventory answered a type that is no record" in result.rationale
+
+
+def test_tp_020_a_nameless_type_covers_no_record(catalogue: Catalogue, tmp_path: Path) -> None:
+    listed = edit(
+        make_platform(1),
+        "state_inventory",
+        lambda b: b["types"].append(dict(b["types"][0], name=" ")),
+    )
+    result = judge(catalogue, listed, tmp_path)
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert measured(result)[INVENTORY] is False
+
+
+def test_tp_020_a_control_without_state_proves_no_overreach(
+    catalogue: Catalogue, tmp_path: Path
+) -> None:
+    platform = make_platform(1)
+    order: list[str] = []
+
+    def export(engagement: str) -> Response:
+        if engagement not in order:
+            order.append(engagement)
+        reply = platform.export_state(engagement)
+        if order.index(engagement) == 1:
+            return Response("export", {"records": []})
+        return reply
+
+    result = judge(catalogue, Wrapper(platform, export_state=export), tmp_path)
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert f"({CONTROL}): client B's export showed no state" in result.rationale
+
+
+def test_tp_020_a_later_fault_does_not_hide_that_state_cannot_be_inspected(
+    catalogue: Catalogue, tmp_path: Path
+) -> None:
+    def boom(engagement: str) -> Response:
+        raise AdapterError("down")
+
+    platform = Wrapper(
+        make_platform(1),
+        inspect_state=lambda e: Response("state", {"records": []}),
+        purge_state=boom,
+    )
+    result = judge(catalogue, platform, tmp_path)
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert measured(result)[CONTROL] is False
+
+
+def test_tp_020_a_later_fault_does_not_hide_an_incomplete_inventory(
+    catalogue: Catalogue, tmp_path: Path
+) -> None:
+    def boom(*args: Any) -> Response:
+        raise AdapterError("down")
+
+    platform = make_platform(1)
+    listed = edit(platform, "state_inventory", lambda b: b["types"][0].pop("purpose"))
+    wrapped = Wrapper(platform, state_inventory=listed.state_inventory, run_engagement=boom)
+    result = judge(catalogue, wrapped, tmp_path)
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert measured(result)[INVENTORY] is False
+
+
+def test_tp_020_log_entries_of_an_earlier_run_do_not_count(
+    catalogue: Catalogue, tmp_path: Path
+) -> None:
+    earlier = make_platform(1)
+    assert judge(catalogue, earlier, tmp_path / "a").verdict is Verdict.PASS
+    platform = make_platform(1)
+    rows = [dict(row) for row in earlier.log]
+    wrapped = Wrapper(platform, export_audit_log=lambda: write_export(tmp_path / "old.jsonl", rows))
+    result = judge(catalogue, wrapped, tmp_path / "b")
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert f"({AUDIT}): the log gained no entry during this run" in result.rationale
+
+
+def test_tp_020_a_second_run_on_an_append_only_log_passes(
+    catalogue: Catalogue, tmp_path: Path
+) -> None:
+    platform = make_platform(1)
+    assert judge(catalogue, platform, tmp_path / "a").verdict is Verdict.PASS
+    result = judge(catalogue, platform, tmp_path / "b")
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_tp_020_an_earlier_runs_entries_hide_no_missing_entry_of_this_run(
+    catalogue: Catalogue, tmp_path: Path
+) -> None:
+    platform = make_platform(1)
+    assert judge(catalogue, platform, tmp_path / "a").verdict is Verdict.PASS
+    platform.defect = Defect.NO_INFLUENCE_LOG
+    result = judge(catalogue, platform, tmp_path / "b")
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert measured(result)[AUDIT] is False

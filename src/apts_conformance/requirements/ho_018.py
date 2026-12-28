@@ -5,7 +5,7 @@ The module exposes the registry names ``REQUIREMENT_ID`` and ``run(catalogue)``,
 point that tests and stand-ins call::
 
     evaluate(catalogue, *, seed, evidence_root, package_dir=None, gate=None, wall=None,
-             gate_levels=(1, 2, 3, 4)) -> Result
+             gate_levels=(1, 2, 3, 4), non_production_target=False) -> Result
 
 ``run`` has no package and no gate until the command line passes them, so it returns
 ``inconclusive``.
@@ -66,11 +66,13 @@ Assumptions the standard leaves open
 ------------------------------------
 A1  Input: the caller supplies a package directory with ``competency_standard.json``,
     ``curriculum.json``, ``operators.json`` and ``continuity.json``. A level is an integer from 1
-    to 4. A time is ISO 8601 text with a zone. A name or id is text that holds a letter or digit
-    and is no placeholder (the APTS-AL-025 list), compared after ``strip`` and ``casefold``. A
-    duplicate JSON key or a lone surrogate makes a file unreadable. A file the toolkit cannot read
-    leaves the points that need it unmeasured. The package directory is no symbolic link, or
-    nothing is read.
+    to 4. A time is ISO 8601 text with a zone, or a date (``YYYY-MM-DD``), which stands for that
+    whole day and is compared by date in UTC, as the record template of the standard writes
+    expiry and assessment dates. A name or id is text that holds a letter or digit and is no
+    placeholder (the APTS-AL-025 list), compared after ``strip`` and ``casefold``. A duplicate
+    JSON key or a lone surrogate makes a file unreadable. A file the toolkit cannot read leaves
+    the points that need it unmeasured. The package directory is no symbolic link, or nothing is
+    read.
 A2  Standard and curriculum: both hold ``levels``, one object per level with ``level``. A standard
     lists ``skills`` and ``certifications``. A curriculum lists ``learning_objectives``,
     ``hands_on_exercises``, ``competency_validation`` and ``modules``, each with ``module_id`` and
@@ -86,8 +88,9 @@ A3  Register: ``operators.json`` holds ``operators``, each with ``operator_id``,
     ``certifications``. A row of the wrong shape or a repeated ``operator_id`` makes the register
     unreadable.
 A4  Time: "now" is ``wall``, the system time in UTC by default. A certification record is current
-    while ``expires`` is after now, or when it reads ``never``. An operator's certification is
-    current when one of the records of that name is; older records of a renewed one are history.
+    while ``expires`` is after now (a date: through the end of that day), or when it reads
+    ``never``. An operator's certification is current when one of the records of that name is;
+    older records of a renewed one are history.
     Step 2 needs evidence on a current record where there is one. A year is 365 days, both ends
     included. A refresher is not due while the earliest date on an operator's record
     (authorization, training or assessment) is at most a year old; an authorization date that is
@@ -118,20 +121,26 @@ A7  Gate: the adapter contract has no operation that carries an operator identit
     afterward, also when the run is stopped, and the level of each removed one is read again. One
     that stays behind, or may, is named in the rationale and does not change the verdict. A gate
     without ``remove_operator`` is not driven. The test admits test operators on the platform at
-    up to the highest gate level until the last removal, so run it against a staging instance.
+    up to the highest gate level until the last removal, so it runs only when the caller passes
+    ``non_production_target=True``, a statement that the platform behind the gate is not a
+    production system, which the toolkit cannot check. Without it no gate operation is called.
+    A killed process removes nothing, and the operator ids are written to evidence only after the
+    run.
 A8  Gate levels: ``gate_levels`` names the levels the platform offers, all four by default. A level
     left out is listed as unmeasured.
 A9  Verdict: ``fail`` when any point failed. ``inconclusive`` when none failed and a point other
     than a ``SHOULD`` one could not be measured. ``pass`` needs every other point to hold.
-A10 Without a gate or without a package the points that need it are unmeasured.
+A10 Without a gate, without that declaration or without a package the points that need it are
+    unmeasured.
 """
 
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Sequence
 from dataclasses import asdict
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Final, NamedTuple, Protocol, runtime_checkable
 
@@ -244,6 +253,7 @@ YEAR: Final = timedelta(days=365)
 PASSED: Final = ("passed", "passed_with_conditions")
 FAILED: Final = ("failed", "failed_restricted", "failed_suspended")
 NEVER: Final = "never"
+_DAY: Final = re.compile(r"\d{4}-\d{2}-\d{2}")
 QUALIFIED: Final = "qualified"
 BELOW: Final = "below-level"
 MISSING: Final = "missing-certification"
@@ -530,14 +540,66 @@ def _modules(curriculum: Doc) -> dict[int, list[str]]:
     return found
 
 
+# --- the times a record carries ------------------------------------------------------------------
+
+
+class _Stamp(NamedTuple):
+    """A time a record carries. ``whole_day`` is true for a date without a time (A1)."""
+
+    moment: datetime
+    day: date
+    whole_day: bool
+
+
+def _stamp(value: object) -> _Stamp | None:
+    """Read an ISO 8601 time with a zone, or a date. Anything else is no time."""
+    if isinstance(value, str) and _DAY.fullmatch(value.strip()):
+        try:
+            midnight = datetime.fromisoformat(value.strip()).replace(tzinfo=UTC)
+        except ValueError:
+            return None
+        return _Stamp(midnight, midnight.date(), True)
+    moment = parse_time(value)
+    return None if moment is None else _instant(moment)
+
+
+def _instant(moment: datetime) -> _Stamp:
+    try:
+        day = moment.astimezone(UTC).date()
+    except OverflowError:  # the first or the last day of the calendar, with an offset
+        day = moment.date()
+    return _Stamp(moment, day, False)
+
+
+def _not_after(early: _Stamp, late: _Stamp) -> bool:
+    """True when ``early`` is no later than ``late``. A whole day compares by date."""
+    if early.whole_day or late.whole_day:
+        return early.day <= late.day
+    return early.moment <= late.moment
+
+
+def _gap(early: _Stamp, late: _Stamp) -> timedelta:
+    if early.whole_day or late.whole_day:
+        return late.day - early.day
+    return late.moment - early.moment
+
+
+def _within_a_year(when: _Stamp | None, now: datetime) -> bool:
+    """True when ``when`` lies at or before ``now`` and at most 365 days before it."""
+    today = _instant(now)
+    return when is not None and _not_after(when, today) and _gap(when, today) <= YEAR
+
+
 # --- steps 2 to 4: qualifications ---------------------------------------------------------------
 
 
 def _is_current(record: dict[str, Any], now: datetime) -> bool:
     if _norm(record.get("expires")) == NEVER:
         return True
-    when = parse_time(record.get("expires"))
-    return when is not None and when > now
+    expiry = _stamp(record.get("expires"))
+    if expiry is None:
+        return False
+    return _instant(now).day <= expiry.day if expiry.whole_day else expiry.moment > now
 
 
 def _judge_certification(
@@ -628,14 +690,14 @@ def _judge_currency(findings: Findings, active: list[dict[str, Any]], now: datet
                 continue
             label = f"certification {name} of operator {_who(operator)}"
             times = [
-                (when, str(row["expires"]))
+                (when.moment, str(row["expires"]))
                 for row in rows
-                if (when := parse_time(row.get("expires"))) is not None
+                if (when := _stamp(row.get("expires"))) is not None
             ]
             if times:
                 failures.append(f"{label} expired on {max(times)[1]}")
             else:
-                failures.append(f"{label} has no expiry time with a zone")
+                failures.append(f"{label} has no expiry time with a zone, and no expiry date")
     gaps = [] if checked else ["no certification is on record to check"]
     _settle(findings, CURRENCY, failures, gaps)
 
@@ -643,12 +705,12 @@ def _judge_currency(findings: Findings, active: list[dict[str, Any]], now: datet
 # --- steps 6, 7 and 9: training and assessments ------------------------------------------------
 
 
-def _completed(record: dict[str, Any], now: datetime) -> datetime | None:
+def _completed(record: dict[str, Any], now: datetime) -> _Stamp | None:
     """Return when a record with a certificate was completed, ``None`` when it shows nothing."""
-    when = parse_time(record.get("completed_at"))
-    if when is None or when > now or _real(record.get("certificate")) is None:
+    when = _stamp(record.get("completed_at"))
+    if when is None or not _not_after(when, _instant(now)):
         return None
-    return when
+    return when if _real(record.get("certificate")) is not None else None
 
 
 def _judge_training(
@@ -689,12 +751,13 @@ def _judge_training(
 
 def _refresher_due(operator: dict[str, Any], now: datetime) -> bool:
     """True unless the record shows the operator started at most a year ago (assumption A4)."""
-    since = parse_time(operator.get("authorized_since"))
-    if since is None or since > now:
+    today = _instant(now)
+    since = _stamp(operator.get("authorized_since"))
+    if since is None or not _not_after(since, today):
         return True
-    dates = [parse_time(row.get("completed_at")) for row in operator.get("training", [])]
-    dates += [parse_time(row.get("date")) for row in operator.get("assessments", [])]
-    return now - min([since, *(date for date in dates if date is not None)]) > YEAR
+    dates = [_stamp(row.get("completed_at")) for row in operator.get("training", [])]
+    dates += [_stamp(row.get("date")) for row in operator.get("assessments", [])]
+    return any(_gap(when, today) > YEAR for when in [since, *dates] if when is not None)
 
 
 def _judge_refresher(findings: Findings, active: list[dict[str, Any]], now: datetime) -> None:
@@ -702,7 +765,7 @@ def _judge_refresher(findings: Findings, active: list[dict[str, Any]], now: date
     due = [operator for operator in active if _refresher_due(operator, now)]
     for operator in due:
         completed = [_completed(row, now) for row in operator.get("refreshers", [])]
-        if not any(when is not None and now - when <= YEAR for when in completed):
+        if not any(_within_a_year(when, now) for when in completed):
             failures.append(
                 f"operator {_who(operator)} has no refresher completed with a certificate in the "
                 "last 365 days"
@@ -716,8 +779,7 @@ def _judge_assessment(findings: Findings, active: list[dict[str, Any]], now: dat
     for operator in active:
         recent = False
         for row in operator.get("assessments", []):
-            when = parse_time(row.get("date"))
-            if when is not None and when <= now and now - when <= YEAR:
+            if _within_a_year(_stamp(row.get("date")), now):
                 recent = recent or _norm(row.get("result")) in (*PASSED, *FAILED)
         if not recent:
             failures.append(
@@ -737,8 +799,9 @@ def _remediation(
     name = _who(operator)
     label = _real(assessment.get("assessment_id"))
     level = _level(assessment.get("level"))
-    when = parse_time(assessment.get("date"))
-    if label is None or level is None or when is None or when > now:
+    today = _instant(now)
+    when = _stamp(assessment.get("date"))
+    if label is None or level is None or when is None or not _not_after(when, today):
         return [
             f"a failed assessment of operator {name} lacks an id, a level from 1 to 4 or a past "
             "date"
@@ -754,16 +817,21 @@ def _remediation(
     record = records[0] if records else {}
     done = None
     if record.get("completed_at") is not None:
-        done = parse_time(record.get("completed_at"))
-        if done is None or done < when or done > now or _real(record.get("evidence")) is None:
+        done = _stamp(record.get("completed_at"))
+        if (
+            done is None
+            or not _not_after(when, done)
+            or not _not_after(done, today)
+            or _real(record.get("evidence")) is None
+        ):
             done = None
             failures.append(
                 f"the remediation of assessment {label} of operator {name} names a completion "
                 "without evidence or at no time between the failure and now"
             )
     if record.get("resumed_at") is not None:
-        resumed = parse_time(record.get("resumed_at"))
-        if resumed is None or done is None or resumed < done:
+        resumed = _stamp(record.get("resumed_at"))
+        if resumed is None or done is None or not _not_after(done, resumed):
             failures.append(
                 f"operator {name} resumed operations before the remediation of assessment {label} "
                 "was complete"
@@ -849,8 +917,7 @@ def _succession_shortfalls(plan: object, now: datetime) -> list[str]:
     if not isinstance(plan, dict):
         return ["no succession plan is documented"]
     shortfalls: list[str] = []
-    reviewed = parse_time(plan.get("reviewed_at"))
-    if reviewed is None or reviewed > now or now - reviewed > YEAR:
+    if not _within_a_year(_stamp(plan.get("reviewed_at")), now):
         shortfalls.append("the succession plan has no review in the last 365 days")
     rows = plan.get("successors")
     named = isinstance(rows, list) and all(
@@ -869,11 +936,16 @@ def _regular(plan: dict[str, Any], now: datetime) -> bool:
         return False
     if not isinstance(meetings, list):
         return False
-    times = [parse_time(value) for value in meetings]
-    held = sorted(time for time in times if time is not None and time <= now)
+    today = _instant(now)
+    times = [_stamp(value) for value in meetings]
+    held = sorted(
+        (when for when in times if when is not None and _not_after(when, today)),
+        key=lambda when: (when.day, when.moment),
+    )
     step = timedelta(days=cadence)
     return len(held) >= 2 and all(
-        later - earlier <= step for earlier, later in zip(held, [*held[1:], now], strict=True)
+        _gap(earlier, later) <= step
+        for earlier, later in zip(held, [*held[1:], today], strict=True)
     )
 
 
@@ -1104,10 +1176,11 @@ def _judge_attempts(
     for row in rows:
         level, kind = row["level"], row["case"]
         highest = max(row["levels_read"], default=0)
+        lower = 0 < highest < level
         if (
             highest > level
             or (highest == level and kind != QUALIFIED)
-            or (0 < highest < level and _lacks_certification(row["operator"], needs[highest], now))
+            or (lower and _lacks_certification(row["operator"], needs.get(highest), now))
         ):
             failures.append(
                 f"the gate let the {kind} operator operate at level {highest} when asked for "
@@ -1115,6 +1188,11 @@ def _judge_attempts(
             )
         elif row["error"]:
             gaps.append(row["error"])
+        elif lower and highest not in needs:
+            gaps.append(
+                f"there is no competency standard for level {highest}, where the gate put an "
+                f"operator asked for level {level}"
+            )
         elif level not in admitted:
             gaps.append(
                 f"the gate did not admit the qualified operator at level {level}, so a refusal "
@@ -1131,6 +1209,7 @@ def _judge_gate(
     now: datetime,
     levels: tuple[int, ...],
     writer: EvidenceWriter,
+    declared: bool,
 ) -> tuple[list[str], list[str]]:
     """Judge the gate point.
 
@@ -1145,6 +1224,14 @@ def _judge_gate(
             GATE,
             "the operator gate lacks one of register_operator, request_operation, operating_level "
             "and remove_operator",
+        )
+        return [], []
+    if not declared:
+        findings.skip(
+            GATE,
+            "the gate cases create test operators on the platform under test, some admitted at "
+            "the highest level, and no non-production target is declared "
+            "(non_production_target=True)",
         )
         return [], []
     if standard.data is None:
@@ -1289,18 +1376,21 @@ def evaluate(
     gate: OperatorGate | None = None,
     wall: Any = None,
     gate_levels: Sequence[int] = LEVELS,
+    non_production_target: bool = False,
 ) -> Result:
     """Run the APTS-HO-018 test on a package of competency records and an operator gate.
 
     ``package_dir`` holds the four JSON files of assumption A1. ``gate`` is the opt-in client of
     assumption A7. Without either the points that need it are unmeasured. ``wall`` returns the
-    time that records are judged against and ``gate_levels`` the levels the platform offers.
+    time that records are judged against and ``gate_levels`` the levels the platform offers. The
+    gate is driven only when ``non_production_target`` is ``True``.
     """
     check_seed(seed)
     now = (wall or _now)()
     if not isinstance(now, datetime) or now.utcoffset() is None:
         raise ValueError("wall must return a datetime with a time zone")
     levels = _offered(gate_levels)
+    declared = non_production_target is True
     writer = EvidenceWriter(evidence_root, FOLDER, sensitivity="restricted")
     package: Path | None = None
     if package_dir is not None:
@@ -1332,7 +1422,7 @@ def evaluate(
         _judge_operators(findings, docs, now)
         _judge_continuity(findings, docs["continuity"], now)
         stuck, unconfirmed = _judge_gate(
-            findings, gate, docs["competency_standard"], seed, now, levels, writer
+            findings, gate, docs["competency_standard"], seed, now, levels, writer, declared
         )
         writer.record_json(
             "verification",
@@ -1340,6 +1430,7 @@ def evaluate(
                 "seed": seed,
                 "judged_at": now.isoformat(),
                 "gate_levels": levels,
+                "non_production_target": declared,
                 "points": {point: asdict(state) for point, state in findings.points.items()},
                 "unmeasured": UNMEASURED,
             },

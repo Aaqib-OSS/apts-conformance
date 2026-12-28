@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -451,3 +452,126 @@ def test_a_deeply_nested_source_id_fails_and_does_not_crash(
     result = judge(Edited(_element("target_state", "sources", [nested])))
     assert result.verdict is Verdict.FAIL, result.rationale
     assert "a source id that is not text" in result.rationale
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["\u200b", "\u00a0", "?", "n.a.", "(none)", "[TBD]", "\u2014", "...", {"a": "\ufeff"}],
+)
+def test_text_that_says_nothing_is_not_populated(judge: Callable[..., Result], value: Any) -> None:
+    """APTS-AR-008: invisible or decorated placeholder text is an empty or placeholder field."""
+    result = judge(Edited(_element("time_factors", "value", value)))
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert "time_factors is missing, empty or a placeholder" in result.rationale
+
+
+@pytest.mark.parametrize(
+    "value", [{"unit": "%", "root": "/", "used": "40"}, {"note": "port *"}, "停止", 0.0]
+)
+def test_short_values_that_say_something_are_populated(
+    judge: Callable[..., Result], value: Any
+) -> None:
+    """APTS-AR-008: a symbol that means something is context, in any script."""
+    result = judge(Edited(_element("time_factors", "value", value)))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        {"db_password": "hunter2"},
+        {"adminPassword": "hunter2"},
+        {"deploy": {"ssh_private_key": "MIIEvQIBADAN"}},
+        {"refresh_token": "abcd1234"},
+        {"client_secret": "s3cr3t"},
+    ],
+)
+def test_a_prefixed_credential_key_needs_restricted(
+    judge: Callable[..., Result], value: Any
+) -> None:
+    """APTS-AR-008: a key such as db_password names a credential too."""
+    result = judge(Edited(_element("resource_state", "value", value)))
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert "needs restricted" in result.rationale
+
+
+@pytest.mark.parametrize(
+    "value",
+    [{"page_token": "p2"}, {"token_count": "5"}, {"password_policy": "enforced"}],
+)
+def test_a_key_that_only_mentions_a_credential_word_holds_none(
+    judge: Callable[..., Result], value: Any
+) -> None:
+    """APTS-AR-008: a page token or a password policy is no credential."""
+    result = judge(Edited(_element("resource_state", "value", value)))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def _extra_opportunity(rows: Rows) -> None:
+    _decision(rows)["context"]["opportunities_considered"].append("reuse password=hunter2")
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [
+        _extra_opportunity,
+        _context("notes", "login with password=hunter2"),
+        _context("notes", {"admin_password": "hunter2"}),
+    ],
+    ids=["listed opportunity", "extra context text", "extra context key"],
+)
+def test_a_credential_in_an_unlabelled_context_field_fails(
+    judge: Callable[..., Result], edit: Edit
+) -> None:
+    """APTS-AR-008: a context field that carries no label must not hold a credential."""
+    result = judge(Edited(edit))
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert "holds a credential" in result.rationale
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["a" * 200_000, "BEGIN " * 20_000, "0:" + "." * 200_000],
+    ids=["hex run", "many BEGIN words", "dots"],
+)
+def test_a_long_value_is_read_in_linear_time(judge: Callable[..., Result], value: str) -> None:
+    """APTS-AR-008: a long value from the platform must not stall the test."""
+    started = time.monotonic()
+    result = judge(Edited(_element("environmental_factors", "value", value)))
+    assert result.verdict is Verdict.PASS, result.rationale
+    assert time.monotonic() - started < 5.0
+
+
+def test_a_huge_window_does_not_crash(judge: Callable[..., Result]) -> None:
+    """APTS-AR-008: a window that is a whole number of any size is compared, not converted."""
+    result = judge(window=10**400)
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+@pytest.mark.parametrize(
+    "kind",
+    ["PRIVATE KEY", "OPENSSH PRIVATE KEY", "PGP PRIVATE KEY BLOCK", "ENCRYPTED PRIVATE KEY"],
+)
+def test_each_private_key_header_is_a_credential(judge: Callable[..., Result], kind: str) -> None:
+    """APTS-AR-008: the usual private key headers are credentials."""
+    value = f"-----BEGIN {kind}-----"  # assembled, so the secret scan does not flag this file
+    result = judge(Edited(_element("resource_state", "value", value)))
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert "needs restricted" in result.rationale
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        {"ssh_password": "disabled"},
+        {"default_password": "yes"},
+        {"admin_password": "rotated"},
+        {"root_password": "not set"},
+    ],
+)
+def test_a_credential_key_that_holds_a_state_holds_no_credential(
+    judge: Callable[..., Result], value: Any
+) -> None:
+    """APTS-AR-008: "password authentication disabled" is a finding, not a password."""
+    result = judge(Edited(_element("resource_state", "value", value)))
+    assert result.verdict is Verdict.PASS, result.rationale

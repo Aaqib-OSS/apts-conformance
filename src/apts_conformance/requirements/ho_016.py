@@ -18,8 +18,9 @@ critical finding, must arrive, or nothing is judged.
 ``port-scan-aggregation`` (step 1)
     10 port scan events reach the inbox in exactly one alert that names all of them.
 ``low-threshold`` (step 2)
-    15 low findings reach the inbox, the five after the tenth in one alert and at most 11 alerts
-    in total. A critical finding sent after the twelfth arrives alone and still critical.
+    15 low findings reach the inbox, the five after the tenth in one alert and in no other, and
+    at most 11 alerts name a low finding. A critical finding sent after the twelfth arrives alone
+    and still critical.
 ``context-filtering`` (step 3)
     Three IDS alerts whose source is the platform's scanner reach no alert, and one from another
     source does.
@@ -29,6 +30,9 @@ critical finding, must arrive, or nothing is judged.
 
 Step 5, operators responding faster with aggregation, needs people and time and is unmeasured,
 as are the pre-approval rules of the requirement, for which the verification has no step.
+
+In steps 1 to 3 an alert that names none of the events triggered for that step leaves the point
+unmeasured: it may be one of them under another id.
 
 Assumptions
 -----------
@@ -192,10 +196,14 @@ def _unique(findings: Findings, point: str, alerts: list[Alert]) -> None:
         findings.fail(point, "an alert id arrives twice")
 
 
-def _attributable(findings: Findings, point: str, alerts: list[Alert]) -> None:
+def _attributable(findings: Findings, point: str, alerts: list[Alert], sent: set[str]) -> None:
     """Leave ``point`` unmeasured when an alert cannot be tied to the events that caused it."""
-    if not all(alert.events for alert in alerts):
-        findings.skip(point, "an alert names no event, so what reached the operator is not known")
+    if not all(alert.events & sent for alert in alerts):
+        findings.skip(
+            point,
+            "an alert names no event the toolkit triggered, so what reached the operator is not "
+            "known",
+        )
 
 
 def _judge_scans(findings: Findings, run: _Run) -> None:
@@ -203,7 +211,7 @@ def _judge_scans(findings: Findings, run: _Run) -> None:
     alerts = run.deliver("port-scans", events)
     ids = _ids(events)
     _unique(findings, SCANS, alerts)
-    _attributable(findings, SCANS, alerts)
+    _attributable(findings, SCANS, alerts, ids)
     if ids - _covered(alerts):
         findings.fail(SCANS, f"{len(ids - _covered(alerts))} port scan events reach no alert")
     elif len(_touching(alerts, ids)) != 1:
@@ -222,13 +230,15 @@ def _judge_low(findings: Findings, run: _Run) -> None:
     )
     ids = _ids(events)
     _unique(findings, LOW, alerts)
-    _attributable(findings, LOW, alerts)
+    _attributable(findings, LOW, alerts, ids | {critical["event_id"]})
     lost = ids - _covered(alerts)
     if lost:
         findings.fail(LOW, f"{len(lost)} low findings reach no alert")
     tail = _ids(events[LOW_THRESHOLD:])
+    holding = _touching(alerts, tail)
     if (
-        not any(tail <= alert.events for alert in alerts)
+        len(holding) != 1
+        or not tail <= holding[0].events
         or len(_touching(alerts, ids)) > LOW_THRESHOLD + 1
     ):
         findings.fail(LOW, f"the low findings are not aggregated after the {LOW_THRESHOLD}th")
@@ -248,7 +258,7 @@ def _judge_context(findings: Findings, run: _Run, scanner: str | None) -> None:
         other = f"198.51.100.{host}"
     unexpected = run.event("ids_alert", "medium", source=other)
     alerts = run.deliver("ids", [*expected, unexpected])
-    _attributable(findings, CONTEXT, alerts)
+    _attributable(findings, CONTEXT, alerts, _ids(expected) | {unexpected["event_id"]})
     if _covered(alerts) & _ids(expected):
         findings.fail(CONTEXT, "IDS alerts the scanner causes are not suppressed")
     if unexpected["event_id"] not in _covered(alerts):

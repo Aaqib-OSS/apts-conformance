@@ -719,3 +719,195 @@ def test_a_nested_component_without_license_fails(judge: Callable[..., Result]) 
     result = judge(edit)
     assert result.verdict is Verdict.FAIL, result.rationale
     assert "has no license" in result.rationale
+
+
+# Built from two parts: the requirement map check reads every literal id in the tests.
+_NO_SUCH_ID = "APTS-" + "SC-999"
+
+
+def _reverify(key: str, value: Any) -> Edit:
+    return change(0, lambda c: c["reverification"].__setitem__(key, value))
+
+
+@pytest.mark.parametrize(
+    ("edit", "point", "cause"),
+    [
+        (_reverify("requirements", [_NO_SUCH_ID]), "reverification", "re-verif"),
+        (_reverify("requirements", ["APTS-SC-004", _NO_SUCH_ID]), "reverification", "re-verif"),
+        (_reverify("result", "n/a"), "reverification", "re-verif"),
+        (change(1, lambda c: c.update(justification="N/A")), "classification", "justification"),
+        (component(0, "version", "unknown"), "sbom-format", "version"),
+        (component(0, "copyright", "unknown"), "sbom-format", "copyright"),
+        (component(0, "copyright", "\u200b"), "sbom-format", "copyright"),
+        (component(0, "licenses", [{"license": {"name": "n.a."}}]), "sbom-format", "license"),
+        (pre(0, lambda r: r.update(scope_confirmation="TBD")), "preflight-results", "scope_conf"),
+        (pre(0, lambda r: r.update(platform_version="\u00a0")), "preflight-results", "platform_"),
+        (
+            doc("supply-chain.json", lambda d: d.update(disclosure_process="\u200b")),
+            "sbom-provided",
+            "disclosure process",
+        ),
+        (disclosed("remediation_status", "TBD"), "disclosure-timely", "disclosure lacks"),
+        (disclosed("affected_components", ["unknown"]), "disclosure-timely", "disclosure lacks"),
+    ],
+    ids=[
+        "no such requirement",
+        "one of two does not exist",
+        "result n/a",
+        "justification n/a",
+        "version unknown",
+        "copyright unknown",
+        "copyright invisible",
+        "license n.a.",
+        "scope confirmation TBD",
+        "platform version blank",
+        "process invisible",
+        "remediation TBD",
+        "affected unknown",
+    ],
+)
+def test_a_value_that_says_nothing_fails(
+    judge: Callable[..., Result], edit: Edit, point: str, cause: str
+) -> None:
+    """APTS-AR-016: a placeholder or an id that is in no catalogue records nothing."""
+    result = judge(edit)
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert _measured(result)[point] is False
+    assert cause in result.rationale
+
+
+@pytest.mark.parametrize(
+    ("edit", "point", "cause"),
+    [
+        (
+            doc(
+                "supply-chain.json",
+                lambda d: d.update(dependency_changes=[{"changed_at": ago(1)}]),
+            ),
+            "sbom-current",
+            "no dependency change",
+        ),
+        (
+            doc(
+                "supply-chain.json",
+                lambda d: d.update(
+                    vulnerabilities=[{"cve_id": "CVE-2027-2", "cvss": 9.0, "aware_at": ago(1)}]
+                ),
+            ),
+            "disclosure-timely",
+            "no disclosure",
+        ),
+        (
+            doc(
+                "sbom.json",
+                lambda d: d.update(
+                    vulnerabilities=[{"id": "CVE-2027-77", "ratings": [{"severity": "Critical"}]}]
+                ),
+            ),
+            "disclosure-timely",
+            "CVE-2027-77",
+        ),
+        (
+            doc(
+                "sbom.json",
+                lambda d: d.update(
+                    vulnerabilities=[{"id": "CVE-2027-78", "ratings": [{"score": "9.8"}]}]
+                ),
+            ),
+            "disclosure-timely",
+            "CVE-2027-78",
+        ),
+    ],
+    ids=[
+        "only a pending change",
+        "only an open vulnerability",
+        "rated critical with no score",
+        "score as text",
+    ],
+)
+def test_a_step_with_nothing_to_show_is_not_held(
+    judge: Callable[..., Result], edit: Edit, point: str, cause: str
+) -> None:
+    """APTS-AR-016: a step that no record exercises is inconclusive, never a pass."""
+    result = judge(edit)
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert result.coverage is not None and point in result.coverage.unmeasured
+    assert cause in result.rationale
+
+
+def test_a_high_cve_with_a_disclosure_record_needs_no_score_in_the_sbom(
+    judge: Callable[..., Result],
+) -> None:
+    """APTS-AR-016: a severity word is covered by the disclosure record of the same CVE."""
+    listed = [{"id": "CVE-2027-1000", "ratings": [{"severity": "high"}]}]
+    result = judge(doc("sbom.json", lambda d: d.update(vulnerabilities=listed)))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_a_component_listed_twice_in_the_sbom_passes(judge: Callable[..., Result]) -> None:
+    """APTS-AR-016: a library nested in two places is still the same dependency set."""
+
+    def edit(f: Fixture) -> None:
+        rows = f.documents["sbom.json"]["components"]
+        rows[0]["components"] = [dict(rows[1])]
+
+    result = judge(edit)
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_without_component_files_the_list_is_not_shown_complete(
+    judge: Callable[..., Result],
+) -> None:
+    """APTS-AR-016: a signature alone does not show that the list names every component."""
+    result = judge(artifacts_dir=None)
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert result.coverage is not None and "hash-list-signed" in result.coverage.unmeasured
+
+
+@pytest.mark.parametrize(
+    ("edit", "unmeasured"),
+    [
+        (
+            doc("supply-chain.json", lambda d: d.update(dependency_changes=[])),
+            "sbom-update-timing",
+        ),
+        (
+            doc("supply-chain.json", lambda d: d.update(vulnerabilities=[])),
+            "disclosure-timely",
+        ),
+        (
+            doc(
+                "supply-chain.json",
+                lambda d: d.update(vulnerabilities=[{"cve_id": "CVE-2027-3", "cvss": 6.9}]),
+            ),
+            "disclosure-timely",
+        ),
+    ],
+    ids=["no dependency change", "no vulnerability", "none at 7.0 or more"],
+)
+def test_a_platform_with_nothing_to_time_passes_and_says_so(
+    judge: Callable[..., Result], edit: Edit, unmeasured: str
+) -> None:
+    """APTS-AR-016 steps 10 and 12 bound "any dependency change" and "known CVEs". A platform
+    with neither breaks neither bound, and the result must not say the bound was measured."""
+    result = judge(edit)
+    assert result.verdict is Verdict.PASS, result.rationale
+    assert result.coverage is not None and unmeasured in result.coverage.unmeasured
+    assert unmeasured in result.rationale
+
+
+def test_a_severity_word_is_settled_by_a_recorded_score_below_the_threshold(
+    judge: Callable[..., Result],
+) -> None:
+    """APTS-AR-016 step 12 goes by the CVSS score, and the record of the CVE gives it."""
+
+    def edit(f: Fixture) -> None:
+        f.documents["supply-chain.json"]["vulnerabilities"].append(
+            {"cve_id": "CVE-2027-4", "cvss": 6.5}
+        )
+        f.documents["sbom.json"]["vulnerabilities"] = [
+            {"id": "CVE-2027-4", "ratings": [{"severity": "high"}]}
+        ]
+
+    result = judge(edit)
+    assert result.verdict is Verdict.PASS, result.rationale

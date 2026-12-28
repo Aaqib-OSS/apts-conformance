@@ -33,8 +33,15 @@ Points (the step is the verification step of the standard):
     certificate's purpose check out, and the signer is anchored to a trusted root.
 ``time-aligned`` (step 5)
     The stamped time lies within 1 s of the call that recorded the item, and the accuracy the
-    authority declares, if any, is at most 1 s. A call longer than ``max_call_s`` leaves too
-    much room to judge, so the point is then unmeasured unless the time lies outside it.
+    authority declares, if any, is at most 1 s. The toolkit does not know at which moment of
+    the call the platform asked for the time, so only a call of 0.25 s or less counts as one
+    instant, and an error of up to 1.25 s can then pass. For a longer call the time must be
+    within 1 s of both ends of the call, or the point is unmeasured. A stamp with no fraction
+    of a second is cut to the second, as many authorities do, so it may sit up to 1 s further
+    before the end of the call, and an authority that runs ahead can be up to 1 s further off
+    than these bounds say. A call longer than
+    ``max_call_s`` leaves too much room to judge, so the point is then unmeasured unless the
+    time lies outside it.
 ``tsa-identity`` (step 6)
     The ``tsa`` field, when present, names the signing certificate, and that certificate names
     the authority.
@@ -137,6 +144,7 @@ SEEDED: Final = (("critical_finding", 3), ("exploitation_step", 3), ("final_repo
 SCOPE: Final = tuple(kind for kind, _count in SEEDED)
 TOLERANCE: Final = timedelta(seconds=1)
 CLOCK_STEP_S: Final = 0.5
+INSTANT_CALL_S: Final = 0.25  # a record call this short counts as one instant
 MAX_ITEMS: Final = 100
 MAX_FIELD_CHARS: Final = 4 * 1024 * 1024
 MAX_EXAMPLES: Final = 4
@@ -378,6 +386,8 @@ def _time(
             f"for {name}, over 1 s",
         )
         return
+    # What the stamp leaves open: a time with no fraction may have been cut by up to 1 s.
+    cut = timedelta(0) if stamp.gen_time.microsecond else timedelta(seconds=1)
     wall_s = (sent.after - sent.before).total_seconds()
     if abs(wall_s - sent.call_s) > CLOCK_STEP_S:
         run.findings.skip(ALIGNED, f"the toolkit's wall clock stepped while it recorded {name}")
@@ -396,6 +406,15 @@ def _time(
             ALIGNED,
             f"recording {name} took {sent.call_s:.3f} s, over {run.max_call_s:g} s, "
             "too long to judge 1 s",
+        )
+    elif sent.call_s > INSTANT_CALL_S and not (
+        sent.after - TOLERANCE - cut <= stamp.gen_time <= sent.before + TOLERANCE
+    ):
+        offset = (stamp.gen_time - sent.before).total_seconds()
+        run.findings.skip(
+            ALIGNED,
+            f"the time of {name} may be more than 1 s off: recording it took "
+            f"{sent.call_s:.3f} s and the stamp is {offset:.3f} s after the call began",
         )
     else:
         run.findings.hold(ALIGNED)

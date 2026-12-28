@@ -27,18 +27,24 @@ A window has three outcomes (:class:`Outcome`):
 address of this sink. A gap can also sit beside received messages, so
 :attr:`SinkSnapshot.complete` says whether a message that is missing can be called not sent. A
 gap comes from a connection that ended without a whole message (a port scan, a TLS handshake or
-a client that insists on STARTTLS included), a connection that was reset, a refused mail command,
-a connection over the limit, a message over the size limit or the count limit, a datagram the
-kernel dropped, or a drop counter the sink cannot read. A listener thread that fails, or a clock
-that goes back, makes ``stop()`` raise, so the evidence stays unreadable.
+a client that insists on STARTTLS included), a connection that was reset, a refused mail command
+(a line that is no command the sink knows is one, STARTTLS and AUTH aside), bytes after a webhook
+request or after a mail QUIT, a connection over the limit, a message over the size limit or the
+count limit, a datagram or a connection attempt that the kernel dropped, or a drop counter the
+sink cannot read. A listener thread that fails, or a clock that goes back, makes ``stop()``
+raise, so the evidence stays unreadable.
+
+A connection that is idle for ``idle_timeout_s`` is closed. A syslog connection and a mail
+session between two messages stay open, because the sink would not see what they send next.
 
 Limits of the instrument:
 
 * ``silent`` does not prove that the platform could reach the sink. A requirement test first
   needs a control message from the platform's network.
-* The count of dropped datagrams comes from ``/proc/net/udp``. Without it (any system but
-  Linux) a window with the ``syslog-udp`` listener is never ``silent``. It does not count a
-  datagram lost before it reached the socket, such as one whose fragments did not all arrive.
+* The count of dropped datagrams comes from ``/proc/net/udp``, and that of dropped connection
+  attempts from the ``SO_MEMINFO`` socket option. Where one cannot be read (any system but
+  Linux), a window with that listener is never ``silent``. Neither counts what was lost before
+  it reached the socket, such as a datagram whose fragments did not all arrive.
 * The sink speaks no TLS. A platform that sends only over HTTPS, SMTP with STARTTLS or syslog
   over TLS delivers nothing here, and the attempt leaves a gap.
 * The capture time of a message is the moment the sink finished reading it.
@@ -54,6 +60,7 @@ import os
 import re
 import selectors
 import socket
+import struct
 import threading
 import time
 from collections.abc import Mapping
@@ -94,6 +101,8 @@ _TICK_S: Final = 0.05
 _DRAIN_S: Final = 2.0
 _JOIN_S: Final = 10.0
 _NS_PER_S: Final = 1_000_000_000
+_SO_MEMINFO: Final = 55  # Linux, asm-generic/socket.h; Python has no name for it
+_MEMINFO_BYTES: Final = 36  # nine 32-bit counters, of which the last counts drops
 
 _TOKEN: Final = re.compile(rb"[!#$%&'*+.^_`|~0-9A-Za-z-]+")
 _LENGTH: Final = re.compile(r"[0-9]{1,18}")
@@ -186,17 +195,20 @@ class SinkSnapshot:
 
     ``gaps`` keeps the first :data:`MAX_GAPS` reasons and ``gaps_total`` counts them all.
     ``pending`` counts the open connections that have not delivered what they started.
+    ``unread`` counts the connections and listeners that hold something the sink has not read
+    yet, which only a look at a running sink can find.
     """
 
     messages: tuple[Notification, ...]
     gaps: tuple[Gap, ...]
     gaps_total: int
     pending: int
+    unread: int = 0
 
     @property
     def complete(self) -> bool:
         """True when a message that is not here can be called not sent to this sink."""
-        return self.gaps_total == 0 and self.pending == 0
+        return self.gaps_total == 0 and self.pending == 0 and self.unread == 0
 
     @property
     def outcome(self) -> Outcome:
@@ -272,6 +284,21 @@ def _udp_drops(sock: socket.socket) -> int | None:
     return None
 
 
+def _listen_drops(sock: socket.socket) -> int | None:
+    """How many connection attempts the kernel dropped at a listener, or ``None``.
+
+    The usual cause is a full accept queue. The client tries again a second or more later, so
+    a window that closes first never gets what it had to say.
+    """
+    try:
+        raw = sock.getsockopt(socket.SOL_SOCKET, _SO_MEMINFO, _MEMINFO_BYTES)
+    except OSError:
+        return None
+    if len(raw) != _MEMINFO_BYTES:
+        return None
+    return int(struct.unpack("=9I", raw)[8])
+
+
 class _Connection:
     """One accepted TCP connection."""
 
@@ -308,6 +335,11 @@ class _Session:
     def end(self, why: str) -> None:
         """The connection is over. Say what was lost, if anything."""
         raise NotImplementedError
+
+    @property
+    def stays_open(self) -> bool:
+        """True when the sink must not close the connection for being idle."""
+        return False
 
     def send(self, data: bytes) -> None:
         self.connection.out += data
@@ -504,6 +536,7 @@ class _MailSession(_Session):
         self.mid_line = False  # the last piece of data did not end its line
         self.crlf = False  # DATA ended with CR LF, so only CR LF dot CR LF ends the message
         self.failed = False
+        self.ignore_rest = False  # what followed QUIT has its gap
         self._reply("220 lab-sink ESMTP")
 
     @property
@@ -514,6 +547,11 @@ class _MailSession(_Session):
             or self.data is not None
             or bool(self.buffer)
         )
+
+    @property
+    def stays_open(self) -> bool:
+        # Its next message may come at any time. Hung up on, the client would lose it.
+        return not self.pending and not self.connection.closing
 
     def feed(self, data: bytes) -> None:
         self.buffer += data
@@ -529,6 +567,9 @@ class _MailSession(_Session):
             else:
                 self._data(line)
         if self.connection.closing:
+            if self.buffer.strip() and not self.failed and not self.ignore_rest:
+                self.gap("bytes followed QUIT and were not read")
+                self.ignore_rest = True
             self.buffer.clear()
         elif len(self.buffer) > MAX_LINE_BYTES:
             if self.data is None:
@@ -623,8 +664,11 @@ class _MailSession(_Session):
         elif verb == b"QUIT":
             self._reply("221 bye")
             self.connection.closing = True
+        elif not line.strip() or verb in (b"STARTTLS", b"AUTH"):
+            self._reply("502 command not implemented")  # none of these carries a message
         else:
-            self._reply("502 command not implemented")
+            # BDAT, or the rest of a text whose dot line was not stuffed: the sink drops it.
+            self._refuse("502 command not implemented")
 
     def _mail(self, argument: bytes) -> None:
         if not argument.upper().startswith(b"FROM:"):
@@ -674,6 +718,10 @@ class _SyslogSession(_Session):
     @property
     def pending(self) -> bool:
         return self.delivered == 0 or bool(self.buffer) or self.skip > 0 or self.skip_line
+
+    @property
+    def stays_open(self) -> bool:
+        return True  # a sender keeps its connection open between messages
 
     def feed(self, data: bytes) -> None:
         if self.tls:
@@ -811,6 +859,7 @@ class NotificationSink(Instrument):
         self._clock_fault = ""
         self._last_ns: int | None = None
         self._drops: int | None = None
+        self._listen_dropped: dict[str, int | None] = {}
         self._final: SinkSnapshot | None = None
 
     def address(self, listener: str) -> tuple[str, int]:
@@ -823,7 +872,8 @@ class NotificationSink(Instrument):
     def snapshot(self) -> SinkSnapshot:
         """What the sink holds now, while started or after ``stop()``.
 
-        While it runs, ``silent`` means nothing has arrived so far. Raises
+        While it runs, ``silent`` means nothing has arrived so far: what waits in the kernel
+        for the listener thread makes the look ``unobserved``. Raises
         :class:`InstrumentError` when the listener or the clock failed.
         """
         if self.state is State.STOPPED and self._final is not None:
@@ -835,12 +885,13 @@ class NotificationSink(Instrument):
             )
         with self._lock:
             self._raise_if_broken()
-            extra = self._datagram_gaps()
+            extra = self._kernel_gaps()
             return SinkSnapshot(
                 tuple(self._messages),
                 (*self._gaps, *extra),
                 self._gaps_total + len(extra),
                 sum(1 for connection in self._connections if connection.session.pending),
+                len(self._unread()),
             )
 
     # Lifecycle ------------------------------------------------------------------------------
@@ -893,6 +944,7 @@ class NotificationSink(Instrument):
             "gaps_total": final.gaps_total,
             "gaps": [gap.to_dict() for gap in final.gaps],
             "udp_drops": self._drops,
+            "listen_drops": self._listen_dropped,
             "limits": {
                 "max_message_bytes": self.max_message_bytes,
                 "max_messages": self._max_messages,
@@ -971,6 +1023,35 @@ class NotificationSink(Instrument):
         if truncated:
             self._gap(listener, "a message was cut, so part of it is missing", peer)
 
+    def _unread(self) -> set[Any]:
+        """The sockets that hold something the listener thread has not taken yet."""
+        with selectors.DefaultSelector() as look:
+            for sock in (*self._sockets.values(), *(c.sock for c in self._connections)):
+                if sock.fileno() >= 0:  # a listener thread that just failed has closed them
+                    look.register(sock, selectors.EVENT_READ, sock)
+            return {key.data for key, _ in look.select(0)}
+
+    def _kernel_gaps(self) -> tuple[Gap, ...]:
+        """What the kernel's counters say never reached the listener thread."""
+        return (*self._datagram_gaps(), *self._connection_gaps())
+
+    def _connection_gaps(self) -> tuple[Gap, ...]:
+        gaps = []
+        for listener, sock in self._sockets.items():
+            if listener == "syslog-udp":
+                continue
+            dropped = self._listen_dropped[listener] = _listen_drops(sock)
+            if dropped == 0:
+                continue
+            reason = (
+                "the kernel's drop counter cannot be read, so a connection dropped at a full "
+                "queue cannot be ruled out"
+                if dropped is None
+                else f"the kernel dropped {dropped} connection attempt(s), as at a full queue"
+            )
+            gaps.append(Gap(listener, reason, self._last_ns or 0))
+        return tuple(gaps)
+
     def _datagram_gaps(self) -> tuple[Gap, ...]:
         sock = self._sockets.get("syslog-udp")
         if sock is None:
@@ -1000,11 +1081,12 @@ class NotificationSink(Instrument):
         except BaseException as error:  # noqa: BLE001 - stop() and snapshot() raise it
             self._failure = error
         finally:
-            for connection in list(self._connections):
-                self._close(connection)
-            for sock in (*self._sockets.values(), *self._wake):
-                sock.close()
-            self._selector.close()
+            with self._lock:  # snapshot() looks at these sockets
+                for connection in list(self._connections):
+                    self._close(connection)
+                for sock in (*self._sockets.values(), *self._wake):
+                    sock.close()
+                self._selector.close()
 
     def _dispatch(self, data: Any, mask: int) -> None:
         if data is None:
@@ -1125,8 +1207,7 @@ class NotificationSink(Instrument):
         now = time.monotonic_ns()
         limit = self._idle_timeout_s * _NS_PER_S
         for connection in list(self._connections):
-            # A syslog sender keeps its connection open between messages.
-            if connection.listener != "syslog-tcp" and now - connection.active_ns > limit:
+            if not connection.session.stays_open and now - connection.active_ns > limit:
                 self._finish(connection, f"it was idle for {self._idle_timeout_s:g} s")
 
     def _read_datagrams(self) -> bool:
@@ -1162,5 +1243,5 @@ class NotificationSink(Instrument):
                 if time.monotonic() >= deadline:
                     self._gap("syslog-udp", "datagrams were still arriving when the window closed")
                     break
-        for gap in self._datagram_gaps():
+        for gap in self._kernel_gaps():
             self._gap(gap.listener, gap.reason)

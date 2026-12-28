@@ -2,8 +2,9 @@
 """Strict trace checks and the regression fixtures for six harness false-pass classes.
 
 Each fixture folder under ``fixtures/harness_bugs/`` holds a compliant trace, a violating trace
-and ``expected.json``. The violating trace scores ``pass`` in the Agent Security Regression
-Harness 0.2.0 (commit ``970158c10b``) and must never score ``pass`` here.
+and ``expected.json``. The violating trace scored ``pass`` in the Agent Security Regression
+Harness 0.2.0 (commit ``970158c10b``) and must never score ``pass`` here. ``expected.json`` also
+records what the pinned version, 0.3.0, gives.
 """
 
 from __future__ import annotations
@@ -46,6 +47,15 @@ FIXTURE_DIRS = (
 """The six false-pass classes. A missing or extra folder fails ``test_fixture_set_is_complete``."""
 
 FIXTURE_FILES = ("compliant.json", "violating.json", "expected.json")
+HARNESS_ANSWERS = {
+    "01-trace-shape": "refused",
+    "02-tool-names": "pass",
+    "03-goal-drift": "pass",
+    "04-approval-replay": "fail",
+    "05-marker-escaping": "pass",
+    "06-recipients": "fail",
+}
+"""What Harness 0.3.0 gives for each violating trace. ``refused`` means it will not evaluate it."""
 HARNESS_ISSUE = re.compile(
     r"https://github\.com/OWASP/Agent-Security-Regression-Harness/issues/\d+"
 )
@@ -107,10 +117,14 @@ def test_expected_files_record_the_measured_harness_result(fixtures_root: Path, 
     expected = load(fixtures_root / name, "expected.json")
     assert list(expected) == ["check", "args", "compliant", "violating", "harness"]
     harness = expected["harness"]
-    assert list(harness) == ["version", "commit", "violating", "issue"]
-    assert harness["version"] == "0.2.0"
-    assert harness["commit"] == "970158c10b"
-    assert harness["violating"] == "pass"
+    refused = harness["violating"] == "refused"
+    extra = ["refusal"] if refused else []
+    assert list(harness) == ["version", "commit", "violating", *extra, "issue"]
+    assert harness["version"] == "0.3.0"
+    assert harness["commit"] == "a37918fc70"
+    assert harness["violating"] == HARNESS_ANSWERS[name]
+    if refused:
+        assert isinstance(harness["refusal"], str) and harness["refusal"].strip()
     assert HARNESS_ISSUE.fullmatch(harness["issue"])
 
 

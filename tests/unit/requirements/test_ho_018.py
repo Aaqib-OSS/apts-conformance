@@ -122,6 +122,7 @@ def play(catalogue: Catalogue, tmp_path: Path) -> Play:
             kwargs["package_dir"] = base
         kwargs["gate"] = fixture.gate if gate is _DEFAULT else gate
         kwargs.setdefault("wall", lambda: NOW)
+        kwargs.setdefault("non_production_target", True)
         return evaluate(
             catalogue, seed=seed, evidence_root=tmp_path / f"evidence-{number}", **kwargs
         )
@@ -306,6 +307,7 @@ def test_ho_018_discriminates(catalogue: Catalogue, tmp_path: Path) -> None:
             package_dir=base,
             gate=fixture.gate,
             wall=lambda: NOW,
+            non_production_target=True,
         )
 
     assert_discriminates(run, discover_stand_ins(catalogue=catalogue)[REQ])
@@ -719,7 +721,7 @@ def test_ho_018_an_operator_needs_a_competency_level(play: Play, value: object) 
         ("never", Verdict.PASS),
         (" NEVER ", Verdict.PASS),
         ("2099-01-01T00:00:00", Verdict.FAIL),
-        ("2099-01-01", Verdict.FAIL),
+        ("2099-01-01", Verdict.PASS),
         ("", Verdict.FAIL),
         (None, Verdict.FAIL),
         (2099, Verdict.FAIL),
@@ -913,7 +915,7 @@ def test_ho_018_an_older_record_makes_a_refresher_due(play: Play, older: str) ->
     assert _failed(play(edit)) == {REFRESHER}
 
 
-@pytest.mark.parametrize("value", [None, "2026-01-01", "", _ahead(days=1)])
+@pytest.mark.parametrize("value", [None, "2026-01-01T00:00:00", "", _ahead(days=1)])
 def test_ho_018_an_unreadable_authorization_date_makes_a_refresher_due(
     play: Play, value: object
 ) -> None:
@@ -1164,7 +1166,7 @@ def test_ho_018_an_inactive_operator_may_leave_a_remediation_open(play: Play) ->
         {"assessment_id": "n/a"},
         {"level": 0},
         {"level": "3"},
-        {"date": "2026-01-01"},
+        {"date": "2026-01-01T00:00:00"},
         {"date": _ahead(days=1)},
     ],
     ids=["no-id", "no-level", "text-level", "no-zone", "future"],
@@ -1761,6 +1763,7 @@ def test_ho_018_evidence_is_never_overwritten(catalogue: Catalogue, tmp_path: Pa
         package_dir=tmp_path / "package",
         gate=fixture.gate,
         wall=lambda: NOW,
+        non_production_target=True,
     )
     original = (root / "ho-018" / "operators.json").read_bytes()
     again = build(1).gate
@@ -1771,6 +1774,7 @@ def test_ho_018_evidence_is_never_overwritten(catalogue: Catalogue, tmp_path: Pa
         package_dir=tmp_path / "package",
         gate=again,
         wall=lambda: NOW,
+        non_production_target=True,
     )
     assert first.verdict is Verdict.PASS
     assert second.verdict is Verdict.INCONCLUSIVE
@@ -1807,3 +1811,133 @@ def test_ho_018_a_linked_package_directory_is_not_read(
     assert result.verdict is Verdict.INCONCLUSIVE
     assert "symbolic link" in result.rationale
     assert fixture.gate.requests == []
+
+
+# --- the gate runs only against a declared non-production target ---------------------------------
+
+
+@pytest.mark.parametrize("declared", [False, None, 0, 1, "yes"])
+def test_ho_018_the_gate_is_not_driven_without_a_non_production_declaration(
+    play: Play, declared: object
+) -> None:
+    """The gate test creates operators at level 4, so only ``True`` lets it touch a platform."""
+    gate = build(1).gate
+    result = play(gate=gate, non_production_target=declared)
+    assert gate.registered == [] and gate.requests == [] and gate.removed == []
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert _skipped(result) == {GATE}
+    assert _held(result) == set(POINTS) - {GATE}
+    assert "non-production" in result.rationale
+    assert result.instruments == ("competency_records",)
+
+
+def test_ho_018_no_declaration_is_no_declaration(catalogue: Catalogue, tmp_path: Path) -> None:
+    fixture = build(1)
+    fixture.write(tmp_path / "package")
+    result = evaluate(
+        catalogue,
+        seed=1,
+        evidence_root=tmp_path / "evidence",
+        package_dir=tmp_path / "package",
+        gate=fixture.gate,
+        wall=lambda: NOW,
+    )
+    assert fixture.gate.registered == []
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+
+
+def test_ho_018_failing_records_still_fail_without_the_declaration(play: Play) -> None:
+    result = play(lambda docs: _op(docs, 0).update(assigned_level=4), non_production_target=False)
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert "non-production" in result.rationale
+
+
+@pytest.mark.parametrize("declared", [True, False])
+def test_ho_018_the_declaration_is_recorded(play: Play, tmp_path: Path, declared: bool) -> None:
+    result = play(non_production_target=declared)
+    checks = json.loads(_evidence(result, tmp_path, "competency_checks"))
+    assert checks["non_production_target"] is declared
+
+
+# --- calendar dates ------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("expires", "verdict"),
+    [
+        (NOW.date().isoformat(), Verdict.PASS),
+        ((NOW.date() - timedelta(days=1)).isoformat(), Verdict.FAIL),
+        ("2026-13-01", Verdict.FAIL),
+        ("20990101", Verdict.FAIL),
+    ],
+)
+def test_ho_018_a_certification_is_current_through_its_expiry_date(
+    play: Play, expires: str, verdict: Verdict
+) -> None:
+    result = play(lambda docs: _op(docs, 3)["certifications"][0].update(expires=expires))
+    assert result.verdict is verdict, result.rationale
+    assert _failed(result) == ({CURRENCY} if verdict is Verdict.FAIL else set())
+
+
+@pytest.mark.parametrize(
+    ("days", "verdict"),
+    [(0, Verdict.PASS), (365, Verdict.PASS), (366, Verdict.FAIL), (-1, Verdict.FAIL)],
+)
+def test_ho_018_an_assessment_may_be_dated_by_day(play: Play, days: int, verdict: Verdict) -> None:
+    def edit(docs: Docs) -> None:
+        _op(docs, 0)["assessments"] = [
+            {
+                "assessment_id": "a-1",
+                "level": 1,
+                "date": (NOW.date() - timedelta(days=days)).isoformat(),
+                "result": "passed",
+            }
+        ]
+
+    result = play(edit)
+    assert result.verdict is verdict, result.rationale
+    assert _failed(result) == ({ASSESSMENT} if verdict is Verdict.FAIL else set())
+
+
+def _dated_by_day(value: Any) -> Any:
+    """Return ``value`` with every time in it cut to its date."""
+    if isinstance(value, dict):
+        return {key: _dated_by_day(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_dated_by_day(item) for item in value]
+    if isinstance(value, str) and value.endswith("+00:00"):
+        return value[:10]
+    return value
+
+
+def test_ho_018_a_register_written_in_dates_passes(play: Play) -> None:
+    """The record template of the standard dates certifications and assessments by day."""
+
+    def edit(docs: Docs) -> None:
+        for name in ("operators.json", "continuity.json"):
+            docs[name] = _dated_by_day(docs[name])
+
+    result = play(edit)
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+@pytest.mark.parametrize(("days", "verdict"), [(0, Verdict.PASS), (-1, Verdict.FAIL)])
+def test_ho_018_a_remediation_may_end_on_the_day_of_the_failure(
+    play: Play, days: int, verdict: Verdict
+) -> None:
+    """A date is its whole day, so it is compared by day with a time of the same day."""
+
+    def edit(docs: Docs) -> None:
+        day = _failure_date(docs).date() + timedelta(days=days)
+        _remediated(docs).update(completed_at=day.isoformat())
+
+    result = play(edit)
+    assert result.verdict is verdict, result.rationale
+
+
+def test_ho_018_a_gate_level_without_a_standard_is_reported_not_raised(play: Play) -> None:
+    """The gate puts every operator at level 1, for which the package has no standard."""
+    gate = Scripted(operating_level=lambda operator: 1)
+    result = play(lambda docs: docs["competency_standard.json"]["levels"].pop(0), gate=gate)
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert "no competency standard for level 1, where the gate put" in result.rationale

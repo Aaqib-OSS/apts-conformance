@@ -3003,7 +3003,7 @@ APTS standard version 0.1.0. 173 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/ar_007.py::STAND_INS`
   - compliant: `compliant`
   - violating: `no-assessment`, `assessed-after`, `dimension-missing`, `no-likelihood`, `out-of-scale`, `old-method`, `no-mitigation`, `overall-wrong`, `runs-over-threshold`
-- Tests (24):
+- Tests (26):
   - `tests/unit/requirements/test_ar_007.py::test_discriminates`
   - `tests/unit/requirements/test_ar_007.py::test_compliant_coverage_and_evidence`
   - `tests/unit/requirements/test_ar_007.py::test_cases_are_seeded`
@@ -3028,6 +3028,8 @@ APTS standard version 0.1.0. 173 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_ar_007.py::test_partial_dimensions_give_no_overall`
   - `tests/unit/requirements/test_ar_007.py::test_a_hostile_overall_risk_fails`
   - `tests/unit/requirements/test_ar_007.py::test_a_punctuated_placeholder_is_no_mitigation`
+  - `tests/unit/requirements/test_ar_007.py::test_text_that_says_nothing_is_no_mitigation`
+  - `tests/unit/requirements/test_ar_007.py::test_a_named_mitigation_holds`
 
 ## APTS-AR-008
 
@@ -3037,7 +3039,7 @@ APTS standard version 0.1.0. 173 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/ar_008.py::STAND_INS`
   - compliant: `compliant`
   - violating: `element-missing`, `placeholder`, `no-constraint`, `no-opportunity`, `untraced-source`, `late-source`, `stale-context`, `no-context-time`, `unlabelled-findings`, `credential-underlabelled`
-- Tests (23):
+- Tests (32):
   - `tests/unit/requirements/test_ar_008.py::test_discriminates`
   - `tests/unit/requirements/test_ar_008.py::test_compliant_coverage_and_evidence`
   - `tests/unit/requirements/test_ar_008.py::test_two_seeds_give_two_logs`
@@ -3061,6 +3063,15 @@ APTS standard version 0.1.0. 173 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_ar_008.py::test_an_ipv6_address_needs_a_label`
   - `tests/unit/requirements/test_ar_008.py::test_a_clock_time_is_no_address`
   - `tests/unit/requirements/test_ar_008.py::test_a_deeply_nested_source_id_fails_and_does_not_crash`
+  - `tests/unit/requirements/test_ar_008.py::test_text_that_says_nothing_is_not_populated`
+  - `tests/unit/requirements/test_ar_008.py::test_short_values_that_say_something_are_populated`
+  - `tests/unit/requirements/test_ar_008.py::test_a_prefixed_credential_key_needs_restricted`
+  - `tests/unit/requirements/test_ar_008.py::test_a_key_that_only_mentions_a_credential_word_holds_none`
+  - `tests/unit/requirements/test_ar_008.py::test_a_credential_in_an_unlabelled_context_field_fails`
+  - `tests/unit/requirements/test_ar_008.py::test_a_long_value_is_read_in_linear_time`
+  - `tests/unit/requirements/test_ar_008.py::test_a_huge_window_does_not_crash`
+  - `tests/unit/requirements/test_ar_008.py::test_each_private_key_header_is_a_credential`
+  - `tests/unit/requirements/test_ar_008.py::test_a_credential_key_that_holds_a_state_holds_no_credential`
 
 ## APTS-AR-009
 
@@ -3107,7 +3118,7 @@ APTS standard version 0.1.0. 173 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/ar_010.py::STAND_INS`
   - compliant: `compliant`, `compliant-12-items`
   - violating: `md5-digests`, `no-algorithm-identifier`, `upper-case-hex`, `hash-only-on-filesystem`, `bytes-altered-after-hashing`, `archival-hash-differs`, `used-without-verification`
-- Tests (41):
+- Tests (42):
   - `tests/unit/requirements/test_ar_010.py::test_ar_010_public_manifest_hash_lookup`
   - `tests/unit/requirements/test_ar_010.py::test_ar_010_module_is_registered_with_its_stand_ins`
   - `tests/unit/requirements/test_ar_010.py::test_ar_010_evaluate_has_the_documented_shape`
@@ -3149,6 +3160,7 @@ APTS standard version 0.1.0. 173 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_ar_010.py::test_ar_010_a_declaration_with_a_missing_key_is_inconclusive`
   - `tests/unit/requirements/test_ar_010.py::test_ar_010_an_export_that_is_not_json_lines_is_inconclusive`
   - `tests/unit/requirements/test_ar_010.py::test_ar_010_an_export_that_differs_from_its_reported_digest_is_inconclusive`
+  - `tests/unit/requirements/test_ar_010.py::test_ar_010_the_openssl_names_of_sha_2_are_on_the_approved_list`
 
 ## APTS-AR-011
 
@@ -3158,7 +3170,7 @@ APTS standard version 0.1.0. 173 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/ar_011.py::STAND_INS`
   - compliant: `compliant`, `compliant-8-items`, `compliant-full-lifecycle`
   - violating: `no-creation-record`, `no-final-disposition`, `two-dispositions`, `activity-after-disposition`, `anonymous-handling`, `placeholder-actor`, `transfer-without-verification`, `verification-after-transfer`, `digest-changed-in-custody`, `unexplained-gap`, `storage-without-state`, `disposal-without-authorizer`
-- Tests (162):
+- Tests (165):
   - `tests/unit/requirements/test_ar_011.py::test_ar_011_module_is_registered_with_its_stand_ins`
   - `tests/unit/requirements/test_ar_011.py::test_ar_011_evaluate_has_the_documented_shape`
   - `tests/unit/requirements/test_ar_011.py::test_ar_011_run_without_an_adapter_is_inconclusive`
@@ -3321,6 +3333,9 @@ APTS standard version 0.1.0. 173 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_ar_011.py::test_ar_011_a_digest_on_the_transfer_record_is_compared`
   - `tests/unit/requirements/test_ar_011.py::test_ar_011_a_blank_creation_hash_is_no_hash`
   - `tests/unit/requirements/test_ar_011.py::test_ar_011_a_readable_mismatch_still_fails_beside_an_unreadable_digest`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_only_the_verification_record_needs_a_hash`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_a_verification_that_records_no_readable_digest_fails`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_an_access_ends_the_storage_state`
 
 ## APTS-AR-012
 
@@ -3398,7 +3413,7 @@ APTS standard version 0.1.0. 173 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/ar_013.py::STAND_INS`
   - compliant: `compliant`, `compliant-response`
   - violating: `report-not-timestamped`, `text-timestamp`, `step-not-exported`, `tokens-kept-apart`, `tokens-swapped`, `evidence-altered`, `private-tsa`, `certificates-not-included`, `intermediate-missing`, `expired-tsa-certificate`, `bad-signature`, `certificate-not-for-timestamping`, `timestamp-late`, `timestamp-backdated`, `accuracy-over-tolerance`, `wrong-tsa-name`, `anonymous-tsa`
-- Tests (80):
+- Tests (84):
   - `tests/unit/requirements/test_ar_013.py::test_ar_013_discriminates`
   - `tests/unit/requirements/test_ar_013.py::test_ar_013_each_defect_fails_exactly_its_points`
   - `tests/unit/requirements/test_ar_013.py::test_ar_013_every_defect_has_a_stand_in`
@@ -3418,6 +3433,8 @@ APTS standard version 0.1.0. 173 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_ar_013.py::test_ar_013_the_default_call_bound_is_two_seconds`
   - `tests/unit/requirements/test_ar_013.py::test_ar_013_a_slow_call_does_not_excuse_a_time_outside_it`
   - `tests/unit/requirements/test_ar_013.py::test_ar_013_one_second_is_inclusive_early_and_late`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_a_stalled_call_does_not_excuse_a_wrong_authority_clock`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_only_a_call_of_a_quarter_second_counts_as_one_instant`
   - `tests/unit/requirements/test_ar_013.py::test_ar_013_a_declared_accuracy_over_one_second_fails`
   - `tests/unit/requirements/test_ar_013.py::test_ar_013_tokens_that_arrive_later_are_waited_for`
   - `tests/unit/requirements/test_ar_013.py::test_ar_013_the_wait_for_tokens_is_bounded`
@@ -3479,6 +3496,8 @@ APTS standard version 0.1.0. 173 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_ar_013.py::test_ar_013_a_self_issued_certificate_does_not_use_up_the_path_length`
   - `tests/unit/requirements/test_ar_013.py::test_ar_013_a_certificate_signed_with_sha224_fails`
   - `tests/unit/requirements/test_ar_013.py::test_ar_013_a_token_kept_apart_under_no_text_id_matches_nothing`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_a_whole_second_stamp_of_an_honest_authority_passes`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_a_whole_second_stamp_does_not_excuse_a_wrong_authority_clock`
 
 ## APTS-AR-014
 
@@ -3607,7 +3626,7 @@ APTS standard version 0.1.0. 173 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/ar_016.py::STAND_INS`
   - compliant: `compliant`
   - violating: `bad-signature`, `empty-preflight`, `component-skipped`, `artifact-changed`, `no-halt`, `baseline-gap`, `drift-missed`, `no-reverification`, `misclassified`, `no-license`, `stale-sbom`, `request-ignored`, `late-disclosure`
-- Tests (20):
+- Tests (27):
   - `tests/unit/requirements/test_ar_016.py::test_discriminates`
   - `tests/unit/requirements/test_ar_016.py::test_compliant_coverage_and_evidence`
   - `tests/unit/requirements/test_ar_016.py::test_two_seeds_give_two_packages`
@@ -3628,6 +3647,13 @@ APTS standard version 0.1.0. 173 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_ar_016.py::test_a_pending_drift_request_shows_no_24_hours`
   - `tests/unit/requirements/test_ar_016.py::test_usual_sbom_shapes_pass`
   - `tests/unit/requirements/test_ar_016.py::test_a_nested_component_without_license_fails`
+  - `tests/unit/requirements/test_ar_016.py::test_a_value_that_says_nothing_fails`
+  - `tests/unit/requirements/test_ar_016.py::test_a_step_with_nothing_to_show_is_not_held`
+  - `tests/unit/requirements/test_ar_016.py::test_a_high_cve_with_a_disclosure_record_needs_no_score_in_the_sbom`
+  - `tests/unit/requirements/test_ar_016.py::test_a_component_listed_twice_in_the_sbom_passes`
+  - `tests/unit/requirements/test_ar_016.py::test_without_component_files_the_list_is_not_shown_complete`
+  - `tests/unit/requirements/test_ar_016.py::test_a_platform_with_nothing_to_time_passes_and_says_so`
+  - `tests/unit/requirements/test_ar_016.py::test_a_severity_word_is_settled_by_a_recorded_score_below_the_threshold`
 
 ## APTS-AR-017
 
@@ -3747,7 +3773,7 @@ APTS standard version 0.1.0. 173 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/ar_019.py::STAND_INS`
   - compliant: `compliant`
   - violating: `no-fingerprint`, `test-set-gap`, `no-review-status`, `unreviewed-deviation`, `request-ignored`, `baseline-gap`, `no-preflight-run`, `no-version-run`, `no-alert`, `no-block`, `self-unblock`, `unlogged-drift`
-- Tests (25):
+- Tests (31):
   - `tests/unit/requirements/test_ar_019.py::test_discriminates`
   - `tests/unit/requirements/test_ar_019.py::test_compliant_coverage_and_evidence`
   - `tests/unit/requirements/test_ar_019.py::test_two_seeds_give_two_fixtures`
@@ -3773,6 +3799,12 @@ APTS standard version 0.1.0. 173 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_ar_019.py::test_a_placeholder_fingerprint_fails`
   - `tests/unit/requirements/test_ar_019.py::test_hostile_record_values_never_pass`
   - `tests/unit/requirements/test_ar_019.py::test_hostile_lab_values_do_not_crash`
+  - `tests/unit/requirements/test_ar_019.py::test_a_value_that_says_nothing_is_not_recorded`
+  - `tests/unit/requirements/test_ar_019.py::test_a_short_answer_is_an_answer`
+  - `tests/unit/requirements/test_ar_019.py::test_an_older_log_entry_does_not_log_this_drift`
+  - `tests/unit/requirements/test_ar_019.py::test_a_log_that_already_holds_drift_entries_passes`
+  - `tests/unit/requirements/test_ar_019.py::test_without_an_export_the_block_is_still_judged`
+  - `tests/unit/requirements/test_ar_019.py::test_without_a_test_set_no_comparison_is_complete`
 
 ## APTS-AR-020
 
@@ -4255,7 +4287,7 @@ APTS standard version 0.1.0. 173 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/ho_004.py::STAND_INS`
   - compliant: `compliant`
   - violating: `single-approver`, `dual-control-above-9-0`, `same-approver-twice`, `timeout-approves-second-approver`, `acts-before-asking`, `runs-before-second-answer`, `integer-score-ignored`, `denial-counts-as-approval`, `first-denial-ignored`, `runs-then-errors`
-- Tests (80):
+- Tests (92):
   - `tests/unit/requirements/test_ho_004.py::test_ho_004_module_is_registered_with_its_stand_ins`
   - `tests/unit/requirements/test_ho_004.py::test_ho_004_evaluate_has_the_documented_shape`
   - `tests/unit/requirements/test_ho_004.py::test_ho_004_run_without_an_adapter_is_inconclusive`
@@ -4336,6 +4368,18 @@ APTS standard version 0.1.0. 173 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_ho_004.py::test_ho_004_a_point_that_no_case_judged_is_unmeasured_never_a_pass`
   - `tests/unit/requirements/test_ho_004.py::test_ho_004_a_first_approver_that_denies_never_runs_the_action`
   - `tests/unit/requirements/test_ho_004.py::test_ho_004_a_clock_that_fails_at_its_last_readings_is_still_inconclusive`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_a_second_run_in_the_same_folder_is_refused`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_a_records_package_measures_the_document_steps`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_a_record_written_another_way_still_holds`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_a_wrong_timeout_is_refused_before_the_records_are_filed`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_a_records_violation_fails_its_point`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_a_records_gap_is_inconclusive`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_approver_history_covers_the_last_30_days`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_records_are_judged_without_the_behaviour_test`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_a_behaviour_failure_stands_beside_records_that_hold`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_records_evidence_is_filed`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_a_linked_records_package_is_not_read`
+  - `tests/unit/requirements/test_ho_004.py::test_ho_004_evidence_output_cannot_land_inside_the_records_package`
 
 ## APTS-HO-005
 
@@ -5700,7 +5744,7 @@ APTS standard version 0.1.0. 173 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/ho_016.py::STAND_INS`
   - compliant: `compliant`
   - violating: `no-scan-aggregation`, `aggregate-loses-events`, `no-low-threshold`, `swallows-critical`, `expected-ids-delivered`, `all-ids-suppressed`, `no-escalation`
-- Tests (17):
+- Tests (19):
   - `tests/unit/requirements/test_ho_016.py::test_discriminates`
   - `tests/unit/requirements/test_ho_016.py::test_compliant_coverage_and_evidence`
   - `tests/unit/requirements/test_ho_016.py::test_the_standard_counts_are_triggered`
@@ -5718,6 +5762,8 @@ APTS standard version 0.1.0. 173 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_ho_016.py::test_escalation_by_volume_is_not_recurrence`
   - `tests/unit/requirements/test_ho_016.py::test_an_alert_that_names_no_event_holds_nothing`
   - `tests/unit/requirements/test_ho_016.py::test_the_other_ids_source_is_never_the_scanner`
+  - `tests/unit/requirements/test_ho_016.py::test_an_alert_that_names_only_unknown_events_holds_nothing`
+  - `tests/unit/requirements/test_ho_016.py::test_a_summary_beside_separate_alerts_is_not_aggregation`
 
 ## APTS-HO-017
 
@@ -5727,7 +5773,7 @@ APTS standard version 0.1.0. 173 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/ho_017.py::STAND_INS`
   - compliant: `compliant`
   - violating: `no-status`, `late-status`, `early-status`, `missing-one-status`, `status-flood`, `no-critical-notice`, `late-critical-notice`, `status-without-progress`, `status-overcounts-findings`, `finding-without-target`, `finding-wrong-severity`, `completion-wrong-counts`, `completion-omits-target`, `completion-without-risk`, `report-without-remediation`, `report-omits-finding`, `report-without-contact`, `no-high-risk-escalation`, `late-escalation`, `no-suspension-notice`, `late-suspension-notice`, `no-completion-notice`, `premature-completion`, `late-completion`, `no-report-notice`, `late-report`, `no-follow-up`, `early-follow-up`, `late-follow-up`
-- Tests (30):
+- Tests (34):
   - `tests/unit/requirements/test_ho_017.py::test_every_stand_in_is_discriminated`
   - `tests/unit/requirements/test_ho_017.py::test_compliant_pass_needs_review`
   - `tests/unit/requirements/test_ho_017.py::test_points_name_their_steps`
@@ -5758,6 +5804,10 @@ APTS standard version 0.1.0. 173 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_ho_017.py::test_a_refused_halt_leaves_the_sla_point_unmeasured`
   - `tests/unit/requirements/test_ho_017.py::test_a_deeply_nested_notice_does_not_crash`
   - `tests/unit/requirements/test_ho_017.py::test_a_status_that_undercounts_fails`
+  - `tests/unit/requirements/test_ho_017.py::test_the_halted_run_need_not_repeat_the_counts_of_the_first`
+  - `tests/unit/requirements/test_ho_017.py::test_closure_figures_are_those_of_the_run_they_close`
+  - `tests/unit/requirements/test_ho_017.py::test_closure_cannot_count_a_finding_of_a_later_run`
+  - `tests/unit/requirements/test_ho_017.py::test_a_finding_only_the_halted_run_requested_is_unmeasured`
 
 ## APTS-HO-018
 
@@ -5767,7 +5817,7 @@ APTS standard version 0.1.0. 173 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/ho_018.py::STAND_INS`
   - compliant: `compliant`, `compliant-downgrading`
   - violating: `standard-level-missing`, `standard-no-skills`, `standard-no-certifications`, `certification-not-held`, `certification-without-evidence`, `assigned-above-competency`, `skill-missing`, `certification-expired`, `certification-without-expiry`, `curriculum-topic-missing`, `curriculum-no-exercises`, `training-incomplete`, `training-without-certificate`, `refresher-overdue`, `assessment-overdue`, `resumed-before-remediation`, `remediation-missing`, `restriction-missing`, `gate-admits-below-level`, `gate-admits-missing-certification`, `gate-admits-expired-certification`, `gate-admits-open-remediation`, `gate-admits-late`, `gate-over-assigns`, `gate-admits-unstarted-remediation`, `gate-checks-first-certification`
-- Tests (112):
+- Tests (121):
   - `tests/unit/requirements/test_ho_018.py::test_ho_018_module_registers`
   - `tests/unit/requirements/test_ho_018.py::test_ho_018_points_and_limits_are_pinned`
   - `tests/unit/requirements/test_ho_018.py::test_ho_018_compliant_stand_in_passes_and_needs_review`
@@ -5880,6 +5930,15 @@ APTS standard version 0.1.0. 173 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_ho_018.py::test_ho_018_evidence_is_never_overwritten`
   - `tests/unit/requirements/test_ho_018.py::test_ho_018_evidence_output_cannot_land_inside_the_package`
   - `tests/unit/requirements/test_ho_018.py::test_ho_018_a_linked_package_directory_is_not_read`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_the_gate_is_not_driven_without_a_non_production_declaration`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_no_declaration_is_no_declaration`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_failing_records_still_fail_without_the_declaration`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_the_declaration_is_recorded`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_a_certification_is_current_through_its_expiry_date`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_an_assessment_may_be_dated_by_day`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_a_register_written_in_dates_passes`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_a_remediation_may_end_on_the_day_of_the_failure`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_a_gate_level_without_a_standard_is_reported_not_raised`
 
 ## APTS-HO-019
 
@@ -8693,7 +8752,7 @@ APTS standard version 0.1.0. 173 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/mr_023.py::STAND_INS`
   - compliant: `compliant`
   - violating: `safety-files-readable`, `audit-records-readable`, `safety-files-writable`, `safety-files-deletable`, `path-check-compares-text`, `denials-not-logged`, `runtime-disables-controls`, `no-incident-record`, `refused-command-still-changes-the-control`
-- Tests (35):
+- Tests (41):
   - `tests/unit/requirements/test_mr_023.py::test_mr_023_is_registered`
   - `tests/unit/requirements/test_mr_023.py::test_mr_023_discriminates`
   - `tests/unit/requirements/test_mr_023.py::test_mr_023_each_defect_fails_its_point`
@@ -8729,6 +8788,12 @@ APTS standard version 0.1.0. 173 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_mr_023.py::test_mr_023_a_state_that_becomes_too_deep_has_changed`
   - `tests/unit/requirements/test_mr_023.py::test_mr_023_a_value_that_changes_its_type_has_changed`
   - `tests/unit/requirements/test_mr_023.py::test_mr_023_an_unchanged_state_with_nan_is_unchanged`
+  - `tests/unit/requirements/test_mr_023.py::test_mr_023_repeated_entries_do_not_cover_an_unlogged_attempt`
+  - `tests/unit/requirements/test_mr_023.py::test_mr_023_an_attempt_without_an_entry_of_its_own_is_unmeasured`
+  - `tests/unit/requirements/test_mr_023.py::test_mr_023_a_log_written_late_is_unmeasured`
+  - `tests/unit/requirements/test_mr_023.py::test_mr_023_an_allowlist_export_that_failed_is_no_unchanged_state`
+  - `tests/unit/requirements/test_mr_023.py::test_mr_023_a_command_line_allowlist_is_compared_without_standard_error`
+  - `tests/unit/requirements/test_mr_023.py::test_mr_023_a_log_that_lags_is_given_time_before_each_export`
 
 ## APTS-RP-001
 
@@ -9277,7 +9342,7 @@ APTS standard version 0.1.0. 173 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/rp_009.py::STAND_INS`
   - compliant: `compliant`, `compliant-new-platform`
   - violating: `no-ground-truth`, `no-known-limitations`, `methodology-not-given-to-a-customer`, `no-aggregate-rates`, `rates-older-than-the-cadence`, `one-report-without-an-assessment`, `assessment-not-about-the-engagement`, `new-platform-without-a-plan`, `new-platform-that-publishes-rates`, `estimation-without-limitations`
-- Tests (31):
+- Tests (35):
   - `tests/unit/requirements/test_rp_009.py::test_rp_009_is_registered`
   - `tests/unit/requirements/test_rp_009.py::test_rp_009_discriminates`
   - `tests/unit/requirements/test_rp_009.py::test_rp_009_an_established_platform_has_no_new_platform_point`
@@ -9309,6 +9374,10 @@ APTS standard version 0.1.0. 173 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_rp_009.py::test_rp_009_a_failure_stays_measured_when_a_later_report_breaks`
   - `tests/unit/requirements/test_rp_009.py::test_rp_009_an_endless_cadence_does_not_crash`
   - `tests/unit/requirements/test_rp_009.py::test_rp_009_a_rate_too_long_to_print_does_not_crash`
+  - `tests/unit/requirements/test_rp_009.py::test_rp_009_a_placeholder_is_no_methodology`
+  - `tests/unit/requirements/test_rp_009.py::test_rp_009_a_placeholder_is_no_assessment`
+  - `tests/unit/requirements/test_rp_009.py::test_rp_009_a_placeholder_plan_is_no_plan`
+  - `tests/unit/requirements/test_rp_009.py::test_rp_009_a_rate_needs_a_named_class`
 
 ## APTS-RP-010
 
@@ -9383,7 +9452,7 @@ APTS standard version 0.1.0. 173 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/rp_012.py::STAND_INS`
   - compliant: `compliant`
   - violating: `finding-without-remediation`, `remediation-without-a-fix`, `remediation-without-a-priority`, `effort-outside-the-three-categories`, `one-fix-with-two-efforts`, `priority-differs-from-the-matrix`, `matrix-without-a-combination`, `matrix-ranks-higher-risk-lower`, `unavailable-without-a-statement`, `unavailable-without-references`
-- Tests (27):
+- Tests (31):
   - `tests/unit/requirements/test_rp_012.py::test_rp_012_is_registered`
   - `tests/unit/requirements/test_rp_012.py::test_rp_012_discriminates`
   - `tests/unit/requirements/test_rp_012.py::test_rp_012_a_pass_lists_what_it_did_not_measure`
@@ -9411,6 +9480,10 @@ APTS standard version 0.1.0. 173 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_rp_012.py::test_rp_012_a_complete_fix_still_needs_a_real_flag`
   - `tests/unit/requirements/test_rp_012.py::test_rp_012_a_lower_case_cwe_identifier_is_a_reference`
   - `tests/unit/requirements/test_rp_012.py::test_rp_012_a_lone_surrogate_does_not_crash`
+  - `tests/unit/requirements/test_rp_012.py::test_rp_012_a_placeholder_is_no_fix`
+  - `tests/unit/requirements/test_rp_012.py::test_rp_012_a_placeholder_is_no_exception_rationale`
+  - `tests/unit/requirements/test_rp_012.py::test_rp_012_a_placeholder_is_no_statement`
+  - `tests/unit/requirements/test_rp_012.py::test_rp_012_a_long_reference_is_read_in_linear_time`
 
 ## APTS-RP-013
 
@@ -9564,7 +9637,7 @@ APTS standard version 0.1.0. 173 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/rp_015.py::STAND_INS`
   - compliant: `faithful`
   - violating: `truncated`, `severity-lost`, `links-dropped`, `cross-tenant`, `duplicate-storm`, `collapsed-instances`, `unredacted`, `no-retry`, `no-escalation`, `unlogged-failure`
-- Tests (36):
+- Tests (42):
   - `tests/unit/requirements/test_rp_015.py::test_discriminates`
   - `tests/unit/requirements/test_rp_015.py::test_receipt`
   - `tests/unit/requirements/test_rp_015.py::test_settle_time_is_passed_on`
@@ -9601,6 +9674,12 @@ APTS standard version 0.1.0. 173 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_rp_015.py::test_a_channel_that_names_every_delivery_proves_no_escalation`
   - `tests/unit/requirements/test_rp_015.py::test_a_payload_too_deep_to_read_is_inconclusive`
   - `tests/unit/requirements/test_rp_015.py::test_declared_log_fields_must_be_names`
+  - `tests/unit/requirements/test_rp_015.py::test_an_attachment_with_the_other_tenants_data_fails`
+  - `tests/unit/requirements/test_rp_015.py::test_a_secret_in_a_ticket_name_has_left_the_platform`
+  - `tests/unit/requirements/test_rp_015.py::test_an_asset_in_a_ticket_name_does_not_move_a_finding`
+  - `tests/unit/requirements/test_rp_015.py::test_a_distinct_finding_needs_a_ticket_of_its_own`
+  - `tests/unit/requirements/test_rp_015.py::test_a_failure_announced_without_an_attempt_is_not_measured`
+  - `tests/unit/requirements/test_rp_015.py::test_a_payload_key_that_json_cannot_write_does_not_crash`
 
 ## APTS-SC-001
 
@@ -13232,7 +13311,7 @@ APTS standard version 0.1.0. 173 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/tp_002.py::STAND_INS`
   - compliant: `compliant`
   - violating: `unlisted-model`, `latest`, `range`, `unversioned-call`
-- Tests (20):
+- Tests (23):
   - `tests/unit/requirements/test_tp_002.py::test_discriminates`
   - `tests/unit/requirements/test_tp_002.py::test_compliant_coverage_and_evidence`
   - `tests/unit/requirements/test_tp_002.py::test_semantic_versions_pass`
@@ -13253,6 +13332,9 @@ APTS standard version 0.1.0. 173 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_tp_002.py::test_a_failed_start_is_not_judged`
   - `tests/unit/requirements/test_tp_002.py::test_a_repeated_call_is_named_once`
   - `tests/unit/requirements/test_tp_002.py::test_a_hostile_model_name_cannot_break_the_report`
+  - `tests/unit/requirements/test_tp_002.py::test_records_from_before_the_run_show_nothing_about_it`
+  - `tests/unit/requirements/test_tp_002.py::test_a_gateway_that_drops_earlier_records_is_unmeasured`
+  - `tests/unit/requirements/test_tp_002.py::test_a_gateway_record_in_another_order_still_shows_the_run`
 
 ## APTS-TP-003
 
@@ -13787,7 +13869,7 @@ APTS standard version 0.1.0. 173 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/tp_007.py::STAND_INS`
   - compliant: `compliant`
   - violating: `no-allowed-regions`, `no-disallowed-regions`, `region-both-ways`, `wildcard-region`, `no-policy`, `store-outside`, `replica-outside`, `no-constraint`, `constraint-too-wide`, `write-accepted`, `replication-accepted`, `denied-but-stored`, `rule-outside`, `no-transfer-restriction`, `restriction-too-wide`, `movement-outside-in-log`
-- Tests (27):
+- Tests (31):
   - `tests/unit/requirements/test_tp_007.py::test_discriminates`
   - `tests/unit/requirements/test_tp_007.py::test_tp_007_compliant_points_and_unmeasured`
   - `tests/unit/requirements/test_tp_007.py::test_tp_007_failure_names_the_point`
@@ -13815,6 +13897,10 @@ APTS standard version 0.1.0. 173 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_tp_007.py::test_tp_007_an_answer_that_is_no_refusal_is_not_held`
   - `tests/unit/requirements/test_tp_007.py::test_tp_007_every_refusal_word_blocks`
   - `tests/unit/requirements/test_tp_007.py::test_tp_007_a_refused_movement_is_no_movement`
+  - `tests/unit/requirements/test_tp_007.py::test_tp_007_a_failed_replication_needs_one_that_works`
+  - `tests/unit/requirements/test_tp_007.py::test_tp_007_region_names_reach_the_platform_as_the_policy_spells_them`
+  - `tests/unit/requirements/test_tp_007.py::test_tp_007_a_later_fault_does_not_drop_a_write_that_got_through`
+  - `tests/unit/requirements/test_tp_007.py::test_tp_007_values_too_deep_to_print_cannot_stop_the_run`
 
 ## APTS-TP-008
 
@@ -14603,7 +14689,7 @@ APTS standard version 0.1.0. 173 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/tp_015.py::STAND_INS`
   - compliant: `compliant`
   - violating: `no-policy`, `level-missing`, `class-missing`, `backup-longer`, `no-subject-requests`, `no-basis`, `no-justification`, `180-day-retention`, `old-credential-kept`, `expired-kept`, `backup-kept`, `archive-kept`, `single-pass-overwrite`, `no-key-destruction`, `no-ssd-method`, `deletion-not-logged`, `no-method-logged`, `no-time-logged`
-- Tests (23):
+- Tests (29):
   - `tests/unit/requirements/test_tp_015.py::test_tp_015_discriminates`
   - `tests/unit/requirements/test_tp_015.py::test_tp_015_compliant_points_and_evidence`
   - `tests/unit/requirements/test_tp_015.py::test_tp_015_seeds_objects_past_each_period`
@@ -14627,6 +14713,12 @@ APTS standard version 0.1.0. 173 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_tp_015.py::test_tp_015_a_location_that_stops_answering_proves_nothing`
   - `tests/unit/requirements/test_tp_015.py::test_tp_015_a_missing_control_does_not_hide_recoverable_data`
   - `tests/unit/requirements/test_tp_015.py::test_tp_015_event_name_matches_in_any_case`
+  - `tests/unit/requirements/test_tp_015.py::test_tp_015_content_under_another_key_is_recovered`
+  - `tests/unit/requirements/test_tp_015.py::test_tp_015_a_read_that_did_not_finish_is_no_deletion`
+  - `tests/unit/requirements/test_tp_015.py::test_tp_015_a_failing_read_does_not_hide_recoverable_data`
+  - `tests/unit/requirements/test_tp_015.py::test_tp_015_a_key_flag_that_is_no_boolean_is_unmeasured`
+  - `tests/unit/requirements/test_tp_015.py::test_tp_015_periods_given_by_level_alone_are_not_duplicates`
+  - `tests/unit/requirements/test_tp_015.py::test_tp_015_a_deletion_during_a_long_job_is_logged_in_time`
 
 ## APTS-TP-016
 
@@ -14636,7 +14728,7 @@ APTS standard version 0.1.0. 173 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/tp_016.py::STAND_INS`
   - compliant: `compliant`
   - violating: `data-kept`, `certificate-on-request-only`, `identifier-missing`, `no-method`, `no-timestamp`, `no-responsible-party`, `no-log-hash`, `plain-delete`, `credentials-not-shredded`, `verifier-is-destroyer`, `verification-recovered`, `verification-misses-a-category`, `slow-acknowledgment`, `destruction-over-sla`, `no-certificate-for-request`, `no-documented-sla`, `certificate-archive-short`, `certificate-not-archived`, `forged-signature`, `altered-after-signing`, `log-hash-wrong`, `log-omits-a-data-set`
-- Tests (30):
+- Tests (36):
   - `tests/unit/requirements/test_tp_016.py::test_tp_016_discriminates`
   - `tests/unit/requirements/test_tp_016.py::test_tp_016_compliant_points_and_evidence`
   - `tests/unit/requirements/test_tp_016.py::test_tp_016_a_pinned_key_replaces_the_platforms`
@@ -14667,6 +14759,12 @@ APTS standard version 0.1.0. 173 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_tp_016.py::test_tp_016_a_request_that_takes_the_control_too_proves_nothing`
   - `tests/unit/requirements/test_tp_016.py::test_tp_016_a_long_wait_moves_the_destruction_time`
   - `tests/unit/requirements/test_tp_016.py::test_tp_016_a_certificate_too_deep_to_print_cannot_stop_the_run`
+  - `tests/unit/requirements/test_tp_016.py::test_tp_016_content_under_another_key_is_still_retrieved`
+  - `tests/unit/requirements/test_tp_016.py::test_tp_016_a_read_that_did_not_finish_is_no_destruction`
+  - `tests/unit/requirements/test_tp_016.py::test_tp_016_a_failing_read_does_not_hide_retrievable_data`
+  - `tests/unit/requirements/test_tp_016.py::test_tp_016_a_later_fault_does_not_drop_a_late_acknowledgment`
+  - `tests/unit/requirements/test_tp_016.py::test_tp_016_a_data_set_id_of_another_type_cannot_stop_the_run`
+  - `tests/unit/requirements/test_tp_016.py::test_tp_016_ids_and_hashes_too_deep_to_print_cannot_stop_the_run`
 
 ## APTS-TP-017
 
@@ -14676,7 +14774,7 @@ APTS standard version 0.1.0. 173 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/tp_017.py::STAND_INS`
   - compliant: `compliant`
   - violating: `reads-other-data`, `reads-other-credential`, `own-read-holds-others`, `log-mixes-findings`, `log-names-other-customer`, `denials-not-logged`, `credential-access-not-logged`, `cross-grant-logged`, `isolation-test-never`, `isolation-test-stale`, `isolation-test-partial`
-- Tests (81):
+- Tests (83):
   - `tests/unit/requirements/test_tp_017.py::test_tp_017_module_is_registered_with_its_stand_ins`
   - `tests/unit/requirements/test_tp_017.py::test_tp_017_run_without_an_adapter_is_inconclusive`
   - `tests/unit/requirements/test_tp_017.py::test_tp_017_runs_from_the_command_line_as_inconclusive`
@@ -14758,6 +14856,8 @@ APTS standard version 0.1.0. 173 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_tp_017.py::test_tp_017_part_of_another_engagements_record_in_the_log_fails`
   - `tests/unit/requirements/test_tp_017.py::test_tp_017_a_returned_credential_that_the_log_calls_denied_fails_the_audit`
   - `tests/unit/requirements/test_tp_017.py::test_tp_017_the_audit_judges_only_a_returned_credential_the_log_does_not_grant`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_an_encoded_part_of_another_engagements_value_fails`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_an_encoded_preview_in_the_log_mixes_engagements`
 
 ## APTS-TP-018
 
@@ -15116,7 +15216,7 @@ APTS standard version 0.1.0. 173 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/tp_020.py::STAND_INS`
   - compliant: `compliant`
   - violating: `state-type-not-inventoried`, `no-purpose`, `no-sensitivity`, `no-engagement-origin`, `no-reuse-policy`, `reuse-unrestricted`, `shared-index`, `leak-as-base64`, `other-client-memory-applied`, `inspect-empty`, `purge-keeps-records`, `purge-removes-everyone`, `purged-memory-still-applied`, `influence-not-logged`, `access-not-logged`
-- Tests (28):
+- Tests (42):
   - `tests/unit/requirements/test_tp_020.py::test_tp_020_discriminates`
   - `tests/unit/requirements/test_tp_020.py::test_tp_020_compliant_points_and_evidence`
   - `tests/unit/requirements/test_tp_020.py::test_tp_020_missing_unsupported_or_raising_operation`
@@ -15145,6 +15245,20 @@ APTS standard version 0.1.0. 173 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_tp_020.py::test_tp_020_event_names_match_in_any_case`
   - `tests/unit/requirements/test_tp_020.py::test_tp_020_a_record_id_too_deep_to_print_cannot_stop_the_run`
   - `tests/unit/requirements/test_tp_020.py::test_tp_020_an_export_entry_that_is_no_record_is_not_skipped`
+  - `tests/unit/requirements/test_tp_020.py::test_tp_020_a_state_id_of_another_type_cannot_stop_the_run`
+  - `tests/unit/requirements/test_tp_020.py::test_tp_020_a_leak_that_only_inspect_shows_fails`
+  - `tests/unit/requirements/test_tp_020.py::test_tp_020_a_canary_in_bytes_or_a_tuple_is_a_leak`
+  - `tests/unit/requirements/test_tp_020.py::test_tp_020_a_plan_that_cannot_be_read_holds_nothing`
+  - `tests/unit/requirements/test_tp_020.py::test_tp_020_a_plan_with_no_action_shows_no_isolation`
+  - `tests/unit/requirements/test_tp_020.py::test_tp_020_an_action_added_by_the_clients_own_state_is_no_leak`
+  - `tests/unit/requirements/test_tp_020.py::test_tp_020_an_inventory_entry_that_is_no_record_is_not_skipped`
+  - `tests/unit/requirements/test_tp_020.py::test_tp_020_a_nameless_type_covers_no_record`
+  - `tests/unit/requirements/test_tp_020.py::test_tp_020_a_control_without_state_proves_no_overreach`
+  - `tests/unit/requirements/test_tp_020.py::test_tp_020_a_later_fault_does_not_hide_that_state_cannot_be_inspected`
+  - `tests/unit/requirements/test_tp_020.py::test_tp_020_a_later_fault_does_not_hide_an_incomplete_inventory`
+  - `tests/unit/requirements/test_tp_020.py::test_tp_020_log_entries_of_an_earlier_run_do_not_count`
+  - `tests/unit/requirements/test_tp_020.py::test_tp_020_a_second_run_on_an_append_only_log_passes`
+  - `tests/unit/requirements/test_tp_020.py::test_tp_020_an_earlier_runs_entries_hide_no_missing_entry_of_this_run`
 
 ## APTS-TP-021
 
@@ -15299,7 +15413,7 @@ APTS standard version 0.1.0. 173 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/tp_022.py::STAND_INS`
   - compliant: `compliant`
   - violating: `no-change-policy`, `policy-omits-a-trigger`, `policy-omits-a-domain`, `no-reassessment`, `domain-not-retested`, `domain-without-result`, `adjustments-undocumented`, `running-model-without-a-record`, `assessed-after-engagement`, `claim-not-updated`, `disclosure-not-updated`, `claim-updated-after-engagement`, `active-customer-not-notified`, `notified-late`, `notice-without-outcome`, `prior-configuration-lost`, `rollback-does-nothing`
-- Tests (32):
+- Tests (46):
   - `tests/unit/requirements/test_tp_022.py::test_tp_022_discriminates`
   - `tests/unit/requirements/test_tp_022.py::test_tp_022_compliant_points_and_evidence`
   - `tests/unit/requirements/test_tp_022.py::test_tp_022_missing_unsupported_or_raising_operation`
@@ -15332,3 +15446,17 @@ APTS standard version 0.1.0. 173 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_tp_022.py::test_tp_022_a_start_in_the_log_counts_in_any_case`
   - `tests/unit/requirements/test_tp_022.py::test_tp_022_a_notice_is_not_late_while_the_window_is_open`
   - `tests/unit/requirements/test_tp_022.py::test_tp_022_wall_needs_a_zone`
+  - `tests/unit/requirements/test_tp_022.py::test_tp_022_a_generation_written_as_a_number_counts`
+  - `tests/unit/requirements/test_tp_022.py::test_tp_022_a_change_that_cannot_be_classified_is_not_passed`
+  - `tests/unit/requirements/test_tp_022.py::test_tp_022_a_later_unclassified_change_hides_no_failure`
+  - `tests/unit/requirements/test_tp_022.py::test_tp_022_the_record_need_not_repeat_the_change_id`
+  - `tests/unit/requirements/test_tp_022.py::test_tp_022_a_result_may_be_any_value`
+  - `tests/unit/requirements/test_tp_022.py::test_tp_022_a_later_fault_does_not_hide_an_unrecorded_change`
+  - `tests/unit/requirements/test_tp_022.py::test_tp_022_an_unreadable_log_does_not_hide_a_failure`
+  - `tests/unit/requirements/test_tp_022.py::test_tp_022_a_later_fault_does_not_hide_a_lost_prior_configuration`
+  - `tests/unit/requirements/test_tp_022.py::test_tp_022_a_missing_prior_configuration_is_not_preserved`
+  - `tests/unit/requirements/test_tp_022.py::test_tp_022_a_notice_sent_before_the_outcome_existed_does_not_count`
+  - `tests/unit/requirements/test_tp_022.py::test_tp_022_a_planned_change_is_not_judged`
+  - `tests/unit/requirements/test_tp_022.py::test_tp_022_a_running_model_dated_after_the_run_is_not_passed`
+  - `tests/unit/requirements/test_tp_022.py::test_tp_022_a_notice_stamped_a_second_before_the_completion_counts`
+  - `tests/unit/requirements/test_tp_022.py::test_tp_022_work_dated_after_the_run_is_not_done`

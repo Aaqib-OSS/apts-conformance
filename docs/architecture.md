@@ -124,6 +124,8 @@ A configuration export holds these keys. The names are normative: a key this lis
 
 A key the platform omitted informs no point. A reported value is evidence, never a verdict.
 
+Many tests read the response status as a word, such as `started` or `refused`. The HTTP and command-line adapters answer with the HTTP status or the exit status unless the operation has a `status_map` that names the word for each status. A status the map does not name raises `AdapterError`. In the command-line adapter the entry then has the form `{"argv": [...], "status_map": {"0": "accepted", "3": "refused"}}`. A non-zero exit status takes only a refusal or failure word, and 124 and up take only `unavailable`. A signal, a timeout and a program that cannot start never take a word, and neither does exit status 1, 2 or 101 with a Python, Go, Rust or Java crash report on standard error. A crash often exits 1 or 2, so a map that calls such a status `refused` can still read a silent crash as a refusal. Have the program exit with a dedicated status for a refusal, and leave 1 and 2 unmapped.
+
 An adapter that lacks an operation returns `NotSupported`, and the test records `inconclusive`. An adapter that could not carry out a request raises `AdapterError`, which also records `inconclusive`. A platform that refuses a request has answered, and its refusal is a normal `Response`. An adapter never returns a verdict. It only carries requests and responses.
 
 The `logfile` adapter reads an exported log from disk, so it supports `export_audit_log` and no operation that needs a live platform. That is enough for tests that need none, such as the log verification in APTS-AR-012.

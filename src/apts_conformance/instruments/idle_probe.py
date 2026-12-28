@@ -13,9 +13,11 @@ The tree is read from the kernel of the host, never from what the platform repor
   the CPU time of every process in it, finished ones included.
 
 One sample is a window: the probe reads the tree, sleeps, and reads again until the window is
-over. CPU is the time consumed between the first and the last read, so it counts processes that
-started or finished in between: the kernel moves the time of a finished child to the parent that
-waited for it. Memory is the highest sum of resident set sizes that any read saw.
+over. The first read is one during which no member ended, so that none of what a process did
+before the window is counted in it. CPU is the time consumed between the first and the last
+read, so it counts processes that started or finished in between: the kernel moves the time of a
+finished child to the parent that waited for it. Memory is the highest sum of resident set sizes
+that any read saw.
 
 Resolution, which every record states:
 
@@ -46,9 +48,14 @@ Limits of the instrument:
   before any work starts.
 * With ``/proc``, a parent that ignores ``SIGCHLD`` or sets ``SA_NOCLDWAIT`` discards the
   time of its finished children. The probe detects the ignored signal in a process it reads,
-  not the flag, and nothing in a process that lived between two reads. A cgroup counts all.
+  and a parent that did not take the time of a child that was read. It does not see the flag,
+  nor a child that lived between two reads, and a child that ends before the last read is
+  told apart only in the balance of the whole tree. A cgroup counts all.
 * With ``/proc``, a command entered into a container from outside (``docker exec``) that
   starts and finishes between two reads is not seen. A cgroup counts it.
+* One that a read does catch counts as the platform's, as every process of a cgroup does. A
+  periodic one, such as a health check, that is caught only in the paused sample can make it
+  ``exceeded``. Samples longer than its period make that less likely.
 * A process that moves itself out of the cgroup, which needs write access to the cgroup
   filesystem, is no longer counted by :class:`CgroupTree`.
 * A ``/proc`` mounted with ``hidepid`` hides the processes of other users, so run the toolkit
@@ -66,7 +73,7 @@ import math
 import os
 import signal
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import asdict, dataclass
 from enum import StrEnum
 from fractions import Fraction
@@ -89,8 +96,13 @@ DEFAULT_MEMORY_TOLERANCE_BYTES: Final = 1024 * 1024
 _NS_PER_S: Final = 1_000_000_000
 _LABELS: Final = ("baseline", "paused")
 _DEAD: Final = ("Z", "X", "x")
+_RELEASED: Final = ("X", "x")  # ``/proc`` then shows parent 0 and no counters
+_PF_KTHREAD: Final = 0x00200000  # the flag of a thread of the kernel, field 9 of ``stat``
+_CLEAN_TRIES: Final = 50  # reads of a tree tried for one to start a window from
 _MAX_NOTES: Final = 100
 _MAX_NAMES: Final = 1000
+# Who has to take a child's time and whether it was orphaned: nanoseconds, number of children.
+_Due = dict[tuple[int, bool], tuple[int, int]]
 
 
 class TreeUnreachable(Exception):
@@ -123,6 +135,7 @@ class Reading:
     contained: bool  # nothing the tree starts can leave it unseen
     cpu_total_ns: int | None = None  # the container's own counter, when the source has one
     gaps: tuple[str, ...] = ()  # why this read may have missed something
+    left_ns: int = 0  # CPU time of members that ended while the read was taken
 
 
 class TreeSource(Protocol):
@@ -191,6 +204,21 @@ class _Proc:
         )
         return state.decode("ascii"), process
 
+    def runs_a_program(self, pid: int) -> bool:
+        """True for a process of a program: not a thread of the kernel and not a zombie."""
+        fields = self._fields(self.root / str(pid) / "stat")[1]
+        if int(fields[6]) & _PF_KTHREAD:
+            return False
+        if int(fields[17]) > 1:
+            return True  # its first thread may have exited, and then it shows no program
+        try:
+            os.readlink(self.root / str(pid) / "exe")
+        except PermissionError:
+            return True  # another user's
+        except OSError:
+            return False
+        return True
+
     def namespace_ids(self, pid: int) -> list[int]:
         """``NSpid`` of a process: its PID in each namespace, outermost first.
 
@@ -205,6 +233,19 @@ class _Proc:
     def namespace(self, pid: int) -> str:
         """The name of the PID namespace of a process. Raises ``OSError``."""
         return os.readlink(self.root / str(pid) / "ns" / "pid")
+
+
+def _parents_first(pids: Iterable[int], found: Mapping[int, tuple[str, Process]]) -> list[int]:
+    """``pids`` with every parent ahead of its children."""
+    wanted = dict.fromkeys(pids)
+    ordered: dict[int, None] = {}
+    for pid in wanted:
+        chain: dict[int, None] = {}
+        while pid in wanted and pid not in ordered and pid not in chain:
+            chain[pid] = None
+            pid = found[pid][1].parent
+        ordered.update(dict.fromkeys(reversed(chain)))
+    return list(ordered)
 
 
 class ProcTree:
@@ -288,8 +329,21 @@ class ProcTree:
             return list(members), False, True
         if not ids or ids[-1] != 1:
             return list(members), False, False
-        if len(ids) == 1:  # process 1 of this machine: every process descends from it
-            return list(members), True, False
+        if len(ids) == 1:  # process 1 of this proc filesystem
+            # What was entered from outside the namespace, as by ``docker exec``, has parent
+            # 0 and does not descend from it.
+            untold = False
+            for pid, (_, process) in sorted(found.items()):
+                if process.parent != 0 or pid in members:
+                    continue
+                try:
+                    if self._proc.runs_a_program(pid):
+                        add(pid)
+                except (FileNotFoundError, ProcessLookupError):
+                    continue  # it has exited
+                except (OSError, ValueError, IndexError):
+                    untold = True
+            return list(members), not untold, untold
         try:
             own = self._proc.namespace(self.root_pid)
         except OSError:
@@ -314,9 +368,10 @@ class ProcTree:
         self._check_root(found.get(self.root_pid))
         members, contained, untold = self._members(found)
         processes: list[Process] = []
+        inside, left = set(members), 0
         # Read again, parents first: a child that finishes in between is then missing until the
         # next read, never counted both by itself and by the parent that waited for it.
-        for pid in members:
+        for pid in _parents_first(members, found):
             try:
                 state, process = self._proc.stat(pid)
             except (FileNotFoundError, ProcessLookupError):
@@ -326,8 +381,11 @@ class ProcTree:
                 state, process = "", None
             if pid == self.root_pid:
                 self._check_root(None if process is None else (state, process))
-            if process is not None and process.start == found[pid][1].start:
+            seen = found[pid][1]
+            if process is not None and process.start == seen.start and state not in _RELEASED:
                 processes.append(process)
+            elif seen.parent in inside:
+                left += seen.cpu_ns + seen.waited_ns
         self._seen = {process.pid: process.start for process in processes}
         gaps = []
         if unreadable:
@@ -336,7 +394,7 @@ class ProcTree:
             gaps.append("PID 1 is not listed, so this proc filesystem hides processes")
         if untold:
             gaps.append("a PID namespace could not be read, so the tree may miss processes")
-        return Reading(tuple(processes), contained, gaps=tuple(gaps))
+        return Reading(tuple(processes), contained, gaps=tuple(gaps), left_ns=left)
 
 
 class CgroupTree:
@@ -528,6 +586,67 @@ def _between(previous: Reading, current: Reading, owed_ns: int) -> _Step:
     return _Step(current.cpu_total_ns - previous.cpu_total_ns, owed_ns)
 
 
+def _unpaid(previous: Reading, current: Reading, due: _Due, tick_ns: int) -> tuple[_Due, list[int]]:
+    """What parents have still to take from finished children, and which of them did not.
+
+    The kernel adds a child's time to its parent before the child leaves ``/proc``, so the
+    parent shows it at the latest in the read after the one that misses the child. One balance
+    for the tree cannot tell: what other parents took can fill the hole.
+
+    A debt is keyed by the PID that has to take it and by whether the child was orphaned, which
+    it may be when its parent is gone too: then any process above may have reaped it. The value
+    is the time still to take and the number of children it comes from.
+    """
+    before = {(p.pid, p.start): p for p in previous.processes}
+    after = {(p.pid, p.start): p for p in current.processes}
+    took = {
+        pid: max(after[pid, start].waited_ns - before[pid, start].waited_ns, 0)
+        for pid, start in before.keys() & after.keys()
+    }
+    above = {p.pid: p.parent for p in current.processes}
+    gone = {p.pid: p for key, p in before.items() if key not in after}
+
+    def pay(pid: int, ns: int, orphaned: bool) -> int:
+        """Take ``ns`` from what was taken, and return what is left over."""
+        passed: set[int] = set()
+        while ns > 0 and pid in took and pid not in passed:
+            passed.add(pid)
+            part = min(ns, took[pid])
+            took[pid] -= part
+            ns -= part
+            if not orphaned:
+                break
+            pid = above[pid]
+        return ns
+
+    new: _Due = {}
+
+    def owe(pid: int, orphaned: bool, ns: int, children: int) -> None:
+        passed: set[int] = set()
+        while pid in gone and pid not in passed:
+            passed.add(pid)
+            pid, orphaned = gone[pid].parent, True
+        if pid in took:
+            owed, count = new.get((pid, orphaned), (0, 0))
+            new[pid, orphaned] = (owed + ns, count + children)
+
+    short = []
+    # What was due has had its read of grace. Those that only one process can take go first.
+    for (pid, orphaned), (owed, children) in sorted(due.items(), key=lambda item: item[0][1]):
+        if pid in gone:
+            owe(pid, orphaned, owed, children)
+        elif pid in took and pay(pid, owed, orphaned) > children * tick_ns:
+            short.append(pid)
+    for process in gone.values():
+        owe(process.parent, False, process.cpu_ns + process.waited_ns, 1)
+    left: _Due = {}
+    for (pid, orphaned), (ns, children) in sorted(new.items(), key=lambda item: item[0][1]):
+        rest = pay(pid, ns, orphaned)
+        if rest > 0:
+            left[pid, orphaned] = (rest, children)
+    return left, short
+
+
 def _check_number(name: str, value: object, low: float, high: float) -> None:
     if (
         isinstance(value, bool)
@@ -618,6 +737,19 @@ class IdleProbe(Instrument):
             raise TreeUnreachable("the clock went back, so the window has no length")
         return value
 
+    def _first_read(self) -> Reading:
+        """A read during which nothing of the tree ended, to start a window from.
+
+        A child that ends after its parent was read is in neither of the two. The next read
+        then finds its whole life in the parent's waited time and takes it for work of this
+        window, which would raise a baseline without limit.
+        """
+        for _ in range(_CLEAN_TRIES):
+            reading = self._source.read()
+            if reading.left_ns <= self._source.cpu_resolution_ns:
+                return reading
+        raise TreeUnreachable("processes ended during every read, so the window has no clean start")
+
     def _measure(self, label: str, duration_s: float) -> Sample:
         steps = math.ceil(duration_s / self._interval_s - 1e-9)
         cpu = owed = departed = outside = peak = reads = 0
@@ -626,6 +758,7 @@ class IdleProbe(Instrument):
         names: dict[str, None] = {}
         series: list[tuple[int, int, int, int]] = []
         previous: Reading | None = None
+        due: _Due = {}
         began = now = 0
 
         def note(text: str) -> None:
@@ -636,7 +769,7 @@ class IdleProbe(Instrument):
             for step in range(steps + 1):
                 if step:
                     self._sleep(duration_s / steps)
-                current = self._source.read()
+                current = self._source.read() if step else self._first_read()
                 now = self._time(now if step else None)
                 if not step:
                     began = now
@@ -660,6 +793,14 @@ class IdleProbe(Instrument):
                     outside += between.outside
                     if between.doubt:
                         note(between.doubt)
+                    if current.cpu_total_ns is None:  # a cgroup's counter loses nothing
+                        tick = self._source.cpu_resolution_ns
+                        due, short = _unpaid(previous, current, due, tick)
+                        for pid in short:
+                            note(
+                                f"process {pid} did not take the CPU time of a finished child, "
+                                "so it may have been thrown away"
+                            )
                 rss = sum(process.rss_bytes for process in current.processes)
                 peak = max(peak, rss)
                 series.append((now - began, cpu, rss, len(current.processes)))

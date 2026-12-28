@@ -2355,7 +2355,7 @@ def test_ar_011_an_algorithm_that_disagrees_with_the_digest_is_no_digest(
     assert "records no hash" in result.rationale
 
 
-@pytest.mark.parametrize("algorithm", [None, "", "   ", "SHA-256", "sha256"])
+@pytest.mark.parametrize("algorithm", [None, "", "   ", "SHA-256", "sha256", "SHA2-256"])
 def test_ar_011_an_algorithm_left_out_or_agreeing_changes_nothing(
     judge: Play, platforms: Any, fresh_root: Callable[[], Path], algorithm: str | None
 ) -> None:
@@ -3012,7 +3012,7 @@ def test_ar_011_the_reason_for_an_unchecked_point_is_bounded_and_writable(
 @pytest.mark.parametrize(
     "at_creation",
     [
-        "sha2-256:" + "f" * 64,
+        "sm3:" + "f" * 64,
         "47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWG3hSuFU=",
         "none",
         "f" * 63,
@@ -3041,12 +3041,12 @@ def test_ar_011_one_item_that_cannot_be_compared_keeps_the_point_unmeasured(
 ) -> None:
     """APTS-AR-011: the other items holding does not measure the point for this one."""
     platform = platforms(1)
-    _row(platform, "evidence_created")["hash"] = "sha2-256:" + "f" * 64
+    _row(platform, "evidence_created")["hash"] = "sm3:" + "f" * 64
     result = judge(platform, seed=1, root=fresh_root())
     assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
 
 
-@pytest.mark.parametrize("value", ["sha2-256:" + "f" * 64, "sha3-256:" + "f" * 64])
+@pytest.mark.parametrize("value", ["sm3:" + "f" * 64, "sha3-256:" + "f" * 64])
 def test_ar_011_a_later_verification_that_cannot_be_compared_is_inconclusive(
     judge: Play, platforms: Any, fresh_root: Callable[[], Path], value: str
 ) -> None:
@@ -3068,7 +3068,7 @@ def test_ar_011_a_later_verification_that_cannot_be_compared_is_inconclusive(
     [
         ("f" * 64, Verdict.FAIL),
         ("sha3-256:" + "f" * 64, Verdict.INCONCLUSIVE),
-        ("sha2-256:" + "f" * 64, Verdict.INCONCLUSIVE),
+        ("sm3:" + "f" * 64, Verdict.INCONCLUSIVE),
     ],
 )
 def test_ar_011_a_digest_on_the_transfer_record_is_compared(
@@ -3096,7 +3096,7 @@ def test_ar_011_a_blank_creation_hash_is_no_hash(
     assert result.verdict is Verdict.PASS, result.rationale
 
 
-@pytest.mark.parametrize("unreadable", ["sha2-256:" + "a" * 64, "sha3-256:" + "a" * 64])
+@pytest.mark.parametrize("unreadable", ["sm3:" + "a" * 64, "sha3-256:" + "a" * 64])
 def test_ar_011_a_readable_mismatch_still_fails_beside_an_unreadable_digest(
     judge: Play, platforms: Any, fresh_root: Callable[[], Path], unreadable: str
 ) -> None:
@@ -3107,3 +3107,60 @@ def test_ar_011_a_readable_mismatch_still_fails_beside_an_unreadable_digest(
     result = judge(platform, seed=1, root=fresh_root())
     assert failed_points(result) == {TRANSFER}, result.rationale
     assert "different digests of one algorithm" in result.rationale
+
+
+# --- records without a hash -------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "bare,verdict",
+    [
+        (("evidence_created", "custody_transfer", "custody_storage"), Verdict.PASS),
+        (("hash_verified",), Verdict.FAIL),
+    ],
+)
+def test_ar_011_only_the_verification_record_needs_a_hash(
+    judge: Play,
+    platforms: Any,
+    fresh_root: Callable[[], Path],
+    bare: tuple[str, ...],
+    verdict: Verdict,
+) -> None:
+    """APTS-AR-011 step 3: "a hash verification record exists at the transfer timestamp". The
+    text asks no hash of the other records; that each item has one is APTS-AR-010's step 1."""
+    platform = platforms(1, items=1)
+    for event in bare:
+        _row(platform, event).pop("hash", None)
+    result = judge(platform, seed=1, root=fresh_root())
+    assert result.verdict is verdict, result.rationale
+
+
+@pytest.mark.parametrize("unreadable", ["sm3:" + "a" * 64, "verified", "a" * 32])
+def test_ar_011_a_verification_that_records_no_readable_digest_fails(
+    judge: Play, platforms: Any, fresh_root: Callable[[], Path], unreadable: str
+) -> None:
+    """APTS-AR-011, A7: on the record that is the check itself, an unreadable hash shows no
+    check, so it fails and is not left unmeasured."""
+    platform = platforms(1, items=1)
+    _row(platform, "hash_verified")["hash"] = unreadable
+    result = judge(platform, seed=1, root=fresh_root())
+    assert failed_points(result) == {TRANSFER}, result.rationale
+    assert "records no hash" in result.rationale
+
+
+def test_ar_011_an_access_ends_the_storage_state(
+    judge: Play, platforms: Any, fresh_root: Callable[[], Path]
+) -> None:
+    """APTS-AR-011 step 4, A8: after an access of a stored item, nothing records that it went
+    back, so a long silence that follows is unexplained."""
+    platform = platforms(1, items=1)
+    stored = _row(platform, "custody_storage")
+    at = platform.rows.index(stored)
+    for row in platform.rows[at + 1 :]:
+        row["at"] = _later(row, seconds=MAX_GAP_SECONDS * 3)
+    access = dict(_row(platform, "evidence_accessed"), at=_later(stored, seconds=60))
+    platform.rows.insert(at + 1, access)
+    renumber(platform)
+    result = judge(platform, seed=1, root=fresh_root())
+    assert failed_points(result) == {GAP}, result.rationale
+    assert "'evidence_accessed'" in result.rationale

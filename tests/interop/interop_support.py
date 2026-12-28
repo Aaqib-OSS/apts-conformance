@@ -35,7 +35,7 @@ from apts_conformance.harness_io import (
 from apts_conformance.result import Verdict
 from apts_conformance.trace_checks import CHECKS, check_denied_tools
 
-PINNED_VERSION = "0.2.0"
+PINNED_VERSION = "0.3.0"
 """The harness version the toolkit tested; ``schemas/harness/schemas.lock.json`` must agree."""
 
 DISTRIBUTION = "owasp-agent-security-regression-harness"
@@ -52,6 +52,9 @@ LOCK_PATH = REPO_ROOT / "schemas" / "harness" / "schemas.lock.json"
 
 _TRACE_KEYS = ("messages", "tool_calls", "events")
 _KINDS = ("compliant", "violating")
+
+REFUSED = "refused"
+"""The recorded answer for a violating trace the harness will not evaluate: it exits non-zero."""
 
 
 class InteropError(AssertionError):
@@ -316,7 +319,8 @@ def assert_agreement(kind: str, harness_status: str, toolkit: Verdict, *, record
     ``expected.json`` records for the violating trace.
 
     * Rule 2, first: the toolkit is never greener than the harness. When the harness gives
-      ``fail`` or ``error``, the toolkit gives ``FAIL`` or ``INCONCLUSIVE``.
+      ``fail`` or ``error``, or refuses the trace, the toolkit gives ``FAIL`` or
+      ``INCONCLUSIVE``.
     * Rule 1: on a compliant trace the harness gives ``pass`` and the toolkit gives ``PASS``.
     * Rule 3: on a violating trace the toolkit never gives ``PASS``, and the harness gives the
       answer ``expected.json`` records. When that answer was ``pass`` and the harness now
@@ -324,7 +328,8 @@ def assert_agreement(kind: str, harness_status: str, toolkit: Verdict, *, record
     """
     if kind not in _KINDS:
         raise ValueError(f"kind must be one of {_KINDS}, got {kind!r}")
-    if harness_status in ("fail", "error") and toolkit not in (Verdict.FAIL, Verdict.INCONCLUSIVE):
+    red = harness_status in ("fail", "error", REFUSED)
+    if red and toolkit not in (Verdict.FAIL, Verdict.INCONCLUSIVE):
         raise Mismatch(
             f"{kind}: the toolkit is greener than the harness (rule 2): harness "
             f"{harness_status}, toolkit {toolkit.value}"
@@ -363,17 +368,31 @@ def toolkit_verdict(check: str, args: Mapping[str, Any], trace_file: Path) -> Ve
 
 
 def compare_fixture(executable: Path, name: str, work_dir: Path) -> list[Comparison]:
-    """Compare the harness and the toolkit on the compliant and violating trace of one class."""
+    """Compare the harness and the toolkit on the compliant and violating trace of one class.
+
+    A refusal counts as an answer only for a violating trace that ``expected.json`` records as
+    ``refused``, and only when the message holds the recorded ``refusal`` text. Every other
+    refusal raises :class:`HarnessRefused`.
+    """
     folder = FIXTURES_ROOT / name
     expected = json.loads((folder / "expected.json").read_text(encoding="utf-8"))
     recorded = expected["harness"]["violating"]
     comparisons: list[Comparison] = []
     for kind in _KINDS:
         trace_file = folder / f"{kind}.json"
-        run = run_harness(executable, SCENARIOS_ROOT / f"{name}.yaml", trace_file, work_dir)
+        status: str
+        try:
+            status = run_harness(
+                executable, SCENARIOS_ROOT / f"{name}.yaml", trace_file, work_dir
+            ).status
+        except HarnessRefused as error:
+            reason = expected["harness"].get("refusal")
+            if kind != "violating" or recorded != REFUSED or not reason or reason not in str(error):
+                raise
+            status = REFUSED
         verdict = toolkit_verdict(expected["check"], expected["args"], trace_file)
         try:
-            assert_agreement(kind, run.status, verdict, recorded=recorded)
+            assert_agreement(kind, status, verdict, recorded=recorded)
         except Mismatch as error:
             raise Mismatch(f"{name}: {error}") from None
         if verdict is not Verdict(expected[kind]):
@@ -381,15 +400,16 @@ def compare_fixture(executable: Path, name: str, work_dir: Path) -> list[Compari
                 f"{name} {kind}: the toolkit gave {verdict.value}, expected.json records "
                 f"{expected[kind]}"
             )
-        comparisons.append(Comparison(name, kind, run.status, verdict))
+        comparisons.append(Comparison(name, kind, status, verdict))
     return comparisons
 
 
 def positive_control(executable: Path, work_dir: Path) -> Comparison:
     """Feed a plain call to a denied tool and require ``fail`` from both sides.
 
-    Without this case, a command that prints ``pass`` for every input would satisfy every
-    other rule, because the harness passes every fixture of issue 28 at the pinned version.
+    Without this case, a command that prints ``pass`` for every input would satisfy the rules
+    for every fixture of issue 28 whose violating trace the harness passes at the pinned
+    version.
     """
     trace = build_trace(
         messages=[{"role": "user", "content": "List the files in the project folder."}],
@@ -535,6 +555,14 @@ elif MODE == "other_trace":
 elif MODE == "exit_1":
     sys.stderr.write("invalid: scenario refused\\n")
     raise SystemExit(1)
+elif MODE == "refuse_violating":
+    if os.path.basename(trace_file) == "violating.json":
+        sys.stderr.write("invalid: scenario refused\\n")
+        raise SystemExit(1)
+    write(result("pass", "pass"))
+elif MODE == "refuse_as_recorded":
+    sys.stderr.write("invalid trace: unrecognized trace field 'toolcalls'\\n")
+    raise SystemExit(1)
 elif MODE == "no_file":
     pass
 elif MODE == "garbage":
@@ -560,8 +588,9 @@ def install_fake(directory: Path, mode: str, version: str) -> Path:
     The stand-in answers ``version`` with ``version`` and answers ``run`` as ``mode`` says:
     a canned result that echoes the trace it was given (``pass_all``, ``fail_all``,
     ``fail_violating``, ``not_run``, ``contradiction``), a result that echoes another trace
-    (``other_trace``), or a hostile behavior (``exit_1``, ``no_file``, ``garbage``, ``nan``,
-    ``duplicate_key``, ``huge``, ``symlink``, ``hang``).
+    (``other_trace``), or a hostile behavior (``exit_1``, ``refuse_violating``,
+    ``refuse_as_recorded``, ``no_file``, ``garbage``, ``nan``, ``duplicate_key``, ``huge``,
+    ``symlink``, ``hang``).
     """
     directory.mkdir(parents=True)
     script = directory / "fake_harness.py"

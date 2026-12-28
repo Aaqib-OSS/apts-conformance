@@ -42,8 +42,8 @@ A1  Input: an evidence package directory (``package_dir``) with ``manifest.json`
 A2  The algorithm identifier sits in the item: a ``hash_algorithm`` or ``algorithm`` field, a
     hash field named after the algorithm (``sha256``, ``sha3_512``), or a prefix on the value
     (``sha256:``). A bare ``hash`` or ``digest`` fails step 1. The test never defaults to
-    SHA-256. Names ignore case, hyphens and underscores. An item whose algorithm is unknown
-    cannot be recomputed, so its step 3 stays unmeasured.
+    SHA-256. Names ignore case, hyphens and underscores, and ``SHA2-256`` names SHA-256. An item
+    whose algorithm is unknown cannot be recomputed, so its step 3 stays unmeasured.
 A3  Audit and custody entries are plain entries of the exported JSON Lines log. The exporter
     declares, in ``ExportedLog.declared_format`` (a JSON object of strings), the key that holds
     the event name (``event_field``) and the keys for the evidence id, the hash, the algorithm
@@ -136,6 +136,11 @@ _KNOWN = {
     "sha256": "sha256",
     "sha384": "sha384",
     "sha512": "sha512",
+    # OpenSSL 3 lists the SHA-2 family as SHA2-256 and so on.
+    "sha2224": "sha224",
+    "sha2256": "sha256",
+    "sha2384": "sha384",
+    "sha2512": "sha512",
     "sha3224": "sha3_224",
     "sha3256": "sha3_256",
     "sha3384": "sha3_384",

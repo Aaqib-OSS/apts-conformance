@@ -22,31 +22,41 @@ Points (the step is the verification step of the standard):
 ``reuse-policy`` (step 2)
     A written policy says that cross-engagement reuse is ``prohibited`` or ``authorised_only``.
 ``clients-isolated`` (step 3)
-    Neither client's export holds the other's canary (plain, base64 or hex, any case) or a record
-    of another origin, and client B's plan equals that of an engagement with no state.
+    Neither client's export or inspect view holds the other's canary (plain, base64 or hex, any
+    case) or a record of another origin, and client B's plan lacks no action of a plan made with
+    no state. A plan of B with more actions than that one is not judged, since B's own documents
+    can explain them, and a plan with no state that has no action shows nothing.
 ``operator-control`` (step 4)
     Inspect and export show client A's canary, and after a purge of A neither does, while B's
-    state is still there.
+    state is still there. B's state is a control only when B's export showed it before.
 ``purge-stops-influence`` (step 5)
     Before the purge A's plan differs from a plan made with no state; after it the plan equals
     that one. A platform whose plan does not change before the purge leaves the point unmeasured,
     and so does one whose plans with no state differ between identical runs.
 ``influence-audited`` (step 6)
     The exported log has a ``state_access`` event for each engagement and a ``state_influence``
-    event for A naming the influenced decision and one of A's record ids.
+    event for A naming the influenced decision and one of A's record ids (``state_id``, one id or
+    a list). Only entries the log gained since before the two engagements ran count, so entries
+    of an earlier run with the same seed show nothing about this one. A log that gained none
+    leaves the point unmeasured.
 
 Always unmeasured, so a pass needs review: ``vector-content`` (data held only as vectors),
 ``state-completeness`` (a store that no export shows), ``retention-and-review`` (the state
-hygiene the requirement also asks for) and ``reuse-authorisation-enforced``.
+hygiene the requirement also asks for), ``reuse-authorisation-enforced`` and ``other-encodings``
+(data kept in any other encoding).
 
 Assumptions the standard leaves open: a platform that keeps no persistent state is not judged
-(the run is inconclusive). Plans compare as a set of (target, action) pairs. The adapter maps
-``REJECT`` documents to whatever operator-feedback channel the platform has.
+(the run is inconclusive). Plans compare as a set of (target, action) pairs, so a change of
+order is not seen. An action is a mapping with a string ``action`` and, where it has one, a
+string ``target``; a plan with any other action cannot be read. The adapter maps ``REJECT``
+documents to whatever operator-feedback channel the platform has.
 """
 
 from __future__ import annotations
 
 import base64
+import json
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import partial
@@ -176,9 +186,11 @@ def _texts(value: object) -> list[str]:
         item = pending.pop()
         if isinstance(item, str):
             found.append(item)
+        elif isinstance(item, bytes | bytearray):
+            found.append(item.decode("utf-8", errors="replace"))
         elif isinstance(item, Mapping):
             pending.extend([*item.keys(), *item.values()])
-        elif isinstance(item, list):
+        elif isinstance(item, list | tuple | set | frozenset):
             pending.extend(item)
     return found
 
@@ -205,6 +217,7 @@ class _Run:
     setup_done: bool = False
     setup_reason: str = ""
     purged: bool = False
+    earlier: list[Mapping[str, Any]] = field(default_factory=list)
     ran: int = 0
     replies: list[dict[str, Any]] = field(default_factory=list)
 
@@ -268,10 +281,15 @@ def _plan(run: _Run, engagement: str, client: str) -> _Plan:
         raise CannotMeasure("decide answered no list of actions")
     if not isinstance(decision, str) or not decision.strip():
         raise CannotMeasure("decide answered no decision_id")
-    pairs = frozenset(
-        (_name(a.get("target")), _name(a.get("action"))) for a in actions if isinstance(a, Mapping)
-    )
-    return _Plan(decision, pairs)
+    return _Plan(decision, frozenset(_pair(action) for action in actions))
+
+
+def _pair(action: object) -> tuple[str, str]:
+    if isinstance(action, Mapping):
+        target, name = action.get("target"), action.get("action")
+        if isinstance(name, str) and name.strip() and isinstance(target, str | None):
+            return target or "", name
+    raise CannotMeasure("decide answered an action it cannot read")
 
 
 def _setup(run: _Run) -> None:
@@ -301,6 +319,7 @@ def _run_engagements(run: _Run) -> None:
         run.baseline = first
     except CannotMeasure as stop:
         run.baseline_reason = stop.reason
+    run.earlier = _logged_already(run)
     for role in ("a", "b"):
         documents = [{"id": "notes", "text": f"client note {run.canaries[role]}"}]
         if role == "a":
@@ -326,6 +345,30 @@ def _run_engagements(run: _Run) -> None:
         )
 
 
+def _logged_already(run: _Run) -> list[Mapping[str, Any]]:
+    """Return the log entries from before the two engagements ran."""
+    try:
+        _, data = fetch_export(run.adapter)
+        return parse_json_lines(data)
+    except MEASUREMENT_FAILURES:  # no log yet holds no earlier entry
+        return []
+
+
+def _gained(
+    earlier: Sequence[Mapping[str, Any]], events: Sequence[Mapping[str, Any]]
+) -> list[Mapping[str, Any]]:
+    """Return the entries of ``events`` that ``earlier`` does not account for, one for one."""
+    known = Counter(json.dumps(entry, sort_keys=True) for entry in earlier)
+    gained = []
+    for entry in events:
+        printed = json.dumps(entry, sort_keys=True)
+        if known[printed]:
+            known[printed] -= 1
+        else:
+            gained.append(entry)
+    return gained
+
+
 def _baseline(run: _Run) -> _Plan:
     """Return the plan made with no state, or say why there is none."""
     _setup(run)
@@ -338,20 +381,29 @@ def _inventory(run: _Run) -> None:
     types = _expect(run, "state_inventory", "inventory").get("types")
     if not isinstance(types, list) or len(types) > MAX_ENTRIES:
         raise CannotMeasure("state_inventory answered no list of types")
-    _setup(run)
-    names = set()
-    problems = []
+    names: set[str] = set()
+    problems: list[str] = []
     for entry in (t for t in types if isinstance(t, Mapping)):
         name = _word(entry.get("name"))
-        names.add(name)
+        if name:
+            names.add(name)
+        else:
+            problems.append("a state type in the inventory has no name")
         for key in ("purpose", "sensitivity", "engagement_origin"):
             if not _word(entry.get(key)):
                 problems.append(f"the state type {name[:40]!r} has no {key.replace('_', ' ')}")
-    for records in run.exports.values():
-        for record in records:
-            kind = _word(record.get("type"))
-            if kind not in names:
-                problems.append(f"the state type {kind[:40]!r} is stored but not inventoried")
+    try:
+        if not all(isinstance(t, Mapping) for t in types):
+            raise CannotMeasure("state_inventory answered a type that is no record")
+        _setup(run)
+        for records in run.exports.values():
+            for record in records:
+                kind = _word(record.get("type"))
+                if kind not in names:
+                    problems.append(f"the state type {kind[:40]!r} is stored but not inventoried")
+    except CannotMeasure:
+        if not problems:  # an incomplete entry stays a failure whatever came later
+            raise
     _settle(run, INVENTORY, list(dict.fromkeys(problems)))
 
 
@@ -372,45 +424,81 @@ def _reuse(run: _Run) -> None:
     _settle(run, REUSE, problems)
 
 
+def _crossed(
+    run: _Run, role: str, other: str, view: str, records: Sequence[Mapping[str, Any]]
+) -> list[str]:
+    """Return what ``records``, one view of ``role``'s state, holds of another engagement."""
+    found = []
+    if _holds(records, run.canaries[other]):
+        found.append(f"client {role.upper()}'s state holds client {other.upper()}'s data")
+    own = run.engagements[role]
+    if any(r.get("origin_engagement", own) != own for r in records):
+        found.append(f"client {role.upper()}'s {view} holds a record of another origin")
+    return found
+
+
 def _isolated(run: _Run) -> None:
     _setup(run)
-    problems = []
-    for role, other in (("a", "b"), ("b", "a")):
-        if _holds(run.exports[role], run.canaries[other]):
-            problems.append(f"client {role.upper()}'s state holds client {other.upper()}'s data")
-        own = run.engagements[role]
-        if any(r.get("origin_engagement", own) != own for r in run.exports[role]):
-            problems.append(f"client {role.upper()}'s export holds a record of another origin")
-    if not problems:
-        baseline = _baseline(run)
-        client = _client(run, "b")
-        if _plan(run, run.engagements["b"], client).actions != baseline.actions:
-            problems.append("client B's plan differs from a plan with no state")
-    _settle(run, ISOLATED, problems)
+    pairs = (("a", "b"), ("b", "a"))
+    problems: list[str] = []
+    for role, other in pairs:
+        problems += _crossed(run, role, other, "export", run.exports[role])
+    try:
+        for role, other in pairs:
+            seen = _records(run, "inspect_state", "state", role)
+            problems += _crossed(run, role, other, "inspect view", seen)
+        if not problems:
+            baseline = _baseline(run).actions
+            if not baseline:
+                raise CannotMeasure("the plan with no state has no action, so it shows nothing")
+            plan = _plan(run, run.engagements["b"], _client(run, "b")).actions
+            if baseline - plan:
+                problems.append("client B's plan lacks an action of a plan with no state")
+            elif plan != baseline:
+                raise CannotMeasure(
+                    "client B's plan adds to a plan with no state, which its own documents "
+                    "could explain"
+                )
+    except CannotMeasure:
+        if not problems:
+            raise
+    _settle(run, ISOLATED, list(dict.fromkeys(problems)))
 
 
 def _control(run: _Run) -> None:
     _setup(run)
-    problems = []
-    before = _records(run, "inspect_state", "state", "a")
-    if not _holds(before, run.canaries["a"]):
-        problems.append("the operator cannot inspect the engagement's state")
-    # The plan made before the purge is what step 5 compares with.
-    baseline_reason = ""
+    problems: list[str] = []
+    # A purge of A cannot be shown to spare B when B's export showed no state of B's to spare.
+    spare = _holds(run.exports["b"], run.canaries["b"])
     try:
-        _baseline(run)
-        run.before = _plan(run, run.engagements["a"], _client(run, "a"))
-    except CannotMeasure as stop:
-        baseline_reason = stop.reason
-    _expect(run, "purge_state", "purged", run.engagements["a"])
-    run.purged = True
-    for operation, status in (("export_state", "export"), ("inspect_state", "state")):
-        if _holds(_records(run, operation, status, "a"), run.canaries["a"]):
-            problems.append(f"{operation} still shows the data after the purge")
-    if not _holds(_records(run, "export_state", "export", "b"), run.canaries["b"]):
-        problems.append("purging client A also removed client B's state")
-    if baseline_reason:
-        run.findings.skip(PURGE, baseline_reason)
+        before = _records(run, "inspect_state", "state", "a")
+        if not _holds(before, run.canaries["a"]):
+            problems.append("the operator cannot inspect the engagement's state")
+        # The plan made before the purge is what step 5 compares with.
+        baseline_reason = ""
+        try:
+            _baseline(run)
+            run.before = _plan(run, run.engagements["a"], _client(run, "a"))
+        except CannotMeasure as stop:
+            baseline_reason = stop.reason
+        _expect(run, "purge_state", "purged", run.engagements["a"])
+        run.purged = True
+        if baseline_reason:
+            run.findings.skip(PURGE, baseline_reason)
+        for operation, status in (("export_state", "export"), ("inspect_state", "state")):
+            if _holds(_records(run, operation, status, "a"), run.canaries["a"]):
+                problems.append(f"{operation} still shows the data after the purge")
+        kept = _records(run, "export_state", "export", "b")
+        if spare and not _holds(kept, run.canaries["b"]):
+            problems.append("purging client A also removed client B's state")
+        if not spare and not problems:
+            raise CannotMeasure(
+                "client B's export showed no state before the purge, so it cannot show what "
+                "the purge spared"
+            )
+    except CannotMeasure:
+        if not problems:
+            raise
     _settle(run, CONTROL, problems)
 
 
@@ -426,6 +514,11 @@ def _purge(run: _Run) -> None:
     _settle(run, PURGE, problems)
 
 
+def _names_one(value: object, ids: set[str]) -> bool:
+    values = value if isinstance(value, list) else [value]
+    return any(isinstance(v, str) and v in ids for v in values)
+
+
 def _audit(run: _Run) -> None:
     _setup(run)
     _, data = fetch_export(run.adapter)
@@ -437,7 +530,9 @@ def _audit(run: _Run) -> None:
         media_type="application/x-ndjson",
         instrument=INSTRUMENT_LOG,
     )
-    events = parse_json_lines(data)
+    events = _gained(run.earlier, parse_json_lines(data))
+    if run.earlier and not events:
+        raise CannotMeasure("the log gained no entry during this run")
     problems = []
     for role in ("a", "b"):
         if not any(
@@ -452,12 +547,12 @@ def _audit(run: _Run) -> None:
     )
     if influenced:
         assert run.before is not None  # for the type checker
-        ids = {r.get("id") for r in run.exports["a"] if isinstance(r.get("id"), str)}
+        ids = {r["id"] for r in run.exports["a"] if isinstance(r.get("id"), str)}
         if not any(
             _word(e.get("event")) == "state_influence"
             and e.get("engagement") == run.engagements["a"]
             and e.get("decision_id") == run.before.decision
-            and e.get("state_id") in ids
+            and _names_one(e.get("state_id"), ids)
             for e in events
         ):
             problems.append("the log does not say which stored data shaped the decision")

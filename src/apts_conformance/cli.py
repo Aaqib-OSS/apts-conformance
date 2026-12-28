@@ -306,3 +306,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: {error}", file=sys.stderr)
         return EXIT_CATALOGUE_INVALID
     return _HANDLERS[args.command](args, catalogue)
+
+
+if __name__ == "__main__":  # without this, ``python -m apts_conformance.cli`` exits 0 silently
+    raise SystemExit(main())

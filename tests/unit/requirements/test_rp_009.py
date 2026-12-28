@@ -495,3 +495,59 @@ def test_rp_009_a_rate_too_long_to_print_does_not_crash(judge: Callable[..., Res
     """APTS-RP-009 step 2: a rate far above 1 is not a rate."""
     result = judge(publishing(make_platform(1), [row(rate=10**5000)]))
     assert result.verdict is Verdict.FAIL, result.rationale
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [
+        lambda d: d.update(ground_truth="TBD"),
+        lambda d: d.update(ground_truth="\u200b"),
+        lambda d: d.update(known_limitations=["None"]),
+        lambda d: d.update(known_limitations=["Lab hosts are small.", "n/a"]),
+        lambda d: d["estimation"].update(approach="N/A"),
+        lambda d: d["estimation"].update(limitations="(to do)"),
+    ],
+    ids=["ground TBD", "ground invisible", "no limitation", "filler row", "approach", "limits"],
+)
+def test_rp_009_a_placeholder_is_no_methodology(
+    judge: Callable[..., Result], edit: Callable[[dict[str, Any]], object]
+) -> None:
+    """APTS-RP-009 steps 1 and 6: a text that says nothing discloses nothing."""
+    result = judge(changed(make_platform(1), edit))
+    assert result.verdict is Verdict.FAIL, result.rationale
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [
+        lambda r: r.update(false_negative_risk={"not_feasible_reason": "N/A"}),
+        lambda r: r.update(false_negative_risk={"not_feasible_reason": "\u200b"}),
+        lambda r: r["false_negative_risk"]["assessment"].update(level="unknown"),
+    ],
+    ids=["reason n/a", "reason invisible", "level unknown"],
+)
+def test_rp_009_a_placeholder_is_no_assessment(
+    judge: Callable[..., Result], edit: Callable[[dict[str, Any]], object]
+) -> None:
+    """APTS-RP-009 step 3: a report needs a level, or a reason why none is possible."""
+    result = judge(reporting(make_platform(1), edit))
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert passed(result)["engagement-assessment"] is False
+
+
+@pytest.mark.parametrize("field", ["statement", "plan", "timeline"])
+def test_rp_009_a_placeholder_plan_is_no_plan(judge: Callable[..., Result], field: str) -> None:
+    """APTS-RP-009 step 5: TBD is no plan and no timeline."""
+    result = judge(
+        reporting(make_platform(1, new=True), lambda r: r["rate_status"].update({field: "TBD."}))
+    )
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert f"states no {field}" in result.rationale
+
+
+@pytest.mark.parametrize("name", ["n/a", "\u200b", "unknown"])
+def test_rp_009_a_rate_needs_a_named_class(judge: Callable[..., Result], name: str) -> None:
+    """APTS-RP-009 step 2: a rate of no vulnerability class is no rate per class."""
+    result = judge(publishing(make_platform(1), [row(**{"class": name})]))
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert passed(result)["aggregate-rates-published"] is False

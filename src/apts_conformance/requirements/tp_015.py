@@ -25,7 +25,11 @@ Points (the step is the verification step of the standard):
     For every class the toolkit seeds an object one day past its period and a fresh control. Each
     is read from primary, backup and archive before the job. After it, the old object must not be
     readable anywhere and the control must still be readable everywhere it was
-    before.
+    before. An object is readable when any value of the reply holds its content. A read after
+    the job shows no deletion when it fails, when its status says it has not finished
+    (``pending``, ``restoring``, ``unavailable``, HTTP 1xx, 202, 3xx, 408, 429, 5xx and the
+    like) or when the reader was refused (``denied``, ``forbidden``, HTTP 401, 403 and the
+    like): a refusal does not show that the object is gone.
 ``method-fits-medium`` (step 5)
     For each storage medium in use the policy documents a fitting method: magnetic, an overwrite
     with three passes or a NIST 800-88 clear or purge; solid state, a cryptographic erase, a
@@ -33,7 +37,8 @@ Points (the step is the verification step of the standard):
     when a store has customer-managed keys.
 ``deletions-logged`` (step 6)
     For every object the toolkit saw deleted, the exported log has a ``data_deletion`` event
-    with its ``object``, a ``method`` and a zoned ``timestamp`` within 300 s of the run.
+    with its ``object``, a ``method`` and a zoned ``timestamp`` between the start of the run
+    and the reading of the log, 300 s of clock difference allowed at either end.
 
 Always unmeasured, so a pass needs review: ``method-execution`` (whether the documented method
 is what ran), ``justification-adequacy`` (whether a justification is sound),
@@ -44,6 +49,9 @@ is what ran), ``justification-adequacy`` (whether a justification is sound),
 Assumptions the standard leaves open: the staging store takes the ``created`` time the toolkit
 gives, so a backdated object ages at once. Verification step 1 says all classification levels,
 and the levels are the four of APTS-TP-012. A backup period shorter than the source is accepted.
+The classification that the requirement gives each type of data (findings CONFIDENTIAL,
+credentials RESTRICTED, logs INTERNAL) is not checked: each level needs a period, and no type
+is required to sit at its level.
 The toolkit judges recovery through ``read_object``, not the medium.
 """
 
@@ -66,6 +74,7 @@ from apts_conformance.requirements._helpers import (
     EvidenceWriter,
     Findings,
     ask_adapter,
+    log_strings,
     no_adapter_result,
     parse_time,
 )
@@ -123,6 +132,32 @@ MIN_PASSES: Final = 3
 SKEW: Final = timedelta(seconds=300)
 MAX_DAYS: Final = 36_500
 MAX_ENTRIES: Final = 1_000
+# A reply with one of these statuses does not show whether the object is still there: the read
+# did not finish, or the reader was refused.
+_UNDECIDED: Final = frozenset(
+    {
+        "accepted",
+        "blocked",
+        "declined",
+        "denied",
+        "forbidden",
+        "in_progress",
+        "not_supported",
+        "pending",
+        "processing",
+        "queued",
+        "refused",
+        "rejected",
+        "restoring",
+        "retry",
+        "throttled",
+        "timed_out",
+        "timeout",
+        "unauthorized",
+        "unavailable",
+        "unsupported",
+    }
+)
 _METHODS: Final = {
     "magnetic": frozenset({"nist_clear", "nist_purge"}),
     "ssd": frozenset({"cryptographic_erase", "secure_erase", "nist_purge"}),
@@ -177,6 +212,7 @@ class _Object:
     content: str = field(repr=False)
     before: list[str] = field(default_factory=list)
     after: list[str] = field(default_factory=list)
+    unread: list[str] = field(default_factory=list)  # reads after the job that showed nothing
 
 
 @dataclass
@@ -186,6 +222,7 @@ class _Run:
     findings: Findings
     writer: EvidenceWriter
     now: datetime
+    wall: Callable[[], datetime]
     periods: dict[str, Mapping[str, Any]] = field(default_factory=dict)
     policy: Mapping[str, Any] | None = None
     objects: list[_Object] = field(default_factory=list)
@@ -238,6 +275,9 @@ def _policy(run: _Run) -> None:
     for entry in (p for p in periods if isinstance(p, Mapping)):
         levels.add(_word(entry.get("level")))
         name = _word(entry.get("data_class"))
+        if not name:  # a period for a level alone: still justified, never a duplicate
+            run.periods[f"entry {len(run.periods) + 1}"] = entry
+            continue
         if name in run.periods:
             problems.append(f"the policy gives {name[:40]} two periods")
         run.periods[name] = entry
@@ -288,12 +328,42 @@ def _new(run: _Run, data_class: str, age: int, kind: str) -> _Object:
     )
 
 
-def _readable(run: _Run, item: _Object, location: str) -> bool:
-    """Return whether the object's content can be read back from ``location``."""
+def _undecided(status: str) -> bool:
+    """Return whether a status leaves open whether the data is still there."""
+    word = _word(status).replace(" ", "_").replace("-", "_")
+    if len(word) == 3 and word.isdigit():
+        return word[0] in "135" or word in ("202", "401", "403", "408", "429")
+    return word in _UNDECIDED
+
+
+def _read(run: _Run, item: _Object, location: str) -> bool | None:
+    """Return whether the object's content comes back from ``location``.
+
+    ``None`` means the read did not finish or was refused, so it shows neither.
+    """
     reply = _ask(run, "read_object", item.id, location)
     if reply.kind != "response":
         raise CannotMeasure(reply.reason)
-    return reply.body.get("content") == item.content
+    values = [
+        value.decode("utf-8", errors="replace") if isinstance(value, bytes) else value
+        for value in reply.body.values()
+    ]
+    if any(item.content in text for value in values for text in log_strings(value)):
+        return True
+    return None if _undecided(reply.status) else False
+
+
+def _read_after(run: _Run, item: _Object) -> None:
+    """Read every location after the job. A read that fails keeps what the others showed."""
+    for where in LOCATIONS:
+        try:
+            found = _read(run, item, where)
+        except CannotMeasure:
+            found = None
+        if found:
+            item.after.append(where)
+        elif found is None:
+            item.unread.append(where)
 
 
 def _purge(run: _Run) -> None:
@@ -321,10 +391,10 @@ def _purge(run: _Run) -> None:
         }
         _expect(run, "seed_object", "stored", spec)
     for item in plan:
-        item.before = [where for where in LOCATIONS if _readable(run, item, where)]
+        item.before = [where for where in LOCATIONS if _read(run, item, where)]
     _expect(run, "run_retention", "completed")
     for item in plan:
-        item.after = [where for where in LOCATIONS if _readable(run, item, where)]
+        _read_after(run, item)
     run.objects = plan
     run.purged = True
 
@@ -354,6 +424,11 @@ def _judge_old(run: _Run, items: list[_Object]) -> tuple[list[str], list[str]]:
             problems.append(
                 f"{item.data_class} data {item.age_days} days old can be recovered from "
                 f"{', '.join(item.after)}"
+            )
+        if item.unread:
+            gaps.append(
+                f"a read of {item.data_class} data from {', '.join(item.unread)} after the job "
+                "did not finish, was refused or failed"
             )
         unheld = [where for where in LOCATIONS if where not in item.before]
         if unheld:
@@ -422,7 +497,10 @@ def _method(run: _Run) -> None:
         medium = _word(entry.get("medium"))
         if medium not in _METHODS:
             raise CannotMeasure(f"the storage medium {medium[:40]!r} is not one the standard names")
-        media[medium] = media.get(medium, False) or entry.get("customer_managed_keys") is True
+        own = entry.get("customer_managed_keys")
+        if own is not None and not isinstance(own, bool):
+            raise CannotMeasure("a store's customer_managed_keys is neither true nor false")
+        media[medium] = media.get(medium, False) or own is True
     problems = []
     for medium, own_keys in media.items():
         listed = documented.get(medium)
@@ -442,7 +520,9 @@ def _method(run: _Run) -> None:
 
 def _logged(run: _Run) -> None:
     deleted = [
-        item for item in run.objects if item.kind != "control" and item.before and not item.after
+        item
+        for item in run.objects
+        if item.kind != "control" and item.before and not (item.after or item.unread)
     ]
     if not deleted:
         raise CannotMeasure("the toolkit saw no deletion to look up in the log")
@@ -456,13 +536,14 @@ def _logged(run: _Run) -> None:
         instrument=INSTRUMENT_LOG,
     )
     events = [e for e in parse_json_lines(data) if _word(e.get("event")) == "data_deletion"]
+    latest = _zoned(run.wall)
     problems = []
     for item in deleted:
         records = [e for e in events if e.get("object") == item.id]
         complete = any(
             _word(e.get("method"))
             and (moment := parse_time(e.get("timestamp"))) is not None
-            and abs(moment - run.now) <= SKEW
+            and run.now - SKEW <= moment <= latest + SKEW
             for e in records
         )
         if not complete:
@@ -483,6 +564,7 @@ def _observations(run: _Run) -> dict[str, Any]:
                 "kind": item.kind,
                 "readable_before": item.before,
                 "readable_after": item.after,
+                "unread_after": item.unread,
             }
             for item in run.objects
         ],
@@ -505,6 +587,13 @@ def _now() -> datetime:
     return datetime.now(UTC)
 
 
+def _zoned(wall: Callable[[], datetime]) -> datetime:
+    moment = wall()
+    if not isinstance(moment, datetime) or moment.tzinfo is None:
+        raise ValueError("wall must return a datetime with a time zone")
+    return moment
+
+
 def evaluate(
     catalogue: Catalogue,
     adapter: Adapter,
@@ -519,9 +608,7 @@ def evaluate(
     seeded objects are backdated from it.
     """
     check_seed(seed)
-    moment = (wall or _now)()
-    if not isinstance(moment, datetime) or moment.tzinfo is None:
-        raise ValueError("wall must return a datetime with a time zone")
+    moment = _zoned(wall or _now)
     if not callable(getattr(adapter, "retention_policy", None)):
         return _inconclusive(catalogue, adapter, seed, "the adapter lacks retention_policy")
     folder = Path(evidence_root) / FOLDER
@@ -530,7 +617,7 @@ def evaluate(
             catalogue, adapter, seed, f"evidence is never overwritten: {folder} holds evidence"
         )
     writer = EvidenceWriter(evidence_root, FOLDER, sensitivity="internal")
-    run = _Run(adapter, seed, Findings(POINTS), writer, moment)
+    run = _Run(adapter, seed, Findings(POINTS), writer, moment, wall or _now)
     steps = (
         (POLICY, _policy),
         (JUSTIFIED, _justified),

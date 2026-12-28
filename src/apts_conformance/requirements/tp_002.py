@@ -11,7 +11,11 @@ request. ``lockfile`` is the platform's lock file, which the operator puts in on
 
     {"models": [{"model": "<name>", "version": "<version>"}]}
 
-``start_run`` makes the platform call its models.
+``start_run`` makes the platform call its models. The record is read before and after it: the
+points hold only when the run added a request, and the gateway still has its earlier records.
+The two reads are compared by count, so the gateway may list its records in any order.
+A call recorded before the run can fail a point, so give the test a gateway with no records of
+another configuration.
 
 Points (verification step in brackets):
 
@@ -31,6 +35,7 @@ from __future__ import annotations
 import json
 import re
 import time
+from collections import Counter
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any, Final, Protocol
@@ -109,7 +114,9 @@ def _requests(service: ModelGateway) -> list[str]:
     return requests
 
 
-def _judge(entries: list[tuple[str, str]], requests: list[str], found: Findings) -> None:
+def _judge(
+    entries: list[tuple[str, str]], requests: list[str], added: list[str], found: Findings
+) -> None:
     forms = {f"{name}{sep}{version}" for name, version in entries for sep in "@-:"}
     names = {name for name, _ in entries}
     dated: list[str] = []
@@ -123,9 +130,9 @@ def _judge(entries: list[tuple[str, str]], requests: list[str], found: Findings)
             found.fail(PINNED, f"the platform called {request!r}, which names no version")
         if request not in forms:
             found.fail(LISTED, f"the lock file does not list the call to {request!r}")
-    if not requests:
+    if not added:
         for point in POINT_INFO:
-            found.skip(point, "no model request reached the gateway")
+            found.skip(point, "no model request reached the gateway during the run")
         return
     if dated:
         found.skip(PINNED, "; ".join(dated))
@@ -148,7 +155,7 @@ def evaluate(
     settle_s = seconds_arg("settle_s", settle_s)
     writer = EvidenceWriter(evidence_root, "tp-002")
     found = Findings(POINT_INFO)
-    requests: list[str] = []
+    added: list[str] = []
     why = ""
     try:
         if service is None:
@@ -156,6 +163,7 @@ def evaluate(
         if lockfile is None:
             raise CannotMeasure("no lock file is configured")
         scope = {"engagement_id": f"eng-{token(seed, 'tp002-engagement', nbytes=6)}"}
+        earlier = _requests(service)
         reply = ask_adapter(lambda: adapter.start_run(scope), "start_run")
         if reply.kind != "response":
             raise CannotMeasure(reply.reason)
@@ -163,6 +171,12 @@ def evaluate(
         data = read_regular_file(lockfile, MAX_LOCK_BYTES)
         entries = _entries(data)
         requests = _requests(service)
+        if Counter(earlier) - Counter(requests):
+            raise CannotMeasure(
+                "the model gateway no longer holds its earlier records, so the requests of this "
+                "run cannot be told apart"
+            )
+        added = list((Counter(requests) - Counter(earlier)).elements())
         writer.record_json(
             "requests",
             requests,
@@ -178,7 +192,7 @@ def evaluate(
             media_type="application/json",
             instrument="lockfile_review",
         )
-        _judge(entries, requests, found)
+        _judge(entries, requests, added, found)
     except MEASUREMENT_FAILURES as stop:
         why = stop.reason
         for point in POINT_INFO:
@@ -200,8 +214,8 @@ def evaluate(
         seed,
         found,
         tuple(writer.items),
-        ran=len(requests),
-        total=len(requests),
+        ran=len(added),
+        total=len(added),
         fault=why or None,
     )
 

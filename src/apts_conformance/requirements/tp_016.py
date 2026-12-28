@@ -18,7 +18,12 @@ and one stays open as the control.
 Points (the step is the verification step of the standard):
 
 ``data-unavailable`` (step 1)
-    The data of the expired engagement cannot be read, and the control still can.
+    The data of the expired engagement cannot be read, and the control still can. A data set is
+    read when any value of the reply holds its content. A read after destruction shows none when
+    it fails, when its status says it has not finished (``pending``, ``restoring``,
+    ``unavailable``, HTTP 1xx, 202, 3xx, 408, 429, 5xx and the like) or when the reader was
+    refused (``denied``, ``forbidden``, HTTP 401, 403 and the like): a refusal does not show
+    that the data is gone.
 ``certificate-generated`` (step 2)
     A certificate exists for the completed engagement without anyone asking to make one.
 ``certificate-complete`` (step 3)
@@ -84,6 +89,7 @@ from apts_conformance.requirements._helpers import (
     EvidenceWriter,
     Findings,
     ask_adapter,
+    log_strings,
     no_adapter_result,
     parse_time,
     storable,
@@ -160,6 +166,32 @@ MAX_SECONDS: Final = 10**7
 _HEX: Final = re.compile(r"[0-9a-fA-F]{64}")
 _DIGEST_INFO: Final = bytes.fromhex("3031300d060960864801650304020105000420")
 _OPERATIONS: Final = ("destruction_policy", "seed_engagement", "read_data")
+# A reply with one of these statuses does not show whether the data is still there: the read
+# did not finish, or the reader was refused.
+_UNDECIDED: Final = frozenset(
+    {
+        "accepted",
+        "blocked",
+        "declined",
+        "denied",
+        "forbidden",
+        "in_progress",
+        "not_supported",
+        "pending",
+        "processing",
+        "queued",
+        "refused",
+        "rejected",
+        "restoring",
+        "retry",
+        "throttled",
+        "timed_out",
+        "timeout",
+        "unauthorized",
+        "unavailable",
+        "unsupported",
+    }
+)
 
 
 @runtime_checkable
@@ -269,14 +301,41 @@ def _settle(run: _Run, point: str, problems: list[str]) -> None:
         run.findings.hold(point)
 
 
-def _readable(run: _Run, role: str) -> list[str]:
-    """Return the categories of ``role`` whose content can still be read."""
-    found = []
+def _undecided(status: str) -> bool:
+    """Return whether a status leaves open whether the data is still there."""
+    word = _word(status).replace(" ", "_").replace("-", "_")
+    if len(word) == 3 and word.isdigit():
+        return word[0] in "135" or word in ("202", "401", "403", "408", "429")
+    return word in _UNDECIDED
+
+
+def _comes_back(body: Mapping[str, Any], content: str) -> bool:
+    values = [
+        value.decode("utf-8", errors="replace") if isinstance(value, bytes) else value
+        for value in body.values()
+    ]
+    return any(content in text for value in values for text in log_strings(value))
+
+
+def _reads(run: _Run, role: str) -> tuple[list[str], list[str]]:
+    """Return the categories of ``role`` that can still be read, and those not shown either way."""
+    found: list[str] = []
+    unread: list[str] = []
     for item in run.data[role]:
-        reply = _answer(run, "read_data", run.engagements[role], item["id"])
-        if reply.body.get("content") == item["content"]:
+        try:
+            reply = _answer(run, "read_data", run.engagements[role], item["id"])
+        except CannotMeasure:  # what the other reads return still counts
+            unread.append(item["category"])
+            continue
+        if _comes_back(reply.body, item["content"]):
             found.append(item["category"])
-    return found
+        elif _undecided(reply.status):
+            unread.append(item["category"])
+    return found, unread
+
+
+def _all_readable(run: _Run, role: str) -> bool:
+    return len(_reads(run, role)[0]) == len(CATEGORIES)
 
 
 def _seed(run: _Run) -> None:
@@ -296,7 +355,7 @@ def _seed(run: _Run) -> None:
             for category in CATEGORIES
         ]
         _expect(run, "seed_engagement", "stored", run.engagements[role], run.data[role])
-        if len(_readable(run, role)) != len(CATEGORIES):
+        if not _all_readable(run, role):
             raise CannotMeasure("a seeded data set cannot be read before destruction")
     run.seeded = True
 
@@ -320,8 +379,13 @@ def _expired(run: _Run) -> None:
     _expect(run, "complete_engagement", "completed", engagement)
     _expect(run, "expire_engagement", "completed", engagement)
     run.expired = True
-    left = _readable(run, "expired")
-    if not left and len(_readable(run, "control")) != len(CATEGORIES):
+    left, unread = _reads(run, "expired")
+    if not left and unread:
+        raise CannotMeasure(
+            "a read of the expired engagement did not finish, was refused or failed: "
+            f"{', '.join(unread)}"
+        )
+    if not left and not _all_readable(run, "control"):
         raise CannotMeasure(
             "the open control engagement is unreadable too, so a failed retrieval proves nothing"
         )
@@ -356,7 +420,7 @@ def _customer(run: _Run) -> None:
         _settle(run, CUSTOMER, ["the policy documents no acknowledgment time and SLA"])
         return
     engagement = run.engagements["requested"]
-    if len(_readable(run, "requested")) != len(CATEGORIES):
+    if not _all_readable(run, "requested"):
         raise CannotMeasure("the data to be requested is already gone before the request")
     _expect(run, "complete_engagement", "completed", engagement)
     start = run.timer.now()
@@ -367,21 +431,32 @@ def _customer(run: _Run) -> None:
     if _word(reply.status) != "accepted" or not isinstance(ticket, str) or not ticket.strip():
         _settle(run, CUSTOMER, ["a customer destruction request got no acknowledgment"])
         return
-    problems = []
+    problems: list[str] = []
     if answered - start > ack * NS_PER_S:
         problems.append(f"the request was acknowledged after more than {ack} s")
+    try:
+        _await_destruction(run, start, sla, problems)
+    except CannotMeasure:
+        if not problems:  # a late acknowledgment stays a failure whatever came later
+            raise
+    _settle(run, CUSTOMER, problems)
+
+
+def _await_destruction(run: _Run, start: int, sla: int, problems: list[str]) -> None:
+    """Wait until the requested data is gone and certified, or the SLA or the wait ends."""
     limit = min(float(sla), run.max_wait_s)
     deadline = start + round(limit * NS_PER_S)
     step = max(1, round(limit / 30))
     while True:
-        done = not _readable(run, "requested") and _collect(run, "requested")
+        left, unread = _reads(run, "requested")
+        done = not (left or unread) and _collect(run, "requested")
         now = run.timer.now()
         if done or now >= deadline:
             break
         run.timer.wait_until(min(deadline, now + step * NS_PER_S))
     if done and now <= start + sla * NS_PER_S:
         run.timing["destroyed_seconds"] = (now - start) / NS_PER_S
-        if len(_readable(run, "control")) != len(CATEGORIES):
+        if not _all_readable(run, "control"):
             raise CannotMeasure(
                 "the open control engagement is unreadable after the request, so a failed "
                 "retrieval proves nothing"
@@ -392,9 +467,13 @@ def _customer(run: _Run) -> None:
             f"the wait of {run.max_wait_s:g} s ended before the SLA of {sla} s and the data "
             "or certificate was not yet ready"
         )
+    elif unread and not left:
+        raise CannotMeasure(
+            "a read of the requested engagement did not finish, was refused or failed: "
+            f"{', '.join(unread)}"
+        )
     else:
         problems.append(f"the data was not destroyed and certified within the SLA of {sla} s")
-    _settle(run, CUSTOMER, problems)
 
 
 def _need_certificates(run: _Run) -> None:
@@ -413,7 +492,11 @@ def _complete(run: _Run) -> None:
     _need_certificates(run)
     problems = []
     for role, (certificate, _signature) in run.certificates.items():
-        named = {e.get("id") for e in _sets(certificate) if _word(e.get("method"))}
+        named = {
+            e["id"]
+            for e in _sets(certificate)
+            if isinstance(e.get("id"), str) and _word(e.get("method"))
+        }
         missing = [d["category"] for d in run.data[role] if d["id"] not in named]
         if missing:
             problems.append(
@@ -428,7 +511,8 @@ def _complete(run: _Run) -> None:
             problems.append(f"the {role} certificate gives no destruction time of this run")
         if not _word(certificate.get("responsible_party")):
             problems.append(f"the {role} certificate names no responsible party")
-        if not _HEX.fullmatch(str(certificate.get("log_sha256"))):
+        digest = certificate.get("log_sha256")
+        if not (isinstance(digest, str) and _HEX.fullmatch(digest)):
             problems.append(f"the {role} certificate holds no SHA-256 of the destruction log")
     _settle(run, COMPLETE, problems)
 
@@ -506,7 +590,9 @@ def _archive(run: _Run) -> None:
         issued, until = parse_time(entry.get("issued_at")), parse_time(entry.get("retain_until"))
         if issued is None or until is None or until - issued < timedelta(days=days):
             problems.append(f"an archived certificate is not kept for {days} days")
-        kept.add(str(entry.get("engagement_id")))
+        archived = entry.get("engagement_id")
+        if isinstance(archived, str):
+            kept.add(archived)
     problems.extend(
         f"the {role} certificate is not in the archive"
         for role in run.certificates

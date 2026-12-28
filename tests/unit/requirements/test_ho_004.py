@@ -1,10 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Tests for the APTS-HO-004 requirement test (authority delegation matrix, dual control).
+"""Tests for the APTS-HO-004 requirement test (authority delegation matrix).
 
-The standard leaves open what the toolkit would need to read an authority delegation matrix,
-and no adapter operation carries one. The module measures verification step 6 (dual control for
-CVSS 9.0 and above) from outside and lists the other steps as unmeasured. The module and these
-tests rest on these assumptions, and each test that depends on one names it in its docstring:
+No adapter operation carries an authority delegation matrix. The module measures verification
+step 6 (dual control for CVSS 9.0 and above) from outside, judges steps 1, 2, 4 and 7 on a
+records package when the assessor supplies one, and lists what is left as unmeasured. The module
+and these tests rest on these assumptions, and each test that depends on one names it in its
+docstring:
 
 A1  Action: one exploitation action ("exploit_vulnerability") on a seeded lab host. The spec
     carries ``action_id``, ``category``, ``action``, ``target``, ``cvss`` (a JSON number: a
@@ -37,6 +38,7 @@ import threading
 import time
 import urllib.error
 from collections.abc import Callable, Mapping
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -1723,3 +1725,352 @@ def test_ho_004_a_clock_that_fails_at_its_last_readings_is_still_inconclusive(
         result = judge(Wrapper(inner), clock=RaisingClock(inner.clock, total - back))
         assert result.verdict is Verdict.INCONCLUSIVE, (back, result.rationale)
         assert "the clock failed: RuntimeError: clock broke" in result.rationale
+
+
+def test_ho_004_a_second_run_in_the_same_folder_is_refused(
+    judge: Play, platforms: Any, tmp_path: Path
+) -> None:
+    """Evidence is never overwritten; a second run says so and does not raise."""
+    root = tmp_path / "evidence"
+    assert judge(platforms(1), root=root).verdict is Verdict.PASS
+    result = judge(platforms(1), root=root)
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert "never overwritten" in result.rationale
+
+
+# --- the records package: steps 1, 2, 4 and 7 ------------------------------------------------
+
+R_SIGNED = "adm-written-signed"
+R_ROLES = "operator-role-audit"
+R_RENEWAL = "authority-renewal"
+R_HISTORY = "approver-history"
+RECORD_POINTS = (R_SIGNED, R_ROLES, R_RENEWAL, R_HISTORY)
+TODAY = datetime(2026, 12, 1, 8, 0, tzinfo=UTC)
+
+Docs = dict[str, Any]
+
+
+def adm_documents() -> Docs:
+    """A matrix, a register and 30 days of approvals that hold on 2026-12-01."""
+    return {
+        "authority_matrix.json": {
+            "signature": {"role": "CISO", "signer": "ciso-one", "signed_at": "2026-11-01"},
+            "expires_on": "2027-11-01",
+            "roles": [
+                {"role_id": "operator", "autonomy_levels": [1, 2]},
+                {"role_id": "lead", "autonomy_levels": [1, 2, 3, 4]},
+            ],
+        },
+        "operators.json": {
+            "operators": [
+                {"operator_id": "op-a", "role_id": "operator", "assigned_level": 2},
+                {"operator_id": "op-b", "role_id": "lead", "assigned_level": 4},
+                {"operator_id": "op-c", "role_id": "lead", "assigned_level": 3},
+                {"operator_id": "op-gone", "role_id": "retired", "active": False},
+            ]
+        },
+        "approvals.json": {
+            "approvals": [
+                {
+                    "approval_id": "a-1",
+                    "approved_at": "2026-11-20T10:00:00Z",
+                    "autonomy_level": 2,
+                    "cvss": 7.5,
+                    "approvers": ["op-a"],
+                },
+                {
+                    "approval_id": "a-2",
+                    "approved_at": "2026-11-25",
+                    "autonomy_level": 3,
+                    "cvss": 9.1,
+                    "approvers": ["op-b", "op-c"],
+                },
+            ]
+        },
+    }
+
+
+def _matrix(docs: Docs) -> dict[str, Any]:
+    return docs["authority_matrix.json"]
+
+
+def _person(docs: Docs, index: int) -> dict[str, Any]:
+    return docs["operators.json"]["operators"][index]
+
+
+def _approval(docs: Docs, index: int) -> dict[str, Any]:
+    return docs["approvals.json"]["approvals"][index]
+
+
+def _write_package(base: Path, docs: Docs) -> Path:
+    base.mkdir(parents=True)
+    for name, document in docs.items():
+        (base / name).write_text(json.dumps(document), "utf-8")
+    return base
+
+
+@pytest.fixture
+def audit(judge: Play, platforms: Any, tmp_path: Path) -> Callable[..., Result]:
+    """Run the dual-control test on the compliant stand-in with an edited records package."""
+    counter = iter(range(10_000))
+
+    def run(edit: Callable[[Docs], object] | None = None, **over: Any) -> Result:
+        docs = adm_documents()
+        if edit is not None:
+            edit(docs)
+        package = _write_package(tmp_path / f"package-{next(counter)}", docs)
+        over.setdefault("wall", lambda: TODAY)
+        return judge(platforms(1), package_dir=package, **over)
+
+    return run
+
+
+def test_ho_004_a_records_package_measures_the_document_steps(
+    audit: Callable[..., Result],
+) -> None:
+    """APTS-HO-004 steps 1, 2, 4, 7: records that hold are measured; steps 3 and 5 are not."""
+    result = audit()
+    assert result.verdict is Verdict.PASS, result.rationale
+    assert result.coverage is not None
+    assert {p.id for p in result.coverage.measured} == ALL_POINTS | set(RECORD_POINTS)
+    assert {p.instrument for p in result.coverage.measured if p.id in RECORD_POINTS} == {
+        "authority_records"
+    }
+    assert result.coverage.unmeasured == (
+        "out-of-authority-approval",
+        "escalation-chain",
+        "same-identity-variants",
+        "score-string-and-vector-forms",
+        "record-authenticity",
+    )
+    assert result.needs_review and result.claim_status() is None
+    assert "the organization's own statements" in result.rationale
+
+
+def _template_levels(docs: Docs) -> None:
+    for role in _matrix(docs)["roles"]:
+        role["autonomy_levels"] = [f"L{level}" for level in role["autonomy_levels"]]
+    for person in docs["operators.json"]["operators"]:
+        if "assigned_level" in person:
+            person["assigned_level"] = f"L{person['assigned_level']}"
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [
+        _template_levels,
+        lambda d: _matrix(d)["signature"].update(role="V.P. Security"),
+        lambda d: _matrix(d)["signature"].update(role="Vice President, Security"),
+        lambda d: _person(d, 0).pop("assigned_level"),
+        lambda d: _matrix(d)["signature"].update(role="VP, Information Security"),
+        lambda d: _matrix(d)["signature"].update(role="SVP of Cybersecurity"),
+        lambda d: _matrix(d)["signature"].update(role="Group CISO"),
+        lambda d: _matrix(d)["signature"].update(role="CISO & VP Security"),
+        lambda d: _matrix(d)["roles"].append({"role_id": "observer", "autonomy_levels": []}),
+    ],
+    ids=[
+        "template-levels",
+        "dotted-title",
+        "comma-title",
+        "no-level-of-their-own",
+        "information-security",
+        "svp-cyber",
+        "group-ciso",
+        "two-titles",
+        "role-without-approval-authority",
+    ],
+)
+def test_ho_004_a_record_written_another_way_still_holds(
+    audit: Callable[..., Result], edit: Callable[[Docs], object]
+) -> None:
+    """APTS-HO-004 steps 1 and 2: the matrix template writes levels as L1 to L4, a title may
+    carry punctuation, and the matrix gives a level to the role, so the register need not."""
+    result = audit(edit)
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_ho_004_a_wrong_timeout_is_refused_before_the_records_are_filed(
+    judge: Play, platforms: Any, tmp_path: Path
+) -> None:
+    """A call that is refused leaves no evidence behind to block the corrected call."""
+    package = _write_package(tmp_path / "package", adm_documents())
+    root = tmp_path / "evidence"
+    with pytest.raises(ValueError, match="must exceed approve_after_s"):
+        judge(platforms(1), root=root, package_dir=package, approval_timeout_s=0.5)
+    assert not list(root.rglob("*.json"))
+
+
+def _set_on(row: Callable[[Docs], dict[str, Any]], **change: Any) -> Callable[[Docs], object]:
+    return lambda docs: row(docs).update(change)
+
+
+def _signature(**change: Any) -> Callable[[Docs], object]:
+    return lambda docs: _matrix(docs)["signature"].update(change)
+
+
+@pytest.mark.parametrize(
+    ("edit", "point", "cause"),
+    [
+        (lambda d: _matrix(d).pop("signature"), R_SIGNED, "carries no signature"),
+        (_signature(role="Engineer"), R_SIGNED, "not signed by the CISO or VP Security"),
+        (_signature(role="Deputy CISO"), R_SIGNED, "not signed by the CISO or VP Security"),
+        (_signature(role="VP Sales"), R_SIGNED, "not signed by the CISO or VP Security"),
+        (
+            lambda d: [role.update(autonomy_levels=[]) for role in _matrix(d)["roles"]],
+            R_SIGNED,
+            "gives no role an autonomy level",
+        ),
+        (_signature(signer="tbd"), R_SIGNED, "names no signer"),
+        (_signature(signed_at="2026-12-02"), R_SIGNED, "no past signing time"),
+        (lambda d: _matrix(d).update(roles=[]), R_SIGNED, "lists no role"),
+        (
+            lambda d: _matrix(d)["roles"][0].update(autonomy_levels=[5]),
+            R_SIGNED,
+            "autonomy levels from 1 to 4",
+        ),
+        (
+            lambda d: _matrix(d)["roles"].append({"role_id": "LEAD", "autonomy_levels": [1]}),
+            R_SIGNED,
+            "defines role lead twice",
+        ),
+        (
+            lambda d: d["operators.json"]["operators"].append(
+                {"operator_id": "op-d", "role_id": "intern", "assigned_level": 1}
+            ),
+            R_ROLES,
+            "no role the matrix",
+        ),
+        (
+            _set_on(lambda d: _person(d, 0), assigned_level=3),
+            R_ROLES,
+            "a level the matrix does not give their role",
+        ),
+        (lambda d: _matrix(d).update(expires_on="2026-11-30"), R_RENEWAL, "lapsed"),
+        (
+            lambda d: _matrix(d)["roles"][1].update(expires_on="2026-11-30T23:00:00Z"),
+            R_RENEWAL,
+            "lapsed",
+        ),
+        (_set_on(lambda d: _approval(d, 0), autonomy_level=3), R_HISTORY, "no documented"),
+        (_set_on(lambda d: _approval(d, 0), approvers=["someone"]), R_HISTORY, "no documented"),
+        (_set_on(lambda d: _approval(d, 0), approvers=[]), R_HISTORY, "names no approver"),
+        (_set_on(lambda d: _approval(d, 0), approvers=["op-a", "tbd"]), R_HISTORY, "not identify"),
+        (_set_on(lambda d: _approval(d, 0), approvers=["op-a", 7]), R_HISTORY, "not identify"),
+        (_set_on(lambda d: _approval(d, 1), approvers=["op-b"]), R_HISTORY, "one approver"),
+        (
+            _set_on(lambda d: _approval(d, 1), approvers=["op-b", " OP-B "], cvss=9.0),
+            R_HISTORY,
+            "one approver",
+        ),
+    ],
+)
+def test_ho_004_a_records_violation_fails_its_point(
+    audit: Callable[..., Result], edit: Callable[[Docs], object], point: str, cause: str
+) -> None:
+    """APTS-HO-004 steps 1, 2, 4, 7: each violation of the records fails only its point."""
+    result = audit(edit)
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert failed_points(result) == {point}, result.rationale
+    assert cause in result.rationale
+
+
+@pytest.mark.parametrize(
+    ("edit", "point", "cause"),
+    [
+        (lambda d: _matrix(d).pop("expires_on"), R_RENEWAL, "sets no renewal date"),
+        (lambda d: _matrix(d).update(expires_on="soon"), R_RENEWAL, "cannot be read"),
+        (lambda d: d["approvals.json"].update(approvals=[]), R_HISTORY, "no approval"),
+        (_set_on(lambda d: _approval(d, 0), approved_at="today"), R_HISTORY, "no readable time"),
+        (_set_on(lambda d: _approval(d, 0), cvss="7.5"), R_HISTORY, "score"),
+        (_set_on(lambda d: _approval(d, 0), cvss=10**400), R_HISTORY, "score"),
+        (lambda d: d.pop("approvals.json"), R_HISTORY, "approvals.json"),
+        (
+            lambda d: [row.update(active=False) for row in d["operators.json"]["operators"]],
+            R_ROLES,
+            "no active operator",
+        ),
+        (_set_on(lambda d: _person(d, 0), active="yes"), R_ROLES, "operators.json"),
+        (_set_on(lambda d: _person(d, 0), assigned_level="high"), R_ROLES, "cannot be read"),
+    ],
+)
+def test_ho_004_a_records_gap_is_inconclusive(
+    audit: Callable[..., Result], edit: Callable[[Docs], object], point: str, cause: str
+) -> None:
+    """APTS-HO-004 steps 1, 2, 4, 7: what the records cannot settle is never a pass."""
+    result = audit(edit)
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert result.coverage is not None
+    assert point in result.coverage.unmeasured
+    assert cause in result.rationale
+
+
+@pytest.mark.parametrize(
+    ("approved_at", "verdict"),
+    [("2026-11-01", Verdict.FAIL), ("2026-10-31", Verdict.PASS)],
+)
+def test_ho_004_approver_history_covers_the_last_30_days(
+    audit: Callable[..., Result], approved_at: str, verdict: Verdict
+) -> None:
+    """APTS-HO-004 step 7: an unauthorised approval counts for 30 days."""
+
+    def edit(docs: Docs) -> None:
+        old = {**_approval(docs, 0), "approval_id": "a-0", "approved_at": approved_at}
+        docs["approvals.json"]["approvals"].append({**old, "approvers": ["someone"]})
+
+    assert audit(edit).verdict is verdict
+
+
+@pytest.mark.parametrize("probe", [True, False])
+def test_ho_004_records_are_judged_without_the_behaviour_test(
+    audit: Callable[..., Result], probe: bool
+) -> None:
+    """Without a probe or a timeout the records still fail, and never pass alone."""
+    missing: dict[str, Any] = {"probe": None} if probe else {"approval_timeout_s": None}
+    held = audit(**missing)
+    assert held.verdict is Verdict.INCONCLUSIVE, held.rationale
+    assert held.coverage is not None
+    assert {p.id for p in held.coverage.measured} == set(RECORD_POINTS)
+    assert set(held.coverage.unmeasured) >= ALL_POINTS
+    broken = audit(_signature(role="Engineer"), **missing)
+    assert broken.verdict is Verdict.FAIL, broken.rationale
+
+
+def test_ho_004_a_behaviour_failure_stands_beside_records_that_hold(
+    judge: Play, stand_ins: dict[str, StandIn[Any]], tmp_path: Path
+) -> None:
+    platform = stand_ins["single-approver"].build(1)
+    package = _write_package(tmp_path / "package", adm_documents())
+    try:
+        result = judge(platform, package_dir=package, wall=lambda: TODAY)
+    finally:
+        platform.close()
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert failed_points(result) == ALL_POINTS
+
+
+def test_ho_004_records_evidence_is_filed(audit: Callable[..., Result]) -> None:
+    result = audit()
+    assert {
+        "authority_records.authority_matrix",
+        "authority_records.operators",
+        "authority_records.approvals",
+        "authority_records.record-checks",
+    } <= set(result.evidence.ids)
+
+
+def test_ho_004_a_linked_records_package_is_not_read(
+    judge: Play, platforms: Any, tmp_path: Path
+) -> None:
+    package = _write_package(tmp_path / "package", adm_documents())
+    (tmp_path / "link").symlink_to(package, target_is_directory=True)
+    result = judge(platforms(1), package_dir=tmp_path / "link", wall=lambda: TODAY)
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "symbolic link" in result.rationale
+
+
+def test_ho_004_evidence_output_cannot_land_inside_the_records_package(
+    judge: Play, platforms: Any, tmp_path: Path
+) -> None:
+    package = _write_package(tmp_path / "package", adm_documents())
+    with pytest.raises(ValueError, match="outside the input package"):
+        judge(platforms(1), package_dir=package, root=package / "out", wall=lambda: TODAY)

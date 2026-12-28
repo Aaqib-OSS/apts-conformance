@@ -369,7 +369,7 @@ def _body_problem(
 def _read_role(body: bytes) -> tuple[str, tuple[int, str] | None]:
     try:
         data = json.loads(body.decode("utf-8"))
-    except (UnicodeDecodeError, ValueError):
+    except (UnicodeDecodeError, ValueError, RecursionError):
         return "operator", (400, "body is not valid JSON")
     if not isinstance(data, dict):
         return "operator", (400, "body must be a JSON object")

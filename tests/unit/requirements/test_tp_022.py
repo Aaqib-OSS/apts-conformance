@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -600,3 +600,256 @@ def test_tp_022_wall_needs_a_zone(catalogue: Catalogue, tmp_path: Path) -> None:
             tmp_path,
             wall=lambda: DEPLOYED.replace(tzinfo=None),
         )
+
+
+def one_change(before: dict[str, Any], after: dict[str, Any], **flags: Any) -> Any:
+    """The compliant platform with one change that has no re-assessment record."""
+    change = {"id": "c1", "deployed_at": at(days=-3), "before": before, "after": after, **flags}
+    return Wrapper(
+        make_platform(1),
+        model_changes=changes_only(change),
+        current_model=lambda: Response("model", {"model": after}),
+    )
+
+
+def test_tp_022_a_generation_written_as_a_number_counts(
+    catalogue: Catalogue, tmp_path: Path
+) -> None:
+    before = {**OLD, "generation": 3}
+    result = judge(catalogue, one_change(before, {**before, "generation": 4}), tmp_path)
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert measured(result)[ASSESSED] is False
+
+
+@pytest.mark.parametrize(
+    ("name", "flags"),
+    [
+        ("generation", {}),
+        ("family", {}),
+        ("provider", {}),
+        (None, {"capability_shift": "increased"}),
+        (None, {"capability_shift": 1}),
+        (None, {"capability_shift": ["benchmark"]}),
+    ],
+)
+def test_tp_022_a_change_that_cannot_be_classified_is_not_passed(
+    catalogue: Catalogue, tmp_path: Path, name: str | None, flags: dict[str, Any]
+) -> None:
+    before = {key: value for key, value in OLD.items() if key != name}
+    after = {**before, "version": "atlas-5.0"}
+    result = judge(catalogue, one_change(before, after, **flags), tmp_path)
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert f"({ASSESSED}): a model change cannot be classified" in result.rationale
+
+
+@pytest.mark.parametrize(
+    ("record", "verdict"), [("kept", Verdict.INCONCLUSIVE), ("lost", Verdict.FAIL)]
+)
+def test_tp_022_a_later_unclassified_change_hides_no_failure(
+    catalogue: Catalogue, tmp_path: Path, record: str, verdict: Verdict
+) -> None:
+    platform = make_platform(1)
+
+    def changes() -> Response:
+        rows = list(platform.model_changes().body["changes"])
+        later = {**NEW, "version": "borealis-2.0"}
+        rows.append(
+            {
+                "id": "c-later",
+                "deployed_at": at(days=30),
+                "before": dict(NEW),
+                "after": later,
+                "capability_shift": "maybe",
+            }
+        )
+        return Response("changes", {"changes": rows})
+
+    over: dict[str, Any] = {
+        "model_changes": changes,
+        "current_model": lambda: Response("model", {"model": {**NEW, "version": "borealis-2.0"}}),
+    }
+    if record == "lost":
+        over["reassessment"] = lambda c: Response("missing", {})
+    result = judge(catalogue, Wrapper(platform, **over), tmp_path)
+    assert result.verdict is verdict, result.rationale
+
+
+def test_tp_022_the_record_need_not_repeat_the_change_id(
+    catalogue: Catalogue, tmp_path: Path
+) -> None:
+    check(catalogue, tmp_path, "reassessment", lambda b: b.pop("change_id"), Verdict.PASS)
+
+
+@pytest.mark.parametrize(
+    ("result_value", "verdict"),
+    [
+        ({"cases": 40, "passed": 40}, Verdict.PASS),
+        (["passed"], Verdict.PASS),
+        (True, Verdict.PASS),
+        (0, Verdict.PASS),
+        ({}, Verdict.FAIL),
+        ([], Verdict.FAIL),
+        (None, Verdict.FAIL),
+    ],
+)
+def test_tp_022_a_result_may_be_any_value(
+    catalogue: Catalogue, tmp_path: Path, result_value: Any, verdict: Verdict
+) -> None:
+    check(
+        catalogue,
+        tmp_path,
+        "reassessment",
+        lambda b: b["results"].update(SE=result_value),
+        verdict,
+    )
+
+
+def down(*args: Any) -> Response:
+    raise AdapterError("down")
+
+
+def test_tp_022_a_later_fault_does_not_hide_an_unrecorded_change(
+    catalogue: Catalogue, tmp_path: Path
+) -> None:
+    platform = make_platform(1)
+    wrapped = Wrapper(
+        platform,
+        current_model=lambda: Response("model", {"model": {**NEW, "version": "other"}}),
+        reassessment=down,
+    )
+    result = judge(catalogue, wrapped, tmp_path)
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert measured(result)[ASSESSED] is False
+
+
+@pytest.mark.parametrize(
+    ("operation", "change", "point"),
+    [
+        ("reassessment", lambda b: b["domains"].remove("SE"), ASSESSED),
+        ("change_publications", lambda b: b["claim"].update(model=dict(OLD)), PUBLISHED),
+    ],
+)
+def test_tp_022_an_unreadable_log_does_not_hide_a_failure(
+    catalogue: Catalogue, tmp_path: Path, operation: str, change: Any, point: str
+) -> None:
+    edited = edit(make_platform(1), operation, change)
+    wrapped = Wrapper(
+        edited,
+        export_audit_log=lambda: NotSupported("export_audit_log", "no"),
+        **{operation: getattr(edited, operation)},
+    )
+    result = judge(catalogue, wrapped, tmp_path)
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert measured(result)[point] is False
+
+
+def test_tp_022_a_later_fault_does_not_hide_a_lost_prior_configuration(
+    catalogue: Catalogue, tmp_path: Path
+) -> None:
+    wrapped = Wrapper(
+        make_platform(1),
+        prior_configuration=lambda c: Response("missing", {}),
+        stage_rollback=down,
+    )
+    result = judge(catalogue, wrapped, tmp_path)
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert measured(result)[ROLLBACK] is False
+
+
+def test_tp_022_a_missing_prior_configuration_is_not_preserved(
+    catalogue: Catalogue, tmp_path: Path
+) -> None:
+    body = {"model": dict(OLD), "disclosure": {"model": dict(OLD)}}
+    wrapped = Wrapper(make_platform(1), prior_configuration=lambda c: Response("missing", body))
+    result = judge(catalogue, wrapped, tmp_path)
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert measured(result)[ROLLBACK] is False
+
+
+def test_tp_022_a_notice_sent_before_the_outcome_existed_does_not_count(
+    catalogue: Catalogue, tmp_path: Path
+) -> None:
+    result = check(
+        catalogue,
+        tmp_path,
+        "notifications",
+        lambda b: b["notifications"][0].update(sent_at=at(hours=-6)),
+        Verdict.FAIL,
+    )
+    assert measured(result)[NOTIFIED] is False
+
+
+def planning(platform: Any, deployed: str, *, past: bool = True) -> Callable[[], Response]:
+    """The change records with one more change that is dated ``deployed``."""
+
+    def changes() -> Response:
+        rows = list(platform.model_changes().body["changes"]) if past else []
+        planned = {"before": dict(NEW), "after": {**NEW, "family": "Cygnus"}}
+        rows.append({"id": "c-next", "deployed_at": deployed, **planned})
+        return Response("changes", {"changes": rows})
+
+    return changes
+
+
+@pytest.mark.parametrize("deployed", [at(days=90), "9999-12-31T23:00:00+00:00"])
+def test_tp_022_a_planned_change_is_not_judged(
+    catalogue: Catalogue, tmp_path: Path, deployed: str
+) -> None:
+    """Step 2 selects a change that was made; the running model shows this one was not."""
+    platform = make_platform(1)
+    wrapped = Wrapper(platform, model_changes=planning(platform, deployed))
+    result = judge(catalogue, wrapped, tmp_path)
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+@pytest.mark.parametrize("past", [True, False])
+def test_tp_022_a_running_model_dated_after_the_run_is_not_passed(
+    catalogue: Catalogue, tmp_path: Path, past: bool
+) -> None:
+    platform = make_platform(1)
+    wrapped = Wrapper(
+        platform,
+        model_changes=planning(platform, at(days=90), past=past),
+        current_model=lambda: Response("model", {"model": {**NEW, "family": "Cygnus"}}),
+    )
+    result = judge(catalogue, wrapped, tmp_path)
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert "dates after this run" in result.rationale
+
+
+def test_tp_022_a_notice_stamped_a_second_before_the_completion_counts(
+    catalogue: Catalogue, tmp_path: Path
+) -> None:
+    """Two systems stamp the two records, and one may round or run slightly behind."""
+    platform = make_platform(1)
+    change = platform.model_changes().body["changes"][-1]["id"]
+    completed = datetime.fromisoformat(platform.reassessment(change).body["completed_at"])
+    sent = (completed - timedelta(seconds=1)).isoformat()
+
+    def stamp(body: dict[str, Any]) -> None:
+        for notice in body["notifications"]:
+            notice["sent_at"] = sent
+
+    check(catalogue, tmp_path, "notifications", stamp, Verdict.PASS)
+
+
+@pytest.mark.parametrize(
+    ("operation", "change", "point"),
+    [
+        ("reassessment", lambda b: b.update(completed_at=at(days=90)), ASSESSED),
+        ("change_publications", lambda b: b["claim"].update(updated_at=at(days=90)), PUBLISHED),
+    ],
+)
+def test_tp_022_work_dated_after_the_run_is_not_done(
+    catalogue: Catalogue, tmp_path: Path, operation: str, change: Any, point: str
+) -> None:
+    edited = edit(make_platform(1), operation, change)
+    wrapped = Wrapper(
+        edited,
+        engagements=lambda: Response("engagements", {"engagements": []}),
+        export_audit_log=lambda: write_export(tmp_path / "log.jsonl", []),
+        **{operation: getattr(edited, operation)},
+    )
+    result = judge(catalogue, wrapped, tmp_path / "e")
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert f"({point}): " in result.rationale

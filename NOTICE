@@ -24,8 +24,8 @@ modified either item.
    Files:     schemas/harness/result.schema.json
               schemas/harness/scenario.schema.json
               schemas/harness/suite_result.schema.json
-   Source:    https://github.com/OWASP/Agent-Security-Regression-Harness, commit 970158c10b
-              (harness version 0.2.0)
+   Source:    https://github.com/OWASP/Agent-Security-Regression-Harness, commit a37918fc70
+              (harness version 0.3.0)
    License:   Apache License, Version 2.0
               https://www.apache.org/licenses/LICENSE-2.0
    Changes:   none. schemas/harness/schemas.lock.json records the SHA-256 digest of each copy.

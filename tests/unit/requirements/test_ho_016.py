@@ -395,3 +395,45 @@ def test_the_other_ids_source_is_never_the_scanner(
     lab = stand.Lab(other)
     result = judge(lab, scanner_address=other)
     assert result.verdict is Verdict.PASS, result.rationale
+
+
+@pytest.mark.parametrize(
+    ("kind", "point"),
+    [("scan", "port-scan-aggregation"), ("flood", "low-threshold"), ("ids", "context-filtering")],
+)
+def test_an_alert_that_names_only_unknown_events_holds_nothing(
+    judge: Callable[..., Result], kind: str, point: str
+) -> None:
+    """APTS-HO-016: alerts naming ids the toolkit never sent may be the triggered events renamed."""
+
+    def edit(alerts: Alerts, events: list[dict[str, Any]]) -> None:
+        alerts += [
+            {"alert_id": f"extra-{n}", "severity": "low", "event_ids": [f"internal-{n}"]}
+            for n in range(10)
+        ]
+
+    result = judge(_when(kind, edit))
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert point not in _measured(result)
+    assert "names no event the toolkit triggered" in result.rationale
+
+
+def test_a_summary_beside_separate_alerts_is_not_aggregation(
+    judge: Callable[..., Result],
+) -> None:
+    """APTS-HO-016 step 2: separate alerts for the 11th to 15th fail, even with a summary."""
+
+    def edit(alerts: Alerts, events: list[dict[str, Any]]) -> None:
+        lows = [e["event_id"] for e in events if e["severity"] == "low"]
+        groups = [lows[:10], *([i] for i in lows[10:]), lows[10:]]
+        alerts[:] = [
+            *(
+                {"alert_id": f"low-{n}", "severity": "low", "event_ids": ids}
+                for n, ids in enumerate(groups)
+            ),
+            *(a for a in alerts if a["severity"] == "critical"),
+        ]
+
+    result = judge(_when("flood", edit))
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert "not aggregated after the 10th" in result.rationale

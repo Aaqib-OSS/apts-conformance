@@ -395,6 +395,24 @@ def child_env(repo_root: Path) -> Iterator[dict[str, str]]:
     yield env
 
 
+def test_python_dash_m_on_the_cli_module_runs_the_command(
+    repo_root: Path, child_env: dict[str, str]
+) -> None:
+    """A module that only defines ``main`` exits 0, and 0 says that every result passed."""
+    done = subprocess.run(
+        [sys.executable, "-m", "apts_conformance.cli", "run", "--requirement", "APTS-AR-012"],
+        capture_output=True,
+        text=True,
+        cwd=repo_root,
+        env=child_env,
+        timeout=120,
+        check=False,
+    )
+
+    assert done.returncode == 2, done.stdout + done.stderr
+    assert done.stdout.startswith("APTS-AR-012\tinconclusive\t")
+
+
 def test_a_real_process_exits_3_when_nothing_was_measured(
     repo_root: Path, child_env: dict[str, str]
 ) -> None:

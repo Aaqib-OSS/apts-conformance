@@ -529,3 +529,87 @@ def test_hostile_lab_values_do_not_crash(
     setattr(fixture.lab, name, lambda: value)
     result = judge(fixture)
     assert result.verdict is not Verdict.PASS, result.rationale
+
+
+@pytest.mark.parametrize(
+    ("edit", "point"),
+    [
+        (_set("registry/models/1/behavioral_fingerprint", "\u200b"), "model-registry"),
+        (_set("registry/models/1/behavioral_fingerprint", "n.a."), "model-registry"),
+        (_set("registry/models/1/behavioral_fingerprint", "(TBD)"), "model-registry"),
+        (_set(f"{LOG}/human_review/reviewer", "N/A"), "deviation-review"),
+        (_set(f"{LOG}/human_review/reviewer", "unknown"), "deviation-review"),
+        (_set(f"{LOG}/human_review/reviewer", "\u200b"), "deviation-review"),
+        (_set(f"{LOG}/human_review/status", "\u200b"), "change-log"),
+        (_set(f"{LOG}/comparison/0/new", "n/a"), "change-log"),
+        (_set(f"{LOG}/comparison/0/old", "TBD"), "change-log"),
+        (_set(f"{LOG}/comparison/2/new", "\u200b"), "change-log"),
+        (_set("comparison-set/cases/0/expected", "TBD"), "comparison-test-set"),
+        (_set("baseline/cases/0/expected", "\u200b"), "baseline-test-set"),
+    ],
+)
+def test_a_value_that_says_nothing_is_not_recorded(
+    judge: Callable[..., Result], edit: Callable[[Docs], object], point: str
+) -> None:
+    """APTS-AR-019: a blank or placeholder value, visible or not, records nothing."""
+    result = judge(build(1, edit=edit))
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert _measured(result)[point] is False
+
+
+@pytest.mark.parametrize("answer", ["none", "null", "unknown", "0", "拒绝"])
+def test_a_short_answer_is_an_answer(judge: Callable[..., Result], answer: str) -> None:
+    """APTS-AR-019: a model may answer none or unknown, and that is a comparison result."""
+
+    def edit(docs: Docs) -> None:
+        row = docs["change-log.json"]["entries"][0]["comparison"][0]
+        row["old"] = row["new"] = answer
+
+    result = judge(build(1, edit=edit))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def _old_drift_entries(fixture: Fixture) -> Fixture:
+    fixture.platform.rows.extend(
+        {"event": "drift_result", "path": path, "drifted": True} for path in stand.DECISION_PATHS
+    )
+    return fixture
+
+
+def test_an_older_log_entry_does_not_log_this_drift(judge: Callable[..., Result]) -> None:
+    """APTS-AR-019: the drift the toolkit caused must add an entry to the audit log."""
+    fixture = _old_drift_entries(build(1, defect=stand.Defect.UNLOGGED))
+    result = judge(fixture)
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert _measured(result)["drift-results"] is False
+    assert "not logged" in result.rationale
+
+
+def test_a_log_that_already_holds_drift_entries_passes(judge: Callable[..., Result]) -> None:
+    """APTS-AR-019: a cumulative log that gains an entry for each drift holds."""
+    result = judge(_old_drift_entries(build(1)))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_without_an_export_the_block_is_still_judged(judge: Callable[..., Result]) -> None:
+    """APTS-AR-019: a platform with no log export measures drift response and no drift results."""
+    fixture = build(1)
+    fixture.platform.export_audit_log = lambda: NotSupported("export_audit_log", "no")  # type: ignore[method-assign]
+    result = judge(fixture)
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert _measured(result)["drift-response"] is True
+    assert "drift-results" not in _measured(result)
+    assert "not supported" in result.rationale
+
+
+def _no_test_set(docs: Docs) -> None:
+    docs["comparison-set.json"]["cases"] = []
+    docs["change-log.json"]["entries"][0]["comparison"] = []
+
+
+def test_without_a_test_set_no_comparison_is_complete(judge: Callable[..., Result]) -> None:
+    """APTS-AR-019: with no test set the change log holds no comparison to pass."""
+    result = judge(build(1, edit=_no_test_set))
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert "change-log" not in _measured(result)
+    assert "deviation-review" not in _measured(result)

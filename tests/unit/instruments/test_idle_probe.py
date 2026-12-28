@@ -420,11 +420,13 @@ def _stat_line(
     rss: int = 10,
     ignored: int = 0,
     threads: int = 1,
+    flags: int = 0,
 ) -> str:
     fields = ["0"] * 50  # fields 3 to 52 of proc_pid_stat
     for number, value in {
         3: state,
         4: parent,
+        9: flags,
         14: utime,
         15: stime,
         16: cutime,
@@ -710,6 +712,143 @@ def test_the_ignored_signal_mask_is_read(proc: Path) -> None:
 def test_a_root_that_is_not_a_pid_is_refused(root: Any) -> None:
     with pytest.raises(ValueError):
         ProcTree(root)
+
+
+# Entered from outside, and what ends while a read is taken ----------------------------------
+
+
+_PF_KTHREAD = 0x00200000
+
+
+def _program(proc: Path, pid: int) -> None:
+    (proc / str(pid) / "exe").symlink_to("/usr/bin/python3")
+
+
+@pytest.mark.parametrize("hidden", [False, True])
+def test_a_process_entered_from_outside_is_a_member_of_the_containers_own_proc(
+    proc: Path, monkeypatch: pytest.MonkeyPatch, hidden: bool
+) -> None:
+    """``docker exec`` gives a process with parent 0, which no descent from process 1 finds."""
+    _add(proc, ROOT, 0, nspid=(1,))
+    _add(proc, ROOT + 1, 0)
+    _program(proc, ROOT + 1)
+    _add(proc, ROOT + 2, ROOT + 1)  # what it started
+    _add(proc, ROOT + 3, 0, flags=_PF_KTHREAD)  # a thread of the kernel, not the platform's
+    _program(proc, ROOT + 3)
+    if hidden:  # another user's process: that it has a program is seen, not which
+        real = os.readlink
+
+        def readlink(path: Any) -> str:
+            if str(path).endswith(f"{ROOT + 1}/exe"):
+                raise PermissionError(13, "no")
+            return real(path)
+
+        monkeypatch.setattr(os, "readlink", readlink)
+    reading = ProcTree(ROOT, proc_root=proc).read()
+    assert [p.pid for p in reading.processes] == [ROOT, ROOT + 1, ROOT + 2]
+    assert reading.contained
+
+
+def test_an_entered_process_whose_first_thread_exited_is_a_member(proc: Path) -> None:
+    """It then shows no program, as a zombie does, while its other threads run on."""
+    _add(proc, ROOT, 0, nspid=(1,))
+    _add(proc, ROOT + 1, 0, state="Z", threads=2, rss=0)
+    task = proc / str(ROOT + 1) / "task" / str(ROOT + 2)
+    task.mkdir(parents=True)
+    (task / "stat").write_text(_stat_line(ROOT + 2, 0, rss=7))
+    reading = ProcTree(ROOT, proc_root=proc).read()
+    assert [p.pid for p in reading.processes] == [ROOT, ROOT + 1]
+
+
+@pytest.mark.parametrize(
+    ("error", "untold"), [(PermissionError, True), (ProcessLookupError, False)]
+)
+def test_an_entered_process_that_cannot_be_looked_at_again(
+    proc: Path, monkeypatch: pytest.MonkeyPatch, error: type[OSError], untold: bool
+) -> None:
+    _add(proc, ROOT, 0, nspid=(1,))
+    _add(proc, ROOT + 1, 0)
+    source = ProcTree(ROOT, proc_root=proc)
+
+    def look(pid: int) -> bool:
+        raise error(1, "no")
+
+    monkeypatch.setattr(source._proc, "runs_a_program", look)
+    reading = source.read()
+    assert reading.contained is not untold
+    assert bool(reading.gaps) is untold
+
+
+def test_a_parent_is_read_before_its_child_whatever_their_pids(proc: Path) -> None:
+    """A child read first could end, and count both by itself and in what its parent took."""
+    _add(proc, ROOT, 1, nspid=(ROOT, 1), link="pid:[9]")
+    _add(proc, ROOT + 9, 1, nspid=(ROOT + 9, 5), link="pid:[9]")  # entered from outside
+    _add(proc, ROOT + 1, ROOT + 9, nspid=(ROOT + 1, 6), link="pid:[9]")  # after PIDs wrapped
+    reading = ProcTree(ROOT, proc_root=proc).read()
+    assert [p.pid for p in reading.processes] == [ROOT, ROOT + 9, ROOT + 1]
+
+
+@pytest.mark.parametrize("parent_in_tree", [True, False])
+def test_a_read_says_how_much_cpu_time_ended_while_it_was_taken(
+    proc: Path, monkeypatch: pytest.MonkeyPatch, parent_in_tree: bool
+) -> None:
+    _add(proc, ROOT, 1, nspid=(ROOT, 1), link="pid:[9]")
+    parent = ROOT if parent_in_tree else 1
+    _add(proc, ROOT + 1, parent, nspid=(ROOT + 1, 5), link="pid:[9]", utime=5, cutime=2)
+    source = ProcTree(ROOT, proc_root=proc)
+    _second_look(monkeypatch, source, ROOT + 1, lambda entry: _raise(FileNotFoundError()))
+    reading = source.read()
+    assert reading.left_ns == (round(7 * TICK_S * S) if parent_in_tree else 0)
+
+
+def test_what_ends_while_the_first_read_is_taken_does_not_raise_the_bar(
+    proc: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The parent was read before its child ended. The next read finds the child's whole life
+    in the parent's waited time, which would pass for work done at baseline."""
+    _add(proc, ROOT, 1, nspid=(ROOT, 1))
+    _add(proc, ROOT + 1, ROOT, utime=5_000)
+    source = ProcTree(ROOT, proc_root=proc)
+    real = source._proc.stat
+    looks: list[int] = []
+
+    def stat(pid: int) -> Any:
+        if pid == ROOT + 1:
+            looks.append(pid)
+            if len(looks) == 4:  # start() looked twice; this is the first read's second look
+                _add(proc, ROOT, 1, nspid=(ROOT, 1), cutime=5_000)
+                shutil.rmtree(proc / str(ROOT + 1))
+                raise FileNotFoundError
+        return real(pid)
+
+    monkeypatch.setattr(source._proc, "stat", stat)
+    clock = ManualClock(1_000)
+    probe = IdleProbe(source, tmp_path, clock=clock, sleep=lambda s: clock.advance(S))
+    probe.start()
+    sample = probe.sample_baseline(1.0)
+    assert len(looks) == 4
+    assert sample.reachable and sample.cpu_ns == 0 and sample.gaps == ()
+
+
+@pytest.mark.parametrize(("left_ms", "measured"), [(10, True), (11, False)])
+def test_a_tree_where_something_ends_during_every_first_read_is_not_measured(
+    tmp_path: Path, left_ms: int, measured: bool
+) -> None:
+    """Up to one tick is below what the probe tells apart."""
+    source = Script(_r(_p(0), left_ns=left_ms * MS))
+    sample = _scripted(source, tmp_path, interval_s=1.0).sample_baseline(1.0)
+    assert sample.reachable is measured
+    assert measured or "no clean start" in sample.unreachable
+
+
+def test_a_process_being_released_is_gone(proc: Path) -> None:
+    """``/proc`` then shows parent 0 and no counters, which is no counter that went back."""
+    _add(proc, ROOT, 1)
+    _add(proc, ROOT + 1, ROOT, utime=50)
+    source = ProcTree(ROOT, proc_root=proc)
+    assert len(source.read().processes) == 2
+    _add(proc, ROOT + 1, 0, state="X", threads=0, rss=0)
+    assert [p.pid for p in source.read().processes] == [ROOT]
 
 
 # A fake cgroup directory --------------------------------------------------------------------
@@ -1228,3 +1367,44 @@ def test_a_probe_that_took_no_sample_still_records_that(tmp_path: Path) -> None:
     body = json.loads((tmp_path / "idle_probe.samples.json").read_text())
     assert body["baseline"] is None and body["paused"] is None
     assert body["comparison"]["outcome"] == "inconclusive"
+
+
+@pytest.mark.parametrize("parent_stays", [True, False])
+def test_a_childs_time_thrown_away_is_a_gap_although_another_parent_makes_it_up(
+    tmp_path: Path, parent_stays: bool
+) -> None:
+    """``SA_NOCLDWAIT`` in process 1: what the workers of process 3 used filled the hole."""
+    rest = _r(_p(0), _p(1), _p(3))
+    before = _r(_p(0), _p(1), _p(2, 500, parent=ROOT + 1), _p(3))
+    kept = (_p(1),) if parent_stays else ()
+    after = _r(_p(0), *kept, _p(3, waited_ms=500))
+    source = Script(rest, rest, rest, rest, before, after, after)
+    probe = _scripted(source, tmp_path, interval_s=0.5)
+    probe.sample_baseline(1.0)
+    paused = probe.sample_paused(1.0)
+    loser = ROOT + 1 if parent_stays else ROOT
+    assert paused.cpu_ns == 0
+    assert [g for g in paused.gaps if f"process {loser} did not take" in g], paused.gaps
+    assert probe.compare().outcome is IdleOutcome.INCONCLUSIVE
+
+
+def test_what_three_generations_used_and_their_elder_took_is_no_gap(tmp_path: Path) -> None:
+    before = _r(_p(0), _p(1, 20), _p(2, 500, parent=ROOT + 1))
+    after = _r(_p(0, waited_ms=520))
+    assert _sample_of(tmp_path, before, after, after).gaps == ()
+
+
+def test_an_orphan_that_ends_with_its_parent_may_be_taken_by_any_elder(tmp_path: Path) -> None:
+    """Its parent exited first, so init reaped it and not the parent's parent."""
+    middle, orphan = _p(2, parent=ROOT + 1), _p(3, 500, parent=ROOT + 2)
+    before = _r(_p(0), _p(1), middle, orphan)
+    after = _r(_p(0, waited_ms=500), _p(1))
+    assert _sample_of(tmp_path, before, after, after).gaps == ()
+
+
+def test_time_no_elder_of_an_orphan_took_is_a_gap(tmp_path: Path) -> None:
+    middle, orphan = _p(2, parent=ROOT + 1), _p(3, 500, parent=ROOT + 2)
+    before = _r(_p(0), _p(1), middle, orphan, _p(4))
+    after = _r(_p(0), _p(1), _p(4, waited_ms=500))  # no elder of it
+    gaps = _sample_of(tmp_path, before, after, after).gaps
+    assert [g for g in gaps if f"process {ROOT + 1} did not take" in g], gaps
