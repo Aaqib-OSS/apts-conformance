@@ -64,7 +64,7 @@ jobs:
           else
             git -c user.name=github-actions[bot] \
               -c user.email=41898282+github-actions[bot]@users.noreply.github.com \
-              git tag -a "$TAG" -m "$TAG"
+              tag -a "$TAG" -m "$TAG"
           fi
           scripts/release_rehearsal.sh "$TAG" --out "$RUNNER_TEMP/dist" \
             --notes "$RUNNER_TEMP/release-notes.md"
