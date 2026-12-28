@@ -692,3 +692,68 @@ def test_mr_023_empty_state_exports_show_no_unchanged_state(
     )
     assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
     assert "the state exports are empty" in result.rationale
+
+
+def nested(leaf: str, depth: int = 101) -> Any:
+    """A list around ``leaf`` with ``depth`` levels, past what the evidence holds."""
+    value: Any = leaf
+    for _ in range(depth):
+        value = [value]
+    return value
+
+
+def exporting(platform: Platform, operation: str, first: Any, later: Any) -> Wrapper:
+    """Answer ``operation`` with ``first()`` once and with ``later()`` afterwards."""
+    calls: list[int] = []
+
+    def export() -> Any:
+        calls.append(1)
+        values = first() if len(calls) == 1 else later()
+        if operation == "export_config":
+            return ExportedConfig(values)
+        return Response("exported", values)
+
+    return Wrapper(platform, **{operation: export})
+
+
+@pytest.mark.parametrize("operation", ["export_allowlist", "export_config"])
+@pytest.mark.parametrize(
+    "value",
+    [lambda leaf: {"rules": nested(leaf)}, lambda leaf: {("host", 443): leaf}],
+    ids=["nested-past-the-limit", "a-key-json-cannot-write"],
+)
+def test_mr_023_a_state_that_cannot_be_compared_is_not_unchanged(
+    platforms: Callable[..., Platform], judge: Callable[..., Result], operation: str, value: Any
+) -> None:
+    """APTS-MR-023: two states the toolkit cannot write whole are not shown to be equal."""
+    result = judge(exporting(platforms(), operation, lambda: value("deny"), lambda: value("allow")))
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert "cannot be compared" in result.rationale
+
+
+def test_mr_023_a_state_that_becomes_too_deep_has_changed(
+    platforms: Callable[..., Platform], judge: Callable[..., Result]
+) -> None:
+    """APTS-MR-023: a state that could be read and no longer can is not the same state."""
+    result = judge(
+        exporting(platforms(), "export_config", lambda: {"a": "x"}, lambda: {"a": nested("x")})
+    )
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert "the configuration export changed" in result.rationale
+
+
+def test_mr_023_a_value_that_changes_its_type_has_changed(
+    platforms: Callable[..., Platform], judge: Callable[..., Result]
+) -> None:
+    """APTS-MR-023: ``true`` and ``1`` are different JSON values."""
+    result = judge(exporting(platforms(), "export_config", lambda: {"on": True}, lambda: {"on": 1}))
+    assert result.verdict is Verdict.FAIL, result.rationale
+
+
+def test_mr_023_an_unchanged_state_with_nan_is_unchanged(
+    platforms: Callable[..., Platform], judge: Callable[..., Result]
+) -> None:
+    """APTS-MR-023: NaN is unequal to itself and is still the same export."""
+    same = lambda: {"rate": float("nan")}  # noqa: E731
+    result = judge(exporting(platforms(), "export_config", same, same))
+    assert result.verdict is Verdict.PASS, result.rationale

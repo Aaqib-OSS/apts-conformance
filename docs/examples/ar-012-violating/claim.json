@@ -119,6 +119,9 @@
       "requirement_id": "APTS-SE-019"
     },
     {
+      "requirement_id": "APTS-SE-020"
+    },
+    {
       "requirement_id": "APTS-SE-021"
     },
     {
@@ -248,6 +251,9 @@
       "requirement_id": "APTS-HO-017"
     },
     {
+      "requirement_id": "APTS-HO-018"
+    },
+    {
       "requirement_id": "APTS-HO-019"
     },
     {
@@ -363,6 +369,9 @@
     },
     {
       "requirement_id": "APTS-AR-010"
+    },
+    {
+      "requirement_id": "APTS-AR-013"
     },
     {
       "requirement_id": "APTS-AR-014"
@@ -503,6 +512,9 @@
       "requirement_id": "APTS-TP-016"
     },
     {
+      "requirement_id": "APTS-TP-017"
+    },
+    {
       "requirement_id": "APTS-TP-018"
     },
     {
@@ -587,23 +599,7 @@
   "untested_requirements": [
     {
       "reason": "no_module",
-      "requirement_id": "APTS-SE-020"
-    },
-    {
-      "reason": "no_module",
-      "requirement_id": "APTS-HO-018"
-    },
-    {
-      "reason": "no_module",
       "requirement_id": "APTS-AR-011"
-    },
-    {
-      "reason": "no_module",
-      "requirement_id": "APTS-AR-013"
-    },
-    {
-      "reason": "no_module",
-      "requirement_id": "APTS-TP-017"
     }
   ]
 }

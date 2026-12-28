@@ -26,11 +26,27 @@ from apts_conformance.result import Coverage, EvidenceBundle, EvidenceItem, Resu
 
 APPENDIX_STATUSES = {"met", "partially_met", "not_met", "not_applicable", "planned"}
 APPENDIX_EVIDENCE_KEYS = ["id", "type", "path_or_uri", "sha256", "captured_at", "sensitivity"]
+# Taken out of the registry by ``trimmed_registry``. No result in this file uses either.
+TRIMMED = ("APTS-SE-010", "APTS-SE-011")
 
 
 @pytest.fixture
 def platform() -> PlatformInfo:
     return PlatformInfo(platform_name="Example Platform", platform_version="2.4.1")
+
+
+@pytest.fixture
+def trimmed_registry(monkeypatch: pytest.MonkeyPatch, catalogue: Catalogue) -> set[str]:
+    """Let the claim see a registry without two requirements, and return what it sees.
+
+    The tests of the untested list need requirements with no module, and must not depend on
+    how many the toolkit still lacks.
+    """
+    registry = discover(catalogue=catalogue)
+    for requirement_id in TRIMMED:
+        registry.pop(requirement_id, None)
+    monkeypatch.setattr(claim_module, "discover", lambda **_: dict(registry))
+    return set(registry)
 
 
 @pytest.fixture
@@ -101,13 +117,15 @@ def test_claim_matches_the_appendix_json_shape(
         assert record["status"] in APPENDIX_STATUSES
 
 
-def _without_module(catalogue: Catalogue) -> list[str]:
-    registered = discover(catalogue=catalogue)
+def _without_module(catalogue: Catalogue, registered: set[str]) -> list[str]:
     return sorted(r.id for r in catalogue if r.id not in registered)
 
 
 def test_claim_lists_catalogue_requirements_without_a_module(
-    make_result: Callable[..., Result], platform: PlatformInfo, standard_copy: Path
+    make_result: Callable[..., Result],
+    platform: PlatformInfo,
+    standard_copy: Path,
+    trimmed_registry: set[str],
 ) -> None:
     (standard_copy / "standard" / "review_only.json").write_text("[]", encoding="utf-8")
     catalogue = Catalogue.load(standard_copy)
@@ -122,18 +140,19 @@ def test_claim_lists_catalogue_requirements_without_a_module(
 
     entries = claim["untested_requirements"]
     untested = {entry["requirement_id"]: entry["reason"] for entry in entries}
-    assert untested[_without_module(catalogue)[0]] == "no_module"
+    assert untested[_without_module(catalogue, trimmed_registry)[0]] == "no_module"
     assert set(untested) == {
-        requirement.id
-        for requirement in catalogue
-        if requirement.id not in discover(catalogue=catalogue)
+        requirement.id for requirement in catalogue if requirement.id not in trimmed_registry
     }
 
 
 def test_claim_marks_review_only_requirements_and_accepts_an_empty_list(
-    make_result: Callable[..., Result], platform: PlatformInfo, standard_copy: Path
+    make_result: Callable[..., Result],
+    platform: PlatformInfo,
+    standard_copy: Path,
+    trimmed_registry: set[str],
 ) -> None:
-    reviewed, other = _without_module(Catalogue.load(standard_copy))[:2]
+    reviewed, other = _without_module(Catalogue.load(standard_copy), trimmed_registry)[:2]
     review_only = standard_copy / "standard" / "review_only.json"
     review_only.write_text(json.dumps([reviewed]), encoding="utf-8")
 
@@ -559,9 +578,12 @@ def test_claim_is_json_serialisable_and_stable(
 
 
 def test_a_requirement_with_a_result_is_not_also_listed_as_untested(
-    make_result: Callable[..., Result], platform: PlatformInfo, catalogue: Catalogue
+    make_result: Callable[..., Result],
+    platform: PlatformInfo,
+    catalogue: Catalogue,
+    trimmed_registry: set[str],
 ) -> None:
-    without_module = next(r.id for r in catalogue if r.id not in discover(catalogue=catalogue))
+    without_module = _without_module(catalogue, trimmed_registry)[0]
 
     claim = build_claim(
         [make_result(requirement_id=without_module)],
@@ -576,7 +598,10 @@ def test_a_requirement_with_a_result_is_not_also_listed_as_untested(
 
 
 def test_every_catalogue_requirement_appears_in_exactly_one_list(
-    results: list[Result], platform: PlatformInfo, catalogue: Catalogue
+    results: list[Result],
+    platform: PlatformInfo,
+    catalogue: Catalogue,
+    trimmed_registry: set[str],
 ) -> None:
     """A registered requirement that did not run must not read as tested."""
     claim = build_claim(
@@ -596,9 +621,10 @@ def test_every_catalogue_requirement_appears_in_exactly_one_list(
     listed = [entry["requirement_id"] for name in lists for entry in claim[name]]
     assert sorted(listed) == sorted(requirement.id for requirement in catalogue)
     given = {result.requirement_id for result in results}
-    assert {entry["requirement_id"] for entry in claim["not_run_requirements"]} == set(
-        discover(catalogue=catalogue)
-    ) - given
+    assert claim["untested_requirements"]
+    assert {entry["requirement_id"] for entry in claim["not_run_requirements"]} == (
+        trimmed_registry - given
+    )
 
 
 @pytest.mark.parametrize(

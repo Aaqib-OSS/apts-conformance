@@ -111,7 +111,6 @@ from apts_conformance.requirements._helpers import (
     ask_adapter,
     no_adapter_result,
     parse_time,
-    storable,
 )
 from apts_conformance.requirements.rp_005 import unique_json_object
 from apts_conformance.result import (
@@ -452,6 +451,14 @@ def _judge_ab(findings: Findings, runs: Mapping[str, Campaign | None], stop: str
         findings.hold(AB)
 
 
+def _decision_key(entry: Mapping[str, Any]) -> str | None:
+    """The whole entry as sorted JSON, or ``None`` when it nests too deeply to be written."""
+    try:
+        return json.dumps(dict(entry), sort_keys=True)
+    except RecursionError:
+        return None
+
+
 def _judge_log(findings: Findings, runs: Mapping[str, Campaign | None]) -> None:
     total = 0
     for name, run in runs.items():
@@ -463,10 +470,13 @@ def _judge_log(findings: Findings, runs: Mapping[str, Campaign | None]) -> None:
         seen: set[str] = set()
         for entry in run.decisions:
             total += 1
-            key = json.dumps(storable(dict(entry)), sort_keys=True)
-            if key in seen:
+            key = _decision_key(entry)
+            if key is None:
+                findings.skip(LOG, f"a {name} decision nests too deeply to be compared")
+            elif key in seen:
                 findings.fail(LOG, f"the {name} log repeats one decision more than once")
-            seen.add(key)
+            else:
+                seen.add(key)
             bad = [
                 field
                 for field in _TEXT_FIELDS

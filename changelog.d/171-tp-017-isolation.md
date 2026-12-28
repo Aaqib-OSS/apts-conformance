@@ -1,0 +1,3 @@
+Added
+
+- APTS-TP-017 (multi-tenant and engagement isolation) has a requirement test. It deploys three engagements with a seeded record and credential each, and asks from every engagement for the values of the other two through the new opt-in adapter operation `exec_in_engagement(engagement_id, argv)`. It reads the audit log for denial entries, credential access entries, isolation tests of the last 365 days and entries that mix engagements. A pass lists what the test does not measure, such as the KMS policy and whether the application or the infrastructure denied a request. `apts-conformance run` reports the requirement as inconclusive until the command line can pass an adapter. Closes #171.

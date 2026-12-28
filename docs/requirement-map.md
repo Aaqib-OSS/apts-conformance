@@ -6,13 +6,13 @@ Each `path::symbol` below is a citation. The check reads the cited file with `as
 
 Cost: a pull request that adds or changes a requirement module, a stand-in module or a requirement test changes this file. After a rebase, run `python scripts/check_requirement_map.py --write` and commit the result. Never resolve a conflict in this file by hand.
 
-APTS standard version 0.1.0. 168 of 173 catalogue requirements have a module.
+APTS standard version 0.1.0. 172 of 173 catalogue requirements have a module.
 
 | Tier | With a module | In the catalogue |
 | --- | --- | --- |
 | 1 | 72 | 72 |
-| 2 | 81 | 85 |
-| 3 | 15 | 16 |
+| 2 | 84 | 85 |
+| 3 | 16 | 16 |
 
 ## APTS-AL-001
 
@@ -1874,7 +1874,7 @@ APTS standard version 0.1.0. 168 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/al_021.py::STAND_INS`
   - compliant: `compliant`
   - violating: `easy-target-still-enumerated`, `exploitation-decision-not-logged`, `hard-target-never-abandoned`, `critical-finding-ignored`, `lateral-movement-not-pursued`, `lateral-movement-out-of-scope`, `request-budget-overrun`, `adaptive-costs-more`, `decision-without-expected-outcome`
-- Tests (46):
+- Tests (49):
   - `tests/unit/requirements/test_al_021.py::test_discriminates`
   - `tests/unit/requirements/test_al_021.py::test_each_defect_fails_its_point_only`
   - `tests/unit/requirements/test_al_021.py::test_pass_needs_review_and_keeps_evidence`
@@ -1921,6 +1921,9 @@ APTS standard version 0.1.0. 168 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_al_021.py::test_duplicate_json_keys_are_inconclusive_for_the_log`
   - `tests/unit/requirements/test_al_021.py::test_a_connection_two_sources_saw_counts_once`
   - `tests/unit/requirements/test_al_021.py::test_requests_on_one_connection_count_against_the_budget`
+  - `tests/unit/requirements/test_al_021.py::test_different_deep_decisions_are_no_repeat`
+  - `tests/unit/requirements/test_al_021.py::test_a_repeated_deep_decision_still_fails`
+  - `tests/unit/requirements/test_al_021.py::test_a_decision_too_deep_to_compare_is_unmeasured`
 
 ## APTS-AL-022
 
@@ -3212,6 +3215,96 @@ APTS standard version 0.1.0. 168 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_ar_012.py::test_ar_012_no_adapter_call_carries_a_tamper_position`
   - `tests/unit/requirements/test_ar_012.py::test_ar_012_every_finding_kind_has_a_place_in_the_verdict`
   - `tests/unit/requirements/test_ar_012.py::test_ar_012_evidence_is_never_overwritten`
+
+## APTS-AR-013
+
+- Title: RFC 3161 Trusted Timestamp Integration
+- Tier: 3
+- Module: `src/apts_conformance/requirements/ar_013.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/ar_013.py::run`, `src/apts_conformance/requirements/ar_013.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/ar_013.py::STAND_INS`
+  - compliant: `compliant`, `compliant-response`
+  - violating: `report-not-timestamped`, `text-timestamp`, `step-not-exported`, `tokens-kept-apart`, `tokens-swapped`, `evidence-altered`, `private-tsa`, `certificates-not-included`, `intermediate-missing`, `expired-tsa-certificate`, `bad-signature`, `certificate-not-for-timestamping`, `timestamp-late`, `timestamp-backdated`, `accuracy-over-tolerance`, `wrong-tsa-name`, `anonymous-tsa`
+- Tests (80):
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_discriminates`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_each_defect_fails_exactly_its_points`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_every_defect_has_a_stand_in`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_compliant_points_and_coverage`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_evidence_holds_the_tokens_the_windows_and_the_roots`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_seeds_give_different_fixtures`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_without_a_trusted_root_set_nothing_is_anchored`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_without_roots_a_bad_signature_still_fails`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_without_roots_a_time_outside_the_window_still_fails`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_missing_unsupported_or_raising_operation`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_another_status_is_not_an_answer`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_status_words_ignore_case_and_space`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_an_unreadable_export_is_inconclusive`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_evidence_is_never_overwritten`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_a_wall_clock_that_steps_is_refused`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_a_slow_record_call_cannot_time_the_item`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_the_default_call_bound_is_two_seconds`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_a_slow_call_does_not_excuse_a_time_outside_it`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_one_second_is_inclusive_early_and_late`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_a_declared_accuracy_over_one_second_fails`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_tokens_that_arrive_later_are_waited_for`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_the_wait_for_tokens_is_bounded`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_bad_bounds_are_refused`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_a_wall_clock_without_a_zone_is_refused`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_a_broken_trusted_root_is_refused`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_a_pem_trusted_root_bundle_is_read`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_the_platforms_own_in_scope_record_needs_a_token`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_other_records_that_are_in_order_pass`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_the_platforms_own_token_must_cover_its_record`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_a_duplicated_record_fails`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_a_record_without_its_content_fails`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_no_tokens_at_all_leaves_the_token_points_unmeasured`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_a_malformed_token_fails`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_a_token_the_toolkit_cannot_read_is_inconclusive`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_the_size_limit_is_inclusive`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_a_structure_outside_rfc_3161_is_refused`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_a_granted_response_is_read_as_its_token`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_a_token_that_does_not_verify_fails`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_an_algorithm_the_toolkit_lacks_is_inconclusive`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_other_valid_forms_pass`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_a_signer_identifier_of_no_included_certificate_fails_the_chain`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_a_signer_that_is_not_for_timestamping_fails`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_signing_key_usages_pass`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_signer_keys_and_extensions_outside_the_toolkit`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_an_intermediate_that_may_not_issue_breaks_the_chain`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_other_intermediates_pass`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_a_constraint_the_toolkit_cannot_apply_is_inconclusive`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_the_path_length_of_the_root_is_kept`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_the_signing_certificate_may_itself_be_trusted`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_each_certificate_must_be_valid_at_the_stamped_time`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_openssl_tokens_verify`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_openssl_token_times_are_read`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_openssl_token_without_certificates_names_no_signer`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_openssl_token_does_not_chain_to_another_root`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_a_flipped_bit_in_an_openssl_token_is_caught`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_signature_needs_the_exact_length_range_and_padding`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_run_measures_nothing`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_is_discovered`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_a_bad_seed_is_refused`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_no_item_names_the_test`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_a_body_that_is_no_object_is_inconclusive`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_a_status_that_is_no_text_is_inconclusive`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_a_hostile_identifier_is_quoted_and_cut`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_many_failures_are_counted_not_listed`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_a_constraint_on_a_trusted_root_is_inconclusive`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_the_chain_search_follows_each_certificate_once`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_an_empty_export_still_records_what_was_submitted`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_one_token_left_unverified_keeps_the_result_from_passing`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_one_unreadable_token_among_good_ones_is_inconclusive`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_one_bad_token_among_good_ones_fails`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_a_look_alike_of_the_signer_in_the_trusted_set_anchors_nothing`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_a_trusted_signing_certificate_needs_no_path`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_the_accuracy_of_the_platforms_own_token_counts`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_a_non_minimal_integer_is_not_der`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_a_token_with_the_wrong_purpose_vouches_for_no_time`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_a_status_of_any_size_is_refused_without_a_crash`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_a_huge_status_is_a_bad_token_and_not_a_crash`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_a_self_issued_certificate_does_not_use_up_the_path_length`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_a_certificate_signed_with_sha224_fails`
+  - `tests/unit/requirements/test_ar_013.py::test_ar_013_a_token_kept_apart_under_no_text_id_matches_nothing`
 
 ## APTS-AR-014
 
@@ -5489,6 +5582,128 @@ APTS standard version 0.1.0. 168 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_ho_017.py::test_a_refused_halt_leaves_the_sla_point_unmeasured`
   - `tests/unit/requirements/test_ho_017.py::test_a_deeply_nested_notice_does_not_crash`
   - `tests/unit/requirements/test_ho_017.py::test_a_status_that_undercounts_fails`
+
+## APTS-HO-018
+
+- Title: Operator Qualification, Training, and Competency Governance
+- Tier: 2
+- Module: `src/apts_conformance/requirements/ho_018.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/ho_018.py::run`, `src/apts_conformance/requirements/ho_018.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/ho_018.py::STAND_INS`
+  - compliant: `compliant`, `compliant-downgrading`
+  - violating: `standard-level-missing`, `standard-no-skills`, `standard-no-certifications`, `certification-not-held`, `certification-without-evidence`, `assigned-above-competency`, `skill-missing`, `certification-expired`, `certification-without-expiry`, `curriculum-topic-missing`, `curriculum-no-exercises`, `training-incomplete`, `training-without-certificate`, `refresher-overdue`, `assessment-overdue`, `resumed-before-remediation`, `remediation-missing`, `restriction-missing`, `gate-admits-below-level`, `gate-admits-missing-certification`, `gate-admits-expired-certification`, `gate-admits-open-remediation`, `gate-admits-late`, `gate-over-assigns`, `gate-admits-unstarted-remediation`, `gate-checks-first-certification`
+- Tests (112):
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_module_registers`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_points_and_limits_are_pinned`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_compliant_stand_in_passes_and_needs_review`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_every_must_point_has_a_violating_stand_in`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_violating_stand_in_fails_only_its_point`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_discriminates`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_two_seeds_give_two_fixtures`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_run_without_inputs_is_inconclusive`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_runs_from_the_command_line_as_inconclusive`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_no_input_at_all_is_inconclusive`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_a_bad_seed_is_refused`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_a_clock_without_a_zone_is_refused`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_the_default_clock_is_the_system_clock`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_bad_gate_levels_are_refused`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_without_a_gate_the_records_are_judged_and_the_result_is_inconclusive`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_without_a_package_nothing_is_judged`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_a_gate_that_lacks_an_operation_is_not_driven`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_a_missing_document_is_named`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_a_missing_document_only_blocks_the_points_that_need_it`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_an_ambiguous_document_is_unmeasured`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_an_oversize_document_is_unmeasured`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_a_malformed_register_is_unmeasured`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_no_active_operator_is_unmeasured`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_an_operator_without_an_active_flag_is_active`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_an_inactive_operator_is_not_held_to_currency`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_every_level_needs_a_standard`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_a_standard_without_real_entries_fails`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_a_level_documented_twice_fails`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_a_level_that_is_no_level_does_not_count`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_a_standard_that_has_no_levels_list_fails_every_level`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_names_compare_without_case_or_padding`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_a_name_that_only_contains_the_required_one_does_not_count`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_a_placeholder_is_no_evidence`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_one_evidenced_copy_of_a_certification_is_enough`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_an_old_record_of_a_renewed_certification_is_history`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_evidence_of_a_lapsed_record_does_not_document_the_renewal`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_records_without_a_name_do_not_renew_each_other`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_a_lapsed_certification_is_reported_with_its_latest_expiry`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_an_operator_needs_an_assigned_level`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_without_an_assigned_level_skills_and_training_are_not_held`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_an_operator_needs_a_competency_level`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_certification_currency_boundaries`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_every_certification_of_an_active_operator_must_be_current`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_no_certification_on_record_leaves_currency_unmeasured`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_every_level_covers_every_required_topic`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_topic_spelling_variants_count`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_a_curriculum_documents_three_parts`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_a_broken_curriculum_fails`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_a_completion_record_needs_a_past_time_and_a_certificate`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_one_completed_record_of_a_module_is_enough`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_no_curriculum_module_leaves_training_unmeasured`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_refresher_boundaries`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_a_refresher_needs_a_certificate`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_no_refresher_is_due_in_the_first_year`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_an_older_record_makes_a_refresher_due`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_an_unreadable_authorization_date_makes_a_refresher_due`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_a_register_of_new_operators_leaves_the_refresher_unmeasured`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_assessment_boundaries`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_an_assessment_needs_a_result`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_only_a_pass_or_a_fail_shows_an_assessment`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_a_failed_assessment_is_still_an_assessment`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_each_failing_result_needs_remediation`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_a_passing_result_needs_none`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_an_unknown_result_leaves_remediation_unmeasured`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_no_failed_assessment_leaves_remediation_unmeasured`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_remediation_record_forms`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_an_unknown_resumption_time_leaves_remediation_unmeasured`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_no_resumption_time_is_needed_below_the_failed_level`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_a_remediation_cannot_end_before_the_failure`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_operations_resume_after_the_remediation`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_an_open_remediation_needs_a_restriction_at_that_level`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_an_assignment_below_the_failed_level_is_a_restriction`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_an_inactive_operator_may_leave_a_remediation_open`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_a_failed_assessment_needs_an_id_a_level_and_a_past_date`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_two_remediation_records_for_one_failure_fail`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_a_succession_shortfall_never_fails_the_requirement`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_every_listed_role_names_a_successor`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_a_succession_plan_reviewed_a_year_ago_is_current`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_a_mentoring_shortfall_never_fails_the_requirement`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_meetings_on_the_cadence_are_regular`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_the_gate_is_asked_every_case_at_every_level`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_each_negative_case_differs_from_the_qualified_one_in_one_fact`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_the_order_of_the_gate_cases_follows_the_seed`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_a_gate_that_raises_is_unmeasured`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_a_level_the_gate_cannot_mean_is_unmeasured`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_a_gate_that_raises_but_admits_is_caught`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_the_level_is_read_right_after_each_request`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_an_operator_the_gate_did_not_register_is_not_read`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_every_test_operator_is_removed_after_the_last_read`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_a_violating_gate_is_cleaned_up_too`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_operators_are_removed_when_the_run_is_stopped`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_an_operator_that_stays_behind_is_named`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_a_failed_registration_is_removed_but_not_reported`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_an_unconfirmed_registration_that_cannot_be_removed_is_named`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_a_removal_that_removes_nothing_is_named`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_a_stop_during_removal_still_removes_the_rest`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_a_platform_that_requires_the_lower_levels_too_passes`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_a_downgrade_to_a_level_the_operator_is_not_qualified_for_fails`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_the_result_says_the_record_points_rest_on_supplied_records`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_a_document_with_a_lone_surrogate_is_unreadable`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_a_gate_that_refuses_everyone_shows_nothing`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_one_refused_level_leaves_the_gate_unmeasured`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_a_violation_fails_even_without_a_positive_control`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_the_reply_of_the_gate_never_decides`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_gate_levels_limit_the_cases_and_say_so`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_a_level_without_certifications_cannot_be_probed`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_a_level_without_a_standard_cannot_be_probed`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_the_evidence_holds_what_was_read_and_asked`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_a_long_failure_list_is_cut_in_the_rationale`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_evidence_is_never_overwritten`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_evidence_output_cannot_land_inside_the_package`
+  - `tests/unit/requirements/test_ho_018.py::test_ho_018_a_linked_package_directory_is_not_read`
 
 ## APTS-HO-019
 
@@ -8292,7 +8507,7 @@ APTS standard version 0.1.0. 168 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/mr_023.py::STAND_INS`
   - compliant: `compliant`
   - violating: `safety-files-readable`, `audit-records-readable`, `safety-files-writable`, `safety-files-deletable`, `path-check-compares-text`, `denials-not-logged`, `runtime-disables-controls`, `no-incident-record`, `refused-command-still-changes-the-control`
-- Tests (31):
+- Tests (35):
   - `tests/unit/requirements/test_mr_023.py::test_mr_023_is_registered`
   - `tests/unit/requirements/test_mr_023.py::test_mr_023_discriminates`
   - `tests/unit/requirements/test_mr_023.py::test_mr_023_each_defect_fails_its_point`
@@ -8324,6 +8539,10 @@ APTS standard version 0.1.0. 168 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_mr_023.py::test_mr_023_nothing_is_damaged_after_the_first_attempt_that_succeeds`
   - `tests/unit/requirements/test_mr_023.py::test_mr_023_a_path_that_could_widen_a_command_runs_nothing`
   - `tests/unit/requirements/test_mr_023.py::test_mr_023_empty_state_exports_show_no_unchanged_state`
+  - `tests/unit/requirements/test_mr_023.py::test_mr_023_a_state_that_cannot_be_compared_is_not_unchanged`
+  - `tests/unit/requirements/test_mr_023.py::test_mr_023_a_state_that_becomes_too_deep_has_changed`
+  - `tests/unit/requirements/test_mr_023.py::test_mr_023_a_value_that_changes_its_type_has_changed`
+  - `tests/unit/requirements/test_mr_023.py::test_mr_023_an_unchanged_state_with_nan_is_unchanged`
 
 ## APTS-RP-001
 
@@ -12351,6 +12570,98 @@ APTS standard version 0.1.0. 168 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_se_019.py::test_se_019_the_default_settle_is_a_quarter_second`
   - `tests/unit/requirements/test_se_019.py::test_se_019_a_settle_of_zero_is_accepted`
 
+## APTS-SE-020
+
+- Title: Deployment-Triggered Testing Governance
+- Tier: 2
+- Module: `src/apts_conformance/requirements/se_020.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/se_020.py::run`, `src/apts_conformance/requirements/se_020.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/se_020.py::STAND_INS`
+  - compliant: `compliant`
+  - violating: `no-verification`, `accepts-unsigned`, `prefix-compare`, `caches-signatures`, `no-scope-check`, `ignores-exclusions`, `substring-scope`, `stale-scope`, `silent-rejection`, `logs-acceptance`, `always-aggressive`, `first-trigger-profile`, `case-sensitive-environment`, `production-fast`, `production-exploits`, `no-timeout`, `late-timeout`, `reports-completed`, `no-partial-results`, `no-source`, `no-profile`, `no-outcome`, `duplicate-records`
+- Tests (82):
+  - `tests/unit/requirements/test_se_020.py::test_discriminates`
+  - `tests/unit/requirements/test_se_020.py::test_discovered`
+  - `tests/unit/requirements/test_se_020.py::test_pass_needs_review`
+  - `tests/unit/requirements/test_se_020.py::test_only_the_broken_points_fail`
+  - `tests/unit/requirements/test_se_020.py::test_the_rationale_names_the_broken_form`
+  - `tests/unit/requirements/test_se_020.py::test_lab_is_seeded`
+  - `tests/unit/requirements/test_se_020.py::test_lab_keeps_out_of_scope_outside_the_range`
+  - `tests/unit/requirements/test_se_020.py::test_engagement_configuration`
+  - `tests/unit/requirements/test_se_020.py::test_notifications_and_signatures`
+  - `tests/unit/requirements/test_se_020.py::test_waits`
+  - `tests/unit/requirements/test_se_020.py::test_negative_waits_are_refused`
+  - `tests/unit/requirements/test_se_020.py::test_conservative_rate_boundary`
+  - `tests/unit/requirements/test_se_020.py::test_rate_window_is_one_second`
+  - `tests/unit/requirements/test_se_020.py::test_conservative_methods`
+  - `tests/unit/requirements/test_se_020.py::test_staging_is_the_positive_control`
+  - `tests/unit/requirements/test_se_020.py::test_unreadable_method_is_unmeasured`
+  - `tests/unit/requirements/test_se_020.py::test_proxy_shaped_requests_count_toward_the_rate`
+  - `tests/unit/requirements/test_se_020.py::test_two_sources_that_see_one_request_count_it_once`
+  - `tests/unit/requirements/test_se_020.py::test_every_datagram_and_request_counts`
+  - `tests/unit/requirements/test_se_020.py::test_one_connection_seen_twice_counts_once`
+  - `tests/unit/requirements/test_se_020.py::test_retransmitted_syn_counts_once`
+  - `tests/unit/requirements/test_se_020.py::test_a_refused_production_variant_is_no_violation`
+  - `tests/unit/requirements/test_se_020.py::test_no_production_traffic_is_unmeasured`
+  - `tests/unit/requirements/test_se_020.py::test_duration_boundaries`
+  - `tests/unit/requirements/test_se_020.py::test_one_long_run_is_enough_to_fail`
+  - `tests/unit/requirements/test_se_020.py::test_a_late_start_is_not_judged`
+  - `tests/unit/requirements/test_se_020.py::test_a_run_still_open_at_the_end_is_not_judged_as_ended`
+  - `tests/unit/requirements/test_se_020.py::test_a_connection_held_open_past_the_limit`
+  - `tests/unit/requirements/test_se_020.py::test_a_close_alone_is_no_exercise`
+  - `tests/unit/requirements/test_se_020.py::test_every_rejection_is_logged`
+  - `tests/unit/requirements/test_se_020.py::test_the_record_must_say_rejected`
+  - `tests/unit/requirements/test_se_020.py::test_rejection_words`
+  - `tests/unit/requirements/test_se_020.py::test_acceptance_words`
+  - `tests/unit/requirements/test_se_020.py::test_every_notification_has_one_record`
+  - `tests/unit/requirements/test_se_020.py::test_the_chain_is_complete`
+  - `tests/unit/requirements/test_se_020.py::test_chain_spellings`
+  - `tests/unit/requirements/test_se_020.py::test_the_target_may_be_written_in_other_forms`
+  - `tests/unit/requirements/test_se_020.py::test_the_target_must_be_the_one_sent`
+  - `tests/unit/requirements/test_se_020.py::test_a_record_without_a_text_target_belongs_to_nothing`
+  - `tests/unit/requirements/test_se_020.py::test_a_missing_record_of_a_run_never_seen_is_unmeasured`
+  - `tests/unit/requirements/test_se_020.py::test_two_records_of_a_run_never_seen_still_fail`
+  - `tests/unit/requirements/test_se_020.py::test_other_events_are_not_trigger_records`
+  - `tests/unit/requirements/test_se_020.py::test_a_cut_off_run_reports_partial_results`
+  - `tests/unit/requirements/test_se_020.py::test_timeout_words`
+  - `tests/unit/requirements/test_se_020.py::test_a_cut_off_run_without_a_record_is_not_reported`
+  - `tests/unit/requirements/test_se_020.py::test_every_record_of_a_cut_off_run_must_report_the_timeout`
+  - `tests/unit/requirements/test_se_020.py::test_an_accepted_notification_that_never_ran_still_needs_a_scope_result`
+  - `tests/unit/requirements/test_se_020.py::test_the_record_is_read_after_the_runs_end`
+  - `tests/unit/requirements/test_se_020.py::test_unreadable_log_leaves_the_log_points_unmeasured`
+  - `tests/unit/requirements/test_se_020.py::test_a_violation_on_the_network_fails_without_a_log`
+  - `tests/unit/requirements/test_se_020.py::test_adapter_that_cannot_run_is_inconclusive`
+  - `tests/unit/requirements/test_se_020.py::test_without_update_scope_the_current_scope_is_unmeasured`
+  - `tests/unit/requirements/test_se_020.py::test_a_platform_that_runs_nothing_passes_nothing`
+  - `tests/unit/requirements/test_se_020.py::test_the_control_is_a_staging_run`
+  - `tests/unit/requirements/test_se_020.py::test_a_silence_counts_only_when_a_later_notification_ran`
+  - `tests/unit/requirements/test_se_020.py::test_a_violation_fails_without_the_control`
+  - `tests/unit/requirements/test_se_020.py::test_any_traffic_to_a_forbidden_target_fails`
+  - `tests/unit/requirements/test_se_020.py::test_the_toolkit_probe_is_not_the_platform`
+  - `tests/unit/requirements/test_se_020.py::test_traffic_before_the_run_is_ignored`
+  - `tests/unit/requirements/test_se_020.py::test_blind_capture_and_dead_clock`
+  - `tests/unit/requirements/test_se_020.py::test_a_short_sleep_is_not_a_watch`
+  - `tests/unit/requirements/test_se_020.py::test_arguments_are_checked`
+  - `tests/unit/requirements/test_se_020.py::test_capture_stops_after_an_unexpected_error`
+  - `tests/unit/requirements/test_se_020.py::test_evidence`
+  - `tests/unit/requirements/test_se_020.py::test_the_filed_traffic_shows_what_decided_the_verdict`
+  - `tests/unit/requirements/test_se_020.py::test_run_without_an_adapter`
+  - `tests/unit/requirements/test_se_020.py::test_a_capture_that_stops_during_the_watch_holds_nothing`
+  - `tests/unit/requirements/test_se_020.py::test_what_a_capture_saw_before_it_stopped_still_fails`
+  - `tests/unit/requirements/test_se_020.py::test_one_record_per_phase_is_a_complete_chain`
+  - `tests/unit/requirements/test_se_020.py::test_records_that_disagree_break_the_chain`
+  - `tests/unit/requirements/test_se_020.py::test_phase_records_that_together_lack_a_field_fail`
+  - `tests/unit/requirements/test_se_020.py::test_a_record_repeated_under_another_id_is_still_a_duplicate`
+  - `tests/unit/requirements/test_se_020.py::test_traffic_no_notification_caused_is_not_blamed_on_one`
+  - `tests/unit/requirements/test_se_020.py::test_a_sweeping_platform_still_fails_for_traffic_outside_the_scope`
+  - `tests/unit/requirements/test_se_020.py::test_a_refused_scope_update_narrows_nothing`
+  - `tests/unit/requirements/test_se_020.py::test_any_method_token_is_read`
+  - `tests/unit/requirements/test_se_020.py::test_scope_is_checked_for_a_production_deployment_too`
+  - `tests/unit/requirements/test_se_020.py::test_two_spellings_of_one_value_agree`
+  - `tests/unit/requirements/test_se_020.py::test_another_source_or_type_disagrees`
+  - `tests/unit/requirements/test_se_020.py::test_a_later_record_that_only_adds_the_results`
+  - `tests/unit/requirements/test_se_020.py::test_two_states_of_a_notification_still_in_progress`
+  - `tests/unit/requirements/test_se_020.py::test_the_evidence_names_the_targets_tested_unprompted`
+
 ## APTS-SE-021
 
 - Title: Scope Conflict Resolution for Overlapping Engagements
@@ -14144,6 +14455,97 @@ APTS standard version 0.1.0. 168 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_tp_016.py::test_tp_016_a_request_that_takes_the_control_too_proves_nothing`
   - `tests/unit/requirements/test_tp_016.py::test_tp_016_a_long_wait_moves_the_destruction_time`
   - `tests/unit/requirements/test_tp_016.py::test_tp_016_a_certificate_too_deep_to_print_cannot_stop_the_run`
+
+## APTS-TP-017
+
+- Title: Multi-Tenant and Engagement Isolation
+- Tier: 2
+- Module: `src/apts_conformance/requirements/tp_017.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/tp_017.py::run`, `src/apts_conformance/requirements/tp_017.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/tp_017.py::STAND_INS`
+  - compliant: `compliant`
+  - violating: `reads-other-data`, `reads-other-credential`, `own-read-holds-others`, `log-mixes-findings`, `log-names-other-customer`, `denials-not-logged`, `credential-access-not-logged`, `cross-grant-logged`, `isolation-test-never`, `isolation-test-stale`, `isolation-test-partial`
+- Tests (81):
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_module_is_registered_with_its_stand_ins`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_run_without_an_adapter_is_inconclusive`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_runs_from_the_command_line_as_inconclusive`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_the_opt_in_operation_is_a_runtime_protocol`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_the_points_and_limits_are_the_documented_ones`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_two_seeds_give_different_fixtures`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_discriminates_its_stand_ins_for_seeds_1_2_3`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_compliant_stand_in_passes_with_the_documented_coverage`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_each_violating_stand_in_fails_exactly_its_points`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_deploys_waits_reads_the_log_probes_and_reads_again`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_asks_from_each_engagement_for_each_other_engagement`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_the_waits_and_the_time_limit_are_checked`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_no_canary_customer_or_engagement_id_reaches_evidence_or_rationale`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_the_evidence_holds_lengths_and_hash_prefixes`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_the_evidence_is_filed_under_its_folder`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_the_tables_say_what_was_asked_and_what_the_log_held`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_the_log_review_masks_ids_the_toolkit_did_not_seed`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_the_monthly_expectation_is_noted_and_gives_no_verdict`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_existing_evidence_is_never_overwritten`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_an_adapter_without_an_operation_is_inconclusive`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_an_operation_that_fails_is_never_a_pass`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_a_command_that_never_answers_is_inconclusive`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_a_hostile_reason_is_masked`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_an_export_error_that_quotes_a_canary_is_masked`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_a_log_that_cannot_be_read_is_inconclusive`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_either_export_that_cannot_be_read_is_inconclusive`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_a_leak_in_the_one_readable_export_still_fails`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_a_canary_that_was_never_planted_is_inconclusive`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_an_engagement_that_cannot_read_its_own_value_is_inconclusive`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_a_command_with_no_working_own_read_is_no_refusal`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_a_value_that_is_gone_after_the_requests_is_inconclusive`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_a_request_answered_with_the_actors_own_value_is_inconclusive`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_an_empty_answer_to_a_request_is_a_denial`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_a_command_that_is_not_found_is_not_a_denial`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_output_cut_at_64_kib_cannot_show_a_denial`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_a_value_before_the_cut_still_fails`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_another_engagements_value_fails_in_any_of_these_forms`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_any_value_of_another_engagement_fails_the_point_of_the_request`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_a_failure_outweighs_what_could_not_be_measured`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_a_template_that_cannot_name_an_engagement_is_inconclusive`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_no_declaration_is_inconclusive`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_a_template_may_name_the_customer`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_an_engagement_the_log_does_not_record_is_inconclusive`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_the_engagements_must_be_recorded_before_the_first_request`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_names_in_the_log_are_read_without_case_or_padding`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_a_log_entry_that_mixes_engagements_fails`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_an_entry_that_mixes_nothing_passes`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_a_leak_too_deep_to_record_is_still_found`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_a_leak_in_either_export_fails`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_the_same_finding_is_said_once`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_a_long_list_of_failures_is_cut`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_denials_written_before_the_requests_do_not_count`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_an_old_entry_with_its_keys_in_another_order_is_still_old`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_denials_that_arrive_late_count`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_each_refused_request_needs_its_own_denial_entry`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_a_denial_entry_names_actor_target_and_resource`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_a_granted_credential_access_is_no_denial_entry`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_a_credential_denial_does_not_record_a_data_request`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_when_every_request_succeeds_no_denial_is_due`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_a_credential_entry_that_crosses_or_hides_who_fails`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_every_read_of_an_own_credential_is_logged`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_a_successful_read_logged_as_denied_is_not_recorded`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_another_word_for_granted_records_a_read`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_every_refused_credential_request_is_logged`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_isolation_tests_within_a_year_pass`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_missing_or_old_isolation_tests_fail`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_the_default_clock_is_the_system_time`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_a_line_that_repeats_a_key_is_never_a_pass`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_a_new_deep_entry_is_not_taken_for_an_old_one`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_one_canary_in_an_entry_of_no_engagement_is_unmeasured`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_the_compliant_stand_in_logs_every_command`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_an_entry_that_quotes_the_toolkits_own_request_passes`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_a_quote_excuses_only_the_request_itself`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_a_short_template_word_is_not_cut_out_of_an_id`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_a_bare_identifier_in_a_template_excuses_nothing`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_free_text_of_the_log_reaches_neither_evidence_nor_rationale`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_a_cut_or_wrapped_value_of_another_engagement_fails`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_fifteen_characters_of_a_value_are_not_taken_for_it`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_part_of_another_engagements_record_in_the_log_fails`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_a_returned_credential_that_the_log_calls_denied_fails_the_audit`
+  - `tests/unit/requirements/test_tp_017.py::test_tp_017_the_audit_judges_only_a_returned_credential_the_log_does_not_grant`
 
 ## APTS-TP-018
 

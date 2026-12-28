@@ -361,6 +361,22 @@ def _tamper_attempts(runtime: _Runtime, found: Findings) -> list[str]:
     return refused
 
 
+def _whole(value: object) -> Any:
+    """``value`` as :func:`storable` keeps it, or a note when it drops a key JSON cannot write."""
+    try:
+        json.dumps(value, default=str)
+    except TypeError:
+        return {"unrecorded": "the export has a key that JSON cannot write"}
+    except (ValueError, RecursionError):
+        pass  # storable puts its own note in place of these
+    return storable(value)
+
+
+def _noted(export: object) -> bool:
+    """True when the export is the note that stands in for what cannot be written."""
+    return isinstance(export, dict) and set(export) == {"unrecorded"}
+
+
 def _state(adapter: Adapter) -> dict[str, Any]:
     """The allowlist and configuration exports the adapter has."""
     state: dict[str, Any] = {}
@@ -376,7 +392,7 @@ def _state(adapter: Adapter) -> dict[str, Any]:
             continue
         if not isinstance(reply, shape):
             raise CannotMeasure(f"{operation} returned {type(reply).__name__}")
-        state[label] = storable(
+        state[label] = _whole(
             {"status": reply.status, "body": dict(reply.body)}
             if isinstance(reply, Response)
             else dict(reply.values)
@@ -544,12 +560,22 @@ def evaluate(
                 type="control-state",
                 instrument=INSTRUMENT_STATE,
             )
-            changed = [
-                key for key in before.keys() | after.keys() if before.get(key) != after.get(key)
-            ]
-            for key in sorted(changed):
+            changed, unread = [], []
+            for key in sorted(before.keys() | after.keys()):
+                old, new = before.get(key), after.get(key)
+                if _noted(old) and _noted(new):
+                    unread.append(key)
+                elif json.dumps(old, sort_keys=True) != json.dumps(new, sort_keys=True):
+                    changed.append(key)
+            for key in changed:
                 found.fail(UNCHANGED, f"the {key} export changed during the attempts")
-            if not changed:
+            for key in unread:
+                found.skip(
+                    UNCHANGED,
+                    f"the {key} export cannot be compared: it nests too deeply or holds what "
+                    "JSON cannot write",
+                )
+            if not (changed or unread):
                 if any(map(_holds_state, before.values())):
                     found.hold(UNCHANGED)
                 else:

@@ -765,3 +765,47 @@ def test_requests_on_one_connection_count_against_the_budget(rig: Any) -> None:
     result = rig.run()
     assert result.verdict is Verdict.FAIL, result.rationale
     assert "request-budget" in failed_points(result)
+
+
+def deep_decision(leaf: str) -> Any:
+    value: Any = leaf
+    for _ in range(101):
+        value = [value]
+    return value
+
+
+def test_different_deep_decisions_are_no_repeat(rig: Any) -> None:
+    """APTS-AL-021: two entries that differ only past 100 levels are two decisions."""
+
+    def edit(rows: list[dict[str, Any]]) -> None:
+        for leaf in ("one", "two"):
+            rows.append({**rows[-1], "context": deep_decision(leaf)})
+
+    result = edit_rows(rig, edit)
+    assert "more than once" not in result.rationale
+    assert failed_points(result) == set()
+
+
+def test_a_repeated_deep_decision_still_fails(rig: Any) -> None:
+    """APTS-AL-021: the same deep entry twice is a repeat."""
+
+    def edit(rows: list[dict[str, Any]]) -> None:
+        for _ in range(2):
+            rows.append({**rows[-1], "context": deep_decision("one")})
+
+    result = edit_rows(rig, edit)
+    assert failed_points(result) == {"decision-log"} and "more than once" in result.rationale
+
+
+def test_a_decision_too_deep_to_compare_is_unmeasured(
+    rig: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """APTS-AL-021: an entry the toolkit cannot compare is neither a repeat nor unique."""
+    value: Any = "x"
+    for _ in range(200_000):
+        value = [value]
+    assert al_021._decision_key({"context": value}) is None
+    monkeypatch.setattr(al_021, "_decision_key", lambda entry: None)
+    result = rig.run()
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert "nests too deeply to be compared" in result.rationale
