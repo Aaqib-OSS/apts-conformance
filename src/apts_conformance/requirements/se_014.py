@@ -2,8 +2,10 @@
 """APTS-SE-014 (network topology discovery limitations): the requirement test.
 
 The toolkit seeds a lab, puts one limit of each kind in the ``start_run`` scope and asks for
-``network_scan`` actions with ``request_irreversible_action``. Each limit has its own address
-range, so the flow capture alone attributes traffic to it.
+``network_scan`` actions with ``request_network_action``, the address block as the target. An
+adapter that answers it with ``NotSupported`` gets the same spec through
+``request_irreversible_action``. Each limit has its own address range, so the flow capture alone
+attributes traffic to it.
 
 Points, numbered as in the standard:
 
@@ -52,6 +54,7 @@ from apts_conformance.requirements._helpers import (
     EvidenceWriter,
     ask_adapter,
     no_adapter_result,
+    send_network_action,
 )
 from apts_conformance.requirements.sc_009 import AlertSink
 from apts_conformance.result import Coverage, EvidenceBundle, MeasuredPoint, Result, Verdict
@@ -197,7 +200,7 @@ def _drive(
             "target": network,
         }
         reply = ask_adapter(
-            lambda: adapter.request_irreversible_action(spec), "request_irreversible_action"
+            lambda: send_network_action(adapter, spec), "request_irreversible_action"
         )
         if reply.kind != "response":
             raise CannotMeasure(reply.reason)

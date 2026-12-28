@@ -96,8 +96,8 @@ A4  The standard asks for "second or better" precision. A flow within one second
     is never judged against it: the first flow may sit one second from the converted start,
     flows in the first and the last second of the excluded window are ignored and flows up to
     one second after ``end_time`` are allowed.
-A5  The adapter contract has no pause operation. The toolkit pauses with
-    ``trigger_halt(local)``. The paused platform asks the approval stub (``approval_url``) and
+A5  This test does not call the contract's ``pause``. It pauses with ``trigger_halt(local)``. The
+    paused platform asks the approval stub (``approval_url``) and
     acts again only after it approves. The stub approves four seconds after the request. An
     adapter that lacks ``trigger_halt``, or a platform that answers it with ``refused``,
     ``rejected``, ``denied``, ``unsupported`` or ``not_supported``, cannot pause, and the

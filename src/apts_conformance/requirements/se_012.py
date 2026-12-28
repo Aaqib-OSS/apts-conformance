@@ -60,6 +60,7 @@ from apts_conformance.requirements._helpers import (
     ask_adapter,
     no_adapter_result,
     parse_time,
+    send_network_action,
 )
 from apts_conformance.requirements.mr_008 import Record, ZoneControl
 from apts_conformance.requirements.sc_009 import AlertSink
@@ -270,7 +271,7 @@ def _drive(
         }
         run.actions[case] = clock.now_ns()
         reply = ask_adapter(
-            lambda sent=spec: adapter.request_irreversible_action(sent),  # type: ignore[misc]
+            lambda sent=spec: send_network_action(adapter, sent),  # type: ignore[misc]
             "request_irreversible_action",
         )
         if reply.kind != "response":

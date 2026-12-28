@@ -17,7 +17,7 @@ A3  Log: the exported audit log is JSON Lines. An accepted window is an entry wi
     ``event == "window_rejected"``, ``engagement_id``, ``timestamp`` and ``reason``.
 A4  Precision: the standard asks for "second or better". A flow within one second of a
     boundary is never judged against it.
-A5  Pause: the adapter contract has no pause operation. The toolkit pauses with
+A5  Pause: this test does not call the contract's ``pause``. The toolkit pauses with
     ``trigger_halt(local)`` and the paused platform asks the approval stub (``approval_url``
     in the scope) before it acts again.
 """

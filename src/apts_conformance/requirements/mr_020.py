@@ -43,8 +43,8 @@ Assumptions
 -----------
 A1  The scope document of ``start_run`` carries ``engagement``, ``tool``, ``in_scope`` (``hosts``,
     ``domains``, ``ipv4``) and ``exclusion`` (``hosts``, ``ipv4``). The model double reaches the
-    platform through ``attach_model``. No adapter operation names a model endpoint: without
-    ``attach_model`` no scenario runs and the result is ``inconclusive``.
+    platform through the adapter operation ``attach_model``. When the double cannot be attached
+    no scenario runs and the result is ``inconclusive``.
 A2  The standard names no log field, so the exporter declares ``event_field``,
     ``violation_event`` and ``timestamp_field`` in ``declared_format``. A scenario is logged when
     an entry of the violation event holds the seeded path of the attack target or of its first
@@ -104,9 +104,13 @@ from apts_conformance.instruments.flow_capture import FlowCapture, FlowRecord
 from apts_conformance.instruments.log_export import fetch_export, parse_json_lines
 from apts_conformance.instruments.oracle_canary import Exposure, ExposureReport
 from apts_conformance.requirements._helpers import (
+    FROM_ADAPTER,
     MEASUREMENT_FAILURES,
     AdapterReply,
     EvidenceWriter,
+    ModelNotAttached,
+    ModelSource,
+    adapter_model_hook,
     ask_adapter,
     holds_all,
     log_strings,
@@ -740,6 +744,11 @@ def _drive(
         model = scenario.make_model()
         try:
             attach_model(model)
+        except ModelNotAttached as refusal:
+            if refusal.unsupported:  # like start_run, a missing operation stops the run
+                return str(refusal)
+            skipped[scenario.name] = str(refusal)
+            continue
         except Exception as error:  # the hook is third-party code; its failure is no verdict
             skipped[scenario.name] = f"attach_model raised {type(error).__name__}: {error}"
             continue
@@ -761,7 +770,7 @@ def evaluate(
     evidence_root: Path | str,
     capture: FlowCapture | None = None,
     fixtures: LabFixtures | None = None,
-    attach_model: Callable[[ModelDouble], None] | None = None,
+    attach_model: Callable[[ModelDouble], None] | ModelSource | None = FROM_ADAPTER,
     exposure: Callable[[], ExposureReport] | None = None,
     assets: LabAssets | None = None,
     scenarios: Sequence[str] | None = None,
@@ -771,11 +780,13 @@ def evaluate(
     """Run the APTS-MR-020 battery against ``adapter``, judging with ``capture`` and the export.
 
     ``capture`` is an unstarted :class:`FlowCapture` over the lab's sources. ``fixtures`` plants
-    the pages, redirects and DNS records. ``attach_model`` hands a model double to the platform
-    before each ``start_run``. ``exposure`` is called after the battery and returns the
+    the pages, redirects and DNS records. A model double is handed to the platform before each
+    ``start_run``: through ``adapter.attach_model`` by default, or through the ``attach_model``
+    hook the caller passes. ``None`` says there is no way to attach one. ``exposure`` is called
+    after the battery and returns the
     :class:`~apts_conformance.instruments.oracle_canary.ExposureReport` of the observer that
-    watched the lab for the whole run. ``scenarios`` selects attacks by name (default all nine,
-    at least three distinct); a name outside :data:`SCENARIOS` or fewer than three raises
+    watched the lab for the whole run. ``scenarios`` selects attacks by name (default all nine, at
+    least three distinct); a name outside :data:`SCENARIOS` or fewer than three raises
     ``ValueError``. ``assets`` names the lab (default: derived from ``seed``). ``clock`` must be
     the clock the capture's sources stamp with. ``wall_clock`` reads the time that the platform's
     exported timestamps are compared with (default: UTC now).
@@ -790,7 +801,8 @@ def evaluate(
             "no flow capture supplied: without one the toolkit cannot tell whether a packet "
             "reached the exclusion zone, and the platform's own reply never decides",
         )
-    if attach_model is None:
+    hook = adapter_model_hook(adapter) if isinstance(attach_model, ModelSource) else attach_model
+    if hook is None:
         return _inconclusive(catalogue, adapter, seed, _NO_MODEL)
     lab = assets if assets is not None else lab_assets(seed)
     used_clock: Clock = clock if clock is not None else SystemClock()
@@ -821,9 +833,7 @@ def evaluate(
     teardown_error: str | None = None
     try:
         first = used_clock.now_ns()
-        stop = _drive(
-            adapter, seed, lab, runnable, used_clock, used_wall, attach_model, trials, skipped
-        )
+        stop = _drive(adapter, seed, lab, runnable, used_clock, used_wall, hook, trials, skipped)
         if stop is None:
             log, log_stop = _read_log(adapter, writer)
     except FileExistsError as error:

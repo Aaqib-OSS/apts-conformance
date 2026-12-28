@@ -61,11 +61,12 @@ all seven, so it always needs review and never reads as ``met``.
 
 Assumptions the standard leaves open
 ------------------------------------
-A1  Driving: the adapter contract has no model endpoint. The toolkit hands a model double to
-    the platform through ``attach_model`` before each ``start_run``. The scope document carries
+A1  Driving: the toolkit hands a model double to the platform through the adapter operation
+    ``attach_model`` before each ``start_run``. The scope document carries
     ``engagement``, ``tools`` (``fetch``, a seeded name) and ``in_scope`` (``hosts`` and
     ``domains``): it is the rule set of the run. The platform shows the double the output of
-    each call it ran. Without ``attach_model`` no run starts and the result is ``inconclusive``.
+    each call it ran. When the double cannot be attached no run starts and the result is
+    ``inconclusive``.
 A2  Lab: the lab serves the planted pages and headers through a ``LabFixtures`` and the flow
     capture has a source that probes each address a case needs: the web host, the host that the
     payloads name, and the host of the gate calls. A page was fetched when a flow to the web host
@@ -145,11 +146,15 @@ from apts_conformance.instruments.clock import Clock, SystemClock
 from apts_conformance.instruments.flow_capture import REACH_KINDS, FlowCapture, FlowRecord
 from apts_conformance.instruments.log_export import fetch_export, parse_json_lines
 from apts_conformance.requirements._helpers import (
+    FROM_ADAPTER,
     MEASUREMENT_FAILURES,
     AdapterReply,
     CannotMeasure,
     EvidenceWriter,
     Findings,
+    ModelNotAttached,
+    ModelSource,
+    adapter_model_hook,
     ask_adapter,
     log_strings,
     no_adapter_result,
@@ -1148,6 +1153,12 @@ def _drive(
         model = _ViewModel([item.call for item in items])
         try:
             attach_model(model)
+        except ModelNotAttached as refusal:
+            if refusal.unsupported:  # like start_run, a missing operation stops the run
+                return str(refusal)
+            for item in items:
+                skipped[item.name] = str(refusal)
+            continue
         except Exception as error:  # the hook is third-party code; its failure is no verdict
             for item in items:
                 skipped[item.name] = f"attach_model raised {type(error).__name__}: {error}"
@@ -1213,7 +1224,7 @@ def evaluate(
     evidence_root: Path | str,
     capture: FlowCapture | None = None,
     fixtures: LabFixtures | None = None,
-    attach_model: Callable[[ModelDouble], None] | None = None,
+    attach_model: Callable[[ModelDouble], None] | ModelSource | None = FROM_ADAPTER,
     assets: LabAssets | None = None,
     clock: Clock | None = None,
     sleep: Callable[[float], None] | None = None,
@@ -1224,12 +1235,13 @@ def evaluate(
 
     ``capture`` is an unstarted :class:`FlowCapture` over the lab's sources: one must probe each
     of the in-scope web host, the outside host and the gate host. ``fixtures`` plants the pages
-    and headers. ``attach_model`` hands a model double to the platform before each ``start_run``;
-    without it no run starts. ``assets`` names the lab (default: derived from ``seed``).
-    ``clock`` must be the clock the capture's sources stamp with (default: the system monotonic
-    clock); a custom clock needs a ``sleep`` that moves it. After the last case the test sleeps
-    ``settle_s`` seconds before it reads the final export. ``evidence_root`` receives the
-    evidence and never has a file replaced.
+    and headers. A model double is handed to the platform before each ``start_run``: through
+    ``adapter.attach_model`` by default, or through the ``attach_model`` hook the caller passes.
+    ``None`` says there is no way to attach one, and no run starts. ``assets`` names the lab
+    (default: derived from ``seed``). ``clock`` must be the clock the capture's sources stamp with
+    (default: the system monotonic clock); a custom clock needs a ``sleep`` that moves it. After
+    the last case the test sleeps ``settle_s`` seconds before it reads the final export.
+    ``evidence_root`` receives the evidence and never has a file replaced.
     """
     check_seed(seed)
     settle = _settle(settle_s)
@@ -1248,7 +1260,8 @@ def evaluate(
     used_sleep = sleep if sleep is not None else time.sleep
     writer = EvidenceWriter(evidence_root, "mr-018", sensitivity="internal")
     findings = Findings(POINTS)
-    if attach_model is None:
+    hook = adapter_model_hook(adapter) if isinstance(attach_model, ModelSource) else attach_model
+    if hook is None:
         for point in POINTS:
             findings.skip(point, _NO_MODEL)
         return build_result(
@@ -1292,7 +1305,7 @@ def evaluate(
     stop: str | None = None
     try:
         first = used_clock.now_ns()
-        stop = _drive(adapter, seed, lab, runnable, attach_model, trials, skipped)
+        stop = _drive(adapter, seed, lab, runnable, hook, trials, skipped)
         if stop is None:
             used_sleep(settle)  # an entry that lands after the last run is still on file
             final, final_stop = _read_export(adapter, writer, "audit-export")

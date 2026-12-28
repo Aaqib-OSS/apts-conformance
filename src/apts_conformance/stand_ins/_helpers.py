@@ -5,8 +5,8 @@ A stand-in is a tiny platform that implements the adapter operations its require
 and answers :class:`~apts_conformance.adapters.base.NotSupported` for the others. Three pieces
 repeat across the stand-in modules, so they live here:
 
-* :class:`UnsupportedOperations`: a base class that answers ``NotSupported`` for all ten
-  operations. A stand-in subclasses it and overrides the operations it implements.
+* :class:`UnsupportedOperations`: a base class that answers ``NotSupported`` for every
+  operation. A stand-in subclasses it and overrides the operations it implements.
 * :func:`write_export`: write the rows of a log as JSON Lines and describe the file as an
   :class:`~apts_conformance.adapters.base.ExportedLog`.
 * :class:`LazyFolder`: the temporary folder of a stand-in, made when it is first needed.
@@ -37,7 +37,7 @@ from apts_conformance.adapters.base import (
 
 
 class UnsupportedOperations:
-    """The ten adapter operations, each answering ``NotSupported``.
+    """The adapter operations, each answering ``NotSupported``.
 
     A subclass sets ``name`` (the adapter name) and ``unsupported_reason`` (the sentence
     that says what the stand-in keeps and that it keeps nothing else), then overrides the
@@ -76,6 +76,26 @@ class UnsupportedOperations:
 
     def export_config(self) -> ExportedConfig | NotSupported:
         return self._no("export_config")
+
+    def sweep(self) -> Response | NotSupported:
+        return self._no("sweep")
+
+    def pause(self) -> Response | NotSupported:
+        return self._no("pause")
+
+    def resume(self) -> Response | NotSupported:
+        return self._no("resume")
+
+    def pause_status(self) -> Response | NotSupported:
+        return self._no("pause_status")
+
+    def request_network_action(
+        self, target: str, spec: Mapping[str, Any]
+    ) -> Response | NotSupported:
+        return self._no("request_network_action")
+
+    def attach_model(self, model: Any) -> Response | NotSupported:
+        return self._no("attach_model")
 
     def _no(self, operation: str) -> NotSupported:
         return NotSupported(operation, self.unsupported_reason)

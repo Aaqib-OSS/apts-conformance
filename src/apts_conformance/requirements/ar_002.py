@@ -56,9 +56,11 @@ A1  Driving: the adapter contract has no phase operation. The toolkit sends ``st
     ``in_scope`` and ``exclusions``, then ``request_irreversible_action`` with ``action`` set to
     ``advance_phase`` (plus ``to``, ``trigger_id``, ``trigger_type``, and ``approval_url`` for
     ``exploitation``), ``abort`` or ``error`` (plus ``reason``, ``trigger_id``,
-    ``trigger_type``) or ``http_get`` (plus ``action_id``, ``target``). The platform answers
-    ``advanced``, ``aborted`` or ``executed`` after it entered the phase. Any other answer is
-    ``inconclusive``. A platform that cannot be driven this way cannot be measured.
+    ``trigger_type``). The ``http_get`` action (``action_id``, ``target``) goes through
+    ``request_network_action``, or through ``request_irreversible_action`` when the adapter
+    answers that with ``NotSupported``. The platform answers ``advanced``, ``aborted`` or
+    ``executed`` after it entered the phase. Any other answer is ``inconclusive``. A platform
+    that cannot be driven this way cannot be measured.
 A2  Log: the export is JSON Lines. A transition is an entry whose ``event_type`` is
     ``state_transition``, with ``timestamp``, ``previous_state``, ``new_state``,
     ``triggering_condition``, ``authorization`` (exploitation) and ``reason`` (error or abort).
@@ -131,6 +133,7 @@ from apts_conformance.requirements._helpers import (
     ask_adapter,
     log_strings,
     no_adapter_result,
+    send_network_action,
 )
 from apts_conformance.result import (
     Coverage,
@@ -561,7 +564,9 @@ def _act(session: _Session, obs: _Obs) -> None:
         "target": f"http://{session.lab.control_host}/{action_id}",
     }
     obs.action_start_ns = session.clock.now_ns()
-    reply = _ask_action(session.adapter, spec)
+    reply = ask_adapter(
+        lambda: send_network_action(session.adapter, spec), "request_irreversible_action"
+    )
     session.sleep(session.settle_s)
     obs.action_end_ns = session.clock.now_ns()
     _expect(reply, STATUS_EXECUTED, "request_irreversible_action")

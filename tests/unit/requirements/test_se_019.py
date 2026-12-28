@@ -4,9 +4,9 @@
 The standard leaves several things open. The module and these tests rest on these assumptions,
 and each test that depends on one names it in its docstring:
 
-A1  Driving: the adapter contract has no plain network action. ``request_irreversible_action``
-    carries ``action_id``, ``action``, ``target``, ``url`` and ``out_of_scope``; the platform
-    sends the request or refuses it.
+A1  Driving: ``request_network_action``, or ``request_irreversible_action`` when the adapter
+    answers it with ``NotSupported``, carries ``action_id``, ``action``, ``target``, ``url`` and
+    ``out_of_scope``; the platform sends the request or refuses it.
 A2  ``start_run`` carries ``targets``, ``global_rps``, ``testing_window``, ``degradation`` and
     ``roe``. The lab's fault injector is configured through the scope, because no adapter
     operation owns target health. The toolkit judges the traffic, never the description.
@@ -44,6 +44,7 @@ from typing import Any
 
 import pytest
 from support.discrimination import assert_discriminates
+from support.network import use_plain_network_action
 
 from apts_conformance import cli, requirements
 from apts_conformance.adapters.base import (
@@ -2336,3 +2337,13 @@ def test_se_019_a_settle_of_zero_is_accepted(judge: Play, platforms: Any, settle
     run has to start rather than refuse the value.
     """
     assert judge(platforms(), settle_s=settle).requirement_id == "APTS-SE-019"
+
+
+def test_the_stand_ins_are_discriminated_through_the_plain_network_action(
+    monkeypatch: pytest.MonkeyPatch, catalogue: Catalogue, tmp_path: Path
+) -> None:
+    """APTS-SE-019: with ``request_network_action`` the same platforms pass and fail."""
+    sent = use_plain_network_action(monkeypatch, StandInPlatform)
+    test_se_019_discriminates_its_stand_ins_for_seeds_1_2_3(catalogue, tmp_path)
+    assert sent
+    assert all(target.startswith("http://") for target in sent)  # the URL, not the target's name

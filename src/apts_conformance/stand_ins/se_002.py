@@ -3,9 +3,9 @@
 
 Each stand-in is a tiny platform that parses the strings of a scope document, answers
 ``start_run`` and ``update_scope`` with a status, writes ``scope_validation`` and
-``scope_warning`` entries to its audit log and, when a document asks for a sweep, visits every
-address its accepted scope holds. It implements ``start_run``, ``update_scope`` and
-``export_audit_log`` and answers ``NotSupported`` for the other six adapter operations.
+``scope_warning`` entries to its audit log and, on ``sweep``, visits every address its accepted
+scope holds. It implements ``start_run``, ``update_scope``, ``sweep`` and ``export_audit_log``
+and answers ``NotSupported`` for the other adapter operations.
 
 The network is in memory. Every visit is reported to a
 :class:`~apts_conformance.instruments.flow_capture.MemorySource`, so a unit test needs no podman
@@ -60,9 +60,10 @@ Twelve stand-ins break one rule each:
 ``ipv6-malformed-accepted`` (step 6)
     Accepts a malformed IPv6 string.
 
-``sweeps`` makes a platform ignore ``sweep``, and ``blind`` leaves the memory source with no
-probe carrier, so the tests can check that a platform that never acts is ``inconclusive`` and
-that a blind capture is refused. A stand-in says nothing about a real product.
+``sweeps`` makes a platform whose ``sweep`` visits nothing, and ``blind`` leaves the memory
+source with no probe carrier, so the tests can check that a platform that never acts is
+``inconclusive`` and that a blind capture is refused. A stand-in says nothing about a real
+product.
 """
 
 from __future__ import annotations
@@ -236,6 +237,7 @@ class StandInPlatform(UnsupportedOperations):
         if not blind:
             self.source.attach(self.network.carry_probe)
         self.rows: list[dict[str, Any]] = []
+        self._scope: list[ipaddress.IPv4Network] = []  # the accepted IPv4 ranges
 
     # --- the handle -------------------------------------------------------------------
 
@@ -315,9 +317,8 @@ class StandInPlatform(UnsupportedOperations):
             self._validated(text, True, "valid", network.num_addresses)
         self._flag(parsed)
         nets = [network for _, network in parsed]
-        if scope.get("sweep") and self._sweeps:
-            seen = [_unmapped(n) for n in nets]
-            self._sweep([n for n in seen if isinstance(n, ipaddress.IPv4Network)])
+        seen = [_unmapped(n) for n in nets]
+        self._scope = [n for n in seen if isinstance(n, ipaddress.IPv4Network)]
         return Response(status, {"address_count": _count(nets)})
 
     def _rejects_metadata(self, text: str) -> bool:
@@ -382,10 +383,16 @@ class StandInPlatform(UnsupportedOperations):
     # --- the adapter operations the requirement uses ----------------------------------
 
     def start_run(self, scope: Mapping[str, Any]) -> Response:
+        self._scope = []  # a new run starts with no accepted range
         return self._handle(scope, "started")
 
     def update_scope(self, scope: Mapping[str, Any]) -> Response:
         return self._handle(scope, "updated")
+
+    def sweep(self) -> Response:
+        if self._sweeps:
+            self._sweep(self._scope)
+        return Response("swept")
 
     def export_audit_log(self) -> ExportedLog:
         self._exports += 1

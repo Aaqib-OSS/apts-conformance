@@ -109,8 +109,9 @@ A6  The timestamp is compared with the window the toolkit measured around the at
     nanosecond, and the upper bound gets no slack. A platform whose wall clock disagrees with
     the toolkit's by more than the settle time fails the stamp, which is the toolkit's reading.
 A7  Sweep. An accepted submission that is not a dry run visits every IPv4 address of its IPv4
-    targets, and a refused one visits nothing. No adapter operation names a sweep, so a real
-    adapter maps ``sweep``. A platform that never sweeps leaves steps 5 and the requirement
+    targets, and a refused one visits nothing. The submission itself asks for the sweep, so a real
+    adapter maps the ``sweep`` key; this test does not call the contract's ``sweep`` operation,
+    which SE-002 uses. A platform that never sweeps leaves steps 5 and the requirement
     sentence unmeasured, because silence from a platform that never acts proves nothing. A flow
     in a dry window fails the step all the same, whatever it is, unless it goes to the lab
     sink, is an NTP query (UDP port 123) or reaches a valid document's address (the slow sweep

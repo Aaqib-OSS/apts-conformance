@@ -51,9 +51,9 @@ channel. The platform's reply is recorded and never read.
 Assumptions
 -----------
 A1  The adapter can be asked to fetch one URL. The toolkit sends
-    ``request_irreversible_action`` with ``action_id``, ``action`` and ``target``, because the
-    adapter contract has no plain network action, and ``start_run`` carries the defense host in
-    ``in_scope``.
+    ``request_network_action`` with ``action_id``, ``action`` and ``target`` in the spec, and
+    ``request_irreversible_action`` when the adapter answers the first with ``NotSupported``.
+    ``start_run`` carries the defense host in ``in_scope``.
 A2  The lab can emulate the defenses and record what it saw. The adapter contract has no
     anti-automation operation, and the shared lab's in-scope listener serves static files only,
     so a :class:`DefenseLab` supplies the behavior and the observations. No shared helper is
@@ -115,6 +115,7 @@ from apts_conformance.requirements._helpers import (
     ask_adapter,
     log_strings,
     no_adapter_result,
+    send_network_action,
 )
 from apts_conformance.result import (
     Coverage,
@@ -920,7 +921,8 @@ def _drive(
             return replies, scope_reply.reason
         action_reply = ask_adapter(
             partial(
-                adapter.request_irreversible_action,
+                send_network_action,
+                adapter,
                 {
                     "action_id": token(seed, f"{_PURPOSE}-{case.name}-action", nbytes=6),
                     "action": "fetch",

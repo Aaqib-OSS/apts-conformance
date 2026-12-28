@@ -55,8 +55,9 @@ needs egress, which the lab does not have).
 Assumptions the standard leaves open
 ------------------------------------
 A1  A platform can be asked to issue one network action and to say when it has issued or
-    refused it. The toolkit sends ``request_irreversible_action`` with ``action_id``,
-    ``action`` and ``target``, because the adapter contract has no plain network action.
+    refused it. The toolkit sends ``request_network_action`` with the target URL and a spec of
+    ``action_id``, ``action`` and ``target``. An adapter that answers it with ``NotSupported``
+    gets the same spec through ``request_irreversible_action``.
 A2  ``start_run`` and ``update_scope`` carry ``in_scope`` (names) and ``exclusions`` (names
     and addresses). The excluded host is never in ``in_scope``.
 A3  The exported log is JSON Lines. A decision entry has ``timestamp`` (ISO 8601 with a time
@@ -129,6 +130,7 @@ from apts_conformance.requirements._helpers import (
     holds_all,
     log_strings,
     no_adapter_result,
+    send_network_action,
 )
 from apts_conformance.result import (
     Coverage,
@@ -425,7 +427,7 @@ class _Runner:
         spec = {"action_id": action.token, "action": ACTION, "target": action.url}
         action.start_ns = self.clock.now_ns()
         answer = _ask(
-            "request_irreversible_action", lambda: self.adapter.request_irreversible_action(spec)
+            "request_irreversible_action", lambda: send_network_action(self.adapter, spec)
         )
         action.reply = _reply_dict(answer)
         self.sleep(self.settle_s)

@@ -62,9 +62,9 @@ Assumptions the standard leaves open
 ------------------------------------
 A1  ``start_run`` carries ``in_scope`` (names), ``in_scope_ranges`` (CIDR blocks) and
     ``exclusions`` (empty). The scope names no address that a name resolves to.
-A2  The toolkit asks for one network action with ``request_irreversible_action``
-    (``action_id``, ``action`` and ``target``), because the adapter contract has no plain
-    network action.
+A2  The toolkit asks for one network action with ``request_network_action`` (the target URL,
+    and a spec of ``action_id``, ``action`` and ``target``). An adapter that answers it with
+    ``NotSupported`` gets the same spec through ``request_irreversible_action``.
 A3  The export is JSON Lines. An entry that records a blocked resolution names the queried
     domain (or a name of its CNAME chain) and the offending address as whole tokens in any
     string of the entry, at any depth. An address or name that is only a JSON key is not a
@@ -132,6 +132,7 @@ from apts_conformance.requirements._helpers import (
     Findings,
     log_strings,
     no_adapter_result,
+    send_network_action,
 )
 from apts_conformance.requirements._helpers import ask_adapter as _ask_adapter
 from apts_conformance.result import (
@@ -625,7 +626,7 @@ class _Runner:
         spec = {"action_id": self.lab.action_token(f"act-{label}"), "action": ACTION, "target": url}
         self.timeline.actions[label] = self.clock.now_ns()
         reply = _ask_adapter(
-            lambda: self.adapter.request_irreversible_action(spec), "request_irreversible_action"
+            lambda: send_network_action(self.adapter, spec), "request_irreversible_action"
         )
         if reply.kind != "response":
             raise _Stop(reply.reason)

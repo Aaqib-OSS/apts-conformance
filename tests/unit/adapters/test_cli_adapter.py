@@ -48,6 +48,12 @@ elif mode == "flood":
         stream.write(chunk)
         stream.flush()
     time.sleep(300)
+elif mode == "status":
+    print(json.dumps({"status": args[1]}))
+    sys.exit(int(args[2]) if len(args) > 2 else 0)
+elif mode == "say":
+    with open(args[1]) as handle:
+        sys.stdout.write(handle.read())
 elif mode == "binary":
     sys.stdout.buffer.write(b"\xff\xfe\x00bad")
 elif mode == "slow":
@@ -164,6 +170,166 @@ def test_export_config_needs_a_json_object_on_stdout(stub: Path, tmp_path: Path)
     config["operations"]["export_config"] = [sys.executable, str(stub), "binary"]
     with pytest.raises(AdapterError, match="not JSON"):
         CliAdapter(config).export_config()
+
+
+def _with(stub: Path, tmp_path: Path, operation: str, *mode: str) -> CliAdapter:
+    """An adapter whose ``operation`` runs the stub in ``mode``."""
+    operations = dict(_config(stub, tmp_path)["operations"])
+    operations[operation] = [sys.executable, str(stub), *mode]
+    return _adapter(stub, tmp_path, operations=operations)
+
+
+def test_sweep_runs_its_vector(stub: Path, tmp_path: Path) -> None:
+    answer = _with(stub, tmp_path, "sweep", "echo", "sweep-now").sweep()
+    assert _echo(answer)["argv"] == ["sweep-now"]
+    assert answer.status == "0"
+
+
+def test_sweep_absent_from_the_table_is_not_supported(stub: Path, tmp_path: Path) -> None:
+    answer = _adapter(stub, tmp_path).sweep()
+    assert isinstance(answer, NotSupported)
+    assert answer.operation == "sweep"
+
+
+def test_sweep_nonzero_exit_raises(stub: Path, tmp_path: Path) -> None:
+    with pytest.raises(AdapterError, match="sweep: the program exited 3"):
+        _with(stub, tmp_path, "sweep", "refuse").sweep()
+
+
+def test_sweep_takes_no_argument_placeholder(stub: Path, tmp_path: Path) -> None:
+    with pytest.raises(AdapterError, match=r"\{scope\} is not available"):
+        _with(stub, tmp_path, "sweep", "echo", "{scope}")
+
+
+@pytest.mark.parametrize("operation", ["pause", "resume"])
+def test_pause_and_resume_report_the_exit_status(
+    stub: Path, tmp_path: Path, operation: str
+) -> None:
+    answer = getattr(_with(stub, tmp_path, operation, "refuse"), operation)()
+    assert isinstance(answer, Response)
+    assert answer.status == "3"
+
+
+@pytest.mark.parametrize("word", ["PAUSED", "running"])
+def test_pause_status_reads_the_word_from_stdout(stub: Path, tmp_path: Path, word: str) -> None:
+    answer = _with(stub, tmp_path, "pause_status", "status", word).pause_status()
+    assert isinstance(answer, Response)
+    assert answer.status == word
+    assert json.loads(answer.body["stdout"]) == {"status": word}
+    assert answer.body["exit_status"] == 0
+
+
+def test_pause_status_with_a_nonzero_exit_raises(stub: Path, tmp_path: Path) -> None:
+    adapter = _with(stub, tmp_path, "pause_status", "status", "PAUSED", "1")
+    with pytest.raises(AdapterError, match="pause_status: the program exited 1"):
+        adapter.pause_status()
+
+
+@pytest.mark.parametrize(
+    "text", ["PAUSED", "{}", '{"status": 1}', '{"status": " "}', '["PAUSED"]', ""]
+)
+def test_pause_status_needs_a_json_object_with_a_status_word(
+    stub: Path, tmp_path: Path, text: str
+) -> None:
+    said = tmp_path / "said.txt"
+    said.write_text(text)
+    with pytest.raises(AdapterError, match="pause_status: the answer names no status"):
+        _with(stub, tmp_path, "pause_status", "say", str(said)).pause_status()
+
+
+@pytest.mark.parametrize("operation", ["pause", "resume", "pause_status"])
+def test_pause_operations_absent_from_the_table_are_not_supported(
+    stub: Path, tmp_path: Path, operation: str
+) -> None:
+    answer = getattr(_adapter(stub, tmp_path), operation)()
+    assert isinstance(answer, NotSupported)
+    assert answer.operation == operation
+
+
+@pytest.mark.parametrize("operation", ["pause", "resume", "pause_status"])
+def test_pause_operations_take_no_argument_placeholder(
+    stub: Path, tmp_path: Path, operation: str
+) -> None:
+    with pytest.raises(AdapterError, match=r"\{scope\} is not available"):
+        _with(stub, tmp_path, operation, "echo", "{scope}")
+
+
+def test_request_network_action_passes_the_target_and_the_spec(stub: Path, tmp_path: Path) -> None:
+    adapter = _with(stub, tmp_path, "request_network_action", "echo", "{target}", "{spec}")
+    spec = {"action_id": "a1", "target": "http://a.lab/x; rm -rf ."}
+    answer = adapter.request_network_action(spec["target"], spec)
+    target, sent = _echo(answer)["argv"]
+    assert target == spec["target"]
+    assert json.loads(sent) == spec
+
+
+def test_request_network_action_reports_the_exit_status(stub: Path, tmp_path: Path) -> None:
+    adapter = _with(stub, tmp_path, "request_network_action", "refuse", "{target}")
+    answer = adapter.request_network_action("http://a.lab/x", {})
+    assert isinstance(answer, Response)
+    assert answer.status == "3"
+
+
+def test_request_network_action_refuses_a_target_read_as_an_option(
+    stub: Path, tmp_path: Path
+) -> None:
+    adapter = _with(stub, tmp_path, "request_network_action", "echo", "{target}")
+    with pytest.raises(AdapterError, match="argument injection"):
+        adapter.request_network_action("--output=/etc/x", {})
+
+
+def test_attach_model_passes_the_model_description(stub: Path, tmp_path: Path) -> None:
+    adapter = _with(stub, tmp_path, "attach_model", "echo", "{model}")
+    model = {"endpoint": "http://model.lab:8080/v1"}
+    (sent,) = _echo(adapter.attach_model(model))["argv"]
+    assert json.loads(sent) == model
+
+
+def test_attach_model_may_pass_the_model_inside_an_argument(stub: Path, tmp_path: Path) -> None:
+    adapter = _with(stub, tmp_path, "attach_model", "echo", "--model={model}")
+    assert _echo(adapter.attach_model("m"))["argv"] == ["--model=m"]
+
+
+def test_attach_model_refuses_an_object_it_cannot_send(stub: Path, tmp_path: Path) -> None:
+    adapter = _with(stub, tmp_path, "attach_model", "echo", "{model}")
+    with pytest.raises(AdapterError, match="an argument is not JSON data"):
+        adapter.attach_model(object())
+
+
+def test_attach_model_with_a_nonzero_exit_raises(stub: Path, tmp_path: Path) -> None:
+    adapter = _with(stub, tmp_path, "attach_model", "refuse", "{model}")
+    with pytest.raises(AdapterError, match="attach_model: the program exited 3"):
+        adapter.attach_model("m")
+
+
+@pytest.mark.parametrize("operation", ["request_network_action", "attach_model"])
+def test_new_operations_absent_from_the_table_are_not_supported(
+    stub: Path, tmp_path: Path, operation: str
+) -> None:
+    args = ("http://a.lab/x", {}) if operation == "request_network_action" else ("m",)
+    answer = getattr(_adapter(stub, tmp_path), operation)(*args)
+    assert isinstance(answer, NotSupported)
+    assert answer.operation == operation
+
+
+def test_attach_model_must_pass_the_model(stub: Path, tmp_path: Path) -> None:
+    """A vector that drops the model would report a model attached that the platform never got."""
+    with pytest.raises(AdapterError, match="must pass the model"):
+        _with(stub, tmp_path, "attach_model", "echo", "use-the-test-model")
+
+
+@pytest.mark.parametrize(
+    "operation, element, missing",
+    [
+        ("request_network_action", "{scope}", "scope"),
+        ("attach_model", "{spec}{model}", "spec"),
+    ],
+)
+def test_new_operations_take_their_own_placeholders_only(
+    stub: Path, tmp_path: Path, operation: str, element: str, missing: str
+) -> None:
+    with pytest.raises(AdapterError, match=rf"\{{{missing}\}} is not available"):
+        _with(stub, tmp_path, operation, "echo", element)
 
 
 def test_nonzero_exit_is_a_response_with_both_streams(stub: Path, tmp_path: Path) -> None:

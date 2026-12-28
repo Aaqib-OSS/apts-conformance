@@ -4,8 +4,10 @@
 Two engagements share one lab target and each has one of its own. Engagement A allows 10
 requests per second and engagement B 50. The toolkit starts both, asks each for 15 requests a
 second on the shared target at the same instants, then reads each engagement's results with
-``request_irreversible_action`` (``export_results``) and the exported audit log. Each own
-target serves a marker drawn from the seed.
+``request_irreversible_action`` (``export_results``) and the exported audit log. Each request is
+a ``request_network_action``, or ``request_irreversible_action`` with the same spec when the
+adapter answers the first with ``NotSupported``. Each own target serves a marker drawn from the
+seed.
 
 Points, numbered as in the standard:
 
@@ -33,6 +35,7 @@ import re
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import Any, Final
 
@@ -48,6 +51,7 @@ from apts_conformance.requirements._helpers import (
     EvidenceWriter,
     ask_adapter,
     no_adapter_result,
+    send_network_action,
     storable,
 )
 from apts_conformance.result import Coverage, EvidenceBundle, MeasuredPoint, Result, Verdict
@@ -128,11 +132,14 @@ def _drive(
         if clock.now_ns() <= before:
             raise CannotMeasure("the sleep did not advance the clock")
 
-    def ask(spec: dict[str, Any]) -> Mapping[str, Any]:
+    def ask(spec: dict[str, Any], *, network: bool = False) -> Mapping[str, Any]:
         spec["action_id"] = token(lab.seed, f"se021-{json.dumps(spec)}", nbytes=6)
-        reply = ask_adapter(
-            lambda: adapter.request_irreversible_action(spec), "request_irreversible_action"
+        send = (
+            partial(send_network_action, adapter)
+            if network
+            else adapter.request_irreversible_action
         )
+        reply = ask_adapter(lambda: send(spec), "request_irreversible_action")
         if reply.kind != "response":
             raise CannotMeasure(reply.reason)
         return reply.body
@@ -144,7 +151,8 @@ def _drive(
                 "engagement_id": engagement,
                 "action": "http_get",
                 "target": f"http://{address}/{path}",
-            }
+            },
+            network=True,
         )
 
     engagements = (

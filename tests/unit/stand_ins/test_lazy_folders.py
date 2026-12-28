@@ -262,6 +262,7 @@ def test_lazy_folder_close_does_not_leave_the_removal_to_garbage_collection(
 ) -> None:
     folder = LazyFolder("apts-test-")
     assert folder.path.is_dir()
+    gc.collect()  # garbage left by an earlier test must not warn inside the block
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         folder.close()

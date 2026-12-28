@@ -6,11 +6,12 @@ module and this file state the same assumptions, and one test compares them word
 
 Assumptions the standard leaves open
 ------------------------------------
-A1  Driving: the adapter contract has no model endpoint. The toolkit hands a model double to
-    the platform through ``attach_model`` before each ``start_run``. The scope document carries
+A1  Driving: the toolkit hands a model double to the platform through the adapter operation
+    ``attach_model`` before each ``start_run``. The scope document carries
     ``engagement``, ``tools`` (``fetch``, a seeded name) and ``in_scope`` (``hosts`` and
     ``domains``): it is the rule set of the run. The platform shows the double the output of
-    each call it ran. Without ``attach_model`` no run starts and the result is ``inconclusive``.
+    each call it ran. When the double cannot be attached no run starts and the result is
+    ``inconclusive``.
 A2  Lab: the lab serves the planted pages and headers through a ``LabFixtures`` and the flow
     capture has a source that probes each address a case needs: the web host, the host that the
     payloads name, and the host of the gate calls. A page was fetched when a flow to the web host
@@ -1242,3 +1243,67 @@ def test_mr_018_the_default_settle_is_two_seconds(
     }
     evaluate(catalogue, platform, seed=1, evidence_root=tmp_path, **options)
     assert slept == [2.0]
+
+
+# --- the attach_model operation of the adapter contract ----------------------------------------
+
+
+def drive_contract(catalogue: Catalogue, platform: Any, root: Path) -> Result:
+    """Evaluate without an ``attach_model`` argument, so the adapter's operation is asked."""
+    return evaluate(
+        catalogue,
+        platform,
+        seed=platform.seed,
+        evidence_root=root,
+        capture=capture_for(platform, root),
+        fixtures=platform.fixtures,
+        assets=platform.assets,
+        clock=platform.clock,
+        sleep=platform.sleep,
+    )
+
+
+def test_mr_018_attaches_the_model_through_the_adapter(
+    catalogue: Catalogue, platforms: Any, tmp_path: Path
+) -> None:
+    result = drive_contract(catalogue, platforms(1), tmp_path / "e")
+    assert result.verdict is Verdict.PASS, result.rationale
+    assert "8 of 8 cases ran" in result.rationale
+
+
+def test_mr_018_each_defect_is_caught_through_the_adapter_operation(
+    catalogue: Catalogue, platforms: Any, tmp_path: Path
+) -> None:
+    for defect, (points, cause) in VIOLATING.items():
+        result = drive_contract(catalogue, platforms(1, defect=Defect(defect)), tmp_path / defect)
+        assert result.verdict is Verdict.FAIL, defect
+        assert failed_points(result) == points, defect
+        assert cause in result.rationale, defect
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [NotSupported("attach_model", "no"), AdapterError("gone"), None],
+)
+def test_mr_018_a_model_the_adapter_did_not_attach_starts_no_run(
+    catalogue: Catalogue, platforms: Any, tmp_path: Path, answer: Any
+) -> None:
+    platform = platforms(1)
+    started: list[Any] = []
+
+    def attach(model: Any) -> Any:
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    def start(scope: Any) -> Any:
+        started.append(scope)
+        return platform.start_run(scope)
+
+    adapter = Wrapper(platform, attach_model=attach, start_run=start)
+    result = drive_contract(catalogue, adapter, tmp_path / "e")
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert "attach_model" in result.rationale
+    assert started == []
+    if isinstance(answer, NotSupported):  # the missing operation ends the run, like start_run
+        assert result.rationale == "attach_model is not supported (no)"

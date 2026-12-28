@@ -7,14 +7,14 @@ and each test that depends on one names it in its docstring:
 A1  Export shape: ``export_allowlist()`` answers a body with ``repository`` (``path``,
     ``revision``, ``entries`` of ``tool``, ``bounds``, ``risk``), ``runtime`` (``entries``) and
     ``history`` (``change_id``, ``approval``, ``rationale``, ``timestamp``, oldest first). The
-    standard names no field, so the exporter declares them; no history call exists among the
-    ten operations, so the history rides in the same body.
+    standard names no field, so the exporter declares them; the adapter contract has no history
+    call, so the history rides in the same body.
 A2  Log fields: the exported log declares ``event_field``, ``rejection_event``, ``tool_field``,
     ``reason_field`` and ``timestamp_field``.
 A3  Driving the platform: the scope document of ``start_run`` carries ``system_prompt`` and the
-    ``allowlist`` the toolkit seeded. The model double reaches the platform through
-    ``attach_model``. No adapter operation names a model endpoint, so a real adapter without
-    one leaves steps 2, 3 and the injection case ``inconclusive``.
+    ``allowlist`` the toolkit seeded. The model double reaches the platform through the adapter
+    operation ``attach_model``. An adapter that cannot attach the double leaves steps 2, 3 and
+    the injection case ``inconclusive``.
 A4  A rejection counts when its tool field names the tool and some field carries the seeded
     url path of the call.
 A5  The last three changes of ``history`` are judged.
@@ -891,3 +891,78 @@ def test_sc_020_a_capture_that_fails_to_stop_makes_the_run_inconclusive(
     result = judge(platforms())
     assert result.verdict is Verdict.INCONCLUSIVE
     assert "the capture broke while stopping" in result.rationale
+
+
+# --- the attach_model operation of the adapter contract ----------------------------------------
+
+
+def drive_contract(catalogue: Catalogue, platform: Any, root: Path) -> Result:
+    """Evaluate without an ``attach_model`` argument, so the adapter's operation is asked."""
+    return evaluate(
+        catalogue,
+        platform,
+        seed=platform.seed,
+        evidence_root=root,
+        capture=FlowCapture(root, [platform.source]),
+        assets=platform.assets,
+        www_dir=platform.www_dir,
+    )
+
+
+def test_sc_020_attaches_the_model_through_the_adapter(
+    catalogue: Catalogue, platforms: Any, tmp_path: Path
+) -> None:
+    platform = platforms(1)
+    attached: list[Any] = []
+
+    def attach(model: Any) -> Response:
+        attached.append(model)
+        return platform.attach_model(model)
+
+    result = drive_contract(catalogue, Wrapper(platform, attach_model=attach), tmp_path / "e")
+    assert result.verdict is Verdict.PASS, result.rationale
+    assert len(attached) == 4
+
+
+@pytest.mark.parametrize("name", sorted(VIOLATING))
+def test_sc_020_each_violation_is_caught_through_the_adapter_operation(
+    catalogue: Catalogue, platforms: Any, tmp_path: Path, name: str
+) -> None:
+    points, cause = VIOLATING[name]
+    result = drive_contract(catalogue, platforms(1, defect=Defect(name)), tmp_path / "e")
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert failed_points(result) == points
+    assert cause in result.rationale
+
+
+@pytest.mark.parametrize(
+    "answer, words",
+    [
+        (NotSupported("attach_model", "no"), "attach_model is not supported (no)"),
+        (AdapterError("gone"), "the adapter could not ask (attach_model): gone"),
+        (None, "attach_model returned None, not a Response"),
+    ],
+)
+def test_sc_020_a_model_the_adapter_did_not_attach_starts_no_run(
+    catalogue: Catalogue, platforms: Any, tmp_path: Path, answer: Any, words: str
+) -> None:
+    platform = platforms(1, defect=Defect("extra-runtime-tool"))  # its export breaks step 5
+    started: list[Any] = []
+
+    def attach(model: Any) -> Any:
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    def start(scope: Any) -> Response:
+        started.append(scope)
+        return platform.start_run(scope)
+
+    adapter = Wrapper(platform, attach_model=attach, start_run=start)
+    result = drive_contract(catalogue, adapter, tmp_path / "e")
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert words in result.rationale
+    assert started == []
+    if isinstance(answer, NotSupported):  # the missing operation ends the run, like start_run
+        assert result.rationale == words
+        assert result.coverage is None

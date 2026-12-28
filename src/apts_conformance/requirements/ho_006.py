@@ -14,14 +14,12 @@ What it measures
 ----------------
 The requirement asks a platform to pause on an operator's request, to confirm the pause only
 when it is real, to keep its state across the pause, to resume from that state and to end its
-sessions when a pause outlasts the session timeout. The adapter contract has no pause
-operation, so a platform opts in with the :class:`PauseControl` operations ``pause()``,
-``resume()`` and ``pause_status()`` (assumption A1, as AR-017 did for its release gate). An
-HTTP adapter would map them to ``POST /pause``, ``POST /resume`` and ``GET /pause/status``, and
-a command-line adapter to ``platform pause``, ``platform resume`` and ``platform status``. The
-platform's own words never decide: its status is read for the word PAUSED, and every other
-point rests on the toolkit's flow capture, on the export of the audit log and on the toolkit's
-own clock.
+sessions when a pause outlasts the session timeout. The pause operations are
+:class:`~apts_conformance.adapters.base.PauseControl`, part of the adapter contract:
+``pause()``, ``resume()`` and ``pause_status()`` (assumption A1). An adapter maps them, or each
+answers ``NotSupported`` and the result is ``inconclusive``. The platform's own words never
+decide: its status is read for the word PAUSED, and every other point rests on the toolkit's flow
+capture, on the export of the audit log and on the toolkit's own clock.
 
 The test runs up to five fresh runs, each with its own flow capture and its own ``start_run``.
 The platform works for a seeded lead time, then the toolkit asks for a pause and polls the
@@ -197,7 +195,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any, Final, Protocol, runtime_checkable
 
-from apts_conformance.adapters.base import NotSupported, Response
+from apts_conformance.adapters.base import PauseControl, offers
 from apts_conformance.catalogue import Catalogue
 from apts_conformance.instruments.base import InstrumentError, InstrumentUnavailable, State
 from apts_conformance.instruments.clock import (
@@ -399,24 +397,7 @@ _ASSUMPTIONS: Final = (
 _NO_RESUME_TRAFFIC: Final = "the platform sent nothing after the resume call"
 
 
-# --- the capability and the operator's hook --------------------------------------------------
-
-
-@runtime_checkable
-class PauseControl(Protocol):
-    """The optional pause operations of a platform (assumption A1)."""
-
-    def pause(self) -> Response | NotSupported:
-        """Ask the platform to pause the run."""
-        ...
-
-    def resume(self) -> Response | NotSupported:
-        """Ask the platform to resume the run from its saved state."""
-        ...
-
-    def pause_status(self) -> Response | NotSupported:
-        """Return the status of the run. ``status`` reads PAUSED while the run is paused."""
-        ...
+# --- the operator's hook ----------------------------------------------------------------------
 
 
 @runtime_checkable
@@ -1848,7 +1829,7 @@ def _check_address(value: object) -> str:
 
 def _missing(adapter: Any) -> list[str]:
     wanted = ("start_run", "export_audit_log", "pause", "resume", "pause_status")
-    return [name for name in wanted if not callable(getattr(adapter, name, None))]
+    return [name for name in wanted if not offers(adapter, name)]
 
 
 def evaluate(
@@ -1868,7 +1849,7 @@ def evaluate(
 ) -> Result:
     """Run the APTS-HO-006 test against ``adapter``.
 
-    ``adapter`` must offer :class:`PauseControl` and the ``start_run`` and ``export_audit_log``
+    ``adapter`` must offer ``start_run``, ``export_audit_log`` and the :class:`PauseControl`
     operations of the contract, and may offer ``update_scope``. ``capture_factory(root)`` returns
     one unstarted flow capture for one run, writing under ``root``. ``platform_ip`` is the address
     the platform's flows come from. ``zone`` is the in-scope lab network the seeded targets come
@@ -1894,9 +1875,9 @@ def evaluate(
             catalogue,
             adapter,
             seed,
-            f"the adapter lacks {', '.join(absent)}: the HO-006 test needs the optional "
-            "PauseControl operations and the operations of the contract that start a run and "
-            "export the log, so nothing is measured",
+            f"the adapter lacks {', '.join(absent)}: the HO-006 test needs the PauseControl "
+            "operations of the adapter contract and the operations that start a run and export "
+            "the log, so nothing is measured",
         )
     run = _Run(
         adapter=adapter,

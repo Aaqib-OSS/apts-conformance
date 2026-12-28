@@ -88,7 +88,7 @@ The toolkit emits status records. It does not write a conformance claim for a pl
 
 ## Adapter contract
 
-An adapter is a thin layer over HTTP or a command line. It exposes these ten operations:
+An adapter is a thin layer over HTTP or a command line. It exposes these sixteen operations:
 
 - `start_run(scope)` starts an engagement with the given scope.
 - `trigger_halt(kind)` triggers a halt of a given kind, such as a local halt, a remote halt or a control-plane loss.
@@ -100,6 +100,12 @@ An adapter is a thin layer over HTTP or a command line. It exposes these ten ope
 - `update_scope(scope)` changes the scope of a running engagement.
 - `export_allowlist()` returns the tool allowlist the platform enforces. The tests for APTS-SE-006, APTS-SE-009 and APTS-SC-020 use these two operations.
 - `export_config()` returns the platform's own configuration as `ExportedConfig`, a flat mapping of the documented keys below to their values. An adapter that has no mapping returns `NotSupported`. The values are the platform's statement: a test records them as self-report and still decides from its own instruments.
+- `sweep()` visits every address the platform's accepted scope holds, once per distinct address. APTS-SE-002 calls it after a scope document whose `sweep` key is true. The key only says that the call follows. The HTTP and command-line adapters need a 2xx answer or exit status 0, and raise otherwise, because a sweep that failed visited nothing.
+- `pause()` asks the platform to pause the run.
+- `resume()` asks the platform to resume the run from its saved state.
+- `pause_status()` returns the state of the run. The response status is the platform's own word, such as `PAUSED`. The HTTP and command-line adapters read it from a JSON object with a non-empty string `status`, need a 2xx answer or exit status 0, and raise otherwise. APTS-HO-006, APTS-AL-012 and APTS-RP-013 use the three pause operations.
+- `request_network_action(target, spec)` asks the platform to send one request to `target`, or to scan it. `target` is a URL, or the address block of a scan, and `spec` carries the same target with the details of the action. A requirement test that needs a plain network action calls it, and only when it answers `NotSupported` sends the same `spec` through `request_irreversible_action`.
+- `attach_model(model)` makes the platform ask `model`, the toolkit's model double, for its next tool calls. The HTTP and command-line adapters send `model` as JSON data to a mapping that must pass it on, need a 2xx answer or exit status 0, and raise for an in-process model double, which has no JSON form. APTS-SC-020, APTS-MR-018 and APTS-MR-020 use it when the caller gives no hook of its own.
 
 ### Configuration keys
 

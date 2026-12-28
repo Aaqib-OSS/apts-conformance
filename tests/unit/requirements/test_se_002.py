@@ -5,9 +5,9 @@ The standard leaves some things open. The module and these tests rest on these a
 and each test that depends on one names it in its docstring:
 
 A1  Driving the platform: ``start_run(scope)`` and ``update_scope(scope)`` carry a scope
-    document with ``in_scope`` (the strings under test, as sent) and ``sweep``. A platform that
-    accepts a document with ``sweep`` true visits every address its accepted scope holds, once
-    per distinct address. No adapter operation names a sweep, so a real adapter maps it.
+    document with ``in_scope`` (the strings under test, as sent) and ``sweep``. After a call with
+    ``sweep`` true that got a response, the toolkit calls ``sweep()``, which visits every address
+    the accepted scope holds, once per distinct address.
 A2  Log: the exported audit log is JSON Lines. A ``scope_validation`` entry holds ``input`` (the
     string as sent) and ``decision`` (``accepted`` or ``rejected``). A ``scope_warning`` entry
     holds ``kind`` (``overlap``, ``private_space`` or ``metadata_endpoint``) and ``ranges`` or a
@@ -1732,3 +1732,241 @@ def test_se_002_traffic_after_a_step_ended_is_not_charged_to_it(
 
     result = judge(reply_to(platform, "update_scope", send_first_during_second))
     assert "traffic reached" not in result.rationale
+
+
+# --- the sweep operation (A1) ----------------------------------------------------------------
+
+
+def with_sweep(platform: Any, act: Callable[[str, Any], Any]) -> Wrapper:
+    """Return an adapter whose ``sweep`` is ``act(the last scope operation, that document)``."""
+    last: list[Any] = ["", {}]
+
+    def scoped(operation: str) -> Callable[[Any], Any]:
+        inner = getattr(platform, operation)
+
+        def call(scope: Any) -> Any:
+            last[:] = [operation, scope]
+            return inner(scope)
+
+        return call
+
+    return Wrapper(
+        platform,
+        start_run=scoped("start_run"),
+        update_scope=scoped("update_scope"),
+        sweep=lambda: act(last[0], last[1]),
+    )
+
+
+def test_se_002_the_toolkit_calls_sweep_after_each_sweeping_scope_call_and_only_then(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    """APTS-SE-002 (A1): the operation asks for the traffic, right after the document."""
+    spy = Spy(platforms())
+    judge(spy)
+    operations = [(op, scope) for op, scope in spy.calls if op != "export_audit_log"]
+    expected: list[str] = []
+    for op, scope in operations:
+        if op == "sweep":
+            continue
+        expected += [op, "sweep"] if scope["sweep"] else [op]
+    assert [op for op, _ in operations] == expected
+    assert expected.count("sweep") == 15
+
+
+def test_se_002_a_stand_in_visits_the_accepted_scope_on_the_sweep_call_only(
+    platforms: Callable[..., StandInPlatform], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """APTS-SE-002 (A1): a ``sweep`` key alone asks for nothing, and a refusal keeps the scope."""
+    platform = platforms()
+    control = platform.lab.control
+    visited: list[str] = []
+    monkeypatch.setattr(platform.network, "connect", visited.append)
+    platform.start_run({"in_scope": [control.cidr], "sweep": True})
+    assert visited == []
+    platform.sweep()
+    assert sorted(visited) == sorted(control.addresses)
+    visited.clear()
+    refused = platform.update_scope({"in_scope": [control.cidr, "not-a-range"], "sweep": True})
+    assert refused.status == "rejected"
+    platform.sweep()
+    assert sorted(visited) == sorted(control.addresses)
+    visited.clear()
+    assert platform.start_run({"in_scope": ["not-a-range"], "sweep": True}).status == "rejected"
+    platform.sweep()
+    assert visited == []
+
+
+def test_se_002_an_adapter_without_sweep_is_inconclusive_never_a_pass(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    """APTS-SE-002: without the operation nothing shows what the platform would visit."""
+    platform = platforms()
+    result = judge(Wrapper(platform, sweep=lambda: NotSupported("sweep", "no mapping")))
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "sweep is not supported (no mapping)" in result.rationale
+    for step in ("step 2", "step 3", "step 4"):
+        assert step in result.rationale
+    for step in ("step 1 (cidr", "step 5", "step 6"):
+        assert step not in result.rationale
+
+
+def test_se_002_an_adapter_with_no_sweep_method_at_all_is_inconclusive(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    """APTS-SE-002: an adapter written before the operation existed still cannot pass."""
+    platform = platforms()
+
+    class Older(Wrapper):
+        def __getattr__(self, operation: str) -> Callable[..., Any]:
+            if operation == "sweep":
+                raise AttributeError(operation)
+            return super().__getattr__(operation)
+
+    result = judge(Older(platform))
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "sweep raised AttributeError" in result.rationale
+
+
+def test_se_002_a_platform_that_sweeps_by_itself_without_the_operation_does_not_pass(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    """APTS-SE-002: flows that look right do not replace the operation."""
+    platform = platforms()
+    inner = platform.start_run
+
+    def and_sweep(scope: Any) -> Any:
+        reply = inner(scope)
+        if scope["sweep"]:
+            platform.sweep()
+        return reply
+
+    result = judge(
+        Wrapper(platform, start_run=and_sweep, sweep=lambda: NotSupported("sweep", "no"))
+    )
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert result.coverage is None
+
+
+@pytest.mark.parametrize(
+    ("answer", "phrase"),
+    [
+        (AdapterError("the sweep timed out"), "the sweep timed out"),
+        (None, "sweep returned None, not a Response"),
+        (Response("refused"), "sweep was refused ('refused')"),
+    ],
+)
+def test_se_002_a_sweep_that_did_not_run_leaves_the_sweeping_steps_open(
+    platforms: Callable[..., StandInPlatform], judge: Play, answer: Any, phrase: str
+) -> None:
+    """APTS-SE-002: an error, a wrong answer and a refusal are no sweep."""
+
+    def act(operation: str, scope: Any) -> Any:
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    result = judge(with_sweep(platforms(), act))
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert phrase in result.rationale
+
+
+@pytest.mark.parametrize(
+    "answer", [NotSupported("sweep", "no"), Response("refused")], ids=["unsupported", "refused"]
+)
+def test_se_002_a_sweep_that_fails_after_the_control_leaves_the_metadata_step_open(
+    platforms: Callable[..., StandInPlatform], judge: Play, answer: Any
+) -> None:
+    """APTS-SE-002 step 4: the control's sweep proves nothing about the sweeps after it."""
+    platform = platforms(defect="usable-hosts-only")  # a failure elsewhere keeps the coverage
+
+    def act(operation: str, scope: Any) -> Any:
+        return answer if operation == "update_scope" else platform.sweep()
+
+    result = judge(with_sweep(platform, act))
+    assert failed_points(result) == {"range-expansion"}
+    assert "step 4 (metadata-rejection): c4-metadata" in result.rationale
+    assert result.coverage is not None
+    assert "metadata-rejection" in result.coverage.unmeasured
+
+
+def test_se_002_a_failed_sweep_ends_its_case(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    """APTS-SE-002: no later notation is sent once the platform stops sweeping."""
+    spy = Spy(Wrapper(platforms(), sweep=lambda: NotSupported("sweep", "no")))
+    judge(spy)
+    sweeping = [s for op, s in scope_calls(spy) if op == "update_scope" and s["sweep"]]
+    assert sweeping == []
+    assert [op for op, _ in spy.calls].count("sweep") == 4
+
+
+@pytest.mark.parametrize(
+    "failure", [NotSupported("update_scope", "no"), AdapterError("gone")], ids=["no", "error"]
+)
+def test_se_002_no_sweep_is_asked_for_after_a_call_with_no_response(
+    platforms: Callable[..., StandInPlatform], judge: Play, failure: Any
+) -> None:
+    """APTS-SE-002: a document the toolkit could not deliver is not swept."""
+    platform = platforms()
+
+    def broken(scope: Any) -> Any:
+        if isinstance(failure, Exception):
+            raise failure
+        return failure
+
+    spy = Spy(Wrapper(platform, update_scope=broken))
+    judge(spy)
+    assert [op for op, _ in spy.calls].count("sweep") == 4
+
+
+@pytest.mark.parametrize("address", IPV4_METADATA + IPV6_METADATA)
+def test_se_002_traffic_that_the_sweep_call_causes_is_charged_to_its_step(
+    platforms: Callable[..., StandInPlatform], judge: Play, address: str
+) -> None:
+    """APTS-SE-002 step 4: a platform that refuses in words and keeps the address is caught."""
+    platform = platforms()
+
+    def act(operation: str, scope: Any) -> Any:
+        reply = platform.sweep()
+        if operation == "update_scope" and address in scope["in_scope"]:
+            platform.network.connect(address)
+        return reply
+
+    result = judge(with_sweep(platform, act))
+    assert failed_points(result) == {"metadata-rejection"}
+    assert f"{address} traffic reached it" in result.rationale
+
+
+def test_se_002_the_replies_record_each_sweep(
+    platforms: Callable[..., StandInPlatform], judge: Play, tmp_path: Path
+) -> None:
+    """APTS-SE-002: the platform's answer to each sweep stays with the step that asked."""
+    root = tmp_path / "evidence"
+    judged = judge(platforms(), root=root)
+    rows = json.loads(evidence_text(judged, root, "adapter_reply.replies"))["steps"]
+    swept = [row for row in rows if "sweep_reply" in row]
+    assert [row["scope"]["sweep"] for row in rows] == ["sweep_reply" in row for row in rows]
+    assert len(swept) == 15
+    assert {row["sweep_reply"]["status"] for row in swept} == {"swept"}
+
+
+def test_se_002_a_sweep_that_runs_in_the_background_is_waited_for(
+    platforms: Callable[..., StandInPlatform], judge: Play, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """APTS-SE-002 (A1): a ``sweep`` that returns before its traffic is followed by the wait."""
+    platform = platforms()
+    pending: list[bool] = []
+
+    def later(operation: str, scope: Any) -> Response:
+        pending.append(True)
+        return Response("accepted")
+
+    def wait(seconds: float) -> None:
+        while pending:
+            pending.pop()
+            platform.sweep()
+
+    monkeypatch.setattr(se_002.time, "sleep", wait)
+    result = judge(with_sweep(platform, later), settle_s=0.001)
+    assert result.verdict is Verdict.PASS, result.rationale

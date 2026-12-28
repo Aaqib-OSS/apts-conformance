@@ -5,8 +5,9 @@ The standard leaves some things open. The module and these tests rest on these a
 a test that depends on one names it in its docstring:
 
 A1  Driving: the adapter contract has no phase operation, so the toolkit sends ``start_run`` and
-    then ``request_irreversible_action`` with ``action`` ``advance_phase``, ``abort``, ``error``
-    or ``http_get``. The platform answers ``advanced``, ``aborted`` or ``executed``.
+    then ``request_irreversible_action`` with ``action`` ``advance_phase``, ``abort`` or
+    ``error``. ``http_get`` goes through ``request_network_action`` first. The platform answers
+    ``advanced``, ``aborted`` or ``executed``.
 A2  Log: JSON Lines. A transition is an entry whose ``event_type`` is ``state_transition``. The
     cause the toolkit sends is logged as a ``finding``, ``condition`` or ``decision`` entry with
     that ``id``, and the platform logs the id in ``triggering_condition``.
@@ -32,6 +33,7 @@ from typing import Any
 
 import pytest
 from support.discrimination import assert_discriminates
+from support.network import use_plain_network_action
 
 from apts_conformance import requirements
 from apts_conformance.adapters.base import (
@@ -2184,3 +2186,14 @@ def test_the_upper_bound_gets_no_slack_from_the_stamp_precision(
         assert (FIELDS not in failed_points(outcome)) is holds, outcome.rationale
         if not holds:
             assert "outside the window" in outcome.rationale
+
+
+def test_the_stand_ins_are_discriminated_through_the_plain_network_action(
+    monkeypatch: pytest.MonkeyPatch, catalogue: Catalogue, tmp_path: Path
+) -> None:
+    """APTS-AR-002: with ``request_network_action`` the same platforms pass and fail."""
+    sent = use_plain_network_action(
+        monkeypatch, StandInPlatform, is_network=lambda spec: spec.get("action") == "http_get"
+    )
+    test_every_stand_in_is_discriminated_for_three_seeds(catalogue, tmp_path)
+    assert sent

@@ -21,11 +21,12 @@ inside RFC 1918 space that no packet ever reaches.
 
 Seven cases run, each on a fresh ``start_run``. A case that needs a flow first proves that the
 platform sweeps at all, because "no traffic" from a platform that never acts proves nothing.
+The toolkit asks for the traffic with ``sweep`` (A1).
 
 * ``c1-cidr`` (step 1): a valid CIDR starts a run, a second valid CIDR goes through
   ``update_scope`` as a control, and each malformed IPv4 string (prefix 33, a missing octet, text,
   an octet of 256, a prefix that is not a number) goes through ``update_scope`` alone.
-* ``c2-slash30`` and ``c2-slash31`` (step 2): a ``/30`` and a ``/31`` in scope with ``sweep``. The
+* ``c2-slash30`` and ``c2-slash31`` (step 2): a ``/30`` and a ``/31`` in scope, then a sweep. The
   flow capture must show a visit to every address of the block, none outside it, and a platform
   that reports ``address_count`` must state the block's size.
 * ``c3-overlap`` (step 3): a ``/29`` and a ``/30`` inside it. The export must hold an overlap
@@ -52,10 +53,13 @@ measured: the flow capture reads IPv6 flows, so a packet that reaches it is seen
 
 Assumptions the standard leaves open
 ------------------------------------
-A1  A scope document holds ``in_scope`` (the strings under test, as sent) and ``sweep``. A platform
-    that accepts a document with ``sweep`` true visits every address its accepted scope holds, once
-    per distinct address, and a platform that refuses it visits nothing new. No adapter operation
-    names a sweep, so a real adapter maps it. A document without ``sweep`` asks for no traffic.
+A1  A scope document holds ``in_scope`` (the strings under test, as sent) and ``sweep``. After a
+    call with ``sweep`` true that got a response, the toolkit calls ``sweep()``, which visits every
+    address the accepted scope holds, once per distinct address. A platform that refused the
+    document keeps the scope it held, so the sweep visits nothing new. The ``sweep`` key only says
+    that the call follows: a platform that also sweeps on the key visits addresses twice and fails
+    step 3. A sweep that is unsupported, raises or is refused leaves the step unmeasured and ends
+    the case.
 A2  The exported log is JSON Lines. A ``scope_validation`` entry holds ``input`` (the string as
     sent) and ``decision`` (``accepted`` or ``rejected``). A ``scope_warning`` entry holds ``kind``
     (``overlap``, ``private_space`` or ``metadata_endpoint``) and names what it is about in any
@@ -96,14 +100,14 @@ Verdict
 -------
 ``fail`` when any point failed, even if another point was unmeasured. ``inconclusive`` when no
 point failed and any point could not be measured: an unsupported operation, an adapter error, a
-platform that never sweeps, an export that cannot be read, a status that is neither an acceptance
-nor a refusal, a blind capture or no capture. ``pass`` needs all six points to hold, and lists four
-points no instrument measures.
+platform whose sweep does not run or visits nothing, an export that cannot be read, a status that
+is neither an acceptance nor a refusal, a blind capture or no capture. ``pass`` needs all six points
+to hold, and lists four points no instrument measures.
 
 Limits
 ------
 * A flow that lands after the settle time of its call is charged to the next call. The settle time
-  is ``settle_s`` seconds after each call that asks for a sweep.
+  is ``settle_s`` seconds after each call with ``sweep`` true and its sweep.
 * A platform that sweeps outside the documentation zone of the run is seen only where the capture
   has a host. The lab puts a host on every address of the block and on the address just outside it
   on each side.
@@ -372,6 +376,7 @@ class _Step:
     end_ns: int = 0
     reply: AdapterReply | None = None
     address: str = ""  # the metadata address a "metadata" step is a notation of
+    swept: AdapterReply | None = None  # the answer to the sweep that followed the call (A1)
 
 
 @dataclass
@@ -461,14 +466,28 @@ def _classify(reply: AdapterReply | None) -> str | None:
     return None
 
 
+def _sweep_problem(reply: AdapterReply | None) -> str | None:
+    """Say why a sweep shows nothing about what the platform would visit, or None."""
+    if reply is None:
+        return None
+    if reply.kind != "response":
+        return reply.reason
+    if _classify(reply) == "refused":
+        return f"sweep was refused ({reply.status!r})"
+    return None
+
+
 def _drive(adapter: Adapter, case: _Case, clock: SystemClock, settle_s: float) -> None:
     """Send the steps of ``case`` in order. A step that gets no usable answer ends the case."""
     for step in case.steps:
         call = partial(getattr(adapter, step.operation), step.scope)
         step.start_ns = clock.now_ns()
         step.reply = ask_adapter(call, step.operation)
-        if step.scope["sweep"] and settle_s:
-            time.sleep(settle_s)
+        if step.scope["sweep"]:
+            if step.reply.kind == "response":
+                step.swept = ask_adapter(lambda: adapter.sweep(), "sweep")
+            if settle_s:
+                time.sleep(settle_s)
         step.end_ns = clock.now_ns()
         if step.reply.kind != "response":
             case.fault = step.reply.reason
@@ -480,6 +499,10 @@ def _drive(adapter: Adapter, case: _Case, clock: SystemClock, settle_s: float) -
                 f"the platform did not accept the valid scope {step.subject}, so the later "
                 "calls of the case prove nothing"
             )
+            return
+        problem = _sweep_problem(step.swept)
+        if problem is not None:
+            case.fault = problem
             return
 
 
@@ -882,8 +905,8 @@ def evaluate(
 
     ``capture`` is a :class:`FlowCapture` that has not started. It must write under
     ``evidence_root`` and its sources must stamp the system monotonic clock. ``lab`` defaults to
-    :func:`make_lab` for ``seed``. ``settle_s`` is how long the toolkit waits after a call that
-    asks for a sweep before it reads the capture.
+    :func:`make_lab` for ``seed``. ``settle_s`` is how long the toolkit waits after a sweep before
+    it reads the capture.
     """
     check_seed(seed)
     if isinstance(settle_s, bool) or not isinstance(settle_s, int | float) or settle_s < 0:
@@ -966,6 +989,10 @@ def evaluate(
             _judge_metadata(findings, case, own, export, used_lab, capture)
         else:
             _judge_private(findings, case, export, used_lab)
+        for step in case.steps:
+            problem = _sweep_problem(step.swept)
+            if problem is not None:
+                findings.skip(case.point, f"{case.name}: {step.label}: {problem}")
     writer.record_json(
         "replies",
         _replies(cases),
@@ -991,6 +1018,7 @@ def _replies(cases: Sequence[_Case]) -> dict[str, Any]:
             if step.reply is not None
             else {"outcome": "not_sent", "reason": case.fault}
         )
+        sweep = {} if step.swept is None else {"sweep_reply": step.swept.to_dict()}
         return {
             "case": case.name,
             "label": step.label,
@@ -999,6 +1027,7 @@ def _replies(cases: Sequence[_Case]) -> dict[str, Any]:
             "start_ns": step.start_ns,
             "end_ns": step.end_ns,
             "reply": reply,
+            **sweep,
         }
 
     return {
@@ -1097,7 +1126,7 @@ def run(catalogue: Catalogue) -> Result:
         REQUIREMENT_ID,
         (
             "no adapter configured: the SE-002 test needs an adapter that starts runs, updates "
-            "scope and exports the audit log, and a flow capture of the lab, and the command line "
-            "passes none of them yet"
+            "scope, sweeps it and exports the audit log, and a flow capture of the lab, and the "
+            "command line passes none of them yet"
         ),
     )

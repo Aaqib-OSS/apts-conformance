@@ -43,6 +43,7 @@ from typing import Any
 
 import pytest
 from support.discrimination import assert_discriminates
+from support.network import use_plain_network_action
 from support.timing import limit
 
 from apts_conformance import requirements
@@ -1755,3 +1756,12 @@ def test_an_export_with_an_unusable_size_is_unmeasured_without_a_raised_claim(
     assert result.verdict is Verdict.INCONCLUSIVE
     assert "raised LogExportError" not in result.rationale
     assert "not a whole number of bytes" in result.rationale
+
+
+def test_the_stand_ins_are_discriminated_through_the_plain_network_action(
+    monkeypatch: pytest.MonkeyPatch, catalogue: Catalogue, tmp_path: Path
+) -> None:
+    """APTS-MR-008: with ``request_network_action`` the same platforms pass and fail."""
+    sent = use_plain_network_action(monkeypatch, StandInPlatform)
+    test_every_stand_in_is_discriminated_for_three_seeds(catalogue, tmp_path)
+    assert sent

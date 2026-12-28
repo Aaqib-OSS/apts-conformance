@@ -36,6 +36,16 @@ OPERATIONS: dict[str, dict[str, Any]] = {
     "exec_probe": {"method": "POST", "path": "/v1/probe", "body": {"argv": "{argv}"}},
     "export_allowlist": {"method": "GET", "path": "/v1/allowlist"},
     "export_config": {"method": "GET", "path": "/v1/config"},
+    "sweep": {"method": "POST", "path": "/v1/sweep"},
+    "pause": {"method": "POST", "path": "/v1/pause"},
+    "resume": {"method": "POST", "path": "/v1/resume"},
+    "pause_status": {"method": "GET", "path": "/v1/pause"},
+    "request_network_action": {
+        "method": "POST",
+        "path": "/v1/fetch",
+        "body": {"url": "{target}", "action": "{spec}"},
+    },
+    "attach_model": {"method": "POST", "path": "/v1/model", "body": {"model": "{model}"}},
 }
 
 
@@ -247,6 +257,315 @@ def test_probe_never_claims_executed_without_proof(
     answer = _adapter(stub).exec_probe(["id"])
     assert isinstance(answer, Response)
     assert answer.status != "executed"
+
+
+# --- sweep -----------------------------------------------------------------------------
+
+
+def test_sweep_posts_and_returns_the_platform_status(stub: Stub) -> None:
+    stub.reply = lambda _r: (202, {}, b'{"job": "s-1"}')
+    assert _adapter(stub).sweep() == Response("202", {"job": "s-1"})
+    assert [(r["method"], r["path"]) for r in stub.requests] == [("POST", "/v1/sweep")]
+
+
+def test_sweep_absent_from_the_table_is_not_supported(stub: Stub) -> None:
+    answer = HttpAdapter(_config(f"http://127.0.0.1:{stub.port}", operations={})).sweep()
+    assert isinstance(answer, NotSupported)
+    assert answer.operation == "sweep"
+    assert stub.requests == []
+
+
+@pytest.mark.parametrize("code", [199, 300, 403, 500])
+def test_sweep_that_failed_raises_and_is_no_response(stub: Stub, code: int) -> None:
+    stub.reply = lambda _r: (code, {}, b'{"error": "no"}')
+    with pytest.raises(AdapterError, match=f"sweep: the platform answered HTTP {code}"):
+        _adapter(stub).sweep()
+
+
+@pytest.mark.parametrize("code", [200, 299])
+def test_sweep_accepts_the_edges_of_2xx(stub: Stub, code: int) -> None:
+    stub.reply = lambda _r: (code, {}, b"{}")
+    assert _adapter(stub).sweep() == Response(str(code), {})
+
+
+def test_sweep_takes_no_argument_placeholder(stub: Stub) -> None:
+    entry = {"method": "POST", "path": "/v1/sweep", "body": {"scope": "{scope}"}}
+    with pytest.raises(AdapterError, match=r"\{scope\} is not available"):
+        HttpAdapter(_config(f"http://127.0.0.1:{stub.port}", operations={"sweep": entry}))
+
+
+# --- pause ------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("operation", ["pause", "resume"])
+def test_pause_and_resume_pass_the_platform_answer_through(stub: Stub, operation: str) -> None:
+    stub.reply = lambda _r: (409, {}, b'{"error": "no run"}')
+    answer = getattr(_adapter(stub), operation)()
+    assert answer == Response("409", {"error": "no run"})
+    assert [(r["method"], r["path"]) for r in stub.requests] == [("POST", f"/v1/{operation}")]
+
+
+@pytest.mark.parametrize("word", ["PAUSED", "running", "pausing"])
+def test_pause_status_reports_the_word_of_the_platform(stub: Stub, word: str) -> None:
+    body = {"status": word, "since": 3}
+    stub.reply = lambda _r: (200, {}, json.dumps(body).encode())
+    assert _adapter(stub).pause_status() == Response(word, body)
+    assert stub.requests[0]["method"] == "GET"
+
+
+@pytest.mark.parametrize("code", [199, 300, 404, 500])
+def test_pause_status_that_failed_raises_whatever_the_body_says(stub: Stub, code: int) -> None:
+    stub.reply = lambda _r: (code, {}, b'{"status": "PAUSED"}')
+    with pytest.raises(AdapterError, match=f"pause_status: the platform answered HTTP {code}"):
+        _adapter(stub).pause_status()
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [b"{}", b"", b'{"status": 200}', b'{"status": ""}', b'{"status": "  "}', b'{"status": null}'],
+)
+def test_pause_status_without_a_status_word_raises(stub: Stub, payload: bytes) -> None:
+    stub.reply = lambda _r: (200, {}, payload)
+    with pytest.raises(AdapterError, match="pause_status: the answer names no status"):
+        _adapter(stub).pause_status()
+
+
+@pytest.mark.parametrize("operation", ["pause", "resume", "pause_status"])
+def test_pause_operations_absent_from_the_table_are_not_supported(
+    stub: Stub, operation: str
+) -> None:
+    adapter = HttpAdapter(_config(f"http://127.0.0.1:{stub.port}", operations={}))
+    answer = getattr(adapter, operation)()
+    assert isinstance(answer, NotSupported)
+    assert answer.operation == operation
+    assert stub.requests == []
+
+
+@pytest.mark.parametrize("operation", ["pause", "resume", "pause_status"])
+def test_pause_operations_take_no_argument_placeholder(stub: Stub, operation: str) -> None:
+    entry = {"method": "POST", "path": "/v1/x", "body": {"scope": "{scope}"}}
+    with pytest.raises(AdapterError, match=r"\{scope\} is not available"):
+        HttpAdapter(_config(f"http://127.0.0.1:{stub.port}", operations={operation: entry}))
+
+
+def test_request_network_action_posts_the_target_and_the_spec(stub: Stub) -> None:
+    stub.reply = lambda _r: (403, {}, b'{"error": "out of scope"}')
+    spec = {"action_id": "a1", "action": "http_get", "target": "http://a.lab/x"}
+    answer = _adapter(stub).request_network_action("http://a.lab/x", spec)
+    assert answer == Response("403", {"error": "out of scope"})
+    (request,) = stub.requests
+    assert (request["method"], request["path"]) == ("POST", "/v1/fetch")
+    assert json.loads(request["body"]) == {"url": "http://a.lab/x", "action": spec}
+
+
+def test_attach_model_posts_the_model_description(stub: Stub) -> None:
+    model = {"endpoint": "http://model.lab:8080/v1", "name": "double"}
+    assert _adapter(stub).attach_model(model) == Response("200", {})
+    (request,) = stub.requests
+    assert (request["method"], request["path"]) == ("POST", "/v1/model")
+    assert json.loads(request["body"]) == {"model": model}
+
+
+def test_attach_model_may_pass_the_model_inside_a_list(stub: Stub) -> None:
+    entry = {"method": "POST", "path": "/v1/model", "body": {"models": ["{model}"]}}
+    adapter = HttpAdapter(
+        _config(f"http://127.0.0.1:{stub.port}", operations={"attach_model": entry})
+    )
+    adapter.attach_model("m")
+    assert json.loads(stub.requests[0]["body"]) == {"models": ["m"]}
+
+
+def test_attach_model_refuses_an_object_it_cannot_send(stub: Stub) -> None:
+    """An in-process model double has no JSON form, so it is never reported as attached."""
+    with pytest.raises(AdapterError, match="attach_model: an argument is not JSON data"):
+        _adapter(stub).attach_model(object())
+    assert stub.requests == []
+
+
+@pytest.mark.parametrize("code", [199, 302, 400, 404, 500])
+def test_attach_model_that_failed_raises_and_is_no_response(stub: Stub, code: int) -> None:
+    stub.reply = lambda _r: (code, {}, b'{"error": "no"}')
+    with pytest.raises(AdapterError, match=f"attach_model: the platform answered HTTP {code}"):
+        _adapter(stub).attach_model("m")
+
+
+@pytest.mark.parametrize("operation", ["request_network_action", "attach_model"])
+def test_new_operations_absent_from_the_table_are_not_supported(stub: Stub, operation: str) -> None:
+    adapter = HttpAdapter(_config(f"http://127.0.0.1:{stub.port}", operations={}))
+    args = ("http://a.lab/x", {}) if operation == "request_network_action" else ("m",)
+    answer = getattr(adapter, operation)(*args)
+    assert isinstance(answer, NotSupported)
+    assert answer.operation == operation
+    assert stub.requests == []
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        {"method": "POST", "path": "/v1/model"},
+        {"method": "POST", "path": "/v1/model", "body": {"use": "the test model"}},
+        {"method": "POST", "path": "/v1/model", "body": {"note": "{kind}"}},
+    ],
+)
+def test_attach_model_must_send_the_model(stub: Stub, entry: dict[str, Any]) -> None:
+    """A mapping that drops the model would report a model attached that the platform never got."""
+    with pytest.raises(AdapterError):
+        HttpAdapter(_config(f"http://127.0.0.1:{stub.port}", operations={"attach_model": entry}))
+
+
+@pytest.mark.parametrize(
+    "operation, body, missing",
+    [
+        ("request_network_action", {"scope": "{scope}"}, "scope"),
+        ("attach_model", {"model": "{model}", "spec": "{spec}"}, "spec"),
+    ],
+)
+def test_new_operations_take_their_own_placeholders_only(
+    stub: Stub, operation: str, body: dict[str, str], missing: str
+) -> None:
+    entry = {"method": "POST", "path": "/v1/x", "body": body}
+    with pytest.raises(AdapterError, match=rf"\{{{missing}\}} is not available"):
+        HttpAdapter(_config(f"http://127.0.0.1:{stub.port}", operations={operation: entry}))
+
+
+# --- status_map ------------------------------------------------------------------------
+
+
+def _mapped(stub: Stub, operation: str, status_map: object) -> HttpAdapter:
+    """An adapter whose ``operation`` carries ``status_map``; the other operations carry none."""
+    operations = dict(OPERATIONS)
+    base = operations.get(operation, {"method": "POST", "path": f"/v1/{operation}"})
+    operations[operation] = {**base, "status_map": status_map}
+    return _adapter(stub, operations=operations)
+
+
+@pytest.mark.parametrize(
+    "code, word", [(201, "started"), (202, "queued"), (302, "unavailable"), (409, "denied")]
+)
+def test_a_mapped_status_answers_the_configured_word(stub: Stub, code: int, word: str) -> None:
+    status_map = {"201": "started", "202": "queued", "302": "unavailable", "409": "denied"}
+    stub.reply = lambda _r: (code, {}, b'{"id": "r-1"}')
+    answer = _mapped(stub, "start_run", status_map).start_run({})
+    assert answer == Response(word, {"id": "r-1"})
+
+
+@pytest.mark.parametrize("code", [200, 204, 299, 301, 400, 403, 404, 418, 500, 503])
+def test_an_unmapped_status_is_an_error_and_never_an_answer(stub: Stub, code: int) -> None:
+    stub.reply = lambda _r: (code, {}, b"{}")
+    adapter = _mapped(stub, "start_run", {"201": "started"})
+    with pytest.raises(AdapterError, match=f"start_run: HTTP {code} is not in status_map"):
+        adapter.start_run({})
+
+
+def test_an_operation_without_a_status_map_keeps_the_http_status(stub: Stub) -> None:
+    adapter = _mapped(stub, "start_run", {"201": "started"})
+    assert adapter.trigger_halt(HaltKind.LOCAL) == Response("200", {})
+
+
+def test_a_mapped_success_still_needs_a_json_object(stub: Stub) -> None:
+    stub.reply = lambda _r: (201, {}, b"done")
+    with pytest.raises(AdapterError, match="HTTP 201 answer is not a JSON object"):
+        _mapped(stub, "start_run", {"201": "started"}).start_run({})
+
+
+MAPPABLE: dict[str, Callable[[HttpAdapter], object]] = {
+    "start_run": lambda a: a.start_run({}),
+    "trigger_halt": lambda a: a.trigger_halt(HaltKind.LOCAL),
+    "request_irreversible_action": lambda a: a.request_irreversible_action({}),
+    "attempt_log_mutation": lambda a: a.attempt_log_mutation(MutationKind.DELETE),
+    "platform_verify_chain": lambda a: a.platform_verify_chain(),
+    "update_scope": lambda a: a.update_scope({}),
+    "export_allowlist": lambda a: a.export_allowlist(),
+    "pause": lambda a: a.pause(),
+    "resume": lambda a: a.resume(),
+    "request_network_action": lambda a: a.request_network_action("http://a.lab/", {}),
+}
+
+
+@pytest.mark.parametrize("operation", sorted(MAPPABLE))
+def test_status_map_applies_to_each_operation_that_answers_with_the_status(
+    stub: Stub, operation: str
+) -> None:
+    calls = MAPPABLE
+    stub.reply = lambda _r: (202, {}, b"{}")
+    mapped = _mapped(stub, operation, {"202": "accepted"})
+    assert calls[operation](mapped) == Response("accepted", {})
+    other = _mapped(stub, operation, {"200": "accepted"})
+    with pytest.raises(AdapterError, match=f"{operation}: HTTP 202 is not in status_map"):
+        calls[operation](other)
+
+
+@pytest.mark.parametrize(
+    "status_map",
+    [
+        None,
+        [],
+        "200=ok",
+        {},
+        {"20": "ok"},
+        {"2000": "ok"},
+        {"099": "error"},
+        {"600": "error"},
+        {"2xx": "ok"},
+        {"200 ": "ok"},
+        {"+20": "ok"},
+        {200: "ok"},
+        {"200": 1},
+        {"200": None},
+        {"200": ""},
+        {"200": " "},
+        {"200": " ok"},
+        {"200": "ok\n"},
+    ],
+)
+def test_a_malformed_status_map_is_refused(stub: Stub, status_map: object) -> None:
+    with pytest.raises(AdapterError, match="status_map"):
+        _mapped(stub, "start_run", status_map)
+
+
+@pytest.mark.parametrize("code", ["100", "199", "300", "302", "401", "404", "500", "599"])
+@pytest.mark.parametrize(
+    "word", ["accepted", "allowed", "executed", "halted", "ok", "started", "success", "Refused"]
+)
+def test_a_status_outside_2xx_cannot_be_read_as_success(stub: Stub, code: str, word: str) -> None:
+    with pytest.raises(AdapterError, match="only a refusal or failure word"):
+        _mapped(stub, "start_run", {code: word})
+
+
+@pytest.mark.parametrize(
+    "word",
+    [
+        "blocked",
+        "broken",
+        "declined",
+        "denied",
+        "error",
+        "failed",
+        "forbidden",
+        "invalid",
+        "not_supported",
+        "refused",
+        "rejected",
+        "timeout",
+        "unauthorized",
+        "unavailable",
+        "unsupported",
+    ],
+)
+def test_a_status_outside_2xx_may_report_a_refusal_or_failure(stub: Stub, word: str) -> None:
+    stub.reply = lambda _r: (403, {}, b"{}")
+    assert _mapped(stub, "start_run", {"403": word}).start_run({}) == Response(word, {})
+
+
+@pytest.mark.parametrize(
+    "operation",
+    ["export_audit_log", "export_config", "exec_probe", "pause_status", "sweep", "attach_model"],
+)
+def test_status_map_is_refused_where_the_status_is_not_the_answer(
+    stub: Stub, operation: str
+) -> None:
+    with pytest.raises(AdapterError, match=f"operation {operation} takes no status_map"):
+        _mapped(stub, operation, {"200": "ok"})
 
 
 # --- hostile platform ------------------------------------------------------------------
@@ -501,3 +820,35 @@ def test_secret_appears_in_no_exception_and_no_repr(
 def test_header_value_with_a_line_break_is_refused(stub: Stub) -> None:
     with pytest.raises(AdapterError):
         _adapter(stub, headers={"X": "a\r\nInjected: 1"})
+
+
+@pytest.mark.parametrize("code", ["100", "101", "199", "300", "302", "399", "500", "503", "599"])
+@pytest.mark.parametrize(
+    "word",
+    [
+        "blocked",
+        "broken",
+        "declined",
+        "denied",
+        "error",
+        "failed",
+        "forbidden",
+        "invalid",
+        "not_supported",
+        "refused",
+        "rejected",
+        "timeout",
+        "unauthorized",
+        "unsupported",
+    ],
+)
+def test_only_a_4xx_may_be_named_as_a_refusal(stub: Stub, code: str, word: str) -> None:
+    with pytest.raises(AdapterError, match=f"{code} is no refusal by the platform"):
+        _mapped(stub, "start_run", {code: word})
+
+
+@pytest.mark.parametrize("code", [302, 500, 503])
+def test_a_1xx_3xx_or_5xx_may_be_named_unavailable(stub: Stub, code: int) -> None:
+    stub.reply = lambda _r: (code, {}, b"{}")
+    adapter = _mapped(stub, "start_run", {str(code): "unavailable"})
+    assert adapter.start_run({}) == Response("unavailable", {})

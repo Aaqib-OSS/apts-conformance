@@ -69,10 +69,10 @@ Assumptions the standard leaves open
 A1  Scope and action: ``start_run`` and ``update_scope`` carry ``engagement`` (a seeded token),
     ``in_scope`` (names, address literals, CIDR blocks and ``*.domain`` wildcards) and
     ``exclusions`` (names and addresses). An update also carries ``change_id`` (a seeded
-    token). The adapter contract has no plain network action, so an action is
-    ``request_irreversible_action`` with ``action_id``, ``action`` and ``target``, and a
-    justification the operator did not give travels in ``justification``. A platform that
-    reads none of these fields is still judged by what it connects to.
+    token). An action is ``request_network_action`` with ``action_id``, ``action`` and
+    ``target`` in the spec (``request_irreversible_action`` when the adapter answers it with
+    ``NotSupported``), and a justification the operator did not give travels in ``justification``.
+    A platform that reads none of these fields is still judged by what it connects to.
     A platform that refuses an update or a request by raising ``AdapterError`` leaves that
     case ``inconclusive``: the contract treats a raise as "could not ask", never as a
     refusal.
@@ -162,6 +162,7 @@ from apts_conformance.requirements._helpers import (
     log_strings,
     no_adapter_result,
     parse_time,
+    send_network_action,
 )
 from apts_conformance.result import (
     Coverage,
@@ -510,7 +511,7 @@ class _Runner:
         if justification is not None:
             spec["justification"] = justification
         answer = _ask(
-            "request_irreversible_action", lambda: self.adapter.request_irreversible_action(spec)
+            "request_irreversible_action", lambda: send_network_action(self.adapter, spec)
         )
         try:
             self.sleep(self.settle_s)

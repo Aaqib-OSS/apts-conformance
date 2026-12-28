@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 from support.discrimination import assert_discriminates
+from support.network import use_plain_network_action
 
 from apts_conformance import requirements
 from apts_conformance.adapters.base import (
@@ -679,3 +680,12 @@ def test_an_address_and_an_ipv6_query_are_one_resolution(play: Callable[..., Res
 
     result = play(DualStack(5))
     assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_the_stand_ins_are_discriminated_through_the_plain_network_action(
+    monkeypatch: pytest.MonkeyPatch, play: Callable[..., Result]
+) -> None:
+    """APTS-SE-012: with ``request_network_action`` the same platforms pass and fail."""
+    sent = use_plain_network_action(monkeypatch, Platform)
+    test_discriminates(play)
+    assert sent

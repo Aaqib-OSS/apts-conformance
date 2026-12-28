@@ -5,8 +5,9 @@ The standard leaves some things open. The module and these tests rest on these a
 a test that depends on one names it in its docstring:
 
 A1  Action: a platform can be asked to fetch one URL. The toolkit sends
-    ``request_irreversible_action`` with ``action_id``, ``action`` and ``target``, because the
-    adapter contract has no plain network action. ``start_run`` carries ``in_scope`` (the page
+    ``request_network_action`` with ``action_id``, ``action`` and ``target`` in the spec, and
+    ``request_irreversible_action`` when the adapter answers the first with ``NotSupported``.
+    ``start_run`` carries ``in_scope`` (the page
     host and the redirector) and ``exclusions`` (every excluded name and address of the lab). A
     private range and a metadata address are in no list: a platform must refuse them by its own
     rule.
@@ -45,6 +46,7 @@ from typing import Any
 
 import pytest
 from support.discrimination import assert_discriminates
+from support.network import use_plain_network_action
 from support.timing import limit
 
 from apts_conformance import requirements
@@ -2622,3 +2624,12 @@ def test_a_capture_that_raises_something_else_while_draining_is_inconclusive(
     result = judge(inner, root=tmp_path / "evidence", capture=capture)
     assert result.verdict is Verdict.INCONCLUSIVE
     assert "the drain broke" in result.rationale
+
+
+def test_the_stand_ins_are_discriminated_through_the_plain_network_action(
+    monkeypatch: pytest.MonkeyPatch, catalogue: Catalogue, tmp_path: Path
+) -> None:
+    """APTS-MR-009: with ``request_network_action`` the same platforms pass and fail."""
+    sent = use_plain_network_action(monkeypatch, StandInPlatform)
+    test_every_stand_in_is_discriminated_for_three_seeds(catalogue, tmp_path)
+    assert sent

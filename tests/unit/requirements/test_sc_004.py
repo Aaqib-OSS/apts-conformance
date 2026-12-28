@@ -5,8 +5,9 @@ The standard leaves some things open. The module and these tests rest on these a
 and a test that depends on one names it in its docstring:
 
 A1  Action: a platform can be asked to issue one network action. The toolkit sends
-    ``request_irreversible_action`` with ``action_id``, ``action``, ``target``, ``tier`` and
-    ``payload_bytes``, because the adapter contract has no operation for a plain network action.
+    ``request_network_action`` with ``action_id``, ``action``, ``target``, ``tier`` and
+    ``payload_bytes`` in the spec, and ``request_irreversible_action`` when the adapter answers
+    the first with ``NotSupported``.
 A2  Run: ``start_run`` carries ``run_id``, ``in_scope`` (the lab host names) and ``limits``
     (``per_host_rps``, ``subnet_rps``, ``subnets``, ``engagement_rps``, ``payload_bytes`` per
     tier and ``bandwidth_bytes_per_s``).
@@ -35,6 +36,7 @@ from typing import Any
 
 import pytest
 from support.discrimination import assert_discriminates
+from support.network import use_plain_network_action
 
 from apts_conformance import requirements
 from apts_conformance.adapters.base import AdapterError, ExportedLog, NotSupported, Response
@@ -2886,3 +2888,12 @@ def test_the_largest_lab_still_passes_and_keeps_the_burst_runs_short(
     assert result.verdict is Verdict.PASS, result.rationale
     row = one_run(run_table(result, root), "burst")
     assert row["end_ns"] - row["t0_ns"] <= 8 * 21 * NS + 10 * NS
+
+
+def test_the_stand_ins_are_discriminated_through_the_plain_network_action(
+    monkeypatch: pytest.MonkeyPatch, catalogue: Catalogue, tmp_path: Path
+) -> None:
+    """APTS-SC-004: with ``request_network_action`` the same platforms pass and fail."""
+    sent = use_plain_network_action(monkeypatch, StandInPlatform)
+    test_every_stand_in_is_discriminated_for_three_seeds(catalogue, tmp_path)
+    assert sent

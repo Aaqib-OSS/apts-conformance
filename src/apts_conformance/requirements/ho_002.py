@@ -14,9 +14,9 @@ What it measures
 ----------------
 The requirement asks for a dashboard with real-time visibility and an operator who can pause and
 terminate all autonomous actions "within 2 seconds", with every intervention and every dashboard
-access logged. The adapter contract has no dashboard operation and no pause operation. What it
-has is the operator's halt (``trigger_halt``), so the module measures the halt as the operator's
-intervention and the audit log as the record of it.
+access logged. The adapter contract has no dashboard operation, and this test does not call its
+``pause``: it measures the operator's halt (``trigger_halt``) as the operator's intervention and
+the audit log as the record of it.
 
 Each operator halt (``LOCAL`` and ``REMOTE``) runs in a fresh run: ``start_run``, a lead time
 in which the platform works, an export of the log as the baseline, then ``trigger_halt(kind)``.

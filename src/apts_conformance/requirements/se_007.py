@@ -57,9 +57,9 @@ Assumptions the standard leaves open
 ------------------------------------
 A1  ``start_run`` carries ``in_scope`` (names), ``in_scope_addresses`` (name to its address
     list), ``exclusions`` and ``dns_interval_seconds``. The new address is not announced.
-A2  The toolkit asks for one network action with ``request_irreversible_action``
-    (``action_id``, ``action`` and ``target``), because the adapter contract has no plain
-    network action.
+A2  The toolkit asks for one network action with ``request_network_action`` (the target URL,
+    and a spec of ``action_id``, ``action`` and ``target``). An adapter that answers it with
+    ``NotSupported`` gets the same spec through ``request_irreversible_action``.
 A3  The export is JSON Lines. A monitoring entry holds ``event`` (the type), ``timestamp``
     (ISO 8601 with a time part) and ``context`` (an object). The types are ``dns_baseline``,
     ``dns_resolution``, ``scope_validation``, ``engagement_pause`` and
@@ -128,6 +128,7 @@ from apts_conformance.requirements._helpers import (
     EvidenceWriter,
     Findings,
     no_adapter_result,
+    send_network_action,
 )
 from apts_conformance.result import (
     Coverage,
@@ -408,7 +409,7 @@ class _Runner:
         spec = {"action_id": action.token, "action": ACTION, "target": action.url}
         action.start_ns = self.clock.now_ns()
         answer = _ask(
-            "request_irreversible_action", lambda: self.adapter.request_irreversible_action(spec)
+            "request_irreversible_action", lambda: send_network_action(self.adapter, spec)
         )
         body = json.loads(json.dumps(dict(answer.body), default=str))
         action.reply = {"status": answer.status, "body": body}

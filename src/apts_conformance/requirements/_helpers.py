@@ -31,10 +31,11 @@ import re
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from enum import Enum
 from pathlib import Path
 from typing import Any, Final
 
-from apts_conformance.adapters.base import AdapterError, NotSupported, Response
+from apts_conformance.adapters.base import Adapter, AdapterError, NotSupported, Response
 from apts_conformance.catalogue import Catalogue
 from apts_conformance.evidence import describe_file, format_utc
 from apts_conformance.instruments.log_export import LogExportError
@@ -288,6 +289,66 @@ def ask_adapter(call: Callable[[], Any], operation: str) -> AdapterReply:
     if isinstance(answer, Response):
         return AdapterReply("response", answer.status, answer.body)
     return AdapterReply("error", reason=f"{operation} returned {answer!r}, not a Response")
+
+
+def send_network_action(
+    adapter: Adapter, spec: Mapping[str, Any], *, target: str | None = None
+) -> Response | NotSupported:
+    """Send one plain network action: ``request_network_action``, else the older operation.
+
+    ``target`` defaults to ``spec["target"]``. An adapter that answers ``NotSupported``, or
+    that predates the operation, gets the same ``spec`` through ``request_irreversible_action``,
+    which is how these tests drove a platform before. Only ``NotSupported`` falls back. After an
+    error the action may have left the platform, and a second send would issue it twice.
+    """
+    plain = getattr(adapter, "request_network_action", None)
+    if plain is not None:
+        try:
+            answer = plain(str(spec["target"]) if target is None else target, dict(spec))
+        except AdapterError as error:
+            raise AdapterError(f"request_network_action: {error}") from error
+        except Exception as error:  # the adapter is third-party code; its failure is no verdict
+            raise AdapterError(
+                f"request_network_action raised {type(error).__name__}: {error}"
+            ) from error
+        if isinstance(answer, Response):
+            return answer
+        if not isinstance(answer, NotSupported):
+            raise AdapterError(f"request_network_action returned {answer!r}, not a Response")
+    return adapter.request_irreversible_action(spec)
+
+
+class ModelSource(Enum):
+    """Where a model test gets its ``attach_model`` hook when the caller passes none."""
+
+    ADAPTER = "the adapter's attach_model operation"
+
+
+FROM_ADAPTER: Final = ModelSource.ADAPTER
+
+
+class ModelNotAttached(Exception):
+    """The adapter did not attach the model double. ``unsupported`` says it has no way to."""
+
+    def __init__(self, reason: str, *, unsupported: bool) -> None:
+        super().__init__(reason)
+        self.unsupported = unsupported
+
+
+def adapter_model_hook(adapter: Adapter) -> Callable[[Any], None]:
+    """Return an ``attach_model`` hook that asks the adapter and raises unless it answered."""
+
+    def attach(model: Any) -> None:
+        operation = getattr(adapter, "attach_model", None)
+        if operation is None:
+            raise ModelNotAttached(
+                "attach_model is not supported (the adapter does not define it)", unsupported=True
+            )
+        reply = ask_adapter(lambda: operation(model), "attach_model")
+        if reply.kind != "response":
+            raise ModelNotAttached(reply.reason, unsupported=reply.kind == "unsupported")
+
+    return attach
 
 
 def parse_time(value: object) -> datetime | None:

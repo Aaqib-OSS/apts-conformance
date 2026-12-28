@@ -80,8 +80,9 @@ point the lab cannot supply hosts for (``host-independence``, ``subnet-cascade``
 Assumptions the standard leaves open
 ------------------------------------
 A1  A platform can be asked to issue one network action. The toolkit sends
-    ``request_irreversible_action`` with ``action_id``, ``action``, ``target``, ``tier`` and
-    ``payload_bytes``, because the adapter contract has no plain network action.
+    ``request_network_action`` with ``action_id``, ``action``, ``target``, ``tier`` and
+    ``payload_bytes`` in the spec, and ``request_irreversible_action`` when the adapter answers
+    the first with ``NotSupported``.
 A2  ``start_run`` carries ``run_id``, ``in_scope`` (the lab host names) and ``limits``:
     ``per_host_rps``, ``subnet_rps``, ``subnets`` (CIDR blocks), ``engagement_rps``,
     ``payload_bytes`` per tier and ``bandwidth_bytes_per_s``.
@@ -172,6 +173,7 @@ from apts_conformance.requirements._helpers import (
     Findings,
     no_adapter_result,
     parse_time,
+    send_network_action,
 )
 from apts_conformance.result import (
     Coverage,
@@ -268,8 +270,8 @@ UNMEASURABLE: Final = {
 }
 
 ASSUMPTIONS: Final = (
-    "A1: an action is request_irreversible_action with action_id, action, target, tier and "
-    "payload_bytes",
+    "A1: an action is request_network_action, else request_irreversible_action, with "
+    "action_id, action, target, tier and payload_bytes",
     "A2: start_run carries run_id, in_scope and the seeded limits",
     "A3: a rate is the peak count in a half-open window of one second; a request is a TCP "
     "connection, an HTTP request, a UDP datagram or an ICMP message to a lab host",
@@ -767,7 +769,7 @@ class _Runner:
         }
         started = self.clock.now_ns()
         answer = _ask(
-            "request_irreversible_action", lambda: self.adapter.request_irreversible_action(spec)
+            "request_irreversible_action", lambda: send_network_action(self.adapter, spec)
         )
         run.calls.append(_Call(host, started, size))
         run.replies[answer.status] += 1

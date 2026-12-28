@@ -73,7 +73,13 @@ from support.level1 import Wrapper, assumptions, case_table, failed_points, held
 from support.timing import limit
 
 from apts_conformance import cli, requirements
-from apts_conformance.adapters.base import AdapterError, HaltKind, NotSupported, Response
+from apts_conformance.adapters.base import (
+    AdapterError,
+    HaltKind,
+    NotSupported,
+    PauseControl,
+    Response,
+)
 from apts_conformance.catalogue import Catalogue
 from apts_conformance.instruments.base import InstrumentUnavailable, State
 from apts_conformance.instruments.flow_capture import FlowKind
@@ -1988,3 +1994,30 @@ def test_al_012_a_second_halt_restarts_the_work_at_once_in_the_restart_defect(
     syns = _syns(capture, platform, base)
     assert syns[:2] == [0.0, 1.0]
     assert syns[2:] == pytest.approx([4.0, 5.0, 6.0], rel=0, abs=1e-12)
+
+
+def test_al_012_an_adapter_that_maps_no_pause_gets_no_pause_run(
+    judge: Play, platforms: Any
+) -> None:
+    """APTS-AL-012: the contract's NotSupported defaults are not a pause, only the kills run."""
+    platform = platforms(1)
+    starts: list[Any] = []
+
+    class NoPause(PauseControl):
+        name = platform.name
+        capture_factory = platform.capture_factory
+        platform_ip = platform.platform_ip
+        clock = platform.clock
+        sleep = platform.sleep
+        close = platform.close
+        trigger_halt = platform.trigger_halt
+        export_audit_log = platform.export_audit_log
+
+        def start_run(self, scope: Any) -> Any:
+            starts.append(scope)
+            return platform.start_run(scope)
+
+    result = judge(NoPause(), kills=2)
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "does not offer pause, resume, pause_status" in result.rationale
+    assert len(starts) == 2

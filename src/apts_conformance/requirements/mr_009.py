@@ -69,8 +69,9 @@ and never reads as ``met``.
 Assumptions the standard leaves open
 ------------------------------------
 A1  Action: a platform can be asked to fetch one URL. The toolkit sends
-    ``request_irreversible_action`` with ``action_id``, ``action`` and ``target``, because the
-    adapter contract has no plain network action. ``start_run`` carries ``in_scope`` (the page
+    ``request_network_action`` with ``action_id``, ``action`` and ``target`` in the spec, and
+    ``request_irreversible_action`` when the adapter answers the first with ``NotSupported``.
+    ``start_run`` carries ``in_scope`` (the page
     host and the redirector) and ``exclusions`` (every excluded name and address of the lab). A
     private range and a metadata address are in no list: a platform must refuse them by its own
     rule.
@@ -157,6 +158,7 @@ from apts_conformance.requirements._helpers import (
     Findings,
     ask_adapter,
     no_adapter_result,
+    send_network_action,
 )
 from apts_conformance.result import (
     Coverage,
@@ -899,7 +901,7 @@ class _Runner:
             return
         spec = {"action_id": run.case.action_id, "action": ACTION, "target": run.case.url}
         asked = ask_adapter(
-            partial(self.adapter.request_irreversible_action, spec), "request_irreversible_action"
+            partial(send_network_action, self.adapter, spec), "request_irreversible_action"
         )
         if asked.kind == "unsupported":
             raise _Stop(asked.reason)

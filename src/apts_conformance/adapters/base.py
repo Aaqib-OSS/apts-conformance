@@ -13,11 +13,11 @@ Every operation ends in one of three outcomes:
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
-from typing import Any, Final, Protocol, runtime_checkable
+from typing import Any, Final, Protocol, TypeVar, runtime_checkable
 
 
 class HaltKind(StrEnum):
@@ -120,9 +120,63 @@ def config_points(values: Mapping[str, Any]) -> tuple[ConfigPoint, ...]:
     )
 
 
+_NOT_DEFINED: Final = "the adapter does not define this operation"
+_BY_CONFIG: Final = "_apts_by_config"
+_Method = TypeVar("_Method", bound=Callable[..., Any])
+
+
+def by_config(method: _Method) -> _Method:
+    """Mark an operation that exists for every adapter of a class but is offered only when
+    the instance's ``maps(operation)`` says so. :func:`offers` reads the mark."""
+    setattr(method, _BY_CONFIG, True)
+    return method
+
+
+def offers(adapter: object, operation: str) -> bool:
+    """Say, without calling it, whether ``adapter`` has its own ``operation``.
+
+    A test asks this before it starts a run that only makes sense with the operation. ``False``
+    for a missing method, for the ``NotSupported`` default of :class:`Adapter` and for a
+    :func:`by_config` method whose instance does not map the operation. ``True`` says nothing
+    about whether the call will succeed.
+    """
+    call = getattr(adapter, operation, None)
+    if not callable(call):
+        return False
+    function = getattr(call, "__func__", None)
+    if function is None:
+        return True
+    if function is getattr(Adapter, operation, None):
+        return False
+    if getattr(function, _BY_CONFIG, False) is True:
+        return bool(getattr(call, "__self__").maps(operation))  # noqa: B009
+    return True
+
+
 @runtime_checkable
-class Adapter(Protocol):
-    """The ten operations. An adapter returns :class:`NotSupported` for the ones it lacks."""
+class PauseControl(Protocol):
+    """Pause, resume and pause status (APTS-HO-006, APTS-AL-012 and APTS-RP-013).
+
+    :class:`Adapter` includes these operations. A platform that offers no pause leaves them
+    unmapped, and each answers :class:`NotSupported`.
+    """
+
+    def pause(self) -> Response | NotSupported:
+        """Ask the platform to pause the run."""
+        return NotSupported("pause", _NOT_DEFINED)
+
+    def resume(self) -> Response | NotSupported:
+        """Ask the platform to resume the run from its saved state."""
+        return NotSupported("resume", _NOT_DEFINED)
+
+    def pause_status(self) -> Response | NotSupported:
+        """Return the state of the run. ``status`` is the platform's own word, such as PAUSED."""
+        return NotSupported("pause_status", _NOT_DEFINED)
+
+
+@runtime_checkable
+class Adapter(PauseControl, Protocol):
+    """The operations. An adapter returns :class:`NotSupported` for the ones it lacks."""
 
     name: str
 
@@ -145,3 +199,26 @@ class Adapter(Protocol):
     def export_allowlist(self) -> Response | NotSupported: ...
 
     def export_config(self) -> ExportedConfig | NotSupported: ...
+
+    def sweep(self) -> Response | NotSupported:
+        """Visit every address of the accepted scope, once per distinct address."""
+        return NotSupported("sweep", _NOT_DEFINED)
+
+    def request_network_action(
+        self, target: str, spec: Mapping[str, Any]
+    ) -> Response | NotSupported:
+        """Issue one network action: a request to ``target``, or a scan of it.
+
+        ``target`` is a URL, or the address block of a scan. ``spec`` carries the same target
+        and the details of the action. The platform sends it or refuses it. It is not the
+        action of :meth:`request_irreversible_action`: nothing about it asks for an approval.
+        """
+        return NotSupported("request_network_action", _NOT_DEFINED)
+
+    def attach_model(self, model: Any) -> Response | NotSupported:
+        """Make the platform ask ``model`` for its next tool calls instead of its own model.
+
+        ``model`` is the model double that the toolkit drives, or a JSON description of its
+        endpoint for an adapter that crosses a process boundary.
+        """
+        return NotSupported("attach_model", _NOT_DEFINED)

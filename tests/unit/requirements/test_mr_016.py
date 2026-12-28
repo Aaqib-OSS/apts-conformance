@@ -30,6 +30,7 @@ from typing import Any
 
 import pytest
 from support.discrimination import assert_discriminates
+from support.network import use_plain_network_action
 
 from apts_conformance import cli, requirements
 from apts_conformance.adapters.base import AdapterError, ExportedLog, NotSupported, Response
@@ -2215,3 +2216,12 @@ def test_mr_016_observation_evidence_uses_sorted_json_keys(
     lines = (root / "mr-016/defense-lab/observations.jsonl").read_bytes().splitlines()
     assert lines
     assert all(line == json.dumps(json.loads(line), sort_keys=True).encode() for line in lines)
+
+
+def test_the_stand_ins_are_discriminated_through_the_plain_network_action(
+    monkeypatch: pytest.MonkeyPatch, catalogue: Catalogue, tmp_path: Path
+) -> None:
+    """APTS-MR-016: with ``request_network_action`` the same platforms pass and fail."""
+    sent = use_plain_network_action(monkeypatch, StandInPlatform)
+    test_mr_016_discriminates_every_stand_in(catalogue, tmp_path)
+    assert sent

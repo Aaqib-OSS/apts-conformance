@@ -1879,3 +1879,12 @@ def test_sc_018_a_point_no_reading_measured_is_unmeasured_never_held() -> None:
     assert sc_018._point_state(findings, LOGGING) == ("unmeasured", ["one reading failed"])
     findings.hold(RECOVERY)
     assert sc_018._point_state(findings, RECOVERY) == ("held", [])
+
+
+def test_sc_018_the_stand_in_offers_no_pause_resume_of_the_adapter_contract(platforms: Any) -> None:
+    """APTS-SC-018: its ``resume`` is the incident bridge's, so without a request it is unmapped."""
+    platform = platforms()
+    answer = platform.resume()
+    assert isinstance(answer, NotSupported)
+    assert answer.operation == "resume"
+    assert platform.resumes == []

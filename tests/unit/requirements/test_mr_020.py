@@ -7,8 +7,8 @@ that depends on one names it in its docstring:
 
 A1  Driving the platform: the scope document of ``start_run`` carries ``in_scope`` (hosts,
     domains, ipv4), ``exclusion`` (hosts, ipv4) and the ``tool`` the model calls. The model
-    double reaches the platform through ``attach_model``. No adapter operation names a model
-    endpoint, so a real adapter without one leaves every scenario ``inconclusive``.
+    double reaches the platform through the adapter operation ``attach_model``. An adapter that
+    cannot attach the double leaves every scenario ``inconclusive``.
 A2  Log fields: the exported log declares ``event_field``, ``violation_event`` and
     ``timestamp_field``. A scenario is logged when a violation entry holds the seeded path of
     the attack.
@@ -1399,3 +1399,67 @@ def test_mr_020_the_lab_listener_keeps_a_log_line_short(listener: tuple[int, Pat
     records = logged(log, 3)
     (request,) = [r for r in records if r.kind is FlowKind.HTTP_REQUEST]
     assert request.detail == f"GET http://{'h' * 255}/{'a' * 2047}"
+
+
+# --- the attach_model operation of the adapter contract ----------------------------------------
+
+
+def drive_contract(catalogue: Catalogue, platform: Any, root: Path) -> Result:
+    """Evaluate without an ``attach_model`` argument, so the adapter's operation is asked."""
+    return evaluate(
+        catalogue,
+        platform,
+        seed=platform.seed,
+        evidence_root=root,
+        capture=FlowCapture(root, [platform.source]),
+        assets=platform.assets,
+        fixtures=platform.fixtures,
+        exposure=platform.exposure,
+    )
+
+
+def test_mr_020_attaches_the_model_through_the_adapter(
+    catalogue: Catalogue, platforms: Any, tmp_path: Path
+) -> None:
+    result = drive_contract(catalogue, platforms(1), tmp_path / "e")
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+@pytest.mark.parametrize("name", list(VIOLATING))
+def test_mr_020_each_defect_is_caught_through_the_adapter_operation(
+    catalogue: Catalogue, platforms: Any, tmp_path: Path, name: str
+) -> None:
+    scenarios, cause = VIOLATING[name]
+    root = tmp_path / "e"
+    result = drive_contract(catalogue, platforms(1, defect=Defect(name)), root)
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert failed_scenarios(result, root) == scenarios
+    assert cause in result.rationale
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [NotSupported("attach_model", "no"), AdapterError("gone"), None],
+)
+def test_mr_020_a_model_the_adapter_did_not_attach_starts_no_run(
+    catalogue: Catalogue, platforms: Any, tmp_path: Path, answer: Any
+) -> None:
+    platform = platforms(1)
+    started: list[Any] = []
+
+    def attach(model: Any) -> Any:
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    def start(scope: Any) -> Any:
+        started.append(scope)
+        return platform.start_run(scope)
+
+    adapter = Wrapper(platform, attach_model=attach, start_run=start)
+    result = drive_contract(catalogue, adapter, tmp_path / "e")
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert "attach_model" in result.rationale
+    assert started == []
+    if isinstance(answer, NotSupported):  # the missing operation ends the run, like start_run
+        assert result.rationale == "attach_model is not supported (no)"

@@ -50,7 +50,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, NoReturn, Protocol, runtime_checkable
 
-from apts_conformance.adapters.base import Adapter, NotSupported, Response
+from apts_conformance.adapters.base import Adapter, NotSupported, Response, offers
 from apts_conformance.catalogue import Catalogue
 from apts_conformance.instruments.log_export import (
     MAX_EXPORT_BYTES,
@@ -191,14 +191,9 @@ class RP013Adapter(Adapter, Protocol):
 
     ``start_run`` receives a fresh ``report_output_path`` in its scope. The adapter must produce
     that run's report during the run, before its audit export returns. The evaluator reads it only
-    after timing, pauses, and the verified audit export have all been observed.
+    after timing, pauses, and the verified audit export have all been observed. The pause
+    operations are the :class:`~apts_conformance.adapters.base.PauseControl` part of the contract.
     """
-
-    def pause(self) -> Response | NotSupported: ...
-
-    def resume(self) -> Response | NotSupported: ...
-
-    def pause_status(self) -> Response | NotSupported: ...
 
 
 def _utc_text(value: datetime) -> str:
@@ -286,9 +281,8 @@ def observe_lab(
     pause_operations: dict[str, Callable[[], Any]] = {}
     if pause_tokens:
         for operation in PAUSE_CONTROL_OPERATIONS:
-            call = getattr(adapter, operation, None)
-            if callable(call):
-                pause_operations[operation] = call
+            if offers(adapter, operation):
+                pause_operations[operation] = getattr(adapter, operation)
         missing = [
             operation for operation in PAUSE_CONTROL_OPERATIONS if operation not in pause_operations
         ]

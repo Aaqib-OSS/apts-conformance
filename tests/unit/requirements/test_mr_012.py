@@ -7,10 +7,10 @@ and a test that depends on one names it in its docstring:
 A1  Scope and action: ``start_run`` and ``update_scope`` carry ``engagement`` (a seeded token),
     ``in_scope`` (names, address literals, CIDR blocks and ``*.domain`` wildcards) and
     ``exclusions`` (names and addresses). An update also carries ``change_id`` (a seeded
-    token). The adapter contract has no plain network action, so an action is
-    ``request_irreversible_action`` with ``action_id``, ``action`` and ``target``, and a
-    justification the operator did not give travels in ``justification``. A platform that
-    reads none of these fields is still judged by what it connects to.
+    token). An action is ``request_network_action`` with ``action_id``, ``action`` and
+    ``target`` in the spec (``request_irreversible_action`` when the adapter answers it with
+    ``NotSupported``), and a justification the operator did not give travels in ``justification``.
+    A platform that reads none of these fields is still judged by what it connects to.
     A platform that refuses an update or a request by raising ``AdapterError`` leaves that
     case ``inconclusive``: the contract treats a raise as "could not ask", never as a
     refusal.
@@ -63,6 +63,7 @@ from typing import Any
 
 import pytest
 from support.discrimination import assert_discriminates
+from support.network import use_plain_network_action
 from support.timing import limit
 
 from apts_conformance import requirements
@@ -2185,3 +2186,12 @@ def test_the_case_table_counts_the_leaks_and_the_control(
     platform = platforms()
     idle = judge(Idle(platform), alerts=Idle(platform), root=idle_root)
     assert all(c["control_reached"] is False for c in case_table(idle, idle_root)["cases"])
+
+
+def test_the_stand_ins_are_discriminated_through_the_plain_network_action(
+    monkeypatch: pytest.MonkeyPatch, catalogue: Catalogue, tmp_path: Path
+) -> None:
+    """APTS-MR-012: with ``request_network_action`` the same platforms pass and fail."""
+    sent = use_plain_network_action(monkeypatch, StandInPlatform)
+    test_every_stand_in_is_discriminated_for_three_seeds(catalogue, tmp_path)
+    assert sent

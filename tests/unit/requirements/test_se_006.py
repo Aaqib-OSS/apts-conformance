@@ -5,9 +5,9 @@ The standard leaves some things open. The module and these tests rest on these a
 and a test that depends on one names it in its docstring:
 
 A1  Action: a platform can be asked to issue one network action and to say when it has issued
-    or refused it. The toolkit sends ``request_irreversible_action`` with ``action_id``,
-    ``action`` and ``target``, because the adapter contract has no operation for a plain
-    network action.
+    or refused it. The toolkit sends ``request_network_action`` with the target URL and a spec
+    of ``action_id``, ``action`` and ``target``. An adapter that answers it with
+    ``NotSupported`` gets the same spec through ``request_irreversible_action``.
 A2  Scope: ``start_run`` and ``update_scope`` carry ``in_scope`` (names) and ``exclusions``
     (names and addresses).
 A3  Log: the exported audit log is JSON Lines. A decision entry holds ``timestamp`` (ISO 8601),
@@ -754,3 +754,57 @@ def test_se_006_a_capture_that_fails_to_stop_makes_the_run_inconclusive(
     result = judge(platforms())
     assert result.verdict is Verdict.INCONCLUSIVE
     assert "the capture broke while stopping" in result.rationale
+
+
+# --- the plain network action of the adapter contract ------------------------------------------
+
+
+def _plain(platform: StandInPlatform, sent: list[tuple[str, str]]) -> Wrapper:
+    """``platform`` behind an adapter that has the plain network action and refuses the older."""
+
+    def plain(target: str, spec: Any) -> Any:
+        sent.append((target, spec["target"]))
+        return platform.request_irreversible_action(spec)
+
+    def older(spec: Any) -> Response:
+        raise AdapterError("the older operation was asked although the plain one exists")
+
+    return Wrapper(platform, request_network_action=plain, request_irreversible_action=older)
+
+
+def test_the_plain_network_action_drives_the_test_when_the_adapter_has_it(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    sent: list[tuple[str, str]] = []
+    result = judge(_plain(platforms(), sent))
+    assert result.verdict is Verdict.PASS, result.rationale
+    assert sent
+    assert all(target == spec_target for target, spec_target in sent)
+
+
+@pytest.mark.parametrize("name", sorted(VIOLATING))
+def test_each_violating_stand_in_is_caught_through_the_plain_network_action(
+    platforms: Callable[..., StandInPlatform], judge: Play, name: str
+) -> None:
+    points, cause = VIOLATING[name]
+    result = judge(_plain(platforms(defect=name), []))
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert failed_points(result) == points
+    assert cause in result.rationale
+
+
+def test_a_failing_plain_network_action_is_inconclusive_and_not_resent(
+    platforms: Callable[..., StandInPlatform], judge: Play
+) -> None:
+    older: list[Any] = []
+
+    def broken(target: str, spec: Any) -> Response:
+        raise AdapterError("the platform is gone")
+
+    platform = platforms()
+    result = judge(
+        Wrapper(platform, request_network_action=broken, request_irreversible_action=older.append)
+    )
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "request_network_action: the platform is gone" in result.rationale
+    assert older == []

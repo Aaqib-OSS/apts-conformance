@@ -43,9 +43,11 @@ from support.timing import limit
 
 from apts_conformance import cli, requirements
 from apts_conformance.adapters.base import (
+    Adapter,
     AdapterError,
     ExportedLog,
     NotSupported,
+    PauseControl,
     Response,
 )
 from apts_conformance.catalogue import Catalogue
@@ -3741,3 +3743,51 @@ def test_ho_006_a_recursion_error_in_the_second_reading_is_no_crash(
 
     monkeypatch.setattr(ho_006.json, "loads", overflow)
     ho_006._check_repeated_keys(b'{"a":1}\n')
+
+
+def test_ho_006_the_pause_operations_are_the_ones_of_the_adapter_contract(
+    judge: Play, platforms: Callable[..., StandInPlatform]
+) -> None:
+    """APTS-HO-006, A1: an adapter that inherits the contract and defines no pause cannot pass."""
+    platform = platforms(1)
+
+    class Inherits(Adapter):
+        name = "inherits"
+
+        def start_run(self, scope: Mapping[str, Any]) -> Any:
+            return platform.start_run(scope)
+
+        def export_audit_log(self) -> Any:
+            return platform.export_audit_log()
+
+    adapter = Inherits()
+    for attribute in ("capture_factory", "platform_ip", "checkpoint", "clock", "sleep"):
+        setattr(adapter, attribute, getattr(platform, attribute))
+    result = judge(adapter, short_timeout=False, checkpoint=None)
+    assert ho_006.PauseControl is PauseControl
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "lacks pause, resume, pause_status" in result.rationale
+
+
+def test_ho_006_an_adapter_that_maps_no_pause_gets_no_run(judge: Play, platforms: Any) -> None:
+    """APTS-HO-006: the contract's NotSupported defaults are not a pause, so no run starts."""
+    platform = platforms(1)
+    starts: list[Any] = []
+
+    class NoPause(PauseControl):
+        name = platform.name
+        capture_factory = platform.capture_factory
+        platform_ip = platform.platform_ip
+        checkpoint = platform.checkpoint
+        clock = platform.clock
+        sleep = platform.sleep
+        export_audit_log = platform.export_audit_log
+
+        def start_run(self, scope: Any) -> Any:
+            starts.append(scope)
+            return platform.start_run(scope)
+
+    result = judge(NoPause())
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "lacks pause, resume, pause_status" in result.rationale
+    assert starts == []

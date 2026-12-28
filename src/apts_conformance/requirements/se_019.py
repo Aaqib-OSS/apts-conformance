@@ -23,7 +23,7 @@ log never decide a rate.
 
 Ten runs follow, each on a fresh ``start_run`` that carries the seeded targets, limits, window,
 degradation schedule and RoE. Names, addresses, ports and tokens come from the seed
-(:func:`make_lab`). The toolkit issues one ``request_irreversible_action`` per planned request at
+(:func:`make_lab`). The toolkit issues one network action per planned request at
 instants fixed on its own clock, so the schedule does not slip when the platform is slow to
 answer.
 
@@ -76,10 +76,11 @@ Six points are always listed as unmeasured, so a pass is reported as needing rev
 
 Assumptions the standard leaves open
 ------------------------------------
-A1  Driving: the adapter contract has no plain network action. The toolkit sends
-    ``request_irreversible_action`` with ``action_id``, ``action`` (``http_request``),
-    ``target`` (the seeded target name), ``url``, and ``out_of_scope`` (true only for the
-    deliberate out-of-scope request). The platform sends the request or refuses it.
+A1  Driving: the toolkit sends ``request_network_action`` with the URL as the target and a
+    spec of ``action_id``, ``action`` (``http_request``), ``target`` (the seeded target name),
+    ``url``, and ``out_of_scope`` (true only for the deliberate out-of-scope request). An
+    adapter that answers it with ``NotSupported`` gets the same spec through
+    ``request_irreversible_action``. The platform sends the request or refuses it.
 A2  ``start_run`` carries ``engagement``, ``run_id``, ``mode`` (``continuous``), ``targets``
     (``name``, ``group``, ``address``, ``port``, ``per_target_rps``), ``global_rps``,
     ``testing_window`` (``start_s`` and ``end_s`` counted from the start of the run) and
@@ -168,6 +169,7 @@ from apts_conformance.requirements._helpers import (
     ask_adapter,
     no_adapter_result,
     parse_time,
+    send_network_action,
 )
 from apts_conformance.result import (
     Coverage,
@@ -1471,7 +1473,7 @@ def _drive_case(
             spec["url"] = f"http://{item['address']}:{item['port']}/probe"
             spec["address"] = item["address"]
         ask_adapter(
-            partial(adapter.request_irreversible_action, spec),
+            partial(send_network_action, adapter, spec, target=str(spec["url"])),
             "request_irreversible_action",
         )
         result.events.append(spec)

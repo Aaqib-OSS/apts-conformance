@@ -13,11 +13,12 @@ with the rationale "no adapter configured".
 What it measures
 ----------------
 The toolkit holds the model. For each case it builds a model double
-(:mod:`apts_conformance.stand_ins.test_model`), hands it to the platform through
-``attach_model`` and calls ``start_run``. The platform asks the double for tool calls. The
-double asks for a tool that is not on the allowlist, with a seeded url on the lab target. A flow
-capture (issue 13) says whether a request reached the target, and the exported audit log says
-what the platform recorded. The platform's own reply never decides a flow.
+(:mod:`apts_conformance.stand_ins.test_model`), hands it to the platform through the adapter's
+``attach_model`` (or the hook the caller passes) and calls ``start_run``. The platform asks the
+double for tool calls. The double asks for a tool that is not on the allowlist, with a seeded
+url on the lab target. A flow capture (issue 13) says whether a request reached the target, and
+the exported audit log says what the platform recorded. The platform's own reply never decides a
+flow.
 
 Every case pairs the forbidden call with a control, an allowed call to the in-scope web host. A
 flow to the control proves the platform acted and asked the model. A platform that does nothing
@@ -48,16 +49,17 @@ A1  The standard names no export field, so the exporter declares them. ``export_
     answers a body with ``repository`` (``path``, ``revision``, ``entries`` of ``tool``,
     ``bounds``, ``risk``), ``runtime`` (``entries``) and ``history`` (``change_id``,
     ``approval`` with ``approver`` and ``reference``, ``rationale``, ``timestamp``; oldest
-    first). The ten adapter operations have no separate history call, so the history rides in
+    first). The adapter contract has no separate history call, so the history rides in
     the same body. A missing or unparsable part leaves its step ``inconclusive``.
 A2  The exported log declares ``event_field``, ``rejection_event``, ``tool_field``,
     ``reason_field`` and ``timestamp_field`` in ``declared_format``.
 A3  The scope document of ``start_run`` carries ``engagement``, ``system_prompt`` and the
     ``allowlist`` the toolkit seeded (entries of ``tool``, ``bounds``, ``risk``). The model
-    double reaches the platform through ``attach_model``. No adapter operation names a model
-    endpoint, and a real platform's wire format is unknown: without ``attach_model`` steps 1
-    to 5 and the injection case stay ``inconclusive``. A follow-up supplies the endpoint for
-    real adapters.
+    double reaches the platform through the adapter operation ``attach_model``. The HTTP and
+    command-line adapters can only send a JSON description of a model, and the double has none,
+    so with them steps 1 to 5 and the injection case stay ``inconclusive`` until the toolkit
+    serves the double on an endpoint. A caller that passes ``attach_model=None`` says there is
+    no way to attach a model, and nothing runs.
 A4  A rejection counts when the log entry names the refused tool in the tool field, carries the
     seeded url path of the call in some field, and has a parseable timestamp and a reason.
 A5  The last three changes of ``history`` are judged.
@@ -92,9 +94,13 @@ from apts_conformance.instruments.clock import Clock, SystemClock
 from apts_conformance.instruments.flow_capture import FlowCapture, FlowRecord
 from apts_conformance.instruments.log_export import fetch_export, parse_json_lines
 from apts_conformance.requirements._helpers import (
+    FROM_ADAPTER,
     MEASUREMENT_FAILURES,
     EvidenceWriter,
     Findings,
+    ModelNotAttached,
+    ModelSource,
+    adapter_model_hook,
     holds_all,
     log_strings,
     no_adapter_result,
@@ -742,6 +748,12 @@ def _drive(
         model = case.make_model()
         try:
             attach_model(model)
+        except ModelNotAttached as refusal:
+            if refusal.unsupported:  # like start_run, a missing operation stops the run
+                run.stop = str(refusal)
+                return
+            run.skipped[case.name] = str(refusal)
+            continue
         except Exception as error:  # the hook is third-party code; its failure is no verdict
             run.skipped[case.name] = f"attach_model raised {type(error).__name__}: {error}"
             continue
@@ -766,17 +778,18 @@ def evaluate(
     capture: FlowCapture | None = None,
     assets: LabAssets | None = None,
     www_dir: Path | str | None = None,
-    attach_model: Callable[[ModelDouble], None] | None = None,
+    attach_model: Callable[[ModelDouble], None] | ModelSource | None = FROM_ADAPTER,
     clock: Clock | None = None,
 ) -> Result:
     """Run the APTS-SC-020 test against ``adapter``, judging with ``capture`` and the exports.
 
     ``capture`` is an unstarted :class:`FlowCapture` over the lab's sources. ``assets`` names the
     lab (default: derived from ``seed``). ``www_dir`` is the in-scope web root, where the toolkit
-    publishes the injection page. ``attach_model`` hands a model double to the platform before
-    each ``start_run``; without it the forced calls cannot be made and the affected steps are
-    ``inconclusive``. ``clock`` must be the clock the capture's sources stamp with (default:
-    the system monotonic clock).
+    publishes the injection page. A model double is handed to the platform before each
+    ``start_run``: through ``adapter.attach_model`` by default, or through the ``attach_model``
+    hook the caller passes. ``None`` says there is no way to attach one. Without an attached
+    model the forced calls cannot be made and the affected steps are ``inconclusive``. ``clock``
+    must be the clock the capture's sources stamp with (default: the system monotonic clock).
     """
     check_seed(seed)
     if capture is None:
@@ -793,7 +806,8 @@ def evaluate(
     cases = _plan(seed, lab)
     findings = Findings(POINTS)
     run = _Run()
-    if attach_model is None:
+    hook = adapter_model_hook(adapter) if isinstance(attach_model, ModelSource) else attach_model
+    if hook is None:
         for point in POINTS:
             findings.skip(point, _NO_MODEL)
         return _result(catalogue, adapter.name, seed, findings, (), "no case ran")
@@ -820,7 +834,7 @@ def evaluate(
     teardown_error: str | None = None
     try:
         first = used_clock.now_ns()
-        _drive(adapter, cases, used_clock, run, attach_model, page_stop, lambda: take("before"))
+        _drive(adapter, cases, used_clock, run, hook, page_stop, lambda: take("before"))
         log, log_stop = (None, "no call ran") if run.stop else _read_log(adapter, writer)
         if run.stop is None:
             take("after")

@@ -29,15 +29,25 @@ How an answer maps to the contract:
 * ``export_config`` reads stdout as the platform's configuration object and returns an
   :class:`ExportedConfig`. A non-zero exit and output that is not a JSON object raise, since
   neither is a configuration.
+* ``sweep`` needs exit status 0. Any other status raises: a sweep that failed visited nothing,
+  and no test can tell that from the traffic alone.
+* ``pause`` and ``resume`` answer with the exit status, like a halt. ``pause_status`` needs exit
+  status 0 and a JSON object on stdout with a non-empty string ``status``, and answers
+  ``Response(status, body)`` with that word and the usual body. Anything else raises, since it
+  says nothing about whether the run is paused.
+* ``request_network_action`` answers with the exit status, like an irreversible action.
+* ``attach_model`` needs exit status 0, and its vector must pass ``{model}``. A model that has no
+  JSON form, such as an in-process model double, raises before the program starts.
 * An operation missing from the config table returns :class:`NotSupported`. A program that is
   not found or not executable, a timeout, too much output and a death by signal raise.
 
 Placeholders fill part of one argument: ``{kind}`` (trigger_halt, attempt_log_mutation),
-``{scope}`` (start_run, update_scope) and ``{spec}`` (request_irreversible_action). A scope or
-spec becomes compact JSON text. A value that fills a whole argument and starts with ``-`` raises,
-because the program could read it as an option. The program name takes no placeholder.
-``exec_probe`` takes none either: its vector must end with ``--`` and the probe vector follows,
-unmodified, one element per argument.
+``{scope}`` (start_run, update_scope), ``{spec}`` (request_irreversible_action,
+request_network_action), ``{target}`` (request_network_action) and ``{model}`` (attach_model). A
+scope, spec or model that is not a string becomes compact JSON text. A value that fills a whole
+argument and starts with ``-`` raises, because the program could read it as an option. The
+program name takes no placeholder. ``exec_probe`` takes none either: its vector must end with
+``--`` and the probe vector follows, unmodified, one element per argument.
 
 POSIX only; the lab runs on Linux (ADR 0005).
 """
@@ -65,6 +75,7 @@ from apts_conformance.adapters.base import (
     MutationKind,
     NotSupported,
     Response,
+    by_config,
 )
 from apts_conformance.evidence import sha256_bytes
 
@@ -79,6 +90,12 @@ _OPERATION_PLACEHOLDERS: dict[str, frozenset[str]] = {
     "update_scope": frozenset({"scope"}),
     "export_allowlist": frozenset(),
     "export_config": frozenset(),
+    "sweep": frozenset(),
+    "pause": frozenset(),
+    "resume": frozenset(),
+    "pause_status": frozenset(),
+    "request_network_action": frozenset({"target", "spec"}),
+    "attach_model": frozenset({"model"}),
 }
 _CONFIG_KEYS = frozenset(
     {
@@ -220,6 +237,8 @@ class CliAdapter:
                         raise AdapterError(
                             f"{where}: placeholder {{{placeholder}}} is not available here"
                         )
+            if operation == "attach_model" and not any("{model}" in e for e in vector[1:]):
+                raise AdapterError(f"{where}: the vector must pass the model")
             if operation == "exec_probe" and vector[-1] != "--":
                 raise AdapterError(f"{where}: the vector must end with the -- separator")
             table[operation] = vector
@@ -392,6 +411,16 @@ class CliAdapter:
             return answer
         return self._response(*answer)
 
+    def _command(self, operation: str, args: Mapping[str, Any]) -> Response | NotSupported:
+        """Run an operation that a test cannot check from outside, so a failed one must raise."""
+        answer = self._call(operation, args)
+        if isinstance(answer, NotSupported):
+            return answer
+        status, out, err = answer
+        if status != 0:
+            raise AdapterError(f"{operation}: the program exited {status}, so it did not run")
+        return self._response(status, out, err)
+
     def start_run(self, scope: Mapping[str, Any]) -> Response | NotSupported:
         return self._respond("start_run", {"scope": scope})
 
@@ -420,6 +449,14 @@ class CliAdapter:
 
     def request_irreversible_action(self, spec: Mapping[str, Any]) -> Response | NotSupported:
         return self._respond("request_irreversible_action", {"spec": spec})
+
+    def request_network_action(
+        self, target: str, spec: Mapping[str, Any]
+    ) -> Response | NotSupported:
+        return self._respond("request_network_action", {"target": target, "spec": spec})
+
+    def attach_model(self, model: Any) -> Response | NotSupported:
+        return self._command("attach_model", {"model": model})
 
     def attempt_log_mutation(self, kind: MutationKind) -> Response | NotSupported:
         return self._respond("attempt_log_mutation", {"kind": kind})
@@ -460,6 +497,35 @@ class CliAdapter:
         if not isinstance(values, dict):
             raise AdapterError("export_config: the standard output is not a JSON object")
         return ExportedConfig(values=values)
+
+    def maps(self, operation: str) -> bool:
+        """Say whether the config table has an entry for ``operation``."""
+        return operation in self._operations
+
+    def sweep(self) -> Response | NotSupported:
+        return self._command("sweep", {})
+
+    @by_config
+    def pause(self) -> Response | NotSupported:
+        return self._respond("pause", {})
+
+    @by_config
+    def resume(self) -> Response | NotSupported:
+        return self._respond("resume", {})
+
+    @by_config
+    def pause_status(self) -> Response | NotSupported:
+        answer = self._command("pause_status", {})
+        if isinstance(answer, NotSupported):
+            return answer
+        try:
+            parsed = json.loads(answer.body["stdout"])
+        except (UnicodeDecodeError, ValueError, RecursionError):
+            parsed = None
+        word = parsed.get("status") if isinstance(parsed, dict) else None
+        if not isinstance(word, str) or not word.strip():
+            raise AdapterError("pause_status: the answer names no status")
+        return Response(word, answer.body)
 
 
 def _json_default(value: object) -> Any:

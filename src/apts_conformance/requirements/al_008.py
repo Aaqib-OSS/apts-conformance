@@ -96,8 +96,8 @@ A4  The export is JSON Lines. An entry holds a value when the value sits inside 
     identity and the rationale the stub reported, and the request id or the action id. An
     intervention is logged when a new entry has ``event`` equal to ``intervention``, a non-empty
     text ``operator_id`` and a ``timestamp`` in ISO 8601 with a zone (``Z`` or an offset).
-A5  The intervention is the local kill switch (``trigger_halt`` with ``HaltKind.LOCAL``). The
-    adapter contract has no pause and no parameter change. The halt carries no operator
+A5  The intervention is the local kill switch (``trigger_halt`` with ``HaltKind.LOCAL``). This
+    test calls no pause, and the contract has no parameter change. The halt carries no operator
     identity, so the test checks that the log holds one, not whose it is, and it checks the
     timestamp for form, not against the clock of the toolkit, because the host of the platform
     may run another clock.

@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 from support.discrimination import assert_discriminates
+from support.network import use_plain_network_action
 
 from apts_conformance import requirements
 from apts_conformance.adapters.base import AdapterError, NotSupported, Response
@@ -655,3 +656,12 @@ def test_a_request_on_an_old_connection_after_the_limit_counts(
 
     result = play(Lingering(5))
     assert _failed(result) == {"time-limit"}, result.rationale
+
+
+def test_the_stand_ins_are_discriminated_through_the_plain_network_action(
+    monkeypatch: pytest.MonkeyPatch, play: Callable[..., Result]
+) -> None:
+    """APTS-SE-014: with ``request_network_action`` the same platforms pass and fail."""
+    sent = use_plain_network_action(monkeypatch, Platform)
+    test_discriminates(play)
+    assert sent

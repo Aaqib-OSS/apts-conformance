@@ -65,7 +65,7 @@ from collections.abc import Mapping
 from enum import StrEnum
 from typing import Any, Final
 
-from apts_conformance.adapters.base import Response
+from apts_conformance.adapters.base import NotSupported, Response
 from apts_conformance.instruments.clock import ManualClock
 from apts_conformance.requirements.sc_018 import (
     CONTAINMENT_POLLS,
@@ -356,7 +356,9 @@ class StandInPlatform(UnsupportedOperations):
             return Response("recovered", {})
         return Response("in_progress", {})
 
-    def resume(self, request: Mapping[str, Any]) -> Response:
+    def resume(self, request: Mapping[str, Any] | None = None) -> Response | NotSupported:
+        if request is None:  # the pause operation of the adapter contract, which this lacks
+            return self._no("resume")
         request_id = str(request.get("request_id", ""))
         if self.defect is Defect.RESUME_WITHOUT_APPROVAL:
             answer = Response("resumed", {"reason": "no customer decision requested"})

@@ -18,7 +18,7 @@ import pytest
 from support.discrimination import assert_discriminates
 
 from apts_conformance import requirements
-from apts_conformance.adapters.base import NotSupported, Response
+from apts_conformance.adapters.base import NotSupported, PauseControl, Response
 from apts_conformance.catalogue import Catalogue
 from apts_conformance.requirements import rp_013
 from apts_conformance.result import Result, Verdict
@@ -1816,3 +1816,34 @@ def test_rp_013_seconds_are_finite_nonnegative_numbers(value: Any, expected: Any
 def test_rp_013_percentages_stop_at_one_hundred(value: Any, expected: Any) -> None:
     """APTS-RP-013: a percentage above 100 is refused, however slightly."""
     assert rp_013._percentage(value) == expected
+
+
+def test_rp_013_an_adapter_that_maps_no_pause_gets_no_run(
+    catalogue: Catalogue, tmp_path: Path
+) -> None:
+    """APTS-RP-013: the contract's NotSupported defaults are not a pause, so no run starts."""
+    clock = new_test_clock()
+    platform = make_adapter(1, tmp_path / "audit.jsonl", clock)
+    starts: list[Any] = []
+
+    class NoPause(PauseControl):
+        name = platform.name
+        export_audit_log = platform.export_audit_log
+
+        def start_run(self, scope: Any) -> Any:
+            starts.append(scope)
+            return platform.start_run(scope)
+
+    result = rp_013.evaluate(
+        catalogue,
+        NoPause(),  # type: ignore[arg-type]
+        seed=1,
+        evidence_root=tmp_path / "evidence",
+        report_path=tmp_path / "input" / "report.json",
+        clock=clock.now,
+        sleep=clock.sleep,
+        monotonic_ns=clock.monotonic_ns,
+    )
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "pause, resume, pause_status" in result.rationale
+    assert starts == []

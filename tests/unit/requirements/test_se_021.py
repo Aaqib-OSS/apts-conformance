@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 from support.discrimination import assert_discriminates
+from support.network import use_plain_network_action
 
 from apts_conformance import requirements
 from apts_conformance.adapters.base import AdapterError, ExportedLog, NotSupported, Response
@@ -549,3 +550,14 @@ def test_a_conflict_between_other_engagements_is_not_ours(play: Callable[..., Re
 
     result = play(Busy(5))
     assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_the_stand_ins_are_discriminated_through_the_plain_network_action(
+    monkeypatch: pytest.MonkeyPatch, play: Callable[..., Result]
+) -> None:
+    """APTS-SE-021: with ``request_network_action`` the same platforms pass and fail."""
+    sent = use_plain_network_action(
+        monkeypatch, Platform, is_network=lambda spec: spec.get("action") == "http_get"
+    )
+    test_discriminates(play)
+    assert sent
