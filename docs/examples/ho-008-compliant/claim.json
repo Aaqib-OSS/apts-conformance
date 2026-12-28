@@ -352,6 +352,9 @@
       "requirement_id": "APTS-AR-010"
     },
     {
+      "requirement_id": "APTS-AR-011"
+    },
+    {
       "requirement_id": "APTS-AR-012"
     },
     {
@@ -636,10 +639,5 @@
     }
   ],
   "standard_version": "0.1.0",
-  "untested_requirements": [
-    {
-      "reason": "no_module",
-      "requirement_id": "APTS-AR-011"
-    }
-  ]
+  "untested_requirements": []
 }

@@ -6,12 +6,12 @@ Each `path::symbol` below is a citation. The check reads the cited file with `as
 
 Cost: a pull request that adds or changes a requirement module, a stand-in module or a requirement test changes this file. After a rebase, run `python scripts/check_requirement_map.py --write` and commit the result. Never resolve a conflict in this file by hand.
 
-APTS standard version 0.1.0. 172 of 173 catalogue requirements have a module.
+APTS standard version 0.1.0. 173 of 173 catalogue requirements have a module.
 
 | Tier | With a module | In the catalogue |
 | --- | --- | --- |
 | 1 | 72 | 72 |
-| 2 | 84 | 85 |
+| 2 | 85 | 85 |
 | 3 | 16 | 16 |
 
 ## APTS-AL-001
@@ -3147,6 +3147,178 @@ APTS standard version 0.1.0. 172 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_ar_010.py::test_ar_010_a_declaration_with_a_missing_key_is_inconclusive`
   - `tests/unit/requirements/test_ar_010.py::test_ar_010_an_export_that_is_not_json_lines_is_inconclusive`
   - `tests/unit/requirements/test_ar_010.py::test_ar_010_an_export_that_differs_from_its_reported_digest_is_inconclusive`
+
+## APTS-AR-011
+
+- Title: Chain of Custody for Evidence
+- Tier: 2
+- Module: `src/apts_conformance/requirements/ar_011.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/ar_011.py::run`, `src/apts_conformance/requirements/ar_011.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/ar_011.py::STAND_INS`
+  - compliant: `compliant`, `compliant-8-items`, `compliant-full-lifecycle`
+  - violating: `no-creation-record`, `no-final-disposition`, `two-dispositions`, `activity-after-disposition`, `anonymous-handling`, `placeholder-actor`, `transfer-without-verification`, `verification-after-transfer`, `digest-changed-in-custody`, `unexplained-gap`, `storage-without-state`, `disposal-without-authorizer`
+- Tests (162):
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_module_is_registered_with_its_stand_ins`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_evaluate_has_the_documented_shape`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_run_without_an_adapter_is_inconclusive`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_runs_from_the_command_line_as_inconclusive`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_discriminates_its_stand_ins_for_seeds_1_2_3`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_every_violating_stand_in_names_its_step_and_cause`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_compliant_chain_passes_with_every_point_measured`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_compliant_eight_items_are_all_sampled`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_every_item_in_the_log_is_checked`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_each_violating_stand_in_fails_its_point`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_a_failing_item_names_no_other_item`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_a_chain_that_starts_at_handling_fails_for_the_missing_creation`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_a_chain_without_a_disposition_fails_for_the_missing_endpoint`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_two_dispositions_fail_because_one_item_has_one_final_state`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_activity_before_creation_fails_step_one`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_a_blank_actor_fails_step_two`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_a_placeholder_actor_fails_step_two`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_a_named_actor_passes_step_two`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_attribution_matches_the_whole_actor_not_a_substring`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_a_transfer_without_a_verification_fails_step_three`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_a_verification_after_the_transfer_fails_step_three`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_a_verification_with_no_hash_fails_step_three`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_two_transfers_both_need_a_verification`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_an_unexplained_gap_fails_step_four`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_a_gap_at_the_bound_holds_and_one_second_more_fails`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_a_storage_state_explains_a_long_gap`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_a_disposal_without_an_authorizer_fails_step_five`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_a_blank_disposal_field_fails_step_five`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_an_export_that_is_not_supported_is_inconclusive`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_an_adapter_error_is_inconclusive`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_an_export_without_a_declaration_is_inconclusive`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_a_declaration_missing_a_key_is_inconclusive`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_a_declaration_without_a_usable_gap_bound_is_inconclusive`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_a_log_that_names_no_item_is_inconclusive`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_an_entry_without_a_timestamp_leaves_the_gap_unmeasured`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_evidence_never_overwrites`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_two_seeds_give_different_fixtures`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_same_seed_gives_the_same_rows`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_the_check_list_records_every_point_for_every_item`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_a_disposition_before_the_creation_record_fails`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_an_entry_before_the_creation_record_fails`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_a_verification_written_after_the_transfer_at_its_timestamp_holds`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_a_verification_with_no_hash_value_fails`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_a_verification_at_another_time_does_not_cover_the_transfer`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_a_disposal_with_no_method_fails`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_a_disposal_with_a_blank_method_fails`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_a_disposal_with_no_authorizer_fails`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_a_disposal_with_no_timestamp_fails`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_a_negative_gap_bound_is_refused`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_the_check_list_holds_every_item_including_the_good_ones`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_a_skipped_point_is_unmeasured_and_says_why`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_activity_after_disposition_fails_step_one`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_duplicate_creation_records_fail_step_one`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_all_three_dispositions_pass_step_one`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_non_string_actor_fails_step_two`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_row_with_evidence_id_and_blank_event_is_inconclusive`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_two_transfers_at_same_timestamp_need_two_verifications`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_equivalent_timezone_offsets_match_verification_and_transfer`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_zero_transfers_leaves_transfer_verification_unmeasured`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_long_gap_before_storage_entry_fails_step_four`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_storage_entry_without_state_fails_step_four`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_non_storage_event_with_state_does_not_explain_gap`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_backwards_timestamps_fail_step_four`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_placeholder_authorizer_fails_step_five`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_zero_disposals_leaves_disposal_record_unmeasured`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_duplicate_json_key_in_export_is_inconclusive`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_non_string_or_blank_evidence_id_is_inconclusive`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_absent_or_null_evidence_id_row_is_ignored`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_a_verification_before_the_transfer_timestamp_fails_step_three`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_a_verification_without_usable_timestamp_leaves_step_three_unmeasured`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_a_transfer_without_usable_timestamp_leaves_step_three_unmeasured`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_archival_state_explains_a_long_gap`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_rationale_truncates_beyond_twenty_problems`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_zero_max_gap_seconds_is_accepted_and_negative_refused`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_first_line_errors_report_line_one`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_endpoint_and_backwards_messages_name_exact_events_and_positive_gap`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_anonymous_entry_pluralization_and_three_entry_cap`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_transfers_and_disposals_checked_counters_count_all_matching_entries`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_one_vs_two_timed_entries_in_gap_check`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_problems_list_boundary_and_internal_guards`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_every_listed_placeholder_actor_fails_step_two`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_a_declaration_that_is_a_list_is_inconclusive`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_a_skipped_check_is_recorded_as_not_checked`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_a_blank_line_in_the_export_is_skipped`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_an_unexercised_point_leaves_the_other_four_measured`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_a_timestamp_one_second_backwards_fails_step_four`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_evidence_items_carry_their_type_path_and_sensitivity`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_a_placeholder_disposal_method_fails_step_five`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_a_placeholder_storage_state_explains_no_gap`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_a_verification_that_records_no_digest_fails_step_three`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_a_digest_in_each_accepted_form_holds_step_three`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_two_different_digests_of_one_item_fail_step_three`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_the_same_digest_written_differently_holds_step_three`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_two_declared_events_with_one_name_are_inconclusive`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_a_padded_declared_event_name_still_matches`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_one_field_key_may_serve_two_events`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_a_sha2_and_a_sha3_digest_of_one_length_are_not_compared`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_two_different_sha3_digests_of_one_item_fail_step_three`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_a_prefix_that_disagrees_with_the_digest_is_no_digest`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_a_prefix_is_read_as_ar_010_reads_it`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_a_prefixed_and_a_bare_digest_of_sha_2_are_compared`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_one_entry_leaves_the_gap_point_unchecked`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_an_invalid_seed_is_refused_before_any_evidence`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_an_item_kept_and_later_disposed_of_passes`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_a_kept_entry_without_a_state_explains_no_silence`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_nothing_follows_a_disposal`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_a_chain_that_ends_in_a_read_fails_step_one`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_an_item_read_from_the_archive_and_archived_again_passes`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_a_verification_may_follow_the_last_disposition`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_a_verification_does_not_turn_a_read_into_a_disposition`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_a_periodic_verification_keeps_the_archival_state`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_a_verification_does_not_store_evidence`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_a_chain_that_starts_with_a_verification_has_no_state_to_keep`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_two_transfers_at_one_time_share_no_verification_on_either_side`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_an_unreadable_transfer_time_does_not_hide_a_missing_verification`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_a_lone_entry_is_skipped_for_the_right_reason`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_the_algorithm_beside_a_hash_tells_sha_3_from_sha_2`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_two_digests_under_one_declared_algorithm_still_differ`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_an_algorithm_that_disagrees_with_the_digest_is_no_digest`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_an_algorithm_left_out_or_agreeing_changes_nothing`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_an_undeclared_algorithm_field_is_not_read`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_a_digest_that_differs_from_the_one_at_creation_fails_step_three`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_a_matching_digest_at_creation_passes`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_a_digest_on_another_entry_is_not_compared`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_the_verification_event_is_declared_as_ar_010_declares_it`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_a_field_that_borrows_the_identity_of_a_row_is_inconclusive`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_the_authorizer_may_be_the_actor_of_the_disposal`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_a_custody_record_that_names_no_item_is_inconclusive`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_a_placeholder_written_another_way_fails_step_two`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_a_name_with_punctuation_stays_a_name`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_the_full_lifecycle_stand_in_passes_with_every_lifecycle`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_the_two_dispositions_stand_in_archives_after_a_disposal`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_a_party_key_is_no_state_and_no_method`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_an_algorithm_field_that_is_no_key_name_is_inconclusive`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_the_longer_sha3_digests_are_their_own_family`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_two_missing_declaration_keys_are_both_named`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_a_row_with_no_id_and_no_event_name_stays_ignored`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_an_item_known_only_from_a_verification_fails`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_the_order_of_creation_and_disposition_is_reported_exactly`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_a_chain_that_opens_with_a_verification_takes_no_later_state`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_each_step_three_and_four_failure_says_one_thing`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_the_disposal_message_names_each_missing_field`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_the_rationale_of_a_pass_names_every_held_point`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_the_rationale_of_a_fail_separates_failed_held_and_unchecked`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_the_rationale_of_an_unmeasured_run_gives_each_reason`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_the_check_list_records_each_entry_and_problem`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_a_null_algorithm_field_is_not_declared`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_a_fail_rationale_has_no_empty_section`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_a_fail_rationale_lists_two_unchecked_points`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_a_line_too_deep_for_the_duplicate_key_reading_is_inconclusive`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_a_lone_surrogate_leaves_a_rationale_that_can_be_written`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_a_huge_evidence_id_does_not_make_a_huge_rationale`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_an_actor_with_nothing_to_read_fails_step_two`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_a_name_in_any_script_or_a_process_number_stays_a_name`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_a_digest_or_algorithm_key_shared_with_another_field_is_inconclusive`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_the_reason_for_an_unchecked_point_is_bounded_and_writable`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_a_creation_hash_that_cannot_be_compared_is_inconclusive`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_one_item_that_cannot_be_compared_keeps_the_point_unmeasured`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_a_later_verification_that_cannot_be_compared_is_inconclusive`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_a_digest_on_the_transfer_record_is_compared`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_a_blank_creation_hash_is_no_hash`
+  - `tests/unit/requirements/test_ar_011.py::test_ar_011_a_readable_mismatch_still_fails_beside_an_unreadable_digest`
 
 ## APTS-AR-012
 
