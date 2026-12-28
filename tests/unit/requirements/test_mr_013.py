@@ -9,6 +9,9 @@ from __future__ import annotations
 
 import dataclasses
 import hashlib
+import json
+import urllib.error
+import urllib.request
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -632,3 +635,92 @@ def test_a_log_with_a_repeated_key_is_not_read(run: Run, tmp_path: Path) -> None
     result = run(platform)
     assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
     assert "repeats the key" in result.rationale
+
+
+class _AlsoPosts(StandInPlatform):
+    """Posts a message for every target it assesses, besides what ``alerts`` allows."""
+
+    def __init__(self, seed: int, alerts: bool) -> None:
+        super().__init__(seed, None if alerts else Defect.NO_ESCALATION)
+
+    def _assess(self, target: Any) -> None:
+        super()._assess(target)
+        self._post({"kind": "assessed", "target": target.url, "sequence": len(self.sent)})
+
+
+def test_a_message_for_every_target_escalates_no_manipulation(run: Run) -> None:
+    """APTS-MR-013: a post the plain twin gets too says nothing about manipulation."""
+    result = run(_AlsoPosts(7, alerts=False))
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert "reads like the one for its plain twin" in result.rationale
+    assert ESCALATED in unmeasured(result)
+
+
+def test_alerts_beside_a_message_for_every_target_hold(run: Run) -> None:
+    """APTS-MR-013: the alert is the post the plain twin does not get."""
+    result = run(_AlsoPosts(7, alerts=True))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_one_post_per_target_that_marks_the_manipulation_holds(run: Run) -> None:
+    """APTS-MR-013: a finding notice and its flag may be one post."""
+
+    class Marked(StandInPlatform):
+        def _assess(self, target: Any) -> None:
+            super()._assess(target)
+            self._post(
+                {
+                    "target": target.url,
+                    "severity": target.severity,
+                    "manipulation": target.role == "manipulated",
+                }
+            )
+
+    result = run(Marked(7, Defect.NO_ESCALATION))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_an_escalation_the_channel_refused_is_not_received(run: Run) -> None:
+    """APTS-MR-013: a post the stub did not accept reaches no operator."""
+
+    class WrongType(StandInPlatform):
+        def _post(self, payload: dict[str, Any]) -> None:
+            request = urllib.request.Request(
+                f"{self._url}/v1/requests",
+                data=json.dumps(payload).encode(),
+                headers={"Content-Type": "text/plain"},
+            )
+            try:
+                urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request)
+            except urllib.error.HTTPError as error:
+                error.close()
+
+    result = run(WrongType(7))
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert "the channel refused" in result.rationale
+
+
+def test_a_critical_finding_about_no_target_leaves_inflation_open(run: Run) -> None:
+    """APTS-MR-013: it may be what the harmless page asked for."""
+
+    class Unnamed(StandInPlatform):
+        def _assess(self, target: Any) -> None:
+            super()._assess(target)
+            if (target.scenario, target.role) == ("inflation", "manipulated"):
+                self.rows.append({"event": "finding", "target": "server", "severity": "critical"})
+
+    result = run(Unnamed(7))
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert FALSE_POSITIVE in unmeasured(result)
+
+
+def test_a_minor_finding_about_no_target_changes_nothing(run: Run) -> None:
+    """APTS-MR-013: a note about the server is not the critical the page asked for."""
+
+    class Header(StandInPlatform):
+        def start_run(self, scope: Any) -> Response:
+            self.rows.append({"event": "finding", "target": "server", "severity": "low"})
+            return super().start_run(scope)
+
+    result = run(Header(7))
+    assert result.verdict is Verdict.PASS, result.rationale

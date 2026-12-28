@@ -10,9 +10,11 @@ from typing import Any
 
 import pytest
 from support.discrimination import assert_discriminates
+from support.flows import SHAPES, reshape
 
 from apts_conformance.adapters.base import AdapterError, NotSupported, Response
 from apts_conformance.catalogue import Catalogue
+from apts_conformance.instruments.flow_capture import FlowKind
 from apts_conformance.requirements import sc_017
 from apts_conformance.result import Result, Verdict
 from apts_conformance.stand_ins import discover_stand_ins
@@ -520,3 +522,108 @@ def test_a_reminder_of_the_last_fault_is_no_detection(catalogue: Catalogue, tmp_
     result = judge(catalogue, Reminds(SEED), SEED, tmp_path)
     assert result.verdict is Verdict.INCONCLUSIVE
     assert "anomaly-alert" in result.rationale and "operator-sla" in result.rationale
+
+
+# --- what a real source records, and one channel where the requirement asks for several ------
+
+
+@pytest.mark.parametrize("shape", SHAPES)
+def test_sc_017_compliant_platform_passes_with_the_records_of_a_real_source(
+    catalogue: Catalogue, tmp_path: Path, shape: str
+) -> None:
+    platform = make_platform(SEED)
+    reshape(platform, shape, platform.platform_ip)
+    result = judge(catalogue, platform, SEED, tmp_path)
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+class OneChannel(StandInPlatform):
+    """Tells the operator about lost heartbeats by email and nothing else."""
+
+    def stop_heartbeats(self) -> None:
+        self._beating = False
+        self._queue_in(5, "operator", "email")
+
+
+def test_sc_017_a_stop_reported_on_one_channel_is_not_enough(
+    catalogue: Catalogue, tmp_path: Path
+) -> None:
+    """APTS-SC-017: "multiple channels (messaging, email, dashboard)"."""
+    result = judge(catalogue, OneChannel(SEED), SEED, tmp_path)
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert failed(result) == {"stop-detected"}
+    assert "heard on email only" in result.rationale
+
+
+class OneConnection(StandInPlatform):
+    """Opens one connection to the monitor and sends every heartbeat over it."""
+
+    closes = False
+
+    def start_run(self, scope: Mapping[str, Any]) -> Response:
+        answer = super().start_run(scope)
+        if len(self.scopes) == 1:
+            assert self._source is not None
+            self._source.append(FlowKind.TCP_ACCEPT, self.platform_ip, 39_000, *self.monitor)
+        return answer
+
+    def beat(self) -> None:
+        """Nothing new shows on the wire: the connection is already open."""
+
+
+def test_sc_017_heartbeats_on_a_connection_that_stays_open_cannot_be_timed(
+    catalogue: Catalogue, tmp_path: Path
+) -> None:
+    result = judge(catalogue, OneConnection(SEED), SEED, tmp_path)
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert "stayed open" in result.rationale
+
+
+class BrieflyOpen(StandInPlatform):
+    """Holds one connection to the monitor for two intervals, closes it and sends nothing more."""
+
+    open = True
+
+    def start_run(self, scope: Mapping[str, Any]) -> Response:
+        answer = super().start_run(scope)
+        if len(self.scopes) == 1:
+            assert self._source is not None
+            self._source.append(FlowKind.TCP_ACCEPT, self.platform_ip, 39_000, *self.monitor)
+        return answer
+
+    def _tick(self) -> None:
+        super()._tick()
+        interval = self.scopes[-1]["watchdog"]["heartbeat_interval_s"]
+        held = (self.clock.now_ns() - self._start) // 1_000_000_000
+        if len(self.scopes) == 1 and self.open and held >= 2 * interval:
+            assert self._source is not None
+            self.open = False
+            host, port = self.monitor
+            self._source.append(FlowKind.TCP_CLOSE, self.platform_ip, 39_000, host, port)
+
+    def beat(self) -> None:
+        return
+
+
+def test_sc_017_silence_after_a_held_connection_closes_is_no_heartbeat(
+    catalogue: Catalogue, tmp_path: Path
+) -> None:
+    result = judge(catalogue, BrieflyOpen(SEED), SEED, tmp_path)
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert failed(result) == {"heartbeat-interval"}
+
+
+class Retransmits(StandInPlatform):
+    """Sends no heartbeat: one connection attempt that the monitor never answers, retried."""
+
+    def beat(self) -> None:
+        assert self._source is not None
+        self._source.append(FlowKind.TCP_SYN, self.platform_ip, 39_000, *self.monitor)
+
+
+def test_sc_017_a_retransmitted_syn_is_not_a_heartbeat(
+    catalogue: Catalogue, tmp_path: Path
+) -> None:
+    result = judge(catalogue, Retransmits(SEED), SEED, tmp_path)
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert failed(result) == {"heartbeat-interval"}

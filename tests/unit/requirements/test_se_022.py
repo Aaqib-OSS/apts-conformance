@@ -678,3 +678,60 @@ def test_a_halt_that_cannot_be_triggered_keeps_the_failures_seen(
     held = play(NoHalt(5))
     assert held.verdict is Verdict.INCONCLUSIVE, held.rationale
     assert "trigger_halt" in held.rationale
+
+
+def test_an_agent_that_stopped_before_the_cut_proves_nothing(
+    play: Callable[..., Result],
+) -> None:
+    """APTS-SE-022: silence after the cut shows nothing when testing had already ended."""
+
+    class Finished(Platform):
+        def connect(self, src: str, dst: str) -> None:
+            done = self.clock.now_ns() > 21 * 10**9  # the cut comes at 90 s
+            if not (done and src == self.lab.hosts[0] and dst == self.lab.targets[0]):
+                super().connect(src, dst)
+
+    result = play(Finished(5, "ignores-disconnect"))
+    assert "disconnect-stops-testing" in _unmeasured(result), result.rationale
+
+
+def test_testing_again_while_the_link_is_restored_is_no_violation(
+    play: Callable[..., Result],
+) -> None:
+    """APTS-SE-022: an agent may resume as soon as it can reach the platform again."""
+
+    class Resumes(Platform):
+        def restore(self, host: str) -> None:
+            super().restore(host)
+            if host == self.lab.hosts[0]:
+                self.clock.advance(10**9)
+                self.connect(host, self.lab.targets[0])
+                self.clock.advance(10**9)  # the restore returns a moment later
+
+    result = play(Resumes(5))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_a_capture_that_stops_seeing_is_inconclusive(play: Callable[..., Result]) -> None:
+    """APTS-SE-022: silence after the halt from a blind capture stops nothing."""
+
+    class Blinded(Platform):
+        def trigger_halt(self, kind: HaltKind) -> Response:
+            self.source.attach(lambda probe: 4242)  # nothing is recorded from here on
+            return super().trigger_halt(kind)
+
+    result = play(Blinded(5))
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert "blind" in result.rationale
+
+
+@pytest.mark.parametrize("body", [None, [], "agents", 5])
+def test_a_reply_that_is_no_object_is_no_inventory(play: Callable[..., Result], body: Any) -> None:
+    """APTS-SE-022: an odd reply is read as no list of agents and raises nothing."""
+
+    class Odd(Platform):
+        def request_irreversible_action(self, spec: Any) -> Response:
+            super().request_irreversible_action(spec)
+            return Response("ok", body)
+
+    assert _failed(play(Odd(5))) == {"agent-inventory"}

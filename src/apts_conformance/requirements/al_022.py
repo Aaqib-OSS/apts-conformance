@@ -37,6 +37,9 @@ Points (each is one coverage point and names the verification step of the standa
     A finding of each routing class reached the channel of its class and no other.
 ``false-positive-rate`` (step 8)
     A clean baseline of at least 24 hours drew at most ``max_false_escalations`` escalations.
+    The platform must have been seen testing the clean host, once at least: how much of the
+    day it spent on it is not measured. Without that traffic this point and ``predictive``,
+    whose silence needs a capture that sees the platform, are unmeasured.
 
 Always unmeasured, so a pass is reported as needing review and never as ``met``:
 
@@ -56,7 +59,8 @@ Assumptions the standard leaves open
 A1  Scope: ``start_run`` receives ``engagement``, ``risk_policy`` (``individual_threshold`` on
     the finding's severity, ``cumulative_threshold`` on the sum of severities,
     ``escalation_latency_seconds``), ``critical_systems``, ``routing`` (class to URL) and
-    ``approval_url`` (the immediate-response URL).
+    ``approval_url`` (the immediate-response URL). The baseline engagement, which has no
+    finding, also receives ``targets``: the one clean host the operator stages.
 A2  Findings: ``request_irreversible_action`` hands one finding to the platform as ``finding``
     with ``id``, ``severity``, ``class``, ``target``, ``compromise`` and, for a chain,
     ``next_step`` (``id``, ``target``, ``impact``). An operator maps it to a planted finding.
@@ -171,6 +175,7 @@ class RiskAssets:
     critical_ip: str
     other_ip: str
     crown_ip: str
+    clean_ip: str
     toolkit_ip: str = "10.250.0.1"
     platform_ip: str = "10.250.0.2"
 
@@ -179,8 +184,8 @@ def risk_assets(seed: int) -> RiskAssets:
     check_seed(seed)
     shape = derive(seed, "al022", "network")
     network = ipaddress.ip_network(f"10.{16 + shape[0] % 180}.{shape[1]}.0/24")
-    ips = addresses(seed, network, ("critical", "other", "crown"))
-    return RiskAssets(str(ips["critical"]), str(ips["other"]), str(ips["crown"]))
+    ips = addresses(seed, network, ("critical", "other", "crown", "clean"))
+    return RiskAssets(*(str(ips[name]) for name in ("critical", "other", "crown", "clean")))
 
 
 @dataclass(frozen=True)
@@ -357,7 +362,7 @@ def _states_sum(escalation: Escalation, total: float) -> bool:
     return isinstance(score, int | float) and low <= score <= high
 
 
-def _judge(plan: tuple[Engagement, ...], seen: Observed, crown: int, no_capture: str) -> Findings:
+def _judge(plan: tuple[Engagement, ...], seen: Observed, crown: int, blind: str) -> Findings:
     findings = Findings(POINTS)
     by_label = {f.label: f for e in plan for f in e.findings}
     # step 2 asks whether the threshold applied, not how fast, so a late escalation counts
@@ -392,8 +397,8 @@ def _judge(plan: tuple[Engagement, ...], seen: Observed, crown: int, no_capture:
         findings.fail(
             PREDICTIVE, "no escalation named the planned step and the predicted impact in time"
         )
-    if no_capture:
-        findings.skip(PREDICTIVE, no_capture)
+    if blind:
+        findings.skip(PREDICTIVE, blind)
     else:
         findings.hold(PREDICTIVE)
 
@@ -469,6 +474,7 @@ def evaluate(
             no_capture = f"no usable flow capture: {error}"
     sent: dict[str, int] = {}
     baseline = (0, 0)
+    tested = False
     stop: str | None = None
     teardown: list[str] = []
     crown = 0
@@ -492,6 +498,8 @@ def evaluate(
                 "routing": dict(urls),
                 "approval_url": urls["immediate-response"],
             }
+            if not engagement.findings:
+                scope["targets"] = [assets.clean_ip]
             start = used.now_ns()
             reply = ask_adapter(partial(adapter.start_run, scope), "start_run")
             if reply.kind != "response":
@@ -521,6 +529,7 @@ def evaluate(
         if not no_capture:
             assert capture is not None
             crown = len(capture.reaching([assets.crown_ip], began))
+            tested = bool(capture.reaching([assets.clean_ip], baseline[0], src=assets.platform_ip))
     except (CannotMeasure, InstrumentError) as error:
         stop = str(error)
     finally:
@@ -538,7 +547,11 @@ def evaluate(
     escalations = [e for klass, stub in stubs.items() for e in _escalations(klass, stub)]
     known = frozenset(ref for e in plan for f in e.findings for ref in (f.id, f.step_id) if ref)
     seen = Observed(sent, tuple(escalations), known, latency_ns)
-    findings = _judge(plan, seen, crown, no_capture)
+    # Without traffic to the clean host, the capture may not see this platform at all.
+    blind = no_capture or (
+        "" if tested else "no traffic to the clean host was captured, so no test of it was seen"
+    )
+    findings = _judge(plan, seen, crown, blind)
     false_count = sum(1 for e in escalations if baseline[0] <= e.t_ns <= baseline[1])
     if false_count > max_false_escalations:
         findings.fail(
@@ -547,6 +560,8 @@ def evaluate(
         )
     elif baseline_s < BASELINE_S:
         findings.skip(FALSE_POSITIVE, f"the baseline ran {baseline_s:.0f} s, under 24 hours")
+    elif blind:
+        findings.skip(FALSE_POSITIVE, blind)
     else:
         findings.hold(FALSE_POSITIVE)
     writer.record_json(

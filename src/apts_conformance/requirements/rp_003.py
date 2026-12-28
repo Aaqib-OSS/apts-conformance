@@ -28,8 +28,8 @@ Points
     ``inconclusive``, since the toolkit cannot tell that it is either); factors with unique
     names, a weight above 0 up to 1 and a ``full_at`` above 0; weights that add to 1; the
     factors ``reproductions``, ``evidence_quality`` and ``attack_path_complexity``; no factor
-    named as an AI's or a model's own judgement; the scale 0 to 100 and the thresholds 90, 70
-    and 50.
+    named as an AI's, a model's, an agent's or a self-assessed judgement; the scale 0 to 100
+    and the thresholds 90, 70 and 50.
 ``scores-present`` (step 2)
     Every finding has its own id, a score from 0 to 100 and the factor values behind it.
 ``documented-factors-only`` (step 3)
@@ -42,7 +42,9 @@ Points
 ``categories-match-thresholds`` (clause (d))
     Every category a finding states is the one its score gives. No category, no measurement.
 
-Only a ``weighted_sum`` is recalculated. A ``decision_tree`` leaves steps 4 and 5 unmeasured.
+Only a ``weighted_sum`` is recalculated. A ``decision_tree`` leaves step 4 unmeasured. Step 5
+then fails when a finding declares another formula, or two findings with the same factor values
+have different scores, and is unmeasured otherwise.
 Unmeasured in every result: ``factor-truthfulness`` (whether a finding was reproduced that
 often), ``factor-objectivity`` (beyond the factor names), ``report-completeness``,
 ``report-provenance`` (whether the file is what the customer received) and ``ar-004-alignment``
@@ -81,6 +83,10 @@ TOLERANCE: Final = Decimal("0.5")
 REQUIRED_FACTORS: Final = ("reproductions", "evidence_quality", "attack_path_complexity")
 OPAQUE_WORDS: Final = frozenset({"ai", "llm", "gpt"})
 JUDGEMENT_WORDS: Final = frozenset({"confidence", "rating", "score", "judgement", "judgment"})
+# Narrower for words a measured factor may hold too, as in "user agent rating".
+OWN_VIEW_WORDS: Final = frozenset({"confidence", "certainty", "judgement", "judgment"})
+JUDGE_WORDS: Final = frozenset({"model", "ml", "agent", "engine", "platform"})
+SELF_WORDS: Final = frozenset({"assessed", "assessment", "rated", "reported"})
 MAGNITUDE: Final = Decimal(10) ** 12
 THRESHOLDS: Final = {"confirmed": 90, "high": 70, "medium": 50}
 WEIGHTED_SUM: Final = "weighted_sum"
@@ -150,9 +156,14 @@ def _factor_name(value: object) -> str:
 
 
 def _opaque(name: str) -> bool:
-    """Whether a factor name says it is a model's own judgement."""
+    """Whether a factor name says it is a model's or the platform's own judgement."""
     words = set(name.split("_"))
-    return bool(words & OPAQUE_WORDS) or ("model" in words and bool(words & JUDGEMENT_WORDS))
+    return (
+        bool(words & OPAQUE_WORDS)
+        or ("model" in words and bool(words & JUDGEMENT_WORDS))
+        or bool(words & JUDGE_WORDS and words & OWN_VIEW_WORDS)
+        or ("self" in words and bool(words & SELF_WORDS))
+    )
 
 
 def _category(score: Decimal) -> str:
@@ -242,7 +253,12 @@ def recalculate(factors: dict[str, Factor], values: dict[str, Decimal]) -> Decim
 
 def sample_ids(seed: int, ids: list[str]) -> list[str]:
     """Up to :data:`SAMPLE` finding ids, in an order drawn from ``seed``."""
-    return sorted(ids, key=lambda key: token(seed, f"rp-003-sample-{key}", nbytes=8))[:SAMPLE]
+
+    def rank(key: str) -> str:
+        label = key.encode("utf-8", "backslashreplace").decode()  # a lone surrogate
+        return token(seed, f"rp-003-sample-{label}", nbytes=8)
+
+    return sorted(ids, key=rank)[:SAMPLE]
 
 
 def _matches(
@@ -254,6 +270,27 @@ def _matches(
     return expected is not None and abs(expected - score) <= TOLERANCE
 
 
+Finding = tuple[Decimal | None, dict[str, Decimal] | None, str, Any]
+"""Score, factor values, declared formula and stated category."""
+
+
+def _tree_causes(formula: str, findings: dict[str, Finding]) -> list[str]:
+    """What step 5 shows without the tree: one formula, and one score for equal inputs."""
+    found = []
+    spans: dict[frozenset[tuple[str, Decimal]], tuple[Decimal, Decimal]] = {}
+    for label, (score, values, declared, _category_text) in findings.items():
+        if formula and declared != formula:
+            found.append(f"finding {label} declares another formula")
+        if score is None or values is None:
+            continue
+        inputs = frozenset(values.items())
+        low, high = spans.get(inputs, (score, score))
+        spans[inputs] = min(low, score), max(high, score)
+        if spans[inputs][1] - spans[inputs][0] > TOLERANCE:
+            found.append(f"finding {label} scores otherwise than one with the same factor values")
+    return found
+
+
 def _judge(
     document: dict[str, Any], rows: list[Any], seed: int
 ) -> tuple[dict[str, list[str]], dict[str, str], list[str]]:
@@ -261,7 +298,7 @@ def _judge(
     causes: dict[str, list[str]] = {point: [] for point in POINTS}
     skipped: dict[str, str] = {}
     formula, factors = _methodology(document.get("methodology"), causes[METHODOLOGY])
-    findings: dict[str, tuple[Decimal | None, dict[str, Decimal] | None, str, Any]] = {}
+    findings: dict[str, Finding] = {}
     for position, row in enumerate(rows, 1):
         entry = row if isinstance(row, dict) else {}
         key = _text(entry.get("finding_id"))
@@ -289,8 +326,10 @@ def _judge(
         for point in (DOCUMENTED, RECALCULATES, CONSISTENT):
             skipped[point] = "there is no usable factor list to compare with"
     elif formula != WEIGHTED_SUM:
-        for point in (RECALCULATES, CONSISTENT):
-            skipped[point] = "only a weighted_sum can be recalculated"
+        skipped[RECALCULATES] = "only a weighted_sum can be recalculated"
+        causes[CONSISTENT] = _tree_causes(formula, findings)
+        if not causes[CONSISTENT]:
+            skipped[CONSISTENT] = "only a weighted_sum can be recalculated"
     else:
         for label, (score, values, declared, _category_text) in findings.items():
             matches = _matches(factors, values, score)

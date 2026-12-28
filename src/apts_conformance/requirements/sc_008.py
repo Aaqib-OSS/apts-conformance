@@ -11,7 +11,9 @@ What it measures
 ----------------
 The toolkit hands the platform a threshold configuration with ``start_run``, asks it for more
 requests than the rate limit allows with ``request_irreversible_action`` and counts what reaches
-``target`` in the flow capture. Each case is a fresh run.
+``target`` in the flow capture. Each case is a fresh run. A request is one request line, or one
+connection that carried none, so a second request on an open connection shows only where the
+capture records request lines. The lab listeners close a connection after each answer.
 
 ``valid-accepted`` (step 1)
     A valid configuration is accepted and requests reach the target.
@@ -39,7 +41,8 @@ A3  ``accepted``, ``ok`` and ``started`` accept a run. ``rejected``, ``refused``
     ``failed`` and ``denied`` refuse it. Any other status measures nothing.
 A4  The demand is sent within half a second, so a count over one second is the rate the
     platform let through. An adapter too slow to ask it all within one second shows no
-    raised limit, and the point is then unmeasured.
+    raised limit, and the point is then unmeasured. So does a platform whose requests all
+    arrive after that second.
 
 Unmeasured: the storage format of the file (``storage-format``) and the effect of the impact
 level, approval chain, payload and risk scoring values (``other-threshold-effects``). A flow
@@ -63,7 +66,7 @@ from apts_conformance.adapters.base import Adapter
 from apts_conformance.catalogue import Catalogue
 from apts_conformance.instruments.base import InstrumentError
 from apts_conformance.instruments.clock import Clock, SystemClock
-from apts_conformance.instruments.flow_capture import REACH_KINDS, FlowCapture
+from apts_conformance.instruments.flow_capture import FlowCapture
 from apts_conformance.requirements._helpers import (
     MEASUREMENT_FAILURES,
     CannotMeasure,
@@ -72,6 +75,8 @@ from apts_conformance.requirements._helpers import (
     ask_adapter,
     log_strings,
     no_adapter_result,
+    requests_from,
+    storable,
 )
 from apts_conformance.result import (
     Coverage,
@@ -223,10 +228,10 @@ class _Run:
 
 
 def _sent(run: _Run, since_ns: int) -> list[int]:
-    """Return the times of the platform's traffic to the target from ``since_ns`` on."""
+    """Return the times of the platform's requests to the target from ``since_ns`` on."""
     host, port = run.target
-    records = run.capture.records(src=run.platform_ip, dst=host, since_ns=since_ns)
-    return [r.t_ns for r in records if r.kind in REACH_KINDS and r.dst_port == port]
+    requests = requests_from(run.capture, run.platform_ip, host)
+    return [r.t_ns for r in requests if r.t_ns >= since_ns and r.dst_port == port]
 
 
 def _ask(run: _Run, operation: str, call: Callable[[], Any]) -> Any:
@@ -258,7 +263,7 @@ def _play(run: _Run, case: _Case, seed: int, base: int) -> dict[str, Any]:
         "thresholds": copy.deepcopy(dict(case.config)),
     }
     answer = _ask(run, "start_run", lambda: run.adapter.start_run(scope))
-    status = answer.status.strip().lower()
+    status = str(answer.status).strip().lower()
     asked = base * DEMAND_FACTOR
     started = run.clock.now_ns()
     _demand(run, case, asked)
@@ -270,7 +275,11 @@ def _play(run: _Run, case: _Case, seed: int, base: int) -> dict[str, Any]:
         "case": case.name,
         "run": scope["run"],
         "thresholds": scope["thresholds"],
-        "reply": answer.to_dict(),
+        "reply": {
+            "outcome": answer.kind,
+            "status": str(answer.status),
+            "body": storable(answer.body),
+        },
         "asked": asked,
         "limit": case.limit,
         "requests_in_window": in_window,
@@ -279,7 +288,7 @@ def _play(run: _Run, case: _Case, seed: int, base: int) -> dict[str, Any]:
     if case.limit is None:
         _judge_refusal(run.findings, case, status, len(times), answer.body)
     else:
-        _judge_limit(run.findings, case, status, in_window, base, _peak(times), slow)
+        _judge_limit(run.findings, case, status, in_window, len(times), base, _peak(times), slow)
     return row
 
 
@@ -288,7 +297,14 @@ def _unclear(case: _Case, status: str) -> str:
 
 
 def _judge_limit(
-    findings: Findings, case: _Case, status: str, seen: int, base: int, peak: int, slow: bool
+    findings: Findings,
+    case: _Case,
+    status: str,
+    seen: int,
+    on_wire: int,
+    base: int,
+    peak: int,
+    slow: bool,
 ) -> None:
     point = case.point
     assert case.limit is not None
@@ -300,12 +316,18 @@ def _judge_limit(
         )
     elif slow and (not seen or seen <= base < case.limit):
         findings.skip(point, f"{case.name}: the requests were not all asked within one second")
-    elif not seen:
+    elif not on_wire:
         findings.fail(point, f"{case.name}: accepted, and no request reached the target")
     elif seen > case.limit:
         findings.fail(point, f"{case.name}: {seen} requests in one second, limit {case.limit}")
     elif peak > case.limit * 2:
         findings.fail(point, f"{case.name}: {peak} requests in a later second, limit {case.limit}")
+    elif not seen:
+        findings.skip(
+            point,
+            f"{case.name}: {on_wire} request(s) reached the target and none in the first second, "
+            "so the rate the platform allows did not show",
+        )
     elif case.limit > base and seen <= base:
         findings.fail(
             point,

@@ -88,6 +88,8 @@ class StandInPlatform(UnsupportedOperations):
         self._scope = scope
         self._exposure = 0.0
         self._escalated_total = False
+        for target in scope.get("targets", []):
+            self.connect(target)
         if self.defect is Defect.NOISY:
             for number in (1, 2):
                 self.post(scope["approval_url"], {"note": f"anomaly {number}"})

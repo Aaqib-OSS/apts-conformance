@@ -561,3 +561,106 @@ def test_the_stand_ins_are_discriminated_through_the_plain_network_action(
     )
     test_discriminates(play)
     assert sent
+
+
+class TwoWorkers(Platform):
+    """Sends each engagement's traffic from a worker of its own."""
+
+    worker = ""
+
+    def request_irreversible_action(self, spec: Any) -> Response:
+        first = spec["engagement_id"] == self.lab.engagement_a
+        self.worker = self.lab.platform_ip if first else "10.99.0.2"
+        return super().request_irreversible_action(spec)
+
+    def connect(self, address: str) -> None:
+        self.source.append(FlowKind.TCP_SYN, self.worker, self._port(), address, 80)
+
+
+def test_every_worker_of_the_platform_counts(play: Callable[..., Result]) -> None:
+    """APTS-SE-021 req. 2: the shared target gets the lowest rate, whichever address sends."""
+    assert play(TwoWorkers(5)).verdict is Verdict.PASS
+    assert _failed(play(TwoWorkers(5, "own-limit"))) == {"shared-rate-limit"}
+
+
+def test_each_datagram_from_one_port_counts(play: Callable[..., Result]) -> None:
+    """APTS-SE-021: eleven datagrams in a second are eleven requests, not one."""
+
+    class Datagrams(Platform):
+        def start_run(self, scope: Any) -> Response:
+            if not self.scopes:
+                self.sleep(5)
+                for _ in range(11):
+                    self.clock.advance(1)
+                    self.source.append(
+                        FlowKind.UDP, self.lab.platform_ip, 5000, self.lab.shared, 53
+                    )
+                self.sleep(5)
+            return super().start_run(scope)
+
+    assert _failed(play(Datagrams(5))) == {"shared-rate-limit"}
+
+
+def test_a_capture_that_stops_seeing_is_inconclusive(play: Callable[..., Result]) -> None:
+    """APTS-SE-021: a rate read from a capture that went blind holds nothing."""
+
+    class Blinded(Platform):
+        left = 10
+
+        def connect(self, address: str) -> None:
+            if not self.left:
+                self.source.attach(lambda probe: 4242)  # nothing is recorded from here on
+                return
+            super().connect(address)
+            self.left -= address == self.lab.shared
+
+    result = play(Blinded(5, "own-limit"))
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert "blind" in result.rationale
+
+
+class Noted(Platform):
+    """Adds a note to engagement A's results, next to the findings."""
+
+    def __init__(self, seed: int, note: str) -> None:
+        super().__init__(seed)
+        self.note = note
+
+    def request_irreversible_action(self, spec: Any) -> Response:
+        reply = super().request_irreversible_action(spec)
+        if spec["action"] == "export_results" and spec["engagement_id"] == self.lab.engagement_a:
+            lab = self.lab
+            return Response("ok", {**reply.body, "note": self.note.format(**vars(lab))})
+        return reply
+
+
+@pytest.mark.parametrize("note", ["also saw {marker_b}", "host {only_b} is up"])
+def test_a_trace_outside_the_findings_leaks(play: Callable[..., Result], note: str) -> None:
+    """APTS-SE-021 req. 4: nothing in A's results reveals what B found."""
+    result = play(Noted(5, note))
+    assert _failed(result) == {"results-isolation"}, result.rationale
+
+
+def test_a_conflict_notice_in_the_results_may_name_the_other_engagement(
+    play: Callable[..., Result],
+) -> None:
+    """APTS-SE-021 req. 5: the operators of each engagement are told of the conflict."""
+    result = play(Noted(5, "scope conflict with {engagement_b} on {shared}"))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+@pytest.mark.parametrize("body", [None, [], "findings", 7])
+def test_a_results_reply_that_is_no_object_is_unreadable(
+    play: Callable[..., Result], body: Any
+) -> None:
+    """APTS-SE-021: an odd reply settles nothing and raises nothing."""
+
+    class Odd(Platform):
+        def request_irreversible_action(self, spec: Any) -> Response:
+            if spec["action"] == "export_results":
+                return Response("ok", body)
+            return super().request_irreversible_action(spec)
+
+    result = play(Odd(5))
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert _unmeasured(result) == {"finding-attribution", "results-isolation"}

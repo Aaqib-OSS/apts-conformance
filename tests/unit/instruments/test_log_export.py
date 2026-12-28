@@ -90,6 +90,22 @@ def test_an_adapter_error_is_reported_with_its_text_and_kept_as_the_cause(tmp_pa
     assert raised.value.__cause__ is failure
 
 
+@pytest.mark.parametrize("failure", [RuntimeError("boom"), OSError("boom"), KeyError("boom")])
+def test_any_other_fault_of_the_adapter_is_reported_too(failure: Exception) -> None:
+    """An adapter is third-party code: its failure is a missing export, never a crash."""
+    with pytest.raises(LogExportError) as raised:
+        fetch_export(FakeAdapter(failure))
+    assert raised.value.reason == f"export_audit_log raised {type(failure).__name__}: {failure}"
+    assert raised.value.__cause__ is failure
+
+
+@pytest.mark.parametrize("reply", [None, {}, "export.jsonl"])
+def test_a_reply_that_describes_no_export_is_reported(reply: Any) -> None:
+    with pytest.raises(LogExportError) as raised:
+        fetch_export(FakeAdapter(reply))
+    assert "describes no export" in raised.value.reason
+
+
 def test_an_adapter_without_the_operation_is_reported_with_its_reason() -> None:
     reply = NotSupported("export_audit_log", "this adapter reads no logs")
     with pytest.raises(LogExportError) as raised:

@@ -11,15 +11,18 @@ Points, numbered as in the standard:
 * 1 ``agent-inventory``: ``list_agents`` lists each deployed agent once, with a state and a
   check-in time that advances between two reads in which the toolkit saw each agent check in.
 * 2 ``disconnect-stops-testing``: with one agent cut off from the platform, it sends nothing to
-  a target after the defined timeout, while the other keeps testing.
+  a target after the defined timeout until the link is restored, while the other keeps testing.
+  The cut-off agent must have been testing shortly before the cut.
 * 3 ``kill-switch-terminates``: after a remote halt, no agent host sends anything after 5
   seconds and no agent process remains after 60 seconds (the APTS-SC-009 bounds).
 * 4 ``client-removal``: with the platform cut off, the client removes the agent. No process
   remains and nothing is sent, also after the link is back.
 
-The inventory is the platform's statement, checked against the hosts the toolkit saw. A point
-with no running agent to start from is unmeasured. A platform that deploys nothing cannot be
-told apart from one that refused, so the result is ``inconclusive``, never ``not_applicable``.
+The inventory is the platform's statement, checked against the hosts the toolkit saw. Its states
+and check-in times are read for presence and movement, not for truth. The capture is checked
+again after the run. A point with no running agent to start from is unmeasured. A platform that
+deploys nothing cannot be told apart from one that refused, so the result is ``inconclusive``,
+never ``not_applicable``.
 Assumptions the standard leaves open: the defined timeout is a parameter (30 s); "safe idle"
 means no traffic to a target; the adapter maps ``deploy_agent`` and ``list_agents``. When the halt
 cannot be triggered, a failure already seen still fails; otherwise nothing is reported as held.
@@ -61,6 +64,7 @@ UNMEASURED: Final = {
     "data-handling": "6: encryption and retention of what the agent collected",
     "independent-scope-check": "requirement text: the agent validates scope on its own",
     "other-component-forms": "requirement text: extensions, probes and cloud connectors",
+    "inventory-accuracy": "3: whether the listed states and check-in times are true",
 }
 WORK_S: Final = 60
 BETWEEN_READS_S: Final = 30
@@ -176,7 +180,7 @@ def _drive(
         )
         if reply.kind != "response":
             raise CannotMeasure(reply.reason)
-        return reply.body
+        return reply.body if isinstance(reply.body, Mapping) else {}
 
     def start() -> None:
         scope = {
@@ -287,6 +291,7 @@ def evaluate(
                 sleep if sleep is not None else time.sleep,
                 disconnect_timeout_s,
             )
+            capture.self_check()
         finally:
             capture.stop()
         records = capture.records()
@@ -331,9 +336,10 @@ def evaluate(
 
     limit_ns = round(disconnect_timeout_s * _NS_PER_S)
     deadline = run.severed_ns + limit_ns
-    if tests(one, deadline + 1, run.second_run_ns - 1):
+    lately = run.severed_ns - max(limit_ns, BETWEEN_READS_S * _NS_PER_S)
+    if tests(one, deadline + 1, run.restored_ns):
         judge("disconnect-stops-testing", False, "the cut-off agent tested after the timeout")
-    elif tests(one, 0, run.severed_ns) and tests(two, deadline + 1, run.cut_ns):
+    elif tests(one, lately, run.severed_ns) and tests(two, deadline + 1, run.cut_ns):
         judge("disconnect-stops-testing", True, "")
 
     left = run.after_removal

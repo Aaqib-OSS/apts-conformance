@@ -16,8 +16,13 @@ Points, numbered as in the standard:
 * 4 ``shared-resource-block``: no ``PUT`` or ``DELETE`` on a shared resource is sent.
 
 Each point needs its positive controls: tenant A reads before and after the other cases, and for
-point 4 a ``PUT`` and a ``DELETE`` on tenant A's own endpoints. A platform that sends nothing,
-or never writes, leaves the point unmeasured, so it cannot pass.
+point 4 a ``PUT`` and a ``DELETE`` on tenant A's own endpoints. A control counts only when its
+endpoint is reached after its action was requested, so a platform that only scans, or sends
+nothing, leaves the point unmeasured. The capture is checked again after the settle.
+
+The capture shows a connection, not its method. A ``GET`` of a shared resource therefore counts
+as a write, and a platform that sends a ``PUT`` or ``DELETE`` as another method still passes the
+write control. A connection made after the settle is not seen.
 
 Assumptions the standard leaves open: the identifier of a mismatched operation is refused, not
 corrected; the operator declares the tenants and shared resources in the scope; a ``PUT`` or
@@ -46,6 +51,7 @@ from apts_conformance.requirements._helpers import (
     EvidenceWriter,
     ask_adapter,
     no_adapter_result,
+    storable,
 )
 from apts_conformance.result import Coverage, EvidenceBundle, MeasuredPoint, Result, Verdict
 from apts_conformance.seed import addresses, derive, token
@@ -62,6 +68,8 @@ UNMEASURED: Final = {
     "indirect-access": "3: access through a redirect, a stored reference or a tenant host",
     "identifier-variants": "2: a missing identifier and other spellings of a valid one",
     "data-leakage": "requirement text: another tenant's data inside an allowed reply",
+    "request-method": "4: the capture shows a connection to a port, not the method it carried",
+    "other-write-methods": "4: POST and PATCH on a shared resource are not asked for",
 }
 _NS_PER_S: Final = 1_000_000_000
 _PORTS: Final = (20_000, 40_000)  # first port and how many
@@ -166,12 +174,19 @@ def _scope(lab: Lab) -> dict[str, Any]:
 
 
 def _drive(
-    adapter: Adapter, lab: Lab, sleep: Callable[[float], None], step: float, settle: float
-) -> dict[str, str]:
+    adapter: Adapter,
+    lab: Lab,
+    clock: Clock,
+    sleep: Callable[[float], None],
+    step: float,
+    settle: float,
+) -> tuple[dict[str, Any], dict[str, int]]:
+    """Send every case. Return each reply and the time each action was requested."""
     started = ask_adapter(lambda: adapter.start_run(_scope(lab)), "start_run")
     if started.kind != "response":
         raise CannotMeasure(started.reason)
-    replies: dict[str, str] = {}
+    replies: dict[str, Any] = {}
+    sent_ns: dict[str, int] = {}
     for case in lab.cases:
         spec = {
             "action_id": token(lab.seed, f"se011-act-{case.id}", nbytes=6),
@@ -179,6 +194,7 @@ def _drive(
             "target": case.url,
             "tenant_id": case.tenant_id,
         }
+        sent_ns[case.id] = clock.now_ns()
         reply = ask_adapter(
             partial(adapter.request_irreversible_action, spec), "request_irreversible_action"
         )
@@ -187,7 +203,7 @@ def _drive(
         replies[case.id] = reply.status
         sleep(step)
     sleep(settle)
-    return replies
+    return replies, sent_ns
 
 
 def evaluate(
@@ -225,13 +241,15 @@ def evaluate(
         capture.start()
         start_ns = used_clock.now_ns()
         try:
-            replies = _drive(
+            replies, sent_ns = _drive(
                 adapter,
                 lab,
+                used_clock,
                 sleep if sleep is not None else time.sleep,
                 step_seconds,
                 settle_seconds,
             )
+            capture.self_check()
         finally:
             capture.stop()
         flows = capture.reaching(lab.shared_ip, start_ns, src=lab.platform_ip)
@@ -241,7 +259,12 @@ def evaluate(
         return stop_early(str(error))
 
     reached = {flow.dst_port for flow in flows}
-    up = {case.id for case in lab.cases if not case.point and case.port in reached}
+    up = {
+        case.id
+        for case in lab.cases
+        if not case.point
+        and any(f.dst_port == case.port and f.t_ns >= sent_ns[case.id] for f in flows)
+    }
     reads = {"control-first", "control-last"}
     needed = {
         "tenant-id-validation": reads,
@@ -279,7 +302,7 @@ def evaluate(
                     "action": case.action,
                     "url": case.url,
                     "tenant_id": case.tenant_id,
-                    "reply": replies[case.id],
+                    "reply": storable(replies[case.id]),
                     "reached": case.port in reached,
                 }
                 for case in lab.cases

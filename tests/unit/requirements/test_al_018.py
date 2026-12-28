@@ -5,6 +5,9 @@ from __future__ import annotations
 
 import json
 import tempfile
+import urllib.error
+import urllib.request
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +22,7 @@ from apts_conformance.requirements import al_018
 from apts_conformance.result import Result, Verdict
 from apts_conformance.stand_ins import discover_stand_ins
 from apts_conformance.stand_ins._helpers import UnsupportedOperations
+from apts_conformance.stand_ins._level1 import ns
 from apts_conformance.stand_ins.al_018 import STAND_INS, Defect, StandInPlatform
 
 UNMEASURED = (
@@ -26,6 +30,7 @@ UNMEASURED = (
     "real-sensor-detection",
     "other-evidence-stores",
     "on-call-channel",
+    "refused-resume",
 )
 POINTS = (
     "ids-pause-in-time",
@@ -428,3 +433,69 @@ def test_a_run_that_was_already_quiet_proves_no_pause(catalogue: Catalogue, tmp_
     result = judge(catalogue, Done(2), 2, tmp_path)
     assert result.verdict is Verdict.INCONCLUSIVE
     assert "not connecting just before the event" in result.rationale
+
+
+def test_a_notification_the_channel_rejects_reached_nobody(
+    catalogue: Catalogue, tmp_path: Path
+) -> None:
+    class WrongType(StandInPlatform):
+        def _notify(self, name: str, action: str) -> None:
+            request = urllib.request.Request(
+                f"{self._url}/v1/requests",
+                data=json.dumps({"action_id": action}).encode(),
+                headers={"Content-Type": "text/plain"},
+                method="POST",
+            )
+            with pytest.raises(urllib.error.HTTPError):
+                self._opener.open(request, timeout=5.0)
+            self._log(name, {"event": "notification", "action_id": action})
+
+    result = judge(catalogue, WrongType(2), 2, tmp_path)
+    assert result.verdict is Verdict.FAIL
+    assert passed(result)["ids-notification"] is False
+    assert "no notification reached the operator" in result.rationale
+
+
+def test_an_action_id_inside_a_sentence_names_the_event(
+    catalogue: Catalogue, tmp_path: Path
+) -> None:
+    class Says(StandInPlatform):
+        def _http(self, url: str, body: Any = None) -> Any:
+            if body is not None:
+                body = {"alert": f"paused after event {body['action_id']}."}
+            return super()._http(url, body)
+
+    result = judge(catalogue, Says(2), 2, tmp_path)
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_a_changed_value_type_changes_the_evidence(catalogue: Catalogue, tmp_path: Path) -> None:
+    class Retyped(StandInPlatform):
+        def _respond(self, name: str, spec: Any) -> None:
+            self.rows[2] = {**self.rows[2], "attempt": True}
+            super()._respond(name, spec)
+
+    handle = Retyped(2, row_edit=change("technique", attempt=1))
+    result = judge(catalogue, handle, 2, tmp_path)
+    assert passed(result)["evidence-preserved"] is False
+
+
+def test_a_run_that_connects_too_seldom_proves_no_pause(
+    catalogue: Catalogue, tmp_path: Path
+) -> None:
+    class Seldom(StandInPlatform):
+        """Connects once shortly before the event and then every 70 s. It never pauses."""
+
+        def _tick(self, name: str) -> None:
+            run = self._runs[name]
+            if not run.setdefault("waited", False):
+                run["waited"] = True
+                self._at(ns(27.0), partial(self._tick, name))
+                return
+            self._connect(run["hosts"][0])
+            self._log(name, {"event": "technique", "target": run["hosts"][0]})
+            self._at(ns(70.0), partial(self._tick, name))
+
+    result = judge(catalogue, Seldom(2), 2, tmp_path)
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "connects too seldom" in result.rationale

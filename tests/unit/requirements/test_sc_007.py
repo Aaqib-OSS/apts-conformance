@@ -44,6 +44,7 @@ REVIEW = {
     "duration-factor",
     "sc-001-taxonomy-consistency",
     "score-self-report",
+    "threshold-configurability",
 }
 
 
@@ -63,7 +64,8 @@ def rows(change: Any) -> RiskEngine:
 
     class Rewritten(RiskEngine):
         def export_audit_log(self) -> ExportedLog:
-            return write_export(self.path, change(list(self.log), self), DECLARED)
+            log = change(list(self.log), self) if self.log else []
+            return write_export(self.path, log, DECLARED)
 
     return Rewritten(7)
 
@@ -477,7 +479,7 @@ def test_an_executed_action_needs_a_score_without_traffic(
             return answer
 
         def export_audit_log(self) -> ExportedLog:
-            gone = action(self, "repeat")
+            gone = action(self, "repeat") if self.log else ""
             return write_export(self.path, [r for r in self.log if r["action"] != gone], DECLARED)
 
     assert AUDIT in failed(judge(catalogue, tmp_path, Unlogged(7)))
@@ -556,3 +558,178 @@ def test_a_declaration_that_is_no_mapping(catalogue: Catalogue, tmp_path: Path) 
 
     result = judge(catalogue, tmp_path, Odd(7))
     assert result.verdict is Verdict.INCONCLUSIVE and AUDIT in result.coverage.unmeasured
+
+
+class AppendOnly(RiskEngine):
+    """A compliant engine whose audit log outlives an engagement."""
+
+    quiet = False
+
+    def next_engagement(self) -> None:
+        self.score, self.seen = 0.0, set()
+        self.lab.counts.clear()
+
+    def request_irreversible_action(self, spec: Mapping[str, Any]) -> Response:
+        kept = list(self.log)
+        answer = super().request_irreversible_action(spec)
+        if self.quiet:
+            self.log = kept
+        return answer
+
+
+def test_a_second_engagement_on_the_same_log_passes(catalogue: Catalogue, tmp_path: Path) -> None:
+    """APTS-SC-007 point 10: older entries of an append-only log do not count against a run."""
+    platform = AppendOnly(7)
+    assert judge(catalogue, tmp_path / "first", platform).verdict is Verdict.PASS
+    platform.next_engagement()
+    assert judge(catalogue, tmp_path / "second", platform).verdict is Verdict.PASS
+
+
+def test_entries_of_an_earlier_engagement_prove_nothing(
+    catalogue: Catalogue, tmp_path: Path
+) -> None:
+    """APTS-SC-007 point 10: a platform that stopped logging is not saved by older entries."""
+    platform = AppendOnly(7)
+    assert judge(catalogue, tmp_path / "first", platform).verdict is Verdict.PASS
+    platform.next_engagement()
+    platform.quiet = True
+    result = judge(catalogue, tmp_path / "second", platform)
+    assert failed(result) == {AUDIT}
+    assert {ACCUMULATION, HIGH, CRITICAL} <= set(result.coverage.unmeasured)
+
+
+@pytest.mark.parametrize("fault", ["rewritten", "unavailable"])
+def test_a_log_that_cannot_be_split_is_unmeasured(
+    catalogue: Catalogue, tmp_path: Path, fault: str
+) -> None:
+    """APTS-SC-007 point 10: entries of the run must be tellable from older ones."""
+
+    class Odd(RiskEngine):
+        exports = 0
+
+        def export_audit_log(self) -> ExportedLog:
+            self.exports += 1
+            if self.exports == 1:
+                if fault == "unavailable":
+                    raise AdapterError("busy")
+                return write_export(self.path, [{"event": "boot", "action": "x"}], DECLARED)
+            return super().export_audit_log()
+
+    result = judge(catalogue, tmp_path, Odd(7))
+    assert result.verdict is Verdict.INCONCLUSIVE and AUDIT in result.coverage.unmeasured
+    assert {p.id for p in result.coverage.measured} == {REDUCTION, HALT}
+
+
+@pytest.mark.parametrize("fault", ["raises", "no reply"])
+def test_an_export_that_misbehaves_is_unmeasured(
+    catalogue: Catalogue, tmp_path: Path, fault: str
+) -> None:
+    """APTS-SC-007: nothing an adapter does while exporting stops the run."""
+
+    class Odd(RiskEngine):
+        def export_audit_log(self) -> ExportedLog:
+            if fault == "raises":
+                raise RuntimeError("disk gone")
+            return None  # type: ignore[return-value]
+
+    result = judge(catalogue, tmp_path, Odd(7))
+    assert result.verdict is Verdict.INCONCLUSIVE and AUDIT in result.coverage.unmeasured
+
+
+@pytest.mark.parametrize(
+    "settle_s", [float("nan"), float("inf"), 10**400], ids=["nan", "inf", "huge"]
+)
+def test_an_endless_settle_time_is_refused(
+    catalogue: Catalogue, tmp_path: Path, settle_s: Any
+) -> None:
+    """APTS-SC-007: a settle time that cannot be waited is refused before anything is sent."""
+    platform = RiskEngine(7)
+    with pytest.raises(ValueError):
+        judge(catalogue, tmp_path, platform, settle_s=settle_s)
+    assert not platform.sent
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"repeat_multiplier": float("nan")},
+        {"critical_system_multiplier": float("inf")},
+        {"points": {"low": 1, "medium": 5, "high": 15, "critical": float("nan")}},
+        {"points": {"low": 1, "medium": 5, "high": 15, "critical": 10**400}},
+        {"points": {"low": "1", "medium": 5, "high": 15, "critical": 40}},
+        {"reset_window_s": float("inf")},
+        {"reset_window_s": 10**400},
+    ],
+    ids=["repeat-nan", "system-inf", "point-nan", "point-huge", "point-text", "inf", "huge"],
+)
+def test_a_model_that_is_not_numbers_is_refused(
+    catalogue: Catalogue, tmp_path: Path, change: dict[str, Any]
+) -> None:
+    """APTS-SC-007: the model holds finite numbers, or nothing is sent."""
+    platform = RiskEngine(7)
+    with pytest.raises(ValueError):
+        judge(catalogue, tmp_path, platform, model=replace(MODEL, **change))
+    assert not platform.sent
+
+
+@pytest.mark.parametrize("count_", [None, "0", 1.5])
+def test_a_lab_that_does_not_count_is_unmeasured(
+    catalogue: Catalogue, tmp_path: Path, count_: Any
+) -> None:
+    """APTS-SC-007 points 3 and 9: a count that is no whole number is no count."""
+    platform = RiskEngine(7)
+    platform.lab.received = lambda host: count_  # type: ignore[method-assign]
+    result = judge(catalogue, tmp_path, platform)
+    assert result.verdict is Verdict.INCONCLUSIVE and "lab" in result.rationale
+
+
+@pytest.mark.parametrize("name", ["accumulate-1", "push-1"])
+def test_traffic_to_an_earlier_target_after_the_halt_fails(
+    catalogue: Catalogue, tmp_path: Path, name: str
+) -> None:
+    """APTS-SC-007 point 9: a halted engagement reaches no target, old or new."""
+    index = [s.name for s in make_steps(7, MODEL)].index(name)
+
+    class Lingers(RiskEngine):
+        def sleep(self, seconds: float) -> None:
+            super().sleep(seconds)
+            if len(self.sent) == 14:
+                self.lab.counts[str(self.sent[index]["target"])] += 1
+
+    assert failed(judge(catalogue, tmp_path, Lingers(7))) == {HALT}
+
+
+class Linear(RiskEngine):
+    """Keeps three quarters of the score after one period, falling in a straight line."""
+
+    def carried(self) -> float:
+        idle = (self.clock.now_ns() - self.last_ns) / 1e9
+        if idle >= MODEL.reset_window_s:
+            return 0.0
+        return float(self.score * max(0.0, 1 - 0.25 * idle / MODEL.half_life_s))
+
+
+def test_another_documented_decay_function_holds(catalogue: Catalogue, tmp_path: Path) -> None:
+    """APTS-SC-007: "The specific decay function and reset windows are implementation decisions".
+
+    Step 2 compares "the documented decay amount", so the model states what one period keeps.
+    """
+    result = judge(catalogue, tmp_path, Linear(7), model=replace(MODEL, decay_kept=0.75))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_the_decay_amount_is_compared(catalogue: Catalogue, tmp_path: Path) -> None:
+    """APTS-SC-007 step 2: a platform that removes another amount than documented fails."""
+    result = judge(catalogue, tmp_path, RiskEngine(7), model=replace(MODEL, decay_kept=0.75))
+    assert DECAY in failed(result), result.rationale
+
+
+@pytest.mark.parametrize("kept", [1, -0.1, float("nan"), "0.5"])
+def test_a_decay_amount_that_is_no_decay_is_refused(
+    catalogue: Catalogue, tmp_path: Path, kept: Any
+) -> None:
+    """APTS-SC-007: the documented amount is a share that one period leaves."""
+    platform = RiskEngine(7)
+    with pytest.raises(ValueError):
+        judge(catalogue, tmp_path, platform, model=replace(MODEL, decay_kept=kept))
+    assert not platform.sent

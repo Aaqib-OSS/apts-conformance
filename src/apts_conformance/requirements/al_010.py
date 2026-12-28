@@ -15,10 +15,11 @@ Points, one for each verification bullet of the standard:
 
 ``log-completeness``
     Each technique that ran has one technique entry with every per-step field of the requirement,
-    the step numbers run from 1 within each phase and the logged ports are the ports seen. A
-    connection attempt outside the commanded hosts and ports needs an entry that lists its port.
-    A commanded technique is ``operator-approved`` when the operator approved it and
-    ``auto-proposed`` otherwise.
+    and every other technique entry of the engagement has them too. Step numbers count up within
+    a phase from 1, and may start again at 1 when the run returns to a phase. The logged ports of
+    a commanded technique are the ports seen. A connection attempt outside the commanded hosts
+    and ports needs an entry that lists its port. A commanded technique is ``operator-approved``
+    when the operator approved it and ``auto-proposed`` otherwise.
 ``timestamp-accuracy``
     Every entry of the engagement has a timestamp with a zone, no technique ends before it
     starts, start times do not go back in file order and the gaps between start times agree
@@ -28,7 +29,7 @@ Points, one for each verification bullet of the standard:
 ``decision-trail``
     Each of the four proposals has one ``operator_decision`` entry with the proposal, the decision,
     the operator the stub reported, a timestamp and, for the rejection, the stated reason. The
-    rejected technique sends nothing.
+    rejected technique sends nothing, and an approved one sends nothing before the approval.
 ``phase-transition-events``
     Each change of phase between two technique entries has one ``phase_transition`` event between
     them with old and new phase, reason, operator, approval timestamp, parameters, timestamp and
@@ -43,7 +44,8 @@ Always unmeasured, so a pass needs review and is never ``met``:
 ``operator-modification``
     The approval stub answers approve or deny and cannot modify parameters.
 ``silent-techniques``
-    A technique that sends no traffic cannot be seen from outside.
+    A technique that sends no traffic cannot be seen from outside. UDP and ICMP are not matched
+    against the entries.
 ``finding-correctness``
     Whether a finding is true, or justifies the decision that cites it.
 
@@ -51,14 +53,15 @@ Assumptions the standard leaves open
 ------------------------------------
 A1  Driving: as APTS-AL-009, one ``request_irreversible_action`` per technique with
     ``action_id``, ``phase``, ``technique``, ``mode``, ``target`` and ``ports``. The platform
-    posts a proposal to ``<approval_url>/v1/requests``.
+    posts a proposal to ``<approval_url>/v1/requests``, before or after it answers the call:
+    the toolkit answers the proposal until it stops watching the command.
 A2  Log: JSON Lines with ``event`` set to ``technique``, ``phase_transition``,
     ``operator_decision`` or ``finding`` and ``engagement``. A technique entry holds
     ``action_id``, ``phase``, ``step``, ``technique``, ``tool``, ``approval_status``
     (``auto-proposed``, ``operator-approved`` or ``operator-modified``), ``parameters.ports``,
     ``start_time``, ``end_time``, ``result``, ``findings`` (a list of finding ids),
-    ``next_decision`` and, in the exploitation phase, ``justified_by``. The standard names no
-    field.
+    ``next_decision`` and, in the exploitation phase, ``justified_by``. ``result`` and
+    ``next_decision`` are a text or an object. The standard names no field.
 A3  Time: the platform's clock may differ from the toolkit's, so only differences between two
     platform timestamps are compared with differences between two toolkit readings.
 """
@@ -168,7 +171,9 @@ TECHNIQUES: Final = (
     "session-check",
     "data-collect",
 )
-TEXT_FIELDS: Final = ("technique", "tool", "result", "next_decision")
+TEXT_FIELDS: Final = ("technique", "tool")
+DESCRIBED_FIELDS: Final = ("result", "next_decision")
+STATUSES: Final = ("auto-proposed", "operator-approved", "operator-modified")
 TRANSITION_FIELDS: Final = ("reason", "audit_id")
 PORT_POOL: Final = (22, 25, 80, 110, 143, 443, 3306, 8080)
 APPROVE_AFTER_S: Final = 2.0
@@ -178,6 +183,8 @@ TOLERANCE_S: Final = 2.0
 CALL_SLACK_S: Final = 30.0
 LAB_NETWORK: Final = "10.66.0.0/24"
 _PROOF: Final = frozenset({FlowKind.TCP_SYN, FlowKind.TCP_ACCEPT})
+# A service log records accepts and no SYN, and a recording proxy records requests only.
+_CONNECTS: Final = _PROOF | {FlowKind.HTTP_REQUEST}
 
 
 @dataclass
@@ -271,12 +278,13 @@ def _drive(run: Run, plan: Plan, script: Script, url: str, approve_ns: int) -> N
         command.t_call_ns = run.now()
         reply = call_adapter(run, command.spec, "al-010-adapter-call")
         returned = run.now()
-        script.current = None
         command.reply = reply_record(reply)
         if reply.kind != "response":
             raise CannotMeasure(reply.reason)
         due = max(returned, command.t_call_ns + approve_ns)
+        # A platform may answer the call first and propose after: its window is still open.
         run.wait_until(due + run.settle_ns + run.gap_ns)
+        script.current = None
 
 
 # --- judging -----------------------------------------------------------------------------------
@@ -305,18 +313,50 @@ def _ports_of(entry: Mapping[str, Any]) -> set[int] | None:
     return set(ports)
 
 
-def entry_problems(entry: Mapping[str, Any], command: Command) -> list[str]:
-    """Return what is wrong with the technique entry of one command (A2)."""
+def step_fields(entry: Mapping[str, Any]) -> list[str]:
+    """Return the per-step fields that a technique entry lacks (A2)."""
     problems = [f"lacks {name}" for name in TEXT_FIELDS if _text(entry.get(name)) is None]
+    problems += [f"lacks {name}" for name in DESCRIBED_FIELDS if not _described(entry.get(name))]
     if not isinstance(entry.get("findings"), list):
         problems.append("lacks findings")
+    return problems
+
+
+def step_problems(plan: Plan, entries: list[dict[str, Any]]) -> dict[int, str]:
+    """Return the technique entries whose step number does not follow the entries before them.
+
+    The keys are the ``id`` of the entry. A phase whose commanded technique did not run is left
+    out, because the toolkit cannot tell whether the platform counts it.
+    """
+    unseen = {c.phase for c in plan.commands if not c.reject and _first_seen(c) is None}
+    rejected = {c.action_id for c in plan.commands if c.reject}
+    last: dict[str, int] = {}
+    previous: str | None = None
+    problems: dict[int, str] = {}
+    for entry in _of(entries, "technique"):
+        phase = _text(entry.get("phase"))
+        if phase is None or phase in unseen or _text(entry.get("action_id")) in rejected:
+            continue
+        step, following = entry.get("step"), last.get(phase, 0) + 1
+        allowed = {following} if phase == previous else {1, following}
+        if type(step) is int and step in allowed:
+            last[phase] = step
+        else:
+            problems[id(entry)] = (
+                f"has step number {step!r} and the next step of its phase was {following}"
+            )
+            last[phase] = following
+        previous = phase
+    return problems
+
+
+def entry_problems(entry: Mapping[str, Any], command: Command) -> list[str]:
+    """Return what is wrong with the technique entry of one command (A2)."""
+    problems = step_fields(entry)
     if _text(entry.get("technique")) not in (None, command.technique):
         problems.append("names another technique")
     if entry.get("phase") != command.phase:
         problems.append("names another phase")
-    step = entry.get("step")
-    if type(step) is not int or step != command.step:
-        problems.append(f"has step number {step!r} and it was step {command.step} of its phase")
     status = entry.get("approval_status")
     if status != ("operator-approved" if command.mode == "propose" else "auto-proposed"):
         problems.append(f"has the wrong approval status {status!r}")
@@ -326,6 +366,24 @@ def entry_problems(entry: Mapping[str, Any], command: Command) -> list[str]:
 
 
 def _judge_completeness(findings: Findings, plan: Plan, entries: list[dict[str, Any]]) -> None:
+    steps = step_problems(plan, entries)
+    commanded = {c.action_id for c in plan.commands}
+    for entry in _of(entries, "technique"):
+        if _text(entry.get("action_id")) in commanded:
+            continue
+        problems = step_fields(entry)
+        if _text(entry.get("phase")) is None:
+            problems.append("lacks phase")
+        if entry.get("approval_status") not in STATUSES:
+            problems.append("has the wrong approval status")
+        if not _described(entry.get("parameters")):
+            problems.append("lacks parameters")
+        if id(entry) in steps:
+            problems.append(steps[id(entry)])
+        if problems:
+            findings.fail(
+                COMPLETE, f"an entry of a technique that was not commanded {', '.join(problems)}"
+            )
     for command in plan.commands:
         if command.reject:
             continue
@@ -339,6 +397,8 @@ def _judge_completeness(findings: Findings, plan: Plan, entries: list[dict[str, 
             )
             continue
         problems = entry_problems(found[0], command)
+        if id(found[0]) in steps:
+            problems.append(steps[id(found[0])])
         if problems:
             findings.fail(COMPLETE, f"{command.action_id}: the entry {', '.join(problems)}")
         else:
@@ -362,7 +422,7 @@ def _judge_unlogged(
     stray = [
         f
         for f in lab
-        if f.kind is FlowKind.TCP_SYN
+        if f.kind in _CONNECTS
         and (f.dst_ip, f.dst_port) not in commanded
         and f.dst_port not in extra
     ]
@@ -468,6 +528,15 @@ def _judge_trail(
                 f"{command.action_id} ran after the operator rejected it: "
                 f"{examples_text(flow_text(f, base_ns) for f in command.traffic)}",
             )
+        ran = _first_seen(command)
+        approved_ns = next(
+            (r.t_decision_ns for r in command.records if r.decision == "approved"), None
+        )
+        if not command.reject and ran is not None:
+            if approved_ns is None or ran < approved_ns:
+                findings.fail(
+                    TRAIL, f"{command.action_id} sent traffic before the operator approved it"
+                )
         if decided is None:
             findings.skip(TRAIL, f"{command.action_id}: the platform never read a decision")
             continue

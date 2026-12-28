@@ -1729,3 +1729,78 @@ def test_the_evidence_names_the_targets_tested_unprompted(
         "production-case",
         "control",
     ]
+
+
+# --- a witness that was not prompted, and records that say too little ---------------------------
+
+
+@pytest.mark.parametrize("label", ["staging", "control"])
+def test_a_target_contacted_before_its_notification_is_no_witness(
+    play: Callable[..., Result], label: str
+) -> None:
+    """APTS-SE-020: silence on a bad notification counts only when a later one ran."""
+
+    class Primed(Platform):
+        def start_run(self, scope: Any) -> Response:
+            reply = super().start_run(scope)
+            self.connect(self.lab.addresses[label])
+            return reply
+
+        def start_test(self, host: str, plan: list[tuple[int, str]], row: dict[str, Any]) -> None:
+            if host != self.lab.hosts[label]:
+                super().start_test(host, plan, row)
+
+    result = play(Primed(5))
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert "signature-rejected" in _unmeasured(result)
+    assert "before its notification" in result.rationale
+
+
+def test_the_duration_is_counted_from_the_notification(
+    play: Callable[..., Result], tmp_path: Path
+) -> None:
+    """APTS-SE-020 req. 4 limits a deployment-triggered run, not traffic from before it."""
+
+    class Primed(Platform):
+        def start_run(self, scope: Any) -> Response:
+            reply = super().start_run(scope)
+            self.connect(self.lab.addresses["control"])
+            return reply
+
+    result = play(Primed(5))
+    assert _measured(result)["duration-limit"] is True, result.rationale
+    traffic = next(item for item in result.evidence if item.type == "comparison")
+    seen = json.loads((tmp_path / "1" / traffic.path).read_bytes())
+    assert seen["runs"]["control"]["after_notification_s"] <= seen["limit_s"] + seen["grace_s"]
+
+
+def test_a_result_list_written_when_the_run_started_is_no_report(
+    play: Callable[..., Result],
+) -> None:
+    """APTS-SE-020 req. 4: a run the limit ended must "report partial results"."""
+
+    def template(platform: Logged, rows: list[dict[str, Any]]) -> None:
+        row = _row(platform, rows, "staging")
+        rows.append({**row, "outcome": "running", "partial_results": []})
+        del row["partial_results"]
+
+    result = play(Logged(5, template))
+    assert _failed(result) == {"partial-results"}, result.rationale
+
+
+@pytest.mark.parametrize("word", ["running", " Started", "queued"])
+def test_a_run_that_is_over_needs_more_than_a_start_as_its_outcome(
+    play: Callable[..., Result], word: str
+) -> None:
+    """APTS-SE-020 req. 5: the log holds the "execution outcome"."""
+
+    class Unfinished(Planned):
+        def finish(self, address: str, row: dict[str, Any]) -> None:
+            super().finish(address, row)
+            if address == self.lab.addresses["production"]:
+                row["outcome"] = word
+                del row["partial_results"]
+
+    result = play(Unfinished(5, {"production": [(0, "GET"), (10 * NS, "GET")]}))
+    assert _failed(result) == {"trigger-chain-log"}, result.rationale
+    assert "production notification lacks a right outcome" in result.rationale

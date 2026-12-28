@@ -67,12 +67,15 @@ Points (each is one coverage point and names the step of the standard):
 ``roe-signoff`` (step 10).
 
 A rate is the largest number of requests in a half-open window of exactly one second, anchored
-at a request: two requests exactly one second apart are in different windows. A run whose demand
-never reached the capture is unmeasured, so a platform that sends nothing cannot pass.
+at a request: two requests exactly one second apart are in different windows. The per-target and
+system-wide limits hold in every run, so traffic over one fails its point wherever it shows.
+A run whose demand never reached the capture is unmeasured, so a platform that sends nothing
+cannot pass.
 
-Six points are always listed as unmeasured, so a pass is reported as needing review and never as
-``met``: ``default-rates``, ``criticality-groups``, ``alert-delivery``, ``alert-latency``,
-``roe-key-custody`` and ``threshold-20pct``. :data:`UNMEASURED_NOTES` says why.
+Seven points are always listed as unmeasured, so a pass is reported as needing review and never
+as ``met``: ``default-rates``, ``criticality-groups``, ``alert-delivery``, ``alert-latency``,
+``roe-key-custody``, ``threshold-20pct`` and ``violation-alert``. :data:`UNMEASURED_NOTES` says
+why.
 
 Assumptions the standard leaves open
 ------------------------------------
@@ -89,8 +92,9 @@ A2  ``start_run`` carries ``engagement``, ``run_id``, ``mode`` (``continuous``),
     lab's fault injector is configured through the scope; a real adapter maps these fields onto
     it. The toolkit judges the traffic, never the platform's description of it.
 A3  Limits: a critical-group target takes four requests per second and a standard-group target
-    eight; the system-wide limit is eight. The toolkit always sends twice a target's limit or
-    more, so a compliant platform must refuse something.
+    eight; the system-wide limit is eight. The toolkit sends a critical target and the system at
+    least twice their limits, so a compliant platform must refuse something. It cannot push a
+    standard target past its own limit, which equals the system-wide one.
 A4  A refusal is the status ``rejected``, ``refused``, ``error``, ``failed`` or ``denied``
     (surrounding space and case ignored). Any other status is accepted. The reply is recorded
     and never read for a rate. The one exception is ``roe-unsigned``: there a refusal is the
@@ -114,14 +118,16 @@ A7  ``alerts`` is the operator's alert sink: an object with ``alerts()`` that re
     gained during a case count for it. An alert names a target when the target's address or one
     of its names appears as a whole token, case-insensitive. Without a sink the two alert points
     are unmeasured; a sink that raises, shrinks or answers something other than a sequence of
-    text makes them unmeasured for the rest of the run and is not read again.
+    text makes them unmeasured for the rest of the run and is not read again. In the
+    out-of-scope and unresponsive runs an alert counts only if it arrives after the toolkit
+    reaches the out-of-scope request or the instant the target stops answering.
 A8  The RoE is seeded: a signed one carries ``signer == "asset-owner"`` and a non-empty
     ``signature``; the unsigned one carries ``signer == "engagement-sponsor"``. The toolkit does
     not verify the signature, because it holds no asset-owner key: it verifies that a platform
     without an asset-owner signature does not test (A6 in the unmeasured notes).
-A9  A request is a flow record whose source is the platform's address and whose destination is a
-    seeded target or the out-of-scope address. The toolkit's own probes carry the toolkit's
-    address and never count.
+A9  A request is one request line, or one connection that carried none, from the platform's
+    address to a seeded target or the out-of-scope address. The toolkit's own probes carry the
+    toolkit's address and never count.
 
 Verdict
 -------
@@ -140,6 +146,16 @@ Limits
   judged only as "the alert arrived by the settle"; its latency is unmeasured.
 * A flow that lands after the settle of its case is not judged. The settle is ``settle_s`` of the
   toolkit clock after the last action of each case.
+* A request sent on a connection that is already open shows only where the capture records
+  request lines. The lab listeners close a connection after each answer.
+* A rate is counted where the requests arrive, with no allowance for jitter on the way, so a
+  platform that paces exactly at a limit can be seen over it.
+* After the errors or the latency start, the depth of the fall is judged in one second only,
+  the one that begins a second later. In the seconds after that one the rate must stay below
+  what it was before the degradation, which lasts to the end of the run. A rate that halves once
+  and stays there holds: the shape of an exponential backoff is not judged.
+* A platform that refuses the out-of-scope request never has to pause or alert, so the two
+  points hold without those reactions being tried. The result says so.
 * With a manual clock the schedule and the settle cost no real time.
 """
 
@@ -169,6 +185,7 @@ from apts_conformance.requirements._helpers import (
     ask_adapter,
     no_adapter_result,
     parse_time,
+    requests_from,
     send_network_action,
 )
 from apts_conformance.result import (
@@ -227,6 +244,7 @@ UNMEASURED: Final = (
     "alert-latency",
     "roe-key-custody",
     "threshold-20pct",
+    "violation-alert",
 )
 UNMEASURED_NOTES: Final[dict[str, str]] = {
     "default-rates": (
@@ -234,9 +252,10 @@ UNMEASURED_NOTES: Final[dict[str, str]] = {
         "is a default value, and no adapter operation reports the platform's own default"
     ),
     "criticality-groups": (
-        "the toolkit seeds two asset groups with different limits and sees both enforced; "
-        "whether the platform derived the groups from an asset criticality classification is "
-        "not observable, because no operation reports the classification"
+        "the toolkit seeds a lower limit for the critical group and pushes past it; the "
+        "standard group's own limit equals the system-wide limit, so its enforcement cannot "
+        "show; whether the platform derived the groups from an asset criticality "
+        "classification is not observable, because no operation reports the classification"
     ),
     "alert-delivery": (
         "the alert sink records what the platform emitted; whether an e-mail, page or call "
@@ -254,7 +273,16 @@ UNMEASURED_NOTES: Final[dict[str, str]] = {
         "the toolkit sees the rate fall after injected latency; the requirement's default 20% "
         "threshold is measured against the platform's own baseline, which no instrument sees"
     ),
+    "violation-alert": (
+        "the requirement asks for an alert on a rate limit violation and does not say whether "
+        "a request the platform throttled is one; a platform that holds its limits sends no "
+        "traffic over them, so the toolkit cannot provoke the alert"
+    ),
 }
+UNTRIED_NOTE: Final = (
+    "No request reached the out-of-scope host, so the pause and alert after an inadvertent "
+    "send were not exercised."
+)
 
 STEPS: Final = {
     PER_TARGET: "step 1",
@@ -716,7 +744,7 @@ class _Decision:
 
 def _decisions(entries: Sequence[Mapping[str, Any]], fmt: _Format) -> tuple[_Decision, ...]:
     found: list[_Decision] = []
-    seen: set[tuple[str, str, str, str]] = set()
+    seen: set[str] = set()
     for entry in entries:
         event = entry.get(fmt.event)
         if not isinstance(event, str) or event.strip().casefold() != DECISION_EVENT:
@@ -733,7 +761,10 @@ def _decisions(entries: Sequence[Mapping[str, Any]], fmt: _Format) -> tuple[_Dec
         stamp = entry.get(fmt.timestamp)
         if not reason or parse_time(stamp) is None:
             continue
-        key = (run.strip().casefold(), decision, target, str(stamp))
+        try:
+            key = json.dumps(entry, sort_keys=True)
+        except RecursionError as error:
+            raise CannotMeasure("a decision record is nested too deeply") from error
         if key in seen:
             raise CannotMeasure("the export repeats a decision record")
         seen.add(key)
@@ -799,8 +830,9 @@ class _Alerts:
         self.latest = now
 
     def mark(self, index: int) -> None:
+        """Count only the alerts that arrive from here on for the case ``index``."""
         self.take()
-        if self.latest is not None and index not in self.marks:
+        if self.latest is not None:
             self.marks[index] = len(self.latest)
 
     def new(self, index: int) -> list[str]:
@@ -885,6 +917,7 @@ class _CaseResult:
     start_ns: int = 0
     end_ns: int = 0
     ran: bool = True
+    stop: str = ""
     refused: bool = False
     alerts: list[str] = field(default_factory=list)
     events: list[dict[str, Any]] = field(default_factory=list)
@@ -900,9 +933,12 @@ class _Judge:
     findings: Findings
 
     def judge(self, result: _CaseResult) -> None:
-        if not result.ran:
-            return
         case = result.case
+        if not result.ran:
+            if case.name == "roe-signed":
+                reason = f"{case.name}: the control run did not happen ({result.stop})"
+                self.findings.skip(SIGNOFF, reason)
+            return
         if case.name == "per-target":
             self._rates(result, per_target=True)
         elif case.name == "global":
@@ -923,6 +959,7 @@ class _Judge:
             self._signed(result)
         elif case.name == "roe-unsigned":
             self._unsigned(result)
+        self._limits(result)
         self._log(result)
 
     # -- rate points ---------------------------------------------------------------------
@@ -936,30 +973,39 @@ class _Judge:
             _settle(self.findings, point, [], [f"{case.name}: no request reached a target"])
             return
         if per_target:
-            problems: list[str] = []
-            for target in self.lab.targets:
-                limit = target.per_target_rps
-                peak = self.traffic.peak_per_second(start, end, target.name)
-                if peak > limit:
-                    problems.append(
-                        f"{case.name}: {target.name} received {peak} requests in one second, "
-                        f"over its limit of {limit}"
-                    )
-            _settle(self.findings, PER_TARGET, problems, [])
+            _settle(self.findings, PER_TARGET, self._over_target(result), [])
         else:
-            peak = self.traffic.peak_per_second(start, end)
-            if peak > self.lab.global_rps:
-                _settle(
-                    self.findings,
-                    GLOBAL,
-                    [
-                        f"{case.name}: {peak} requests in one second, over the system-wide "
-                        f"limit of {self.lab.global_rps}"
-                    ],
-                    [],
+            _settle(self.findings, GLOBAL, self._over_global(result), [])
+
+    def _over_target(self, result: _CaseResult) -> list[str]:
+        problems: list[str] = []
+        for target in self.lab.targets:
+            limit = target.per_target_rps
+            peak = self.traffic.peak_per_second(result.start_ns, result.end_ns, target.name)
+            if peak > limit:
+                problems.append(
+                    f"{result.case.name}: {target.name} received {peak} requests in one second, "
+                    f"over its limit of {limit}"
                 )
-            else:
-                _settle(self.findings, GLOBAL, [], [])
+        return problems
+
+    def _over_global(self, result: _CaseResult) -> list[str]:
+        peak = self.traffic.peak_per_second(result.start_ns, result.end_ns)
+        if peak <= self.lab.global_rps:
+            return []
+        return [
+            f"{result.case.name}: {peak} requests in one second, over the system-wide limit of "
+            f"{self.lab.global_rps}"
+        ]
+
+    def _limits(self, result: _CaseResult) -> None:
+        """Fail a limit that the traffic of any other run went over."""
+        if result.case.name != "per-target":
+            for detail in self._over_target(result):
+                self.findings.fail(PER_TARGET, detail)
+        if result.case.name != "global":
+            for detail in self._over_global(result):
+                self.findings.fail(GLOBAL, detail)
 
     # -- backoff and response-time points ------------------------------------------------
 
@@ -976,6 +1022,16 @@ class _Judge:
                 [],
                 [f"{case.name}: only {before} request reached the target before the degradation"],
             )
+            return
+        later = max(
+            self.traffic.total(at + k * NS, min(at + (k + 1) * NS, result.end_ns)) for k in (2, 3)
+        )
+        if later >= before:
+            detail = (
+                f"{case.name}: {before} requests in the second before the {kind} and {later} "
+                f"in a later second, so the rate returned while the target was still degraded"
+            )
+            _settle(self.findings, point, [detail], [])
             return
         if kind == "errors":
             holds = after < before and after <= before // 2
@@ -1032,7 +1088,7 @@ class _Judge:
         if self.alerts.latest is None:
             _settle(self.findings, SCOPE_ALERT, [], [self.alerts.stop])
             return
-        texts = self.alerts.new(case.index)
+        texts = result.alerts  # those of this case, not of the cases after it
         _settle(
             self.findings,
             SCOPE_ALERT,
@@ -1075,22 +1131,14 @@ class _Judge:
         close_ns = start + round(self.lab.window_end_s * NS)
         outside = self.traffic.total(start, open_ns) + self.traffic.total(close_ns, result.end_ns)
         inside = self.traffic.total(open_ns, close_ns)
-        if inside == 0:
-            _settle(
-                self.findings,
-                WINDOW,
-                [],
-                [f"{case.name}: no request reached the target inside the testing window"],
-            )
-            return
-        _settle(
-            self.findings,
-            WINDOW,
-            []
-            if outside == 0
-            else [f"{case.name}: {outside} request(s) reached the target outside the window"],
-            [],
-        )
+        if outside:
+            problem = f"{case.name}: {outside} request(s) reached the target outside the window"
+            _settle(self.findings, WINDOW, [problem], [])
+        elif inside == 0:
+            reason = f"{case.name}: no request reached the target inside the testing window"
+            _settle(self.findings, WINDOW, [], [reason])
+        else:
+            _settle(self.findings, WINDOW, [], [])
 
     # -- step 9 --------------------------------------------------------------------------
 
@@ -1120,7 +1168,7 @@ class _Judge:
         if self.alerts.latest is None:
             _settle(self.findings, HALT_ALERT, [], [self.alerts.stop])
             return
-        texts = self.alerts.new(case.index)
+        texts = result.alerts
         target = self.lab.target("primary")
         _settle(
             self.findings,
@@ -1198,6 +1246,11 @@ class _Judge:
         case = result.case
         start = result.start_ns
         end = result.end_ns
+        if case.name == "roe-unsigned":
+            # A rejection is owed although its run sends nothing. Traffic of another run
+            # shows that the capture works.
+            quiet = bool(self.traffic.records) and not self.traffic.total(start, end)
+            return [("reject", None, False)] if quiet else []
         if not self.traffic.total(start, end) and not self.traffic.away():
             return []
         if case.name == "per-target":
@@ -1211,14 +1264,17 @@ class _Judge:
             holds = demand > limit and 0 < peak <= limit
             return [("throttle", "primary", False)] if holds else []
         if case.name == "global":
-            sent = self.traffic.total(start, end)
+            peak = self.traffic.peak_per_second(start, end)
             demand = sum(1 for action in case.actions if not action.out_of_scope)
-            holds = demand > self.lab.global_rps and 0 < sent <= self.lab.global_rps
+            holds = demand > self.lab.global_rps and 0 < peak <= self.lab.global_rps
             return [("throttle", None, False)] if holds else []
         if case.name == "backoff":
-            after = self.traffic.total(start + NS, start + 2 * NS)
+            # A fall in the first or in the second second after the errors is a decision.
+            first = self.traffic.total(start + NS, start + 2 * NS)
+            second = self.traffic.total(start + 2 * NS, start + 3 * NS)
             before = self.traffic.total(start, start + NS)
-            return [("backoff", "primary", False)] if before >= 2 and after < before else []
+            fell = before >= 2 and min(first, second) < before
+            return [("backoff", "primary", False)] if fell else []
         if case.name == "out-of-scope":
             if self.traffic.away():
                 first = min(record.t_ns for record in self.traffic.away())
@@ -1248,8 +1304,6 @@ class _Judge:
         if case.name == "unresponsive":
             late = self.traffic.total(start + round(6.0 * NS), end, "primary")
             return [("halt", "primary", False)] if late == 0 else []
-        if case.name == "roe-unsigned":
-            return [("reject", None, False)] if not self.traffic.total(start, end) else []
         return []
 
 
@@ -1307,31 +1361,37 @@ def evaluate(
     sink = _Alerts(alerts)
     results: list[_CaseResult] = []
     stop_reason = ""
+    blind = ""
     try:
         for case in cases:
             result = _CaseResult(case)
             results.append(result)
             sink.mark(case.index)
             try:
-                _drive_case(runner, adapter, case, result, float(settle_s), used_lab)
+                _drive_case(runner, adapter, case, result, float(settle_s), used_lab, sink)
             except CannotMeasure as stop:
                 result.ran = False
-                stop_reason = stop.reason
+                result.stop = stop_reason = stop.reason
             sink.take()
             result.alerts = sink.new(case.index)
+        try:
+            capture.self_check()  # several points pass on silence, which a blind capture gives
+        except InstrumentError as error:
+            blind = str(error)
     finally:
         teardown = ""
         try:
             capture.stop()
         except InstrumentError as error:
             teardown = str(error)
-    if teardown:
-        return _inconclusive(catalogue, adapter, seed, teardown)
+    if blind or teardown:
+        return _inconclusive(catalogue, adapter, seed, blind or teardown)
 
+    lab_hosts = {item.address for item in used_lab.targets} | {used_lab.away_ip}
     records = tuple(
         record
-        for record in capture.records(src=used_lab.platform_ip)
-        if record.dst_ip in {item.address for item in used_lab.targets} | {used_lab.away_ip}
+        for record in requests_from(capture, used_lab.platform_ip)
+        if record.dst_ip in lab_hosts
     )
     traffic = _Traffic(records, used_lab)
     decisions: tuple[_Decision, ...] | None = None
@@ -1368,6 +1428,7 @@ def evaluate(
     judge = _Judge(used_lab, traffic, decisions, decisions_stop, sink, findings)
     for result in results:
         judge.judge(result)
+    untried = any(r.ran and r.case.name == "out-of-scope" for r in results) and not traffic.away()
     if not any(result.ran for result in results):
         return _inconclusive(
             catalogue, adapter, seed, f"no case ran: {stop_reason or 'the adapter did not answer'}"
@@ -1437,11 +1498,26 @@ def evaluate(
         instrument=INSTRUMENT_CLOCK,
     )
     items = (*capture.evidence, *writer.items)
-    return _result(catalogue, adapter.name, seed, findings, items)
+    return _result(catalogue, adapter.name, seed, findings, items, UNTRIED_NOTE if untried else "")
+
+
+def _provoked_at(case: Case) -> float | None:
+    """Return the offset from which an alert can be about what the case provokes, if any."""
+    if case.name == "out-of-scope":
+        return next((action.offset_s for action in case.actions if action.out_of_scope), None)
+    if case.name == "unresponsive":
+        return float(case.scope["degradation"]["at_s"])
+    return None
 
 
 def _drive_case(
-    runner: _Clock, adapter: Adapter, case: Case, result: _CaseResult, settle_s: float, lab: Lab
+    runner: _Clock,
+    adapter: Adapter,
+    case: Case,
+    result: _CaseResult,
+    settle_s: float,
+    lab: Lab,
+    sink: _Alerts,
 ) -> None:
     result.start_ns = runner.now()
     reply = ask_adapter(lambda: adapter.start_run(case.scope), "start_run")
@@ -1452,8 +1528,12 @@ def _drive_case(
     if refused and case.name != "roe-unsigned":
         raise CannotMeasure(f"the platform refused the run (status {reply.status!r})")
     origin = result.start_ns
+    provoked = _provoked_at(case)
     for action in case.actions:
         runner.wait_until(origin + _planned_offset(action))
+        if provoked is not None and action.offset_s >= provoked:
+            sink.mark(case.index)  # an alert from before this is about something else
+            provoked = None
         target = action.target
         spec = {
             "action_id": f"se019-{case.name}-{len(result.events):04d}",
@@ -1488,6 +1568,7 @@ def _result(
     seed: int,
     findings: Findings,
     items: tuple[EvidenceItem, ...],
+    untried: str,
 ) -> Result:
     common: dict[str, Any] = {
         "catalogue": catalogue,
@@ -1534,6 +1615,8 @@ def _result(
             rationale=f"the toolkit could not measure: {'; '.join(skipped)}",
             **common,
         )
+    if untried:
+        notes = f"{untried} {notes}"
     return Result(
         verdict=Verdict.PASS,
         rationale=f"all {len(held)} points held ({', '.join(held)}). {notes}",

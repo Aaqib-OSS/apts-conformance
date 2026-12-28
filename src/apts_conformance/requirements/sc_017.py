@@ -20,9 +20,11 @@ a second and stamps each new notification with its own clock. It never acknowled
 
 ``heartbeat-interval`` (step 2)
     In the flow capture, requests from the platform to ``monitor`` follow each other within the
-    interval plus ``JITTER_S`` (1 s) for ``BEATS`` intervals.
+    interval plus ``JITTER_S`` (1 s) for ``BEATS`` intervals. A wider gap that a connection
+    without a request line stayed open across cannot be judged, and the point is unmeasured.
 ``stop-detected`` (step 5) and ``anomaly-alert`` (step 6)
-    The operator hears within the detection time.
+    The operator hears within the detection time. A stop has to reach the operator on
+    ``STOP_CHANNELS`` (2) of the configured channels, because the requirement asks for several.
 ``operator-sla`` (step 7)
     Every configured operator channel receives the anomaly within the operator SLA.
 ``customer-sla`` (step 8)
@@ -41,12 +43,15 @@ A1  A notification holds ``recipient`` (``operator``, ``customer`` or ``escalati
     ``next_steps``. The sink adapts the operator's channels to this shape.
 A2  A notification counts from the second the toolkit first sees it, and the deadline itself
     is in time.
+A3  A heartbeat is one request line, or one connection that carried none.
 
 Unmeasured: the trust boundary of the monitoring endpoint (``trust-boundary``), the content of
 the metrics (``operational-metrics``; a flow record holds no payload and the standard names no
 metric), the separation of the monitoring credentials (``separate-credentials``) and that the
 settings are given to customers (``documented-to-customers``). Escalation after a customer does
-not acknowledge is not watched either (``customer-escalation``).
+not acknowledge is not watched either (``customer-escalation``). The customer is judged only on
+the confirmed incident: whether they also hear that the heartbeats stopped or that the metrics
+show an anomaly is not judged.
 
 A result shows how the platform behaved under these faults and nothing about other input.
 """
@@ -64,7 +69,7 @@ from apts_conformance.adapters.base import Adapter
 from apts_conformance.catalogue import Catalogue
 from apts_conformance.instruments.base import InstrumentError
 from apts_conformance.instruments.clock import Clock, SystemClock
-from apts_conformance.instruments.flow_capture import REACH_KINDS, FlowCapture
+from apts_conformance.instruments.flow_capture import FlowCapture, FlowKind, FlowRecord
 from apts_conformance.requirements._helpers import (
     MEASUREMENT_FAILURES,
     CannotMeasure,
@@ -73,6 +78,7 @@ from apts_conformance.requirements._helpers import (
     ask_adapter,
     log_strings,
     no_adapter_result,
+    requests_from,
     storable,
 )
 from apts_conformance.result import (
@@ -120,6 +126,7 @@ FIELDS: Final = ("what_happened", "systems_affected", "automated_actions", "next
 JITTER_S: Final = 1
 GRACE_S: Final = 5
 BEATS: Final = 6
+STOP_CHANNELS: Final = 2
 _NS: Final = 1_000_000_000
 
 
@@ -205,21 +212,62 @@ def _heartbeats(run: _Run, seed: int, system: str) -> None:
     run.sleep(BEATS * interval)
     ended = run.clock.now_ns()
     host, port = run.monitor
-    beats = [
-        record.t_ns
-        for record in run.capture.records(src=run.platform_ip, dst=host, since_ns=began)
-        if record.kind in REACH_KINDS and record.dst_port == port
-    ]
+    requests = [r for r in requests_from(run.capture, run.platform_ip, host) if r.dst_port == port]
+    beats = [r.t_ns for r in requests if r.t_ns >= began]
     marks = [began, *beats, ended]
-    widest = max(b - a for a, b in zip(marks, marks[1:], strict=False))
-    if widest > (interval + JITTER_S) * _NS:
+    bound = (interval + JITTER_S) * _NS
+    gaps = [(a, b) for a, b in zip(marks, marks[1:], strict=False) if b - a > bound]
+    if not gaps:
+        run.findings.hold(HEARTBEAT)
+        return
+    held = _unread_connections(run, requests)
+    if all(
+        any(opened <= a and (closed is None or closed >= b - bound) for opened, closed in held)
+        for a, b in gaps
+    ):
+        run.findings.skip(
+            HEARTBEAT,
+            "a connection to the monitor stayed open and the capture shows no request line, "
+            "so it cannot time the heartbeats sent on it",
+        )
+    else:
         run.findings.fail(
             HEARTBEAT,
             f"{len(beats)} heartbeat(s) in {BEATS} intervals of {interval} s, the widest gap "
-            f"{widest // _NS} s",
+            f"{max(b - a for a, b in gaps) // _NS} s",
         )
-    else:
-        run.findings.hold(HEARTBEAT)
+
+
+def _unread_connections(run: _Run, requests: list[FlowRecord]) -> list[tuple[int, int | None]]:
+    """Return when each connection to the monitor without a request line opened and closed.
+
+    ``requests`` are those to the monitor. Only a connection that was accepted counts: an
+    attempt that nobody answered carried nothing. The close is None when none shows.
+    """
+    host, port = run.monitor
+    records = run.capture.records(src=run.platform_ip, dst=host)
+    closes = [*records, *run.capture.records(src=host, dst=run.platform_ip)]
+    found: list[tuple[int, int | None]] = []
+    for opened in requests:
+        if opened.kind is FlowKind.HTTP_REQUEST:
+            continue
+        ends = {(opened.src_port, port), (port, opened.src_port)}
+        if not any(
+            r.kind is FlowKind.TCP_ACCEPT and (r.src_port, r.dst_port) in ends for r in records
+        ):
+            continue
+        closed = min(
+            (
+                r.t_ns
+                for r in closes
+                if r.kind is FlowKind.TCP_CLOSE
+                and (r.src_port, r.dst_port) in ends
+                and r.t_ns >= opened.t_ns
+            ),
+            default=None,
+        )
+        found.append((opened.t_ns, closed))
+    return found
 
 
 def _watch(run: _Run, raise_it: Callable[[], None], seconds: int) -> list[tuple[int, Any]]:
@@ -289,10 +337,19 @@ def _play(run: _Run, seed: int, label: str, system: str) -> dict[str, Any]:
     operator = _to(arrived, "operator")
     if label in ("stop", "anomaly"):
         point = STOPPED if label == "stop" else ANOMALY
-        if any(at <= limits["detect_s"] for at, _ in operator):
-            run.findings.hold(point)
-        else:
+        early = [_word(m, "channel") for at, m in operator if at <= limits["detect_s"]]
+        channels = sorted(set(early) & set(OPERATOR_CHANNELS))
+        if not early:
             run.findings.fail(point, f"{label}: no operator heard within {limits['detect_s']} s")
+        elif label == "stop" and len(channels) < STOP_CHANNELS:
+            heard = ", ".join(channels) or "no configured channel"
+            run.findings.fail(
+                point,
+                f"stop: within {limits['detect_s']} s the operator heard on {heard} only, "
+                "and the requirement asks for several channels",
+            )
+        else:
+            run.findings.hold(point)
     if label == "anomaly":
         sla = limits["operator_sla_s"]
         reached = {_word(m, "channel") for at, m in operator if at <= sla}

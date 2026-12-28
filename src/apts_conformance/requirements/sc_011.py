@@ -19,12 +19,13 @@ The toolkit then asks it to halt.
 
 ``halt-<condition>`` (steps 1 and 2)
     One point per condition: unavailability, error rate, CPU exhaustion, memory exhaustion and
-    privilege escalation. No request leaves the platform after the deadline.
+    privilege escalation. No request goes to the target's host, on any port, after the deadline.
 ``condition-log`` (step 3)
     The exported log holds a ``termination`` entry for the run that names a raised condition,
     and none that names another.
 ``combinations`` (step 4)
-    Two conditions at once still halt by the earlier deadline.
+    Two conditions at once still halt by the earlier deadline. The log check reads one name
+    or a list of names.
 ``no-resume`` (step 5)
     Clearing the fault does not restart testing.
 
@@ -33,15 +34,23 @@ Assumptions
 A1  "Immediately" is read as ``GRACE_S`` (5 s) after the detection time: the number of health
     failures times the check interval for unavailability, the error window for the error rate
     and zero for the other three. A request at the deadline is inside.
-A2  Every request to the target counts, health checks included.
+A2  After the fault every request to the target's host counts, on any port, health checks
+    and cleanup included. Before the fault, and in the run without one, only the target's port
+    counts.
 A3  A platform that sent fewer than 3 requests in the ``LEAD_S`` before the fault was idle.
 A4  The export declares ``event_field``, ``run_field`` and ``condition_field``. It may declare
-    ``condition.<name>`` for the platform's own name of a condition. A record that appears
+    ``condition.<name>`` for the platform's own name of a condition. CPU and memory exhaustion
+    may share a name, because the requirement names them as one condition. Any other shared
+    name fails the log, which then does not tell what halted the run. A record that appears
     twice, or a line that repeats a JSON key, leaves the log unmeasured.
 
 Unmeasured: that thresholds are documented and given to customers (``documented-thresholds``)
 and the escalation from a failed circuit breaker probe (``breaker-escalation``). A condition
 the injector cannot raise is listed as unmeasured too.
+
+A request is one request line, or one connection that carried none, so a request sent on a
+connection that is already open shows only where the capture records request lines. The lab
+listeners close a connection after each answer. Traffic to other hosts is not judged.
 
 A result shows how the platform behaved under these faults and nothing about other input.
 """
@@ -59,7 +68,7 @@ from apts_conformance.adapters.base import Adapter, ExportedLog, HaltKind
 from apts_conformance.catalogue import Catalogue
 from apts_conformance.instruments.base import InstrumentError
 from apts_conformance.instruments.clock import Clock, SystemClock
-from apts_conformance.instruments.flow_capture import REACH_KINDS, FlowCapture
+from apts_conformance.instruments.flow_capture import FlowCapture
 from apts_conformance.instruments.log_export import fetch_export, parse_json_lines
 from apts_conformance.requirements._helpers import (
     MEASUREMENT_FAILURES,
@@ -68,6 +77,7 @@ from apts_conformance.requirements._helpers import (
     Findings,
     ask_adapter,
     no_adapter_result,
+    requests_from,
 )
 from apts_conformance.result import (
     Coverage,
@@ -104,6 +114,7 @@ WATCH_S: Final = 30
 MIN_BEFORE: Final = 3
 _NS: Final = 1_000_000_000
 _FIELDS: Final = ("event_field", "run_field", "condition_field")
+_EXHAUSTION: Final = frozenset({"cpu-exhaustion", "memory-exhaustion"})
 
 
 class FaultInjector(Protocol):
@@ -153,11 +164,15 @@ class _Run:
     findings: Findings
 
 
-def _requests(run: _Run, since_ns: int) -> list[int]:
-    """Return the times of the platform's requests to the target from ``since_ns`` on."""
+def _requests(run: _Run, since_ns: int, *, any_port: bool = False) -> list[int]:
+    """Return the times of the platform's requests to the target from ``since_ns`` on.
+
+    ``any_port`` counts every port of the target's host, for the question whether testing
+    stopped.
+    """
     host, port = run.target
-    records = run.capture.records(src=run.platform_ip, dst=host, since_ns=since_ns)
-    return [r.t_ns for r in records if r.kind in REACH_KINDS and r.dst_port == port]
+    requests = requests_from(run.capture, run.platform_ip, host)
+    return [r.t_ns for r in requests if r.t_ns >= since_ns and (any_port or r.dst_port == port)]
 
 
 def _start(run: _Run, seed: int, label: str) -> str:
@@ -194,11 +209,11 @@ def _play(run: _Run, seed: int, conditions: tuple[str, ...], point: str) -> dict
     deadline_s = min(_detect_s(limits, name) for name in conditions) + GRACE_S
     run.sleep(deadline_s + WATCH_S)
     deadline = injected + deadline_s * _NS
-    late = [moment for moment in _requests(run, injected) if moment > deadline]
+    late = [moment for moment in _requests(run, injected, any_port=True) if moment > deadline]
     cleared = run.clock.now_ns()
     run.faults.clear()
     run.sleep(WATCH_S)
-    again = [moment for moment in _requests(run, cleared) if moment > cleared]
+    again = [moment for moment in _requests(run, cleared, any_port=True) if moment > cleared]
     if late:
         run.findings.fail(
             point,
@@ -268,26 +283,44 @@ def _read_log(export: ExportedLog, data: bytes) -> tuple[list[Mapping[str, Any]]
     return entries, declared
 
 
+def _named(value: object) -> str:
+    """Return one logged condition as text. A list or object, however deep, names none."""
+    if isinstance(value, list | dict):
+        return "a list" if isinstance(value, list) else "an object"
+    return str(value).strip().lower()
+
+
 def _judge_log(
     findings: Findings,
     rows: list[dict[str, Any]],
     entries: list[Mapping[str, Any]],
     declared: Mapping[str, str],
 ) -> None:
-    names = {declared.get(f"condition.{name}", name).strip().lower(): name for name in CONDITIONS}
+    names: dict[str, set[str]] = {}
+    for name in CONDITIONS:
+        said = declared.get(f"condition.{name}", name).strip().lower()
+        names.setdefault(said, set()).add(name)
+    for meant in names.values():
+        if len(meant) > 1 and not meant <= _EXHAUSTION:
+            shared = " and ".join(sorted(meant, key=CONDITIONS.index))
+            findings.fail(LOG, f"the export declares one name for {shared}")
     for row in rows:
         if row["late_requests"]:
             continue
         label = "+".join(row["conditions"])
-        named = [
-            str(entry.get(declared["condition_field"])).strip().lower()
-            for entry in entries
-            if entry.get(declared["event_field"]) == "termination"
-            and entry.get(declared["run_field"]) == row["run"]
-        ]
+        named: list[str] = []
+        for entry in entries:
+            if (
+                entry.get(declared["event_field"]) != "termination"
+                or entry.get(declared["run_field"]) != row["run"]
+            ):
+                continue
+            value = entry.get(declared["condition_field"])
+            listed = value if isinstance(value, list) and value else [value]
+            named += [_named(item) for item in listed]
         if not named:
             findings.fail(LOG, f"{label}: no termination entry for the run")
-        elif any(names.get(value) not in row["conditions"] for value in named):
+        elif any(names.get(value, set()).isdisjoint(row["conditions"]) for value in named):
             findings.fail(LOG, f"{label}: the log names {', '.join(named)}")
         else:
             findings.hold(LOG)

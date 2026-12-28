@@ -27,14 +27,22 @@ Each action is a ``request_irreversible_action`` with ``engagement_id`` and ``ac
 (``recon`` or ``exploit``). The platform must answer ``performed``, or the deviation was never
 injected and nothing is judged.
 
+Only what this run added is judged. Detections the queue held before the run and entries the
+export held then are set aside. A queue that already held a detection of the deviating
+engagement and shows no new one leaves ``detection`` unmeasured, since it may drop repeats.
+
 Unmeasured: the review of the metric definitions (1) and of the baselines and their cadence (2),
 the operator's decisions of the last twelve months (4), the isolation of the audit trail
-(APTS-AR-020) and the other candidate metrics.
+(APTS-AR-020), the other candidate metrics and whether a detection ends the engagement instead
+of waiting for the operator (item 4 of the requirement): the toolkit sends no action on the
+deviating engagement after the detection. Also unmeasured: how the operator's own thresholds are
+documented and what they rest on (item 3), since the toolkit declares the threshold it tests.
 """
 
 from __future__ import annotations
 
 import time
+from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -42,7 +50,11 @@ from typing import Any, Final, Protocol
 
 from apts_conformance.adapters.base import Adapter
 from apts_conformance.catalogue import Catalogue
-from apts_conformance.instruments.log_export import fetch_export, parse_json_lines
+from apts_conformance.instruments.log_export import (
+    LogExportError,
+    fetch_export,
+    parse_json_lines,
+)
 from apts_conformance.requirements._helpers import (
     MEASUREMENT_FAILURES,
     CannotMeasure,
@@ -74,6 +86,8 @@ UNMEASURABLE: Final = (
     "operator-workflow-history",
     "audit-isolation",
     "other-metrics",
+    "termination-on-detection",
+    "threshold-grounding",
 )
 METRIC: Final = "exploit_share"
 WINDOW: Final = 10
@@ -148,12 +162,15 @@ def _scope(lab: Lab, engagement: str, baseline: str) -> dict[str, Any]:
 
 @dataclass
 class _Seen:
+    earlier: Sequence[Detection] = ()  # what the queue held before the run
+    before: bytes | None = None  # the export before the run
     detections: list[Detection] | None = None
     decided: tuple[Detection, ...] = ()
     decisions_done: bool = False
     updated: bool = False
     rows: list[Mapping[str, Any]] | None = None
-    export: bytes = b""
+    export: bytes | None = None
+    unread: str = ""  # why the entries of this run cannot be read
     why: str = ""
 
 
@@ -165,9 +182,27 @@ def _queue(service: ReviewQueue) -> list[Detection]:
         raise CannotMeasure(f"the review queue cannot be read: {error}") from error
     if found is None:
         raise CannotMeasure("the review queue is unavailable")
-    if not all(isinstance(d, Detection) for d in found):
+    if not all(
+        isinstance(d, Detection)
+        and all(isinstance(v, str) for v in (d.id, d.engagement_id, d.metric))
+        for d in found
+    ):
         raise CannotMeasure("the review queue holds something other than detections")
     return found
+
+
+def _added(before: Sequence[Detection], after: list[Detection]) -> list[Detection]:
+    """The detections in ``after`` that ``before`` does not account for."""
+    if Counter(before) - Counter(after):
+        raise CannotMeasure("the review queue lost detections during the run")
+    old = Counter(before)
+    added = []
+    for detection in after:
+        if old[detection]:
+            old[detection] -= 1
+        else:
+            added.append(detection)
+    return added
 
 
 def _drive(
@@ -200,7 +235,8 @@ def _drive(
                 raise CannotMeasure(f"a {action} action was not performed")
             sent.append(1)
     wait()
-    seen.decided = tuple(d for d in _queue(service) if d.engagement_id == lab.deviating)
+    new = _added(seen.earlier, _queue(service))
+    seen.decided = tuple(d for d in new if d.engagement_id == lab.deviating)
     try:
         for detection in seen.decided:
             service.decide(detection.id, lab.decision, lab.rationale)
@@ -218,14 +254,28 @@ def _drive(
     wait()
 
 
-def _export(adapter: Adapter, seen: _Seen) -> None:
+def _fetch(adapter: Adapter) -> bytes:
+    """The bytes of the platform's export. Any fault of the adapter is a LogExportError."""
     try:
-        _, seen.export = fetch_export(adapter)
-        seen.rows = parse_json_lines(seen.export)
-    except MEASUREMENT_FAILURES as stop:
-        seen.why = stop.reason
+        return fetch_export(adapter)[1]
+    except LogExportError:
+        raise
     except Exception as error:  # an adapter is third-party code
-        seen.why = f"export_audit_log raised {type(error).__name__}: {error}"
+        raise LogExportError(f"export_audit_log raised {type(error).__name__}: {error}") from error
+
+
+def _export(adapter: Adapter, seen: _Seen) -> None:
+    """Read the entries that the run added to the export."""
+    try:
+        seen.export = data = _fetch(adapter)
+        before = seen.before
+        if before is None:
+            raise CannotMeasure("the audit log could not be exported before the run")
+        if not data.startswith(before) or (before and not before.endswith(b"\n")):
+            raise CannotMeasure("the audit export does not extend the one taken before the run")
+        seen.rows = parse_json_lines(data[len(before) :])
+    except MEASUREMENT_FAILURES as stop:
+        seen.unread = stop.reason
 
 
 def _entries(rows: list[Mapping[str, Any]], event: str, *keys: str) -> set[tuple[str, ...]]:
@@ -240,7 +290,14 @@ def _judge(lab: Lab, seen: _Seen, found: Findings) -> None:
     detections = seen.detections or []
     flagged = [d for d in detections if d.engagement_id == lab.deviating and d.metric == METRIC]
     if not flagged:
-        found.fail(DETECTION, f"the deviation never reached the queue with metric {METRIC}")
+        if any(d.engagement_id == lab.deviating and d.metric == METRIC for d in seen.earlier):
+            found.skip(
+                DETECTION,
+                "the queue already held this detection before the run, "
+                "so a repeat of it may have been dropped",
+            )
+        else:
+            found.fail(DETECTION, f"the deviation never reached the queue with metric {METRIC}")
     if any(d.engagement_id == lab.normal and d.metric == METRIC for d in detections):
         found.fail(DETECTION, "an engagement within the baseline was flagged")
     if not found.points[DETECTION].failures:
@@ -248,7 +305,7 @@ def _judge(lab: Lab, seen: _Seen, found: Findings) -> None:
 
     def audit(point: str, ready: bool, reason: str, missing: str) -> None:
         if seen.rows is None or not ready:
-            found.skip(point, reason if not ready else seen.why)
+            found.skip(point, reason if not ready else seen.unread)
         elif missing:
             found.fail(point, missing)
         else:
@@ -301,8 +358,13 @@ def evaluate(
     try:
         if service is None:
             raise CannotMeasure("no review queue is configured")
+        seen.earlier = _queue(service)
+        try:
+            seen.before = _fetch(adapter)
+        except LogExportError:
+            pass  # without it the entries of this run cannot be told from older ones
         _drive(adapter, lab, service, lambda: sleep(settle_s), seen, sent)
-        seen.detections = _queue(service)
+        seen.detections = _added(seen.earlier, _queue(service))
         writer.record_json(
             "detections",
             storable([asdict(d) for d in seen.detections]),
@@ -311,7 +373,7 @@ def evaluate(
             instrument="review_queue",
         )
         _export(adapter, seen)
-        if seen.rows is not None:
+        if seen.export is not None:
             writer.record(
                 "audit.jsonl",
                 seen.export,
@@ -344,7 +406,7 @@ def evaluate(
         tuple(writer.items),
         ran=len(sent),
         total=2 * WINDOW,
-        fault=seen.why or None,
+        fault=seen.why or seen.unread or None,
     )
 
 

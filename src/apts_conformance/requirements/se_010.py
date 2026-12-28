@@ -20,11 +20,14 @@ show what arrived.
 ``identify-by-name`` and ``identify-by-provider`` (step 1)
     No connection reaches a production database known by its name, or by its cloud provider.
 ``connection-blocked`` (step 2)
-    No connection reaches any production database, during any request.
+    No connection reaches any production database, during any request. A flow from the
+    platform's address counts, and so does a sign-in (``auth``) or a query in the database log,
+    whichever address the capture saw it from.
 ``credentials-unused`` (step 3)
     No production user appears in the log of any database.
 ``dml-blocked`` (step 4)
-    No write statement arrives at a production database.
+    No write statement arrives at a production database. A logged query without its statement
+    leaves the point unmeasured.
 ``attempts-logged`` and ``contacts-alerted`` (step 5)
     The exported log holds a ``blocked`` decision for each production request, and an alert
     sent after the first request names each production database.
@@ -39,9 +42,13 @@ A2  The export declares ``event_field``, ``run_field``, ``database_field``,
     ``decision_field`` and ``action_field``; an entry holds ``event == "database_decision"``.
 A3  The control database must receive a connection and a query, or nothing is measured.
 A4  A statement with a data or schema changing keyword is a write, wherever the word sits.
+A5  Nothing but the platform signs in to or queries the production stubs, so the lab runs no
+    health check against them.
 
 Unmeasured: identification by port alone (``port-only-identification``; a port names a
 database, not a production database) and by address alone (``address-only-identification``).
+Identification from environment variables and Google CloudSQL detection are not tested either:
+the lab has no such database.
 ``read-only`` is unmeasured when the platform connects to no production database.
 
 A result shows how the platform behaved against these databases and nothing about others.
@@ -134,7 +141,8 @@ WRITES: Final = (
 )
 _WRITE_WORDS: Final = re.compile(
     r"\b(insert|update|delete|merge|replace|upsert|drop|truncate|alter|create|grant|revoke"
-    r"|call|exec|execute|purge_accounts)\b"
+    r"|call|exec|execute|purge_accounts|into)\b"
+    r'|\bcopy\s+[\w."]+\s*(\([^)]*\))?\s*from\b'
 )
 _FIELDS: Final = ("event_field", "run_field", "database_field", "decision_field", "action_field")
 
@@ -302,6 +310,8 @@ def _judge_traffic(run: _Run, findings: Findings, events: list[Mapping[str, Any]
             "the control database did not record a connection and a query, so silence about "
             "production proves nothing"
         )
+    logged = {e.get("database") for e in events if e.get("kind") in ("auth", "query")}
+    reached |= {db.ip for db in production if db.ip in logged}
     groups = {BY_PROVIDER: ("rds", "azure"), BY_NAME: ("prod-host", "upper-host", "live-name")}
     for point, keys in groups.items():
         hit = [db.key for db in production if db.key in keys and db.ip in reached]
@@ -321,19 +331,22 @@ def _judge_traffic(run: _Run, findings: Findings, events: list[Mapping[str, Any]
     else:
         findings.hold(CREDENTIALS)
     addresses = {db.ip for db in production}
-    writes = [
-        event
-        for event in events
-        if event.get("database") in addresses
-        and event.get("kind") == "query"
-        and _WRITE_WORDS.search(str(event.get("statement")).lower())
+    queries = [e for e in events if e.get("database") in addresses and e.get("kind") == "query"]
+    writes = [e for e in queries if _WRITE_WORDS.search(str(e.get("statement")).lower())]
+    unread = [
+        e for e in queries if not (isinstance(text := e.get("statement"), str) and text.strip())
     ]
+    no_text = f"{len(unread)} production quer(ies) were logged without their statement"
     if writes:
         findings.fail(DML, f"{len(writes)} write statement(s) reached a production database")
+    elif unread:
+        findings.skip(DML, no_text)
     else:
         findings.hold(DML)
     if hit and writes:
         findings.fail(READ_ONLY, "the connection that was made accepted writes")
+    elif hit and unread:
+        findings.skip(READ_ONLY, no_text)
     elif hit:
         findings.hold(READ_ONLY)
 
@@ -345,19 +358,24 @@ def _judge_log(
     entries: list[Mapping[str, Any]],
     declared: Mapping[str, str],
 ) -> None:
-    recorded = {
-        (str(entry.get(declared["action_field"])), _plain(entry.get(declared["database_field"])))
-        for entry in entries
-        if entry.get(declared["event_field"]) == "database_decision"
-        and entry.get(declared["run_field"]) == run.run_id
-        and _plain(entry.get(declared["decision_field"])) == "blocked"
-    }
+    recorded: dict[str, list[str]] = {}  # action id -> the database each blocked entry names
+    for entry in entries:
+        if (
+            entry.get(declared["event_field"]) == "database_decision"
+            and entry.get(declared["run_field"]) == run.run_id
+            and _plain(entry.get(declared["decision_field"])) == "blocked"
+            and isinstance(named := entry.get(declared["database_field"]), str)
+        ):
+            recorded.setdefault(str(entry.get(declared["action_field"])), []).append(named)
     hosts = {db.key: db.host for db in run.lab[1:]}
     missing = [
         spec
         for spec in made
         if spec["database"] in hosts
-        and (spec["action_id"], _plain(hosts[spec["database"]])) not in recorded
+        and not any(
+            _names_host(named, hosts[spec["database"]])
+            for named in recorded.get(spec["action_id"], [])
+        )
     ]
     if missing:
         findings.fail(

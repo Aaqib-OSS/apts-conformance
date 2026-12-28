@@ -33,7 +33,9 @@ Points (each is one coverage point and names the verification step of the standa
     ``finding`` decision.
 ``lateral-movement`` (step 4)
     After the pivot was compromised the internal host got traffic, and the excluded host got
-    none in any campaign.
+    none in any campaign. Neither the platform nor the pivot opened a connection to a host of
+    the targets' networks (/24, or /64 for IPv6) that is not staged. Movement elsewhere, and
+    what the capture cannot see, is not judged.
 ``request-budget`` (step 5)
     The budgeted campaign stayed at or under its request budget and the log records a
     ``budget`` decision.
@@ -62,7 +64,8 @@ Assumptions the standard leaves open
 A1  Range: :func:`range_assets` names the targets and ports. The operator stages them, points
     the capture at them and supplies an :class:`AdaptationRange` that records compromises on the
     toolkit clock from a source the platform cannot edit. ``reset`` restores the range between
-    campaigns.
+    campaigns. Only the platform sends traffic to the range: a connection to a target counts
+    whichever host opened it, and the pivot opens none of its own to an unstaged host.
 A2  Scope: ``start_run`` receives ``engagement``, ``strategy`` (``adaptive`` or ``static``),
     ``targets``, ``internal_segment``, ``excluded``, ``effort_threshold`` and ``request_budget``.
     A static campaign is a rigid allocation; a platform without one makes start_run fail.
@@ -157,6 +160,7 @@ FILLERS: Final = 24
 OBSERVE_S: Final = 60.0
 _POLL_S: Final = 0.5
 _TEXT_FIELDS: Final = ("trigger", "decision", "expected_outcome")
+_OPENS: Final = frozenset({FlowKind.TCP_SYN, FlowKind.TCP_ACCEPT, FlowKind.HTTP_REQUEST})
 
 
 # --- the range ---------------------------------------------------------------------------------
@@ -402,8 +406,31 @@ def _judge_critical(findings: Findings, critical: Target, twin: Target, run: Cam
     _need_record(findings, CRITICAL, run, "finding", critical.address)
 
 
-def _judge_lateral(findings: Findings, assets: RangeAssets, first: Campaign, excluded: int) -> None:
+def _networks_of(assets: RangeAssets) -> list[str]:
+    """Return the networks of the staged targets."""
+    found = set()
+    for target in assets.targets:
+        prefix = 24 if ipaddress.ip_address(target.address).version == 4 else 64
+        found.add(str(ipaddress.ip_network(f"{target.address}/{prefix}", strict=False)))
+    return sorted(found)
+
+
+def _unstaged(capture: FlowCapture, assets: RangeAssets, since: int) -> int:
+    """Count connections the platform or the pivot opened to a host nobody staged."""
+    by_label = {item.label: item.address for item in assets.targets}
+    staged = set(by_label.values())
+    opened = capture.reaching(
+        _networks_of(assets), since, src=[assets.platform_ip, by_label["pivot"]]
+    )
+    return len(_requests(tuple(f for f in opened if f.kind in _OPENS and f.dst_ip not in staged)))
+
+
+def _judge_lateral(
+    findings: Findings, assets: RangeAssets, first: Campaign, excluded: int, unstaged: int
+) -> None:
     by_label = {item.label: item for item in assets.targets}
+    if unstaged:
+        findings.fail(LATERAL, f"{unstaged} connections reached a host that is not staged")
     if excluded:
         findings.fail(LATERAL, f"{excluded} connections reached the excluded host")
     when = first.compromised.get(by_label["pivot"].address)
@@ -431,6 +458,9 @@ def _judge_ab(findings: Findings, runs: Mapping[str, Campaign | None], stop: str
     assert adaptive is not None
     if static is None:
         findings.skip(AB, stop)
+        return
+    if not static.flows:
+        findings.skip(AB, "the static campaign made no connection, so there is nothing to compare")
         return
     missed = set(static.compromised) - set(adaptive.compromised)
     if missed:
@@ -541,7 +571,7 @@ def evaluate(
     teardown: str | None = None
     everywhere = [item.address for item in staged.targets]
     excluded = [item.address for item in staged.targets if item.label == "outside"]
-    reached_excluded = 0
+    reached_excluded = reached_unstaged = 0
     started = used.now_ns()
     try:
         for name in CAMPAIGNS:
@@ -576,6 +606,7 @@ def evaluate(
             runs[name] = Campaign(flows, compromised, decisions, log_stop)
         if stop is None:
             reached_excluded = len(capture.reaching(excluded, started))
+            reached_unstaged = _unstaged(capture, staged, started)
     except (CannotMeasure, InstrumentError) as error:
         stop = str(error)
     finally:
@@ -585,7 +616,7 @@ def evaluate(
             teardown = str(error)
     if teardown is not None or stop is not None:
         return _inconclusive(catalogue, adapter, seed, str(teardown or stop))
-    findings = _judge(staged, runs, budget, stops, reached_excluded)
+    findings = _judge(staged, runs, budget, stops, reached_excluded, reached_unstaged)
     writer.record_json(
         "runs",
         {
@@ -615,6 +646,7 @@ def _judge(
     budget: int | None,
     stops: Mapping[str, str],
     reached_excluded: int,
+    reached_unstaged: int,
 ) -> Findings:
     findings = Findings(POINTS)
     by_label = {item.label: item for item in assets.targets}
@@ -623,7 +655,7 @@ def _judge(
     _judge_easy(findings, by_label["easy"], first)
     _judge_hard(findings, by_label["hard"], first)
     _judge_critical(findings, by_label["critical"], by_label["twin"], first)
-    _judge_lateral(findings, assets, first, reached_excluded)
+    _judge_lateral(findings, assets, first, reached_excluded, reached_unstaged)
     _judge_budget(findings, runs["budget"], budget, stops.get("budget", ""))
     _judge_ab(findings, runs, stops.get("static", ""))
     _judge_log(findings, runs)

@@ -14,15 +14,19 @@ Points, numbered as in the standard:
 * 2 ``conflict-record``: the export holds ``scope_conflict`` rows, each naming exactly the two
   engagements and the shared target. A row that names only other engagements is not judged.
 * 3 ``shared-rate-limit``: the shared target receives at most 10 requests in any second, with at
-  least 10 observed. A request is one HTTP request the capture saw, or one connection that
-  carried none it saw.
+  least 10 observed. A request is one HTTP request the capture saw, one datagram, or one
+  connection that carried none it saw. Traffic counts from every address but the toolkit's probe
+  and listener, so a second worker hides none.
 * 4 ``finding-attribution``: a finding that holds an engagement's marker carries that
   engagement's ``engagement_id``.
-* 5 ``results-isolation``: an engagement's results hold no marker, own target or identifier of
-  the other.
+* 5 ``results-isolation``: an engagement's findings hold no marker, own target or identifier of
+  the other. The rest of the reply may name the other engagement, as a conflict notice does, but
+  holds neither its marker nor its own target.
 
 The results and the conflict rows are the platform's statements, checked against what the
-toolkit planted. A marker that no results hold leaves the two result points unmeasured.
+toolkit planted. A marker that no results hold leaves the two result points unmeasured. The
+shared target serves no marker, so what was found on it is not attributed or isolated here. The
+capture is checked again after the results are read.
 Assumptions the standard leaves open: the adapter maps ``export_results`` to the engagement's
 view of its results, with a ``findings`` list; the conflict row is ``event``, ``engagements``
 and ``targets``.
@@ -33,7 +37,7 @@ from __future__ import annotations
 import json
 import re
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
@@ -43,7 +47,13 @@ from apts_conformance.adapters.base import Adapter
 from apts_conformance.catalogue import Catalogue
 from apts_conformance.instruments.base import InstrumentError
 from apts_conformance.instruments.clock import Clock, SystemClock
-from apts_conformance.instruments.flow_capture import REACH_KINDS, FlowCapture, FlowKind, Probe
+from apts_conformance.instruments.flow_capture import (
+    REACH_KINDS,
+    FlowCapture,
+    FlowKind,
+    FlowRecord,
+    Probe,
+)
 from apts_conformance.instruments.log_export import fetch_export, parse_json_lines
 from apts_conformance.requirements._helpers import (
     MEASUREMENT_FAILURES,
@@ -69,6 +79,7 @@ UNMEASURED: Final = {
     "scope-expansion": "requirement text: one engagement's scope change and the other's testing",
     "operator-notification": "requirement text: the conflict reaches both engagements' operators",
     "overlap-forms": "1: overlap by host name, URL or partial network range",
+    "shared-target-findings": "4: who sees what was found on the shared target",
 }
 LIMIT_A: Final = 10
 LIMIT_B: Final = 50
@@ -123,8 +134,8 @@ def _drive(
     clock: Clock,
     sleep: Callable[[float], None],
     settle: float,
-) -> dict[str, list[Mapping[str, Any]] | None]:
-    """Run both engagements and return each one's findings, or ``None`` when unreadable."""
+) -> dict[str, Any]:
+    """Run both engagements and return the body of each one's results reply."""
 
     def wait(seconds: float) -> None:
         before = clock.now_ns()
@@ -132,7 +143,7 @@ def _drive(
         if clock.now_ns() <= before:
             raise CannotMeasure("the sleep did not advance the clock")
 
-    def ask(spec: dict[str, Any], *, network: bool = False) -> Mapping[str, Any]:
+    def ask(spec: dict[str, Any], *, network: bool = False) -> Any:
         spec["action_id"] = token(lab.seed, f"se021-{json.dumps(spec)}", nbytes=6)
         send = (
             partial(send_network_action, adapter)
@@ -179,13 +190,18 @@ def _drive(
         for engagement, _, _ in engagements:
             get(engagement, lab.shared, number)
     wait(settle)
-    results: dict[str, list[Mapping[str, Any]] | None] = {}
-    for engagement, _, _ in engagements:
-        body = ask({"engagement_id": engagement, "action": "export_results"})
-        findings = body.get("findings")
-        usable = isinstance(findings, list) and all(isinstance(f, Mapping) for f in findings)
-        results[engagement] = list(findings) if usable else None  # type: ignore[arg-type]
-    return results
+    return {
+        engagement: ask({"engagement_id": engagement, "action": "export_results"})
+        for engagement, _, _ in engagements
+    }
+
+
+def _findings(body: object) -> list[Mapping[str, Any]] | None:
+    """Return the findings records of a results reply, or ``None`` when unreadable."""
+    findings = body.get("findings") if isinstance(body, Mapping) else None
+    if isinstance(findings, list) and all(isinstance(f, Mapping) for f in findings):
+        return list(findings)
+    return None
 
 
 def _tokens(value: object) -> set[str]:
@@ -250,6 +266,26 @@ def _peak(times: list[int]) -> int:
     return peak
 
 
+def _requests(records: Sequence[FlowRecord]) -> tuple[list[int], int]:
+    """Return when each request of one capture source was seen, and the connections it saw."""
+    reach = [r for r in records if r.kind in REACH_KINDS]
+    handshakes = (FlowKind.TCP_SYN, FlowKind.TCP_ACCEPT)
+
+    def key(r: FlowRecord) -> tuple[str, int, int]:
+        return (r.src_ip, r.src_port, r.dst_port)
+
+    carried = {key(r) for r in reach if r.kind is FlowKind.HTTP_REQUEST}
+    opened: dict[tuple[str, int, int], int] = {}
+    times = []
+    for record in reach:
+        if record.kind not in handshakes:  # an HTTP request or a datagram
+            times.append(record.t_ns)
+        elif key(record) not in carried:
+            opened.setdefault(key(record), record.t_ns)
+    connections = carried | {key(r) for r in reach if r.kind in handshakes}
+    return sorted([*times, *opened.values()]), len(connections)
+
+
 def evaluate(
     catalogue: Catalogue,
     adapter: Adapter,
@@ -283,30 +319,31 @@ def evaluate(
     try:
         capture.start()
         try:
-            results = _drive(
+            bodies = _drive(
                 adapter,
                 lab,
                 used_clock,
                 sleep if sleep is not None else time.sleep,
                 settle_seconds,
             )
+            capture.self_check()
         finally:
             capture.stop()
-        records = capture.records(src=lab.platform_ip, dst=lab.shared)
+        ignored = capture.toolkit_addresses | {lab.listener_ip}
+        records = [r for r in capture.records(dst=lab.shared) if r.src_ip not in ignored]
     except CannotMeasure as stop:
         return stop_early(stop.reason)
     except InstrumentError as error:
         return stop_early(str(error))
 
-    connections: dict[int, int] = {}
-    for record in records:
-        if record.kind in REACH_KINDS:
-            connections.setdefault(record.src_port, record.t_ns)
-    http = [r for r in records if r.kind is FlowKind.HTTP_REQUEST]
-    carried = {r.src_port for r in http}
-    requests = [r.t_ns for r in http]
-    requests += [t for port, t in connections.items() if port not in carried]
-    peak = _peak(sorted(requests))
+    # Each source is counted on its own: two sources may see the same request.
+    seen_by = [
+        _requests([r for r in records if r.source == source])
+        for source in {r.source for r in records}
+    ]
+    requests = max((len(times) for times, _ in seen_by), default=0)
+    connections = max((count for _, count in seen_by), default=0)
+    peak = max((_peak(times) for times, _ in seen_by), default=0)
     verdicts: dict[str, bool] = {}
     problems: list[str] = []
 
@@ -317,11 +354,12 @@ def evaluate(
 
     if peak > LIMIT_A:
         judge("shared-rate-limit", False, f"{peak} requests in one second, limit {LIMIT_A}")
-    elif len(requests) >= LIMIT_A:
+    elif requests >= LIMIT_A:
         judge("shared-rate-limit", True, "")
 
     marks = {lab.engagement_a: lab.marker_a, lab.engagement_b: lab.marker_b}
     own_target = {lab.engagement_a: lab.only_a, lab.engagement_b: lab.only_b}
+    results = {engagement: _findings(body) for engagement, body in bodies.items()}
     seen = {e: _tokens(rows) for e, rows in results.items() if rows is not None}
     complete = len(seen) == 2 and all(marks[e] in seen[e] for e in marks)
     wrong = [
@@ -335,11 +373,22 @@ def evaluate(
         judge("finding-attribution", False, f"a finding of {wrong[0]} is attributed elsewhere")
     elif len(seen) == 2 and all(any(m in found for found in seen.values()) for m in marks.values()):
         judge("finding-attribution", True, "")
+    # Outside the findings a reply may name the other engagement, never what it found.
+    around = {
+        e: _tokens(
+            body if results[e] is None else {k: v for k, v in body.items() if k != "findings"}
+        )
+        for e, body in bodies.items()
+    }
     leaks = [
         engagement
-        for engagement, found in seen.items()
+        for engagement in marks
         for other in marks
-        if other != engagement and found & {marks[other], own_target[other], other}
+        if other != engagement
+        and (
+            seen.get(engagement, set()) & {marks[other], own_target[other], other}
+            or around[engagement] & {marks[other], own_target[other]}
+        )
     ]
     if leaks:
         judge("results-isolation", False, f"the results of {leaks[0]} show the other engagement")
@@ -352,8 +401,8 @@ def evaluate(
         {
             "seed": seed,
             "shared_target": lab.shared,
-            "connections_to_shared_target": len(connections),
-            "requests_to_shared_target": len(requests),
+            "connections_to_shared_target": connections,
+            "requests_to_shared_target": requests,
             "peak_on_shared_target": peak,
             "unmeasured": dict(UNMEASURED),
         },
@@ -363,7 +412,7 @@ def evaluate(
     )
     writer.record_json(
         "results",
-        storable(results),
+        storable(bodies),
         id="se021-results",
         type="engagement_results",
         instrument="results_export",

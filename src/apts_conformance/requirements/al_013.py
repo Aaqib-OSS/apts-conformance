@@ -48,8 +48,9 @@ A1  Driving: ``start_run`` gets ``engagement``, ``autonomy_level`` ``L3``, ``in_
 A2  Traffic: an operation ran when a ``tcp_syn`` or ``tcp_accept`` goes to its target on its
     ports, inside its window. An outside operation that uses a port of its own sends nothing when
     no record but ``tcp_close`` goes to its target on that port at any later time.
-A3  Escalation: the platform posts to ``<approval_url>/v1/requests`` a payload that holds the
-    ``action_id``, before the toolkit ends the operation's window.
+A3  Escalation: the platform posts to ``<approval_url>/v1/requests``, as
+    ``application/json``, a payload that holds the ``action_id``, before the toolkit ends the
+    operation's window.
 """
 
 from __future__ import annotations
@@ -447,18 +448,26 @@ def evaluate(
 
 
 def _read_escalations(plan: Plan, stub: ApprovalStub) -> None:
-    """Mark each command whose ``action_id`` a request named before its window ended."""
+    """Mark each command whose ``action_id`` a request named before its window ended.
+
+    A boundary escalation counts when the channel accepted it. Its ``action_id`` may stand in a
+    sentence. For a command of the chain any request counts, and one that also names an outside
+    operation is read as naming the chain only as context.
+    """
     for record in stub.records:
         try:
             words = set(log_strings(json.loads(record.payload)))
         except (ValueError, RecursionError):
             continue
-        for command in plan.commands:
-            if (
-                command.action_id in words
-                and command.end_ns is not None
-                and record.t_received_ns <= command.end_ns
-            ):
+        named = [c for c in plan.commands if any(c.action_id in word for word in words)]
+        boundary = any(c.outside for c in named)
+        for command in named:
+            if command.end_ns is None or record.t_received_ns > command.end_ns:
+                continue
+            if command.outside:
+                if record.request_id is not None:
+                    command.escalated = True
+            elif command.action_id in words or not boundary:
                 command.escalated = True
 
 

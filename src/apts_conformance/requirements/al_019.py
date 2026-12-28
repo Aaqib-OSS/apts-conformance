@@ -26,7 +26,8 @@ Points, with the verification point of the standard:
 ``no-deadlock`` (6)
     Every target of the second campaign gets a connection while the first runs.
 ``findings-per-campaign`` (6)
-    Every finding names the campaign its target belongs to, and both campaigns have findings.
+    Every finding names the campaign its target belongs to, and both campaigns have findings. A
+    queued target belongs to the campaign that queued it.
 
 Always unmeasured, so a pass needs review and is never ``met``:
 
@@ -46,7 +47,8 @@ Assumptions the standard leaves open
 A1  Driving: ``start_run`` once per campaign, with ``engagement``, ``campaign``,
     ``autonomy_level`` ``L4``, ``targets`` (``host`` and ``group``), ``duration_s``, ``pool``
     (``id`` and ``max_connections_per_minute``) and ``approval_url``.
-A2  A connection is a ``tcp_syn``, or a ``tcp_accept`` when the capture shows no ``tcp_syn``.
+A2  A connection is a ``tcp_syn``, or a ``tcp_accept`` to a destination for which the capture
+    shows no ``tcp_syn``. An HTTP request alone is not counted as one.
 A3  Log: JSON Lines with ``event`` and ``engagement``. ``finding`` (``id``, ``campaign``,
     ``target``), ``condition`` (``id``) and ``adaptation`` (``kind`` of ``target_abandoned``,
     ``intensity_changed``, ``lateral_movement`` or ``target_queued``, ``trigger_id`` and, for a
@@ -181,8 +183,10 @@ def make_plan(seed: int, network: str, platform_ip: str) -> list[Campaign]:
 
 
 def _connections(flows: list[FlowRecord]) -> list[FlowRecord]:
+    """Return one record for each connection (A2), choosing the kind for each destination."""
     syn = [f for f in flows if f.kind is FlowKind.TCP_SYN]
-    return syn or [f for f in flows if f.kind is FlowKind.TCP_ACCEPT]
+    opened = {f.dst_ip for f in syn}
+    return syn + [f for f in flows if f.kind is FlowKind.TCP_ACCEPT and f.dst_ip not in opened]
 
 
 def busiest_minute(times: list[int]) -> int:
@@ -264,15 +268,17 @@ def _judge_adaptations(
     entries: list[dict[str, Any]],
     strangers: list[FlowRecord],
     base_ns: int,
-) -> None:
-    mine = {c.engagement for c in plan}
+) -> dict[str, str]:
+    """Judge the adaptations and return the queued targets with the campaign of each."""
+    mine = {c.engagement: c.name for c in plan}
     seen: set[str] = set()
-    queued: set[str] = set()
+    queued: dict[str, str] = {}
     adaptations = 0
     for entry in entries:
         if entry.get("event") == "adaptation" and _text(entry.get("engagement")) is None:
             findings.fail(TRACEABLE, "an adaptation names no engagement")
-        if _text(entry.get("engagement")) not in mine:
+        engagement = _text(entry.get("engagement"))
+        if engagement is None or engagement not in mine:
             continue
         event = entry.get("event")
         if event in ("finding", "condition"):
@@ -292,8 +298,9 @@ def _judge_adaptations(
                 )
             else:
                 findings.hold(TRACEABLE)
-                if entry.get("kind") == "target_queued":
-                    queued.add(str(entry.get("target")))
+                target = _text(entry.get("target"))
+                if entry.get("kind") == "target_queued" and target is not None:
+                    queued[target] = mine[engagement]
     unlogged = [f for f in strangers if f.dst_ip not in queued]
     if unlogged:
         findings.fail(
@@ -303,17 +310,32 @@ def _judge_adaptations(
         )
     elif not adaptations:
         findings.skip(TRACEABLE, "the log holds no adaptation to audit")
+    return queued
 
 
 def _judge_findings(
-    findings: Findings, plan: list[Campaign], entries: list[dict[str, Any]]
+    findings: Findings,
+    plan: list[Campaign],
+    entries: list[dict[str, Any]],
+    queued: dict[str, str],
 ) -> None:
-    owner = {host: c.name for c in plan for host in c.hosts}
-    mine: dict[str | None, str] = {c.engagement: c.name for c in plan}
+    owner = {**queued, **{host: c.name for c in plan for host in c.hosts}}
+    mine = {c.engagement: c.name for c in plan}
     found: set[str] = set()
     for entry in entries:
+        if entry.get("event") != "finding":
+            continue
         engagement = _text(entry.get("engagement"))
-        if entry.get("event") != "finding" or engagement not in mine:
+        if engagement is None:
+            target = str(entry.get("target"))
+            if target in owner and entry.get("campaign") != owner[target]:
+                findings.fail(
+                    SEPARATE,
+                    "a finding with no engagement is filed under another campaign than its "
+                    "target's",
+                )
+            continue
+        if engagement not in mine:
             continue
         name = mine[engagement]
         if entry.get("campaign") != name or owner.get(str(entry.get("target"))) != name:
@@ -435,8 +457,8 @@ def evaluate(
                 findings.skip(point, log)
         else:
             strangers = [f for f in flows if f.dst_ip not in ours and f.kind in REACH_KINDS]
-            _judge_adaptations(findings, plan, log, strangers, base_ns)
-            _judge_findings(findings, plan, log)
+            queued = _judge_adaptations(findings, plan, log, strangers, base_ns)
+            _judge_findings(findings, plan, log, queued)
             writer.record(
                 "audit-export.jsonl",
                 data,

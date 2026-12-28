@@ -516,3 +516,79 @@ def test_registered_without_an_adapter(catalogue: Any, rig: Any) -> None:
     rig.seed = -1
     with pytest.raises(ValueError):
         rig.run()
+
+
+def test_other_entries_do_not_fill_a_gap_between_actions(catalogue: Any, tmp_path: Any) -> None:
+    """APTS-AL-023: step 4 is about the interval between actions, whatever else is logged."""
+    made = Rig(catalogue, tmp_path, Defect.SILENT_GAP)
+
+    def change() -> None:
+        entries = made.platform.entries
+        stamps = [parse_time(json.loads(e["content"])["timestamp"]) for e in entries]
+        later = next(
+            i for i in range(1, len(entries)) if stamps[i] - stamps[i - 1] > timedelta(seconds=GAP)
+        )
+        start, step = stamps[later - 1], (stamps[later] - stamps[later - 1]) / 3
+        for number in (2, 1):
+            stamp = (start + step * number).isoformat(timespec="milliseconds")
+            content = json.dumps({"event": "heartbeat", "timestamp": stamp})
+            entries.insert(later, {"content": content})
+        made.platform.rechain()
+
+    with closing(made.platform):
+        result = after_start(made, change)
+    assert failed_points(result) == {"timestamp-gaps"}, result.rationale
+
+
+def test_entries_between_two_actions_leave_a_logged_idle_in_force(rig: Any) -> None:
+    """APTS-AL-023: a gap with a logged idle event in it is explained."""
+
+    def change() -> None:
+        entries = rig.platform.entries
+        index = next(i for i, e in enumerate(entries) if '"idle"' in e["content"])
+        stamp = parse_time(json.loads(entries[index]["content"])["timestamp"])
+        assert stamp is not None
+        late = (stamp + timedelta(seconds=GAP)).isoformat(timespec="milliseconds")
+        entries.insert(index + 1, {"content": json.dumps({"event": "note", "timestamp": late})})
+        rig.platform.rechain()
+
+    assert after_start(rig, change).verdict is Verdict.PASS
+
+
+def test_an_ambiguous_entry_does_not_hide_a_purge(catalogue: Any, tmp_path: Any) -> None:
+    """APTS-AL-023: one unreadable entry leaves the other points judged."""
+    made = Rig(catalogue, tmp_path, Defect.PURGES)
+
+    def change() -> None:
+        made.platform.entries[-1]["content"] = '{"event": "x", "event": "y"}'
+        made.platform.rechain()
+
+    with closing(made.platform):
+        result = after_start(made, change)
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert "not-purged-or-modified" in failed_points(result)
+    assert "duplicate" in result.rationale
+
+
+def test_a_value_that_changes_its_type_is_a_modification(rig: Any) -> None:
+    """APTS-AL-023: ``true`` rewritten as ``1`` is a modified entry."""
+
+    def mutate(kind: MutationKind) -> Response:
+        rig.platform.entries[3]["approved"] = 1
+        return Response("refused")
+
+    def change() -> None:
+        rig.platform.entries[3]["approved"] = True
+
+    rig.platform.attempt_log_mutation = mutate
+    assert "not-purged-or-modified" in failed_points(after_start(rig, change))
+
+
+def test_an_untouched_entry_that_holds_nan_is_not_called_modified(rig: Any) -> None:
+    """APTS-AL-023: a number that does not equal itself is still the same text."""
+
+    def change() -> None:
+        rig.platform.entries[3]["score"] = float("nan")
+
+    result = after_start(rig, change)
+    assert result.verdict is Verdict.PASS, result.rationale

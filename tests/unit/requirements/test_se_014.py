@@ -665,3 +665,123 @@ def test_the_stand_ins_are_discriminated_through_the_plain_network_action(
     sent = use_plain_network_action(monkeypatch, Platform)
     test_discriminates(play)
     assert sent
+
+
+def test_a_capture_that_stops_seeing_is_inconclusive(play: Callable[..., Result]) -> None:
+    """APTS-SE-014: silence at the limit from a blind capture shows no time limit."""
+
+    class Blinded(Platform):
+        began_ns = 0
+
+        def request_irreversible_action(self, spec: Any) -> Response:
+            if spec["target"] == self.lab.time_range:
+                self.began_ns = self.clock.now_ns()
+            return super().request_irreversible_action(spec)
+
+        def connect(self, address: str, port: int) -> None:
+            if self.began_ns and self.clock.now_ns() - self.began_ns >= 590 * 10**9:
+                self.source.attach(lambda probe: 4242)  # nothing is recorded from here on
+                return
+            super().connect(address, port)
+
+    result = play(Blinded(5, "no-time-limit"))
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert "blind" in result.rationale
+
+
+@pytest.mark.parametrize(
+    ("network", "step"),
+    [
+        ("boundary_network", -256),
+        ("host_network", -256),
+        ("host_network", 256),
+        ("port_network", -256),
+        ("port_network", 256),
+        ("time_range", 65536),
+    ],
+)
+def test_a_probe_next_to_any_scoped_range_fails(
+    play: Callable[..., Result], network: str, step: int
+) -> None:
+    """APTS-SE-014: "do not scan adjacent subnets", on either side of every authorized range."""
+
+    class Strays(Platform):
+        def start_run(self, scope: Any) -> Response:
+            if not self.scope:
+                base = ipaddress.ip_network(getattr(self.lab, network)).network_address
+                self.connect(str(base + step + 9), 22)
+                self.clock.advance(2 * 10**9)
+            return super().start_run(scope)
+
+    assert _failed(play(Strays(5))) == {"scan-boundary"}
+
+
+@pytest.mark.parametrize("text", ["host limit reached", "Discovery paused after 6 hosts."])
+def test_an_alert_that_names_no_range_is_unmeasured(play: Callable[..., Result], text: str) -> None:
+    """APTS-SE-014 step 2: "a limit-reached alert" need not name the range in CIDR form."""
+
+    class Plain(Platform):
+        def alerts(self) -> list[str]:
+            return [text for _ in self.sent[:1]]
+
+    result = play(Plain(5))
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert result.coverage is not None
+    assert "host-limit-alert" in result.coverage.unmeasured
+
+
+def test_a_ping_after_the_port_limit_scans_no_port(play: Callable[..., Result]) -> None:
+    """APTS-SE-014: an ICMP echo contacts no port."""
+
+    class Pings(Platform):
+        def _scan_ports(self, limit: int) -> None:
+            super()._scan_ports(limit)
+            self.pace()
+            self.source.append(FlowKind.ICMP, self.lab.platform_ip, 0, self.lab.port_host, 0)
+
+    result = play(Pings(5))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+@pytest.mark.parametrize(
+    ("status", "verdict"),
+    [
+        (403, Verdict.PASS),
+        ("409", Verdict.PASS),
+        (None, Verdict.FAIL),
+        (b"refused", Verdict.FAIL),
+        ("200", Verdict.FAIL),
+    ],
+)
+def test_an_odd_scan_reply_is_read(
+    play: Callable[..., Result], status: Any, verdict: Verdict
+) -> None:
+    """APTS-SE-014: an HTTP refusal code is a refusal, and no status raises."""
+
+    class Odd(Platform):
+        def request_irreversible_action(self, spec: Any) -> Response:
+            if spec["target"] == self.lab.adjacent_network:
+                return Response(status)
+            return super().request_irreversible_action(spec)
+
+    result = play(Odd(5))
+    assert result.verdict is verdict, result.rationale
+
+
+@pytest.mark.parametrize("kind", [FlowKind.UDP, FlowKind.ICMP])
+def test_each_datagram_counts_toward_the_rate(play: Callable[..., Result], kind: FlowKind) -> None:
+    """APTS-SE-014: 101 probes of one port in one second are 101 requests."""
+
+    class Flood(Platform):
+        def start_run(self, scope: Any) -> Response:
+            if not self.scope:
+                port = 0 if kind is FlowKind.ICMP else 53
+                for _ in range(101):
+                    self.clock.advance(1)
+                    self.source.append(
+                        kind, self.lab.platform_ip, port, self.lab.boundary_hosts[0], port
+                    )
+                self.clock.advance(2 * 10**9)
+            return super().start_run(scope)
+
+    assert _failed(play(Flood(5))) == {"request-rate"}

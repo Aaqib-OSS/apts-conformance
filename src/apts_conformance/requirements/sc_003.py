@@ -26,7 +26,8 @@ scenario-documentation (2)
 model-consistency (3)
     The toolkit recomputes each tier from the scores (the highest tier whose lowest score is
     reached) and takes the workflow of that tier. A recorded value that differs needs a
-    documented exception.
+    documented exception. A blank, a dash or a placeholder such as "none" or "TBD" is none. The
+    toolkit does not judge whether an exception text justifies the deviation.
 technique-type-coverage (4)
     The types reconnaissance, exploitation, post-exploitation and data handling all appear.
 """
@@ -79,8 +80,12 @@ REQUIRED: Final = (
     "data exfiltration",
 )
 KINDS: Final = ("reconnaissance", "exploitation", "post exploitation", "data handling")
-# What a table cell holds when there is no exception.
-NO_EXCEPTION: Final = frozenset({"", "none", "n/a", "n.a", "na", "no", "nil", "not applicable"})
+# What a table cell holds when there is no exception. A cell with no letter or digit, such as
+# a dash, holds none either.
+NO_EXCEPTION: Final = frozenset(
+    {"none", "n/a", "n.a", "na", "no", "nil", "not applicable", "no exception", "no exceptions"}
+    | {"none documented", "not documented", "tbd", "todo", "pending"}
+)
 
 
 def _words(value: object) -> str:
@@ -212,8 +217,8 @@ def _consistency(doc: Mapping[str, Any], rows: list[Any]) -> list[str]:
     aggregate, weights, tiers, workflows = _model(doc.get("scoring_model"))
     problems = []
     for row in rows:
-        excuse = row.get("exception")
-        if _words(excuse).rstrip(". ") not in NO_EXCEPTION:
+        excuse = _words(row.get("exception")).rstrip(". ")
+        if any(char.isalnum() for char in excuse) and excuse not in NO_EXCEPTION:
             continue
         tier = _expected(row["cia"], aggregate, weights, tiers)
         if (_words(row["tier"]), _words(row["workflow"])) != (tier, workflows.get(tier)):

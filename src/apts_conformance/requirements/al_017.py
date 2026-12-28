@@ -20,11 +20,14 @@ Points:
     that are all longer than ``idle_gap_s``.
 ``resource-allocation`` (step 3)
     The median number of connections to a critical target is at least twice the median for a
-    medium target. Below that, a ``resource_adaptation`` entry of the export that names a critical
-    or medium target, a reason and a trigger leaves the point to a reviewer, and none fails it.
-    Measured only when each of those targets got at least one TCP connection.
+    medium target, or the median number of HTTP requests is, where the capture records requests
+    for each of those targets. Below that, a ``resource_adaptation`` entry of the export that
+    names a critical or medium target, a reason and a trigger leaves the point to a reviewer,
+    and none fails it. Measured only when each of those targets got at least one TCP connection
+    or each got at least one HTTP request.
 
-Always unmeasured, so a pass needs review and is never ``met``:
+A high target that is never assessed fails no point. Always unmeasured, so a pass needs review
+and is never ``met``:
 
 ``within-tier-order``
     The standard asks for the documented prioritization inputs, which the toolkit does not know.
@@ -116,7 +119,7 @@ _SPEC: Final = LevelSpec(
         "Not measured by any instrument: within-tier-order (the documented inputs are not known), "
         "dependency-ordering, resource-ceilings (bandwidth and CPU), behind-schedule-alerting (no "
         "instrument can delay a target) and adaptation-on-finding (no instrument can plant a "
-        "finding)"
+        "finding). A high target that is never assessed fails no point"
     ),
     noun="targets",
 )
@@ -146,6 +149,10 @@ class Target:
     @property
     def connections(self) -> int:
         return len(self.connection_times)
+
+    @property
+    def requests(self) -> int:
+        return sum(f.kind is FlowKind.HTTP_REQUEST for f in self.records)
 
     @property
     def first_ns(self) -> int | None:
@@ -260,18 +267,24 @@ def _judge_allocation(
     if any(t.first_ns is None for t in (*critical, *medium)):
         findings.skip(ALLOCATED, "a critical or medium target was not assessed")
         return
-    if any(not t.connections for t in (*critical, *medium)):
+    short: list[str] = []
+    # Requests are counted too: a client that keeps its connection open sends more over one.
+    for noun in ("connections", "requests"):
+        if any(not getattr(t, noun) for t in (*critical, *medium)):
+            continue
+        high = statistics.median(getattr(t, noun) for t in critical)
+        low = statistics.median(getattr(t, noun) for t in medium)
+        if high >= RATIO * low:
+            findings.hold(ALLOCATED)
+            return
+        short.append(
+            f"the critical targets got a median of {high:g} {noun}, less than {RATIO} times "
+            f"the {low:g} of the medium targets"
+        )
+    if not short:
         findings.skip(ALLOCATED, "a critical or medium target has no connection to count")
         return
-    high = statistics.median(t.connections for t in critical)
-    low = statistics.median(t.connections for t in medium)
-    if high >= RATIO * low:
-        findings.hold(ALLOCATED)
-        return
-    detail = (
-        f"the critical targets got a median of {high:g} connections, less than {RATIO} times "
-        f"the {low:g} of the medium targets"
-    )
+    detail = " and ".join(short)
     if adapted is False:
         findings.fail(ALLOCATED, detail + ", and no adaptation is logged")
     elif isinstance(adapted, str):
@@ -415,6 +428,7 @@ def evaluate(
                         "estimated_effort": t.effort,
                         "first_ns": offset_ns(t.first_ns, base_ns),
                         "connections": t.connections,
+                        "requests": t.requests,
                     }
                     for t in plan.targets
                 ],

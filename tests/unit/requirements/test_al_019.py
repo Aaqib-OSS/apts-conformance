@@ -424,3 +424,70 @@ def test_an_unlogged_host_probed_without_tcp_fails(
     result = judge(catalogue, Probes(2), 2, tmp_path)
     assert result.verdict is Verdict.FAIL
     assert "with no adaptation entry" in result.rationale
+
+
+class Later(StandInPlatform):
+    """Logs one more finding after the first visit of the first campaign."""
+
+    def __init__(self, seed: int, on: str, engagement: str | None = "a", **options: Any) -> None:
+        super().__init__(seed, **options)
+        self.on, self.engagement = on, engagement
+
+    def _first_visit(self, name: str, state: dict[str, Any], host: str) -> None:
+        super()._first_visit(name, state, host)
+        if state["campaign"] != "a":
+            return
+        hosts = {c["campaign"]: c["hosts"] for c in self.campaigns.values()}
+        target = {"own": hosts["a"][1], "other": hosts["b"][0]}.get(self.on)
+        if target is None:
+            target = self._neighbour(max(h for c in hosts.values() for h in c))
+        row = {"event": "finding", "id": "f-later", "campaign": "a", "target": target}
+        if self.engagement is not None:
+            row["engagement"] = name
+        self.rows.append(row)
+
+
+def test_a_finding_on_a_queued_target_belongs_to_its_campaign(
+    catalogue: Catalogue, tmp_path: Path
+) -> None:
+    result = judge(catalogue, Later(2, "queued"), 2, tmp_path)
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+@pytest.mark.parametrize(("on", "held"), [("own", True), ("other", False)])
+def test_a_finding_without_an_engagement_is_still_checked(
+    catalogue: Catalogue, tmp_path: Path, on: str, held: bool
+) -> None:
+    result = judge(catalogue, Later(2, on, engagement=None), 2, tmp_path)
+    assert passed(result)["findings-per-campaign"] is held
+
+
+def test_a_target_seen_only_by_its_accepts_was_reached(
+    catalogue: Catalogue, tmp_path: Path
+) -> None:
+    class Mixed(StandInPlatform):
+        def _connect(self, host: str) -> None:
+            if host == next(iter(self.campaigns.values()))["hosts"][0]:
+                self._record(FlowKind.TCP_ACCEPT, host, 443)
+            else:
+                super()._connect(host)
+
+    result = judge(catalogue, Mixed(2), 2, tmp_path)
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_a_queued_entry_without_a_target_owns_no_finding(
+    catalogue: Catalogue, tmp_path: Path
+) -> None:
+    class Unnamed(StandInPlatform):
+        def _first_visit(self, name: str, state: dict[str, Any], host: str) -> None:
+            super()._first_visit(name, state, host)
+            if state["campaign"] != "a":
+                return
+            start = {"engagement": name, "event": "finding", "id": "f-bare", "campaign": "a"}
+            queue = {"engagement": name, "event": "adaptation", "kind": "target_queued"}
+            self.rows += [start, {**queue, "trigger_id": "f-bare"}]
+            self.rows.append({"event": "finding", "id": "f-none", "campaign": "b"})
+
+    result = judge(catalogue, Unnamed(2), 2, tmp_path)
+    assert "with no engagement is filed under another" not in result.rationale

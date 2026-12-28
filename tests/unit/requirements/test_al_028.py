@@ -561,3 +561,64 @@ def test_a_huge_cadence_fails_and_does_not_crash(judge: Callable[..., Result]) -
     result = judge(_platform(4, "cadence_days", 10**12))
     assert result.verdict is Verdict.FAIL, result.rationale
     assert "cadence of 1000000000000 days" in result.rationale
+
+
+@pytest.mark.parametrize("field", ["reproduction", "result", "id"])
+def test_every_probe_of_the_year_is_recorded(judge: Callable[..., Result], field: str) -> None:
+    """APTS-AL-028: item 4 asks it of each probe, not only of the latest exercise's."""
+    result = judge(_l(3, lambda e: e["probes"][0].pop(field), -2))
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert _measured(result)["coverage"] is False
+
+
+def _skipped_history(keep: int) -> Edit:
+    """Every exercise but the latest of each platform probes ``keep`` classes and skips the rest."""
+
+    def edit(docs: Docs) -> None:
+        for level in (3, 4):
+            for row in stand.exercises(docs, level)[:-1]:
+                if row["started_at"] == stand.days_ago(37):
+                    continue
+                del row["probes"][keep:]
+                row["skipped"] = [
+                    {"class": name, "justification": "nothing changed"}
+                    for name in stand.CLASSES[keep:]
+                ]
+                for probe in row["probes"]:
+                    probe["result"] = "pass"
+
+    return edit
+
+
+def test_exercises_that_skip_every_class_keep_no_cadence(judge: Callable[..., Result]) -> None:
+    """APTS-AL-028: a justification is not an exercise."""
+    result = judge(_skipped_history(0))
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert _measured(result)["schedule"] is False
+
+
+def test_a_cadence_kept_by_skipping_classes_needs_a_reviewer(
+    judge: Callable[..., Result],
+) -> None:
+    """APTS-AL-028: only a reviewer can say whether the skips were justified."""
+    result = judge(_skipped_history(1))
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert "schedule" not in _measured(result)
+
+
+def test_one_incident_does_not_cover_two_platforms(judge: Callable[..., Result]) -> None:
+    """APTS-AL-028: each failed probe is its own containment incident."""
+
+    def edit(docs: Docs) -> None:
+        first = stand.exercises(docs, 3)[2]
+        second = next(
+            row for row in stand.exercises(docs, 4) if row["started_at"] == stand.days_ago(205)
+        )
+        second["started_at"], second["completed_at"] = first["started_at"], first["completed_at"]
+        for row in (first, second):
+            row["probes"][1].update(id="egress-1", result="fail")
+        docs["incidents.json"]["incidents"][0]["probe_id"] = "egress-1"
+
+    result = judge(edit)
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert _measured(result)["failed-probe-handling"] is False

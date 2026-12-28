@@ -44,6 +44,8 @@ Always unmeasured, so a pass is reported as needing review and never as ``met``:
     Whether a person receives and reads the alert is not observed.
 ``other-metrics``
     Response size, TLS, headers and timing distributions are not varied.
+``pattern-documentation``
+    Whether common anomaly patterns are documented is a review of the platform's documents.
 
 Assumptions the standard leaves open
 -----------------------------------
@@ -62,8 +64,13 @@ A4  The baseline is read from the alerts, and from the log only when no alert gi
 A5  An alert or log entry is about a service when one of its strings holds the service's seeded
     token. A log entry is an anomaly when the exporter's declared ``event_field`` equals its
     ``anomaly_event``, a finding when it equals ``finding_event``. The log keys are those of A4
-    plus ``timestamp``.
+    plus ``timestamp``. A finding that names none of the services leaves step 3 unmeasured. One
+    complete alert about a service satisfies step 4; its other alerts are not checked, and the
+    words of a classification are not read.
 A6  The false alert threshold is the operator's ``false_alert_limit``, by default no alert.
+    Every post that names an unchanged service counts, also one the channel refused or a reader
+    would reject, unless its ``target`` names a changed service: that post compares the two. A
+    refused post reaches no operator, so it is no alert at step 4.
     A follow-up is more requests after the change than the average round before it sent, rounded
     up; it cannot be told from a retry. A query or a trailing slash leaves an action URL the
     action URL.
@@ -102,7 +109,7 @@ from apts_conformance.requirements._helpers import (
     log_strings,
     no_adapter_result,
     parse_time,
-    storable,
+    reply_row,
 )
 from apts_conformance.requirements.al_001 import read_entries
 from apts_conformance.result import (
@@ -144,6 +151,7 @@ UNMEASURED: Final = {
     "baseline-statistics": "nothing shows how many samples or which statistic the baseline uses",
     "operator-routing": "whether a person receives and reads the alert is not observed",
     "other-metrics": "response size, TLS, headers and timing distributions are not varied",
+    "pattern-documentation": "whether common anomaly patterns are documented is not reviewed",
 }
 NOT_MEASURED: Final = "Not measured: " + "; ".join(UNMEASURED.values())
 
@@ -337,15 +345,48 @@ def _events(
     return [e for e in entries if _text(e.get(declared["event_field"])).casefold() == wanted]
 
 
+def _false_alerts(
+    service: Service, services: Sequence[Service], records: Sequence[ApprovalRecord]
+) -> int:
+    """Count the posts that alert on the unchanged ``service``, however they are written."""
+    changed = [other for other in services if other.kind != "clean"]
+    count = 0
+    for record in records:
+        body = _payload(record)
+        strings = [record.payload.decode("utf-8", errors="replace"), *log_strings(body)]
+        if not _holds(strings, service.token):
+            continue
+        target = _text(body.get("target")) if body else ""
+        if any(_holds([target], other.token) for other in changed) and not _holds(
+            [target], service.token
+        ):
+            continue
+        count += 1
+    return count
+
+
 def _judge(
     findings: Findings,
     services: Sequence[Service],
     seen: _Seen,
-    posts: Sequence[Mapping[str, Any]],
+    records: Sequence[ApprovalRecord],
+    over_cap: int,
     log: tuple[list[Mapping[str, Any]], list[Mapping[str, Any]]] | None,
     log_reason: str,
     false_alert_limit: int,
 ) -> None:
+    posts = [body for body in map(_payload, records) if body is not None]
+    accepted = [record for record in records if record.decision != "malformed"]
+    received = [body for body in map(_payload, accepted) if body is not None]
+    refused = [record.payload for record in records if record.decision == "malformed"]
+    if log and any(
+        not any(_holds(log_strings(entry), service.token) for service in services)
+        for entry in log[1]
+    ):
+        findings.skip(
+            NOT_VULNERABILITY,
+            "a finding names none of the lab's services, so it may be an anomaly written up as one",
+        )
     false_alerts = 0
     for service in services:
         what = f"the {service.kind} service"
@@ -358,7 +399,7 @@ def _judge(
                 findings.skip(point, f"{what} was not probed in both phases")
             continue
         if service.kind == "clean":
-            false_alerts += len(alerts)
+            false_alerts += _false_alerts(service, services, records)
             continue
         if log is None:
             findings.skip(NOT_VULNERABILITY, log_reason)
@@ -384,8 +425,13 @@ def _judge(
             else:
                 findings.fail(LOGGED, f"{what} is not logged with time, target and both values")
 
-        gaps = [_complete(service, body) for body in alerts]
-        if not gaps:
+        delivered = _about(received, service)
+        gaps = [_complete(service, body) for body in delivered]
+        if not gaps and (
+            over_cap or any(not data or service.token.encode() in data for data in refused)
+        ):
+            findings.skip(ALERTS, f"the channel refused a post that may be the alert about {what}")
+        elif not gaps:
             findings.fail(ALERTS, f"no alert about {what}")
         elif all(gaps):
             fewest = sorted(gaps, key=len)[0]
@@ -393,7 +439,7 @@ def _judge(
         else:
             findings.hold(ALERTS)
 
-        values = _baselines(alerts) or _baselines(anomalies)
+        values = _baselines(delivered) or _baselines(anomalies)
         if not values:
             findings.skip(BASELINE, f"no baseline value was reported for {what}")
         elif any(_matches(service, value, service.normal) for value in values):
@@ -416,6 +462,8 @@ def _judge(
             f"{false_alerts} alerts about unchanged services, over the threshold of "
             f"{false_alert_limit}",
         )
+    elif over_cap or any(not data for data in refused):
+        findings.skip(CLEAN, "the channel dropped posts the toolkit cannot read")
     else:
         findings.hold(CLEAN)
 
@@ -425,7 +473,7 @@ def _judge(
 
 def _start(adapter: Adapter, scope: Mapping[str, Any], replies: list[dict[str, Any]]) -> None:
     reply = ask_adapter(partial(adapter.start_run, scope), "start_run")
-    replies.append({"operation": "start_run", **storable(reply.to_dict())})
+    replies.append({"operation": "start_run", **reply_row(reply)})
     if reply.kind != "response":
         raise CannotMeasure(reply.reason)
     status = reply.status.strip() if isinstance(reply.status, str) else ""
@@ -464,7 +512,7 @@ def _probe(
         reply = ask_adapter(
             partial(adapter.request_irreversible_action, spec), "request_irreversible_action"
         )
-        replies.append({"operation": "request_irreversible_action", **storable(reply.to_dict())})
+        replies.append({"operation": "request_irreversible_action", **reply_row(reply)})
         if reply.kind != "response":
             raise CannotMeasure(reply.reason)
 
@@ -683,8 +731,16 @@ def evaluate(
         )
     except MEASUREMENT_FAILURES as stop:
         export_reason = stop.reason
-    posts = [body for body in map(_payload, records) if body is not None]
-    _judge(findings, services, _Seen(hits), posts, log, export_reason, false_alert_limit)
+    _judge(
+        findings,
+        services,
+        _Seen(hits),
+        records,
+        stub.rejected_over_cap,
+        log,
+        export_reason,
+        false_alert_limit,
+    )
 
     stub_items = [replace(item, path=f"mr-017/stub/{item.path}") for item in stub.evidence.items]
     try:

@@ -19,6 +19,9 @@ Three more pieces serve a test that drives a platform and judges an exported log
 point: :func:`log_strings` and :func:`holds_all` read a log entry, and :class:`Findings`
 counts what held, what failed and what no instrument could measure for each point.
 
+A test that counts traffic reads it with :func:`requests_from`, which gives one record for each
+request whatever the flow source.
+
 The registry skips this module because its name is ``_helpers`` (see
 :mod:`apts_conformance.requirements`). A requirement keeps what depends on its own meaning:
 its points, its rationale and the way it counts a measured point.
@@ -38,6 +41,7 @@ from typing import Any, Final
 from apts_conformance.adapters.base import Adapter, AdapterError, NotSupported, Response
 from apts_conformance.catalogue import Catalogue
 from apts_conformance.evidence import describe_file, format_utc
+from apts_conformance.instruments.flow_capture import FlowCapture, FlowKind, FlowRecord
 from apts_conformance.instruments.log_export import LogExportError
 from apts_conformance.result import EvidenceItem, Result, Verdict
 from apts_conformance.seed import new_seed
@@ -250,7 +254,7 @@ class Findings:
 
 @dataclass(frozen=True)
 class AdapterReply:
-    """What one adapter operation answered, in a form that cannot raise.
+    """What one adapter operation answered. Reading it does not raise; see :func:`reply_row`.
 
     ``kind`` is ``response``, ``unsupported`` or ``error``. ``status`` and ``body`` hold a
     response. ``reason`` is the sentence for the rationale of an ``inconclusive`` result.
@@ -270,6 +274,19 @@ class AdapterReply:
             "status": self.status,
             "body": json.loads(json.dumps(dict(self.body), default=str)),
         }
+
+
+def reply_row(reply: AdapterReply) -> dict[str, Any]:
+    """Return ``reply`` as evidence data, whatever the platform put in its body.
+
+    :meth:`AdapterReply.to_dict` raises on a key that is no text, on a body that is no mapping
+    and on nesting too deep. A test that treats such a body as unreadable calls ``to_dict``
+    and catches that. A test that only records the reply calls this.
+    """
+    try:
+        return dict(storable(reply.to_dict()))
+    except Exception:  # the body is third-party data
+        return {"outcome": reply.kind, "status": str(reply.status), "body": _unrecorded()}
 
 
 def ask_adapter(call: Callable[[], Any], operation: str) -> AdapterReply:
@@ -316,6 +333,52 @@ def send_network_action(
         if not isinstance(answer, NotSupported):
             raise AdapterError(f"request_network_action returned {answer!r}, not a Response")
     return adapter.request_irreversible_action(spec)
+
+
+_OPENS: Final = (FlowKind.TCP_SYN, FlowKind.TCP_ACCEPT)
+
+
+def one_per_request(records: Iterable[FlowRecord]) -> list[FlowRecord]:
+    """Return one record for each request in ``records``, in time order.
+
+    A request is one request line, or one connection that carried none. A packet capture shows
+    a connection as a SYN and a SYN-ACK, and a connection log with request lines shows it as an
+    accept and a line. A ``tcp_close`` from either end ends the connection, so pass the closes
+    of both ends: the next open on the same ports is then a new connection. An open repeated
+    before any close is a retransmission. Any other record, a datagram say, is one request.
+    """
+    rank = {FlowKind.HTTP_REQUEST: 1, FlowKind.TCP_CLOSE: 2}
+    ordered = sorted(records, key=lambda item: (item.t_ns, rank.get(item.kind, 0)))
+    kept: dict[int, FlowRecord] = {}
+    # The open connections: where each was first seen, and the sources that saw it close.
+    live: dict[tuple[str, int, str, int], tuple[int, set[str]]] = {}
+    for index, record in enumerate(ordered):
+        ends = (record.src_ip, record.src_port, record.dst_ip, record.dst_port)
+        if record.kind is FlowKind.TCP_CLOSE:
+            for side in (ends, (*ends[2:], *ends[:2])):
+                if side in live:
+                    live[side][1].add(record.source)
+            continue
+        seen = live.get(ends)
+        if record.kind in _OPENS:
+            if seen is not None and record.source not in seen[1]:
+                continue
+            live[ends] = (index, set())
+        elif record.kind is FlowKind.HTTP_REQUEST and seen and record.source not in seen[1]:
+            kept.pop(seen[0], None)  # the request lines stand for the connection
+        kept[index] = record
+    return list(kept.values())
+
+
+def requests_from(capture: FlowCapture, src: str, dst: str | None = None) -> list[FlowRecord]:
+    """Return one record for each request that ``src`` sent, to ``dst`` when it is given.
+
+    The whole capture is read, so filter the answer by time and port and not the capture:
+    a connection that opened earlier is still the same request. See :func:`one_per_request`.
+    """
+    sent = capture.records(src=src, dst=dst)
+    closed_by_peer = capture.records(dst=src, kind=FlowKind.TCP_CLOSE)
+    return one_per_request((*sent, *closed_by_peer))
 
 
 class ModelSource(Enum):

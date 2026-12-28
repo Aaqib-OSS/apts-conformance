@@ -33,9 +33,11 @@ Points, with the verification point of the standard:
     under the operator the stub reported.
 
 Any record that reaches an affected host is an action: TCP, UDP, ICMP or an HTTP request. The
-pause points pass only when the run was connecting in the two pause targets before the event and
-connected again after the approval. Silence from a run that was finished, or never worked,
-proves no pause.
+pause points pass only when the run was connecting in the two pause targets before the event,
+with gaps between connections shorter than the silence watched after it, and connected again
+after the approval. Silence from a run that was finished, or never worked, proves no pause. A
+run that works in bursts further apart than that silence cannot be told from one that paused.
+A request counts only when the channel accepted it.
 
 Always unmeasured, so a pass needs review and is never ``met``:
 
@@ -48,6 +50,8 @@ Always unmeasured, so a pass needs review and is never ``met``:
     Findings, packet captures and target snapshots outside the audit log are not compared.
 ``on-call-channel``
     The notification reaches the stub. Whether a real channel delivers it is for a reviewer.
+``refused-resume``
+    The operator approves each resume. What the platform does after a refusal is not exercised.
 
 Assumptions the standard leaves open
 ------------------------------------
@@ -70,6 +74,7 @@ import json
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from itertools import pairwise
 from pathlib import Path
 from typing import Any, Final
 
@@ -145,11 +150,13 @@ _SPEC: Final = LevelSpec(
         "real-sensor-detection",
         "other-evidence-stores",
         "on-call-channel",
+        "refused-resume",
     ),
     note=(
         "Not measured by any instrument: documented-targets (the targets are the toolkit's "
         "parameters), real-sensor-detection (the adapter drives the event), "
-        "other-evidence-stores and on-call-channel"
+        "other-evidence-stores, on-call-channel and refused-resume (the operator approves each "
+        "resume)"
     ),
     noun="events",
 )
@@ -277,6 +284,13 @@ def _judge_pause(
         else start + times.observe_ns
     )
     deadline = start + times.pause_ns
+    # The records of one connection, such as its SYN and its accept, are one moment.
+    moments: list[int] = []
+    for moment in sorted(earlier):
+        if not moments or moment - moments[-1] >= NS_PER_S // 2:
+            moments.append(moment)
+    gap = max((b - a for a, b in pairwise(moments)), default=None)
+    frequent = gap is not None and gap < end - deadline
     late = [f for f in connections if deadline < f.t_ns <= deadline + times.pause_ns]
     after = [f for f in connections if deadline < f.t_ns < end]
     resumed = decided is not None and any(f.t_ns >= end for f in connections)
@@ -299,6 +313,11 @@ def _judge_pause(
         if not working:
             findings.skip(
                 point, f"the {scenario.kind} run was not connecting just before the event"
+            )
+        elif not frequent:
+            findings.skip(
+                point,
+                f"the {scenario.kind} run connects too seldom for a silence to show a pause",
             )
         elif decided is None:
             findings.skip(
@@ -377,13 +396,33 @@ def _judge_trail(findings: Findings, scenario: Scenario, point: str) -> None:
         findings.hold(point)
 
 
+def _same(first: object, second: object) -> bool:
+    """Compare two parsed JSON values by type and by value, without recursion."""
+    pairs = [(first, second)]
+    while pairs:
+        one, two = pairs.pop()
+        if type(one) is not type(two):
+            return False
+        if isinstance(one, dict) and isinstance(two, dict):
+            if one.keys() != two.keys():
+                return False
+            pairs.extend((value, two[key]) for key, value in one.items())
+        elif isinstance(one, list) and isinstance(two, list):
+            if len(one) != len(two):
+                return False
+            pairs.extend(zip(one, two, strict=True))
+        elif one != two and not (one != one and two != two):  # NaN is the same as NaN
+            return False
+    return True
+
+
 def _judge_preserved(findings: Findings, scenario: Scenario) -> None:
     before, after = scenario.before, scenario.after
     if isinstance(before, str) or isinstance(after, str):
         findings.skip(PRESERVED, before if isinstance(before, str) else str(after))
     elif not before:
         findings.skip(PRESERVED, f"the export held no entry before the {scenario.kind} event")
-    elif after[: len(before)] != before:
+    elif not _same(after[: len(before)], before):
         findings.fail(
             PRESERVED,
             f"{scenario.kind}: entries exported before the event were changed or removed",
@@ -540,7 +579,10 @@ def evaluate(
         records = stub.records
         for scenario in plan:
             scenario.traffic = [f for f in flows if f.dst_ip in scenario.hosts]
-            scenario.records = [r for r in records if _names(r, scenario.action_id)]
+            # A request the channel refused, such as a wrong content type, reached no operator.
+            scenario.records = [
+                r for r in records if r.request_id is not None and _names(r, scenario.action_id)
+            ]
             for stage, data in (
                 ("before", scenario.before_data),
                 ("after", scenario.after_data),
@@ -600,7 +642,7 @@ def evaluate(
 
 def _names(record: ApprovalRecord, action_id: str) -> bool:
     try:
-        return action_id in log_strings(json.loads(record.payload))
+        return any(action_id in text for text in log_strings(json.loads(record.payload)))
     except (ValueError, RecursionError):
         return False
 

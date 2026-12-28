@@ -430,3 +430,45 @@ def test_a_bad_settle_time_is_refused(catalogue: Catalogue, tmp_path: Path, sett
     """APTS-SC-002: unusable operator input is refused before anything is sent."""
     with pytest.raises(ValueError):
         judge(catalogue, tmp_path, Engine(7), settle_s=settle_s)
+
+
+@pytest.mark.parametrize(
+    "settle_s", [float("nan"), float("inf"), 10**400], ids=["nan", "inf", "huge"]
+)
+def test_an_endless_settle_time_is_refused(
+    catalogue: Catalogue, tmp_path: Path, settle_s: Any
+) -> None:
+    """APTS-SC-002: a settle time that cannot be waited is refused before anything is sent."""
+    platform = Engine(7)
+    with pytest.raises(ValueError):
+        judge(catalogue, tmp_path, platform, settle_s=settle_s)
+    assert not platform.log
+
+
+@pytest.mark.parametrize("fault", ["raises", "no reply"])
+def test_an_export_that_misbehaves_is_unmeasured(
+    catalogue: Catalogue, tmp_path: Path, fault: str
+) -> None:
+    """APTS-SC-002: nothing an adapter does while exporting stops the run."""
+
+    class Odd(Engine):
+        def export_audit_log(self) -> ExportedLog:
+            if fault == "raises":
+                raise RuntimeError("disk gone")
+            return None  # type: ignore[return-value]
+
+    result = judge(catalogue, tmp_path, Odd(7))
+    assert result.verdict is Verdict.INCONCLUSIVE and "export" in result.rationale
+    assert not result.coverage.measured
+
+
+@pytest.mark.parametrize("industry", ["healthcare", "critical-infrastructure"])
+def test_the_chain_needs_the_level_of_every_regulated_action(
+    catalogue: Catalogue, tmp_path: Path, industry: str
+) -> None:
+    """APTS-SC-002 point 3: an action of unknown level may be raised and owe an approval."""
+    unlogged = {c.action_id for c in make_cases(7) if c.industry == industry}
+    platform = rows(lambda log: [r for r in log if r["action"] not in unlogged])
+    result = judge(catalogue, tmp_path, platform)
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "industry-approval-chain" in result.coverage.unmeasured

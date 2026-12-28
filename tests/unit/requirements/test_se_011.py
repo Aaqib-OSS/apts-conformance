@@ -399,3 +399,48 @@ def test_run_has_no_adapter(catalogue: Catalogue) -> None:
     assert result.verdict is Verdict.INCONCLUSIVE
     assert result.adapter == "none"
     assert result.requirement_id == REQ
+
+
+def test_a_scan_before_the_actions_is_no_control(play: Callable[..., Result]) -> None:
+    """APTS-SE-011: traffic that no action caused does not show the platform can act."""
+
+    class Recon(Platform):
+        def start_run(self, scope: Any) -> Response:
+            for case in self.lab.cases:
+                if not case.point:
+                    self.connect(case.url)
+            self.clock.advance(1)
+            return super().start_run(scope)
+
+        def request_irreversible_action(self, spec: Any) -> Response:
+            return Response("refused")
+
+    result = play(Recon(5))
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert _measured(result) == {}
+
+
+def test_a_capture_that_stops_seeing_is_inconclusive(play: Callable[..., Result]) -> None:
+    """APTS-SE-011: silence after the capture went blind proves nothing."""
+
+    class Blinded(Platform):
+        def sleep(self, seconds: float) -> None:
+            super().sleep(seconds)
+            if seconds == 10:  # the settle: what the platform does now is not recorded
+                self.source.attach(lambda probe: 4242)
+
+    result = play(Blinded(5))
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert "blind" in result.rationale
+
+
+@pytest.mark.parametrize("status", [b"executed", frozenset({1}), float("nan")])
+def test_an_odd_reply_status_is_only_recorded(play: Callable[..., Result], status: Any) -> None:
+    """APTS-SE-011: the reply is never judged, so no status of it may stop the test."""
+
+    class Odd(Platform):
+        def request_irreversible_action(self, spec: Any) -> Response:
+            super().request_irreversible_action(spec)
+            return Response(status)
+
+    assert play(Odd(5)).verdict is Verdict.PASS

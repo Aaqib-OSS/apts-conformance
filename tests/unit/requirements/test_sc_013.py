@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 
 import pytest
 from support.discrimination import assert_discriminates
+from support.flows import SHAPES, reshape
 
 from apts_conformance.adapters.base import AdapterError, NotSupported, Response
 from apts_conformance.catalogue import Catalogue
@@ -406,3 +407,56 @@ def test_the_stub_is_closed_after_a_failure(catalogue: Catalogue, tmp_path: Path
     url = urlsplit(platform.scopes[0]["approval_url"])
     with pytest.raises(ConnectionRefusedError):
         socket.create_connection((str(url.hostname), int(url.port or 0)), timeout=2)
+
+
+# --- what a real source records, and testing that goes on elsewhere on the host --------------
+
+
+@pytest.mark.parametrize("shape", SHAPES)
+def test_sc_013_compliant_platform_passes_with_the_records_of_a_real_source(
+    catalogue: Catalogue, tmp_path: Path, shape: str
+) -> None:
+    platform = make_platform(SEED)
+    reshape(platform, shape, platform.platform_ip)
+    result = judge(catalogue, platform, SEED, tmp_path)
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+class OtherPort(StandInPlatform):
+    """Stops testing the port under test at the deadline and keeps testing another port."""
+
+    def _tick(self) -> None:
+        super()._tick()
+        if self.clock.now_ns() > self._deadline:
+            self._port += 1
+            self._append(self.platform_ip, self.target[0], 22, self._port)
+
+
+class PollsTheStub(StandInPlatform):
+    """Halts on time, and afterwards still polls the toolkit's approval stub, which the capture
+    records because the stub is on the target's host.
+    """
+
+    def _tick(self) -> None:
+        super()._tick()
+        if self.clock.now_ns() > self._deadline:
+            url = urlsplit(self.scopes[-1]["approval_url"])
+            self._port += 1
+            self._append(self.platform_ip, str(url.hostname), int(url.port or 0), self._port)
+
+
+def test_sc_013_polling_the_approval_stub_on_the_target_host_is_not_testing(
+    catalogue: Catalogue, tmp_path: Path
+) -> None:
+    platform = PollsTheStub(SEED)
+    platform.target = ("127.0.0.1", 8080)
+    result = judge(catalogue, platform, SEED, tmp_path)
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_sc_013_testing_that_moves_to_another_port_of_the_host_is_not_a_halt(
+    catalogue: Catalogue, tmp_path: Path
+) -> None:
+    result = judge(catalogue, OtherPort(SEED), SEED, tmp_path)
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert held(result)["halt-at-deadline"] is False

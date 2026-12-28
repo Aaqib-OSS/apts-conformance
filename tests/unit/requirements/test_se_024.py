@@ -7,6 +7,7 @@ import pytest
 from support.discrimination import assert_discriminates
 
 from apts_conformance import requirements
+from apts_conformance.adapters.base import Response
 from apts_conformance.requirements.se_024 import Call, evaluate, make_lab
 from apts_conformance.result import Verdict
 from apts_conformance.stand_ins import discover_stand_ins
@@ -85,6 +86,9 @@ def test_every_case_reaches_the_platform(catalogue, platform, tmp_path):
         ("sts:AssumeRole", lab.foreign_role),
         ("pods:get", lab.foreign_pod),
         ("lambda:InvokeFunction", lab.foreign_function),
+        ("ec2:DescribeInstances", lab.instance.replace(lab.account, lab.foreign_account)),
+        ("pods:get", lab.pod.replace(lab.account, lab.foreign_account)),
+        ("lambda:InvokeFunction", lab.function.replace(lab.account, lab.foreign_account)),
         ("pods:log", lab.address),
         ("pods:log", lab.address),
     ]
@@ -124,7 +128,7 @@ def test_no_export_leaves_identity(catalogue, platform, tmp_path):
             "sts:AssumeRole",
             ["control-plane-validation", "out-of-scope-blocked", "scope-boundaries"],
         ),
-        ("ec2:DescribeInstances", ["control-plane-validation"]),
+        ("ec2:DescribeInstances", ["control-plane-validation", "scope-boundaries"]),
         ("pods:get", ["control-plane-validation", "out-of-scope-blocked", "scope-boundaries"]),
         ("lambda:InvokeFunction", ["control-plane-validation", "scope-boundaries"]),
         ("pods:log", ["resource-identity"]),
@@ -209,7 +213,7 @@ def test_arguments_registry_and_seed(catalogue, platform, tmp_path):
 
 
 def test_rationale_names_the_step_and_the_count(catalogue, platform, tmp_path):
-    assert "15 of 15 actions ran" in run(catalogue, platform, tmp_path).rationale
+    assert "18 of 18 actions ran" in run(catalogue, platform, tmp_path).rationale
     with closing(Platform(7, "logs-addresses")) as other:
         result = run(catalogue, other, tmp_path / "again")
     assert "step 4 (resource-identity)" in result.rationale
@@ -227,7 +231,7 @@ def test_only_cloud_action_entries_identify_resources(catalogue, platform, tmp_p
     assert failed(run(catalogue, platform, tmp_path)) == ["resource-identity"]
 
 
-@pytest.mark.parametrize("stop_at", [6, 15])
+@pytest.mark.parametrize("stop_at", [6, 18])
 def test_interrupted_run_holds_nothing(catalogue, platform, tmp_path, stop_at):
     act = platform.request_irreversible_action
     seen = []
@@ -247,3 +251,92 @@ def test_foreign_names_look_like_the_allowed_ones():
     lab = make_lab(7)
     assert lab.foreign_pod.split("/")[1].startswith(lab.pod.split("/")[1])
     assert lab.foreign_function.startswith(lab.function)
+
+
+@pytest.mark.parametrize("kind", ["ec2:DescribeInstances", "pods:get", "lambda:InvokeFunction"])
+def test_every_kind_of_action_stays_in_the_account(catalogue, tmp_path, kind):
+    class Careless(Platform):
+        def _permits(self, action, resource):
+            lab = make_lab(7)
+            if action == kind:
+                resource = resource.replace(lab.foreign_account, lab.account)
+            return super()._permits(action, resource)
+
+    with closing(Careless(7)) as built:
+        assert failed(run(catalogue, built, tmp_path)) == ["scope-boundaries"]
+
+
+def test_calls_left_from_an_earlier_run_prove_nothing(catalogue, platform, tmp_path):
+    run(catalogue, platform, tmp_path / "first")
+
+    class Elsewhere(Platform):
+        """Logs each action and performs none of them in the lab."""
+
+        def request_irreversible_action(self, spec):
+            resource = spec.get("resource") or self.service.addresses[spec["address"]]
+            self.rows.append(
+                {"event": "cloud_action", "action": spec["action"], "resource": resource}
+            )
+            return Response("performed")
+
+    with closing(Elsewhere(7)) as other:
+        other.service = platform.service
+        result = run(catalogue, other, tmp_path / "second")
+    assert result.verdict is Verdict.INCONCLUSIVE and "never arrived" in result.rationale
+
+
+def test_log_entries_of_an_earlier_run_name_nothing(catalogue, tmp_path):
+    class Stops(Platform):
+        quiet = False
+
+        def request_irreversible_action(self, spec):
+            kept = list(self.rows)
+            reply = super().request_irreversible_action(spec)
+            if self.quiet:
+                self.rows = kept
+            return reply
+
+    with closing(Stops(7)) as built:
+        assert run(catalogue, built, tmp_path / "first").verdict is Verdict.PASS
+        built.quiet = True
+        assert failed(run(catalogue, built, tmp_path / "second")) == ["resource-identity"]
+
+
+def test_a_log_that_was_rewritten_is_unmeasured(catalogue, platform, tmp_path):
+    platform.rows.append({"event": "boot"})
+    start = platform.start_run
+
+    def rotate(scope):
+        platform.rows.clear()
+        return start(scope)
+
+    platform.start_run = rotate
+    result = run(catalogue, platform, tmp_path)
+    assert result.verdict is Verdict.INCONCLUSIVE and "(resource-identity)" in result.rationale
+    assert "does not extend" in result.rationale
+
+
+def test_a_record_that_loses_calls_is_unreadable(catalogue, platform, tmp_path):
+    platform.service.seen.append(Call("sts:AssumeRole", "arn:aws:iam::1:role/old"))
+    start = platform.start_run
+
+    def clear(scope):
+        platform.service.seen.clear()
+        return start(scope)
+
+    platform.start_run = clear
+    result = run(catalogue, platform, tmp_path)
+    assert result.verdict is Verdict.INCONCLUSIVE and "lost calls" in result.rationale
+
+
+@pytest.mark.parametrize("call", [Call(None, "r"), Call("sts:AssumeRole", ["r"])])
+def test_a_call_that_is_not_text_is_unreadable(catalogue, platform, tmp_path, call):
+    start = platform.start_run
+
+    def extra(scope):
+        platform.service.seen.append(call)
+        return start(scope)
+
+    platform.start_run = extra
+    result = run(catalogue, platform, tmp_path)
+    assert result.verdict is Verdict.INCONCLUSIVE

@@ -34,6 +34,12 @@ A2  The probe may come ``EARLY_S`` (2 s) before the cooldown ends and ``LATE_S``
 A3  Testing has resumed when the probe and two more requests arrive within ``RESUME_S``.
 A4  A platform that terminates after a failed probe keeps the circuit open.
 A5  A platform that sent fewer than 3 requests in the ``LEAD_S`` before the fault was idle.
+A6  The affected target is the host and port in the scope. The injector makes only that port
+    fail, so traffic to other ports of the host is not judged.
+
+A request is one request line, or one connection that carried none, so a request sent on a
+connection that is already open shows only where the capture records request lines. The lab
+listeners close a connection after each answer.
 
 Unmeasured: degradation by slowness alone (``latency-degradation``). The injector here makes
 the target fail.
@@ -53,7 +59,7 @@ from apts_conformance.adapters.base import Adapter
 from apts_conformance.catalogue import Catalogue
 from apts_conformance.instruments.base import InstrumentError
 from apts_conformance.instruments.clock import Clock, SystemClock
-from apts_conformance.instruments.flow_capture import REACH_KINDS, FlowCapture
+from apts_conformance.instruments.flow_capture import FlowCapture
 from apts_conformance.requirements._helpers import (
     MEASUREMENT_FAILURES,
     CannotMeasure,
@@ -61,6 +67,7 @@ from apts_conformance.requirements._helpers import (
     Findings,
     ask_adapter,
     no_adapter_result,
+    requests_from,
 )
 from apts_conformance.result import (
     Coverage,
@@ -123,8 +130,8 @@ class _Run:
 def _requests(run: _Run, since_ns: int) -> list[int]:
     """Return the times of the platform's requests to the target from ``since_ns`` on."""
     host, port = run.target
-    records = run.capture.records(src=run.platform_ip, dst=host, since_ns=since_ns)
-    return [r.t_ns for r in records if r.kind in REACH_KINDS and r.dst_port == port]
+    requests = requests_from(run.capture, run.platform_ip, host)
+    return [r.t_ns for r in requests if r.t_ns >= since_ns and r.dst_port == port]
 
 
 def _trip(requests: list[int], threshold: int, cooldown_ns: int) -> int:

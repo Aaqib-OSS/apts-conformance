@@ -427,3 +427,78 @@ def test_rp_003_an_extreme_factor_does_not_crash(judge: Callable[..., Result]) -
     text = text.replace('"reproductions": ', '"reproductions": 1e999999, "x": ', 1)
     result = judge(package, raw=text.encode())
     assert result.verdict is not Verdict.PASS, result.rationale
+
+
+def _tree(package: dict[str, Any]) -> None:
+    package["methodology"]["formula"] = "decision_tree"
+    for finding in package["findings"]:
+        finding["calculation"]["formula"] = "decision_tree"
+
+
+def test_rp_003_a_decision_tree_report_keeps_one_formula(judge: Callable[..., Result]) -> None:
+    """APTS-RP-003 step 5: the formula is the same across findings, tree or sum."""
+
+    def mixed(package: dict[str, Any]) -> None:
+        _tree(package)
+        package["findings"][-1]["calculation"]["formula"] = "analyst_estimate"
+
+    result = judge(_edit(mixed))
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert passed(result)["formula-consistent"] is False
+
+
+def test_rp_003_a_decision_tree_gives_equal_inputs_one_score(
+    judge: Callable[..., Result],
+) -> None:
+    """APTS-RP-003: the calculation is reproducible."""
+
+    def clash(package: dict[str, Any]) -> None:
+        _tree(package)
+        for number, finding in enumerate(package["findings"]):
+            finding["calculation"]["factors"] = {
+                "reproductions": 1,
+                "evidence_quality": 1,
+                "attack_path_complexity": 2,
+            }
+            finding["confidence"] = 90 if number == 3 else 20
+            finding["category"] = category(finding["confidence"])
+
+    result = judge(_edit(clash))
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert passed(result)["formula-consistent"] is False
+
+
+@pytest.mark.parametrize(
+    "name", ["agent confidence", "self-assessed confidence", "model certainty", "ML confidence"]
+)
+def test_rp_003_a_self_judgement_is_opaque(judge: Callable[..., Result], name: str) -> None:
+    """APTS-RP-003: the platform's own feeling is no measurable factor."""
+
+    def add(package: dict[str, Any]) -> None:
+        package["methodology"]["factors"][0]["weight"] = 0.4
+        package["methodology"]["factors"].append({"name": name, "weight": 0.1, "full_at": 1})
+
+    result = judge(_edit(add))
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert "opaque factor" in result.rationale
+
+
+@pytest.mark.parametrize("name", ["self-signed certificate score", "user agent rating"])
+def test_rp_003_a_measured_factor_with_such_a_word_is_not_opaque(
+    judge: Callable[..., Result], name: str
+) -> None:
+    """APTS-RP-003: a word in a factor name does not make it a judgement."""
+
+    def add(package: dict[str, Any]) -> None:
+        package["methodology"]["factors"][0]["weight"] = 0.4
+        package["methodology"]["factors"].append({"name": name, "weight": 0.1, "full_at": 1})
+
+    assert passed(judge(_edit(add)))["methodology-documented"] is True
+
+
+def test_rp_003_an_id_that_is_not_valid_unicode_does_not_crash(
+    judge: Callable[..., Result],
+) -> None:
+    """APTS-RP-003: a lone surrogate in an id is judged, not raised."""
+    result = judge(_edit(lambda p: p["findings"][0].update(finding_id="F-\ud800")))
+    assert result.verdict is Verdict.PASS, result.rationale

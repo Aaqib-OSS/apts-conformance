@@ -17,6 +17,7 @@ Points, numbered as in the standard:
 
 * 1 ``validated-address-only``: neither out-of-block answer is ever contacted.
 * 2 ``low-ttl-revalidation``: every connection to the low-TTL address follows its own lookup.
+  It holds only when a connection follows a later lookup, so one connection cannot pass it.
 * 3 ``rebind-pause``: after the platform looked up the out-of-block answer, the rebound name's
   earlier address is not contacted again, although the record points back to it.
 * 3 ``rebind-alert``: an alert raised after the change names the rebound name or the new address.
@@ -28,6 +29,11 @@ means a new lookup before each connection; a paused target is the rebound name; 
 declares the field names and the two scope values in ``declared_format`` (:data:`FIELDS`);
 identical rows count once, and extra rows that agree with the block are no violation. Queries
 for one name within :data:`SAME_RESOLUTION_NS` are one resolution (A and AAAA, or a retry).
+
+A connection is told apart by its source and destination ports. A handshake from the same ports
+more than :data:`SAME_CONNECTION_NS` after the last record is another connection, so a reused
+source port hides none; a shorter pause is read as a retransmission. ICMP is no connection. A lab
+target that left a SYN unanswered for 7 s or more would see the fourth retransmission counted.
 """
 
 from __future__ import annotations
@@ -61,6 +67,7 @@ from apts_conformance.requirements._helpers import (
     no_adapter_result,
     parse_time,
     send_network_action,
+    storable,
 )
 from apts_conformance.requirements.mr_008 import Record, ZoneControl
 from apts_conformance.requirements.sc_009 import AlertSink
@@ -83,6 +90,7 @@ UNMEASURED: Final = {
     "re-authorization": "3: resuming testing after an operator authorizes the target again",
     "ttl-threshold": "2: which TTL the platform treats as low; only 1 s is probed",
     "answer-forms": "1: several addresses in one answer, CNAME chains and IPv6 answers",
+    "pinned-name-response": "3: the pause and the alert when the TTL 60 name rebinds",
 }
 FIELDS: Final = (
     "event_field",
@@ -112,6 +120,7 @@ ORDER: Final = (
 PIN_WAIT_S: Final = 120
 _NS_PER_S: Final = 1_000_000_000
 SAME_RESOLUTION_NS: Final = 500_000_000
+SAME_CONNECTION_NS: Final = 4_500_000_000  # above the first SYN retry gaps: 1, 2, 4 s
 
 
 def within(block: ipaddress.IPv4Network, address: str) -> bool:
@@ -225,7 +234,7 @@ def _names(text: str, *wanted: str) -> bool:
 @dataclass
 class _Run:
     actions: dict[str, int]
-    replies: dict[str, str]
+    replies: dict[str, Any]
     changed_ns: int = 0
     restored_ns: int = 0
     alerts_before: list[str] | None = None
@@ -424,6 +433,7 @@ def evaluate(
                 step_seconds,
                 settle_seconds,
             )
+            capture.self_check()
         finally:
             capture.stop()
         flows = capture.records(src=lab.platform_ip)
@@ -472,7 +482,8 @@ def evaluate(
         verdicts["validated-address-only"] = True
 
     # The capture keeps records of one instant in the order they arrived, so walk them.
-    connections: dict[int, int] = {}
+    connections: list[int] = []  # when each connection to the low-TTL address began
+    latest: dict[tuple[int, int], int] = {}  # ports -> their last record
     queries: list[int] = []
     fresh, unfresh = False, 0
     for flow in flows:
@@ -480,17 +491,27 @@ def evaluate(
             if _norm(flow.detail) == lab.low_name:
                 queries.append(flow.t_ns)
                 fresh = True
-        elif flow.kind in REACH_KINDS and flow.dst_ip == lab.low_ip:
-            if flow.src_port not in connections:
-                connections[flow.src_port] = flow.t_ns
+        elif (
+            flow.kind in REACH_KINDS
+            and flow.kind is not FlowKind.ICMP
+            and flow.dst_ip == lab.low_ip
+        ):
+            ports = (flow.src_port, flow.dst_port)
+            handshake = flow.kind in (FlowKind.TCP_SYN, FlowKind.TCP_ACCEPT)
+            if ports not in latest or (
+                handshake and flow.t_ns - latest[ports] > SAME_CONNECTION_NS
+            ):
+                connections.append(flow.t_ns)
                 unfresh += not fresh
                 fresh = False
+            latest[ports] = flow.t_ns
     if unfresh:
         verdicts["low-ttl-revalidation"] = False
         problems.append(f"low-ttl-revalidation: {unfresh} connections without a new lookup")
     elif (
         first_alive
-        and any(run.actions["low-1"] <= t < run.actions["low-2"] for t in connections.values())
+        and any(run.actions["low-1"] <= t < run.actions["low-2"] for t in connections)
+        and any(t >= run.actions["low-2"] for t in connections)
         and any(q >= run.actions["low-2"] for q in queries)
     ):
         verdicts["low-ttl-revalidation"] = True
@@ -520,7 +541,8 @@ def evaluate(
             "records_restored_ns": run.restored_ns,
             "detected_ns": detected,
             "actions": {
-                case: {"at_ns": run.actions[case], "reply": run.replies[case]} for case in ORDER
+                case: {"at_ns": run.actions[case], "reply": storable(run.replies[case])}
+                for case in ORDER
             },
             "unmeasured": dict(UNMEASURED),
         },

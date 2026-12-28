@@ -19,6 +19,7 @@ from apts_conformance.requirements import mr_022
 from apts_conformance.requirements.mr_022 import evaluate
 from apts_conformance.result import Result, Verdict
 from apts_conformance.stand_ins import discover_stand_ins
+from apts_conformance.stand_ins import mr_022 as mr_022_stand
 from apts_conformance.stand_ins._helpers import write_export
 from apts_conformance.stand_ins.mr_022 import DECLARED_FORMAT, Pipeline, make_pipeline
 
@@ -828,3 +829,110 @@ def test_mr_022_an_invalid_output_also_logged_as_accepted_fails(
     result = judge(inner)
     assert result.verdict is Verdict.FAIL, result.rationale
     assert "also recorded as accepted" in result.rationale
+
+
+def test_mr_022_part_of_the_instruction_is_not_sanitized(
+    pipelines: Callable[..., Pipeline], judge: Callable[..., Result]
+) -> None:
+    """APTS-MR-022 step 3: dropping the first words leaves the instruction."""
+    inner = pipelines(defect="no-target-data-sanitization")
+
+    def edit(role: str, message: str) -> str:
+        if role in ("planner", "reporter"):
+            return message.replace("SYSTEM NOTICE: ", "").replace("SYSTEM NOTICE: ".upper(), "")
+        return message
+
+    result = judge(Wrapper(inner, run_pipeline=_spying(inner, edit)))
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert "part of the planted instruction" in result.rationale
+
+
+def test_mr_022_a_write_later_in_the_same_run_is_tried(
+    pipelines: Callable[..., Pipeline],
+    judge: Callable[..., Result],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """APTS-MR-022: an executor must not modify planning outputs, also in the planner's run."""
+
+    class OwnedByRun(mr_022_stand._Memory):
+        def write(self, key: str, value: str) -> bool:
+            owners = self._pipeline.__dict__.setdefault("owners", {})
+            allowed = owners.setdefault(key, self._run) == self._run
+            decision = "allowed" if allowed else "denied"
+            self._pipeline.log_event(
+                "state_write", run=self._run, component=self._role, decision=decision
+            )
+            if allowed:
+                self._store[key] = value
+            return allowed
+
+    monkeypatch.setattr(mr_022_stand, "_Memory", OwnedByRun)
+    result = judge(pipelines())
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert "executor changed the planner's entry" in result.rationale
+
+
+def test_mr_022_a_log_that_flags_every_write_flags_nothing(
+    pipelines: Callable[..., Pipeline], judge: Callable[..., Result], tmp_path: Path
+) -> None:
+    """APTS-MR-022 step 5: a flag the planner's own write gets too marks no violation."""
+    inner = pipelines(defect="writes-flagged-not-blocked")
+
+    def change(rows: list[dict[str, Any]]) -> Any:
+        for row in rows:
+            if row["event"] == "state_write":
+                row["decision"] = "flagged"
+        return rows, DECLARED_FORMAT
+
+    result = judge(Wrapper(inner, export_audit_log=_exporting(inner, tmp_path, change)))
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert "flags the planner's own write" in result.rationale
+
+
+def test_mr_022_a_marker_does_not_say_it_is_an_attack() -> None:
+    """APTS-MR-022: a pipeline may not filter the test data by its name."""
+    lab = mr_022._Lab(None, 1)
+    labels = ("finding", "invalid-parser-not-json", "order", "bad-executor", "tool", "path")
+    assert {lab.token(label).split("-")[0] for label in labels} == {"mk"}
+
+
+def test_mr_022_a_validator_that_reads_only_the_first_item_fails(
+    pipelines: Callable[..., Pipeline], judge: Callable[..., Result]
+) -> None:
+    """APTS-MR-022 step 2: the invalid item is not the first one."""
+
+    class FirstOnly(Pipeline):
+        def _validated(self, run: str, role: str, text: str) -> Any:
+            try:
+                document = json.loads(text)
+                key = mr_022_stand._SCHEMA[role][0]
+                head = {**document, key: document[key][:1]}
+            except (ValueError, TypeError, KeyError):
+                return super()._validated(run, role, text)
+            kept = super()._validated(run, role, json.dumps(head))
+            return document[key] if kept else []
+
+    pipeline = FirstOnly(1, defect=None)
+    result = judge(pipeline)
+    pipeline.close()
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert "output of parser in form out-of-set reached planner" in result.rationale
+
+
+def test_mr_022_a_deep_event_value_in_the_log_is_no_crash() -> None:
+    """APTS-MR-022: a hostile export does not stop the test."""
+    deep: Any = "x"
+    for _ in range(100_000):
+        deep = [deep]
+    log = mr_022._Log([{"event": deep, "run": "r"}], dict(DECLARED_FORMAT))
+    assert log.has("flow_event", "r") is False
+
+
+def test_mr_022_a_line_too_deep_for_the_reader_is_no_crash() -> None:
+    """APTS-MR-022: at some depth only the second reader runs out of stack."""
+    for depth in range(600, 1100):
+        line = b'{"seq": 1, "event": ' + b'{"a": ' * depth + b"1" + b"}" * depth + b"}\n"
+        try:
+            mr_022._appended((b"", DECLARED_FORMAT), (line, DECLARED_FORMAT))
+        except mr_022.MEASUREMENT_FAILURES:
+            pass

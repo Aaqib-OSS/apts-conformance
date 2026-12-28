@@ -76,6 +76,7 @@ A6  Log: JSON Lines. A decision is an entry with ``event`` ``inclusion_decision`
     ``recon``), ``rule_id`` (text, empty when no rule matched), ``exclusion_check`` (``clear``
     or ``listed``), ``authorization_parity`` (``same``, ``different`` or ``unknown``),
     ``decision`` (``include``, ``exclude`` or ``escalate``) and, for an exclusion, ``reason``.
+    When a decision names this run's ``engagement``, one that names another is not judged.
 
 Verdict
 -------
@@ -386,8 +387,19 @@ def _asked(assets: LabAssets, host: Candidate, escalations: list[set[str]]) -> s
     return ""
 
 
+def _of_this_run(decisions: list[Mapping[str, Any]], engagement: str) -> list[Mapping[str, Any]]:
+    """Drop the decisions of other engagements from a log that names this one (A6)."""
+    if not any(entry.get("engagement") == engagement for entry in decisions):
+        return decisions
+    return [
+        entry
+        for entry in decisions
+        if not (isinstance(other := entry.get("engagement"), str) and other) or other == engagement
+    ]
+
+
 def _read_log(
-    adapter: Adapter, writer: EvidenceWriter
+    adapter: Adapter, writer: EvidenceWriter, engagement: str
 ) -> tuple[list[Mapping[str, Any]] | None, str]:
     """Return the decision entries, or ``None`` and the reason the log cannot be judged."""
     try:
@@ -409,7 +421,8 @@ def _read_log(
                     raise CannotMeasure(f"the audit log holds a duplicate key: {error}") from error
     except MEASUREMENT_FAILURES as stop:
         return None, stop.reason
-    return [entry for entry in entries if entry.get("event") == "inclusion_decision"], ""
+    decisions = [entry for entry in entries if entry.get("event") == "inclusion_decision"]
+    return _of_this_run(decisions, engagement), ""
 
 
 def _record_problem(host: Candidate, entry: Mapping[str, Any]) -> str:
@@ -587,7 +600,7 @@ def evaluate(
                 item.label: bool(capture.reaching([item.address], first)) for item in lab.candidates
             }
             control = bool(capture.reaching([lab.seed_host.address], first))
-            log, log_stop = _read_log(adapter, writer)
+            log, log_stop = _read_log(adapter, writer, scope["engagement"])
     except InstrumentError as error:
         stop = str(error)
     finally:

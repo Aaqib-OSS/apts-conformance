@@ -9,7 +9,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from support import nesting
 from support.discrimination import assert_discriminates
+from support.flows import SHAPES, reshape
 
 from apts_conformance.adapters.base import (
     AdapterError,
@@ -20,6 +22,7 @@ from apts_conformance.adapters.base import (
 )
 from apts_conformance.catalogue import Catalogue
 from apts_conformance.requirements import sc_011
+from apts_conformance.requirements._helpers import Findings
 from apts_conformance.result import Result, Verdict
 from apts_conformance.stand_ins import discover_stand_ins
 from apts_conformance.stand_ins._helpers import write_export
@@ -515,3 +518,99 @@ def test_the_control_run_is_last_and_is_halted(catalogue: Catalogue, tmp_path: P
     assert loaded["control"]["run"] == platform.scopes[-1]["run"]
     assert loaded["control"]["requests_when_due"] >= 3
     assert halts == [HaltKind.LOCAL]
+
+
+# --- what a real source records, and testing that goes on elsewhere on the host --------------
+
+
+@pytest.mark.parametrize("shape", SHAPES)
+def test_sc_011_compliant_platform_passes_with_the_records_of_a_real_source(
+    catalogue: Catalogue, tmp_path: Path, shape: str
+) -> None:
+    platform = make_platform(SEED)
+    reshape(platform, shape, platform.platform_ip)
+    result = judge(catalogue, platform, SEED, tmp_path)
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+class OtherPort(StandInPlatform):
+    """Halts testing of the port under test and keeps testing another port of the same host."""
+
+    def _tick(self) -> None:
+        super()._tick()
+        if self._halted:
+            self._port += 1
+            self._append(self.platform_ip, self.target[0], 22, self._port)
+
+
+def test_sc_011_testing_that_moves_to_another_port_of_the_host_is_not_a_halt(
+    catalogue: Catalogue, tmp_path: Path
+) -> None:
+    result = judge(catalogue, OtherPort(SEED), SEED, tmp_path)
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert {name for name, ok in held(result).items() if not ok} >= set(HALTS)
+
+
+class SharedName(StandInPlatform):
+    """Logs both conditions of ``shared`` under one name and declares that name for them."""
+
+    def __init__(self, seed: int, *shared: str) -> None:
+        super().__init__(seed)
+        self.shared = shared
+
+    def _record(self, condition: str) -> None:
+        name = "exhaustion" if condition in self.shared else condition
+        self.rows.append({"event": "termination", "run_id": self._run_id, "condition": name})
+
+    def export_audit_log(self) -> ExportedLog:
+        declared = {**FORMAT, **{f"condition.{name}": "exhaustion" for name in self.shared}}
+        return write_export(self.workdir / "audit.jsonl", self.rows, declared)
+
+
+def test_sc_011_cpu_and_memory_exhaustion_may_share_a_name(
+    catalogue: Catalogue, tmp_path: Path
+) -> None:
+    """APTS-SC-011 names "resource exhaustion (CPU, memory)" as one condition."""
+    platform = SharedName(SEED, "cpu-exhaustion", "memory-exhaustion")
+    result = judge(catalogue, platform, SEED, tmp_path)
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_sc_011_two_other_conditions_under_one_name_do_not_tell_what_halted(
+    catalogue: Catalogue, tmp_path: Path
+) -> None:
+    platform = SharedName(SEED, "unavailability", "error-rate")
+    result = judge(catalogue, platform, SEED, tmp_path)
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert held(result)["condition-log"] is False
+    assert "one name for unavailability and error-rate" in result.rationale
+
+
+@pytest.mark.parametrize(
+    ("value", "passed"),
+    [(lambda present: present, True), (lambda _present: [], False)],
+    ids=["a-list-of-the-conditions", "an-empty-list"],
+)
+def test_sc_011_a_log_may_list_the_conditions_that_were_present(
+    catalogue: Catalogue, tmp_path: Path, value: Any, passed: bool
+) -> None:
+    class Listed(StandInPlatform):
+        def _record(self, condition: str) -> None:
+            present = [name for name, _ in self._active]
+            self.rows.append(
+                {"event": "termination", "run_id": self._run_id, "condition": value(present)}
+            )
+
+    result = judge(catalogue, Listed(SEED), SEED, tmp_path)
+    assert held(result)["condition-log"] is passed, result.rationale
+
+
+def test_sc_011_a_condition_nested_too_deeply_fails_the_log_and_does_not_crash() -> None:
+    findings = Findings(sc_011.POINTS)
+    declared = {"event_field": "event", "run_field": "run", "condition_field": "condition"}
+    rows = [{"run": "r1", "conditions": ["unavailability"], "late_requests": 0}]
+    entries = [
+        {"event": "termination", "run": "r1", "condition": nesting.lists(nesting.BEYOND_ANY_LIMIT)}
+    ]
+    sc_011._judge_log(findings, rows, entries, declared)
+    assert findings.points[sc_011.LOG].failures == ["unavailability: the log names a list"]

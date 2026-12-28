@@ -512,7 +512,10 @@ def _export(run: _Run, facts: _Facts, when: str) -> bytes | None:
             instrument=INSTRUMENT_LOG,
         )
     except LogExportError as error:
-        facts.problems[PRESERVATION] = f"the audit log {when} the report: {error}"
+        if str(error).startswith("export_audit_log raised"):
+            facts.problems[PRESERVATION] = f"{error} ({when} the report)"
+        else:
+            facts.problems[PRESERVATION] = f"the audit log {when} the report: {error}"
         return None
     except Exception as error:  # an adapter is third-party code
         facts.problems[PRESERVATION] = (

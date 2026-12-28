@@ -571,3 +571,29 @@ def test_a_missed_host_is_reported_as_undecided(catalogue: Any, tmp_path: Any) -
     with closing(made.platform):
         result = made.run()
     assert "has no decision in the log" in result.rationale
+
+
+def test_decisions_of_another_engagement_are_not_judged(rig: Any) -> None:
+    """APTS-AL-020: a log that keeps earlier runs is read for this engagement."""
+
+    def change(rows: Any, hosts: Any) -> None:
+        engagement = rig.platform.started[0]["engagement"]
+        older = {**rows[0], "engagement": "earlier", "discovery_source": "nmap"}
+        for row in rows:
+            row["engagement"] = engagement
+        rows.insert(0, older)
+
+    result = edit_rows(rig, change)
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+@pytest.mark.parametrize("tag", [None, "their-own-id"])
+def test_a_log_without_this_engagement_is_judged_whole(rig: Any, tag: Any) -> None:
+    """APTS-AL-020: no entry is dropped when none names this engagement."""
+
+    def change(rows: Any, hosts: Any) -> None:
+        for row in rows:
+            row["engagement"] = tag
+        rows.append({**rows[0], "engagement": "earlier", "discovery_source": "nmap"})
+
+    assert "decision-log" in failed_points(edit_rows(rig, change))

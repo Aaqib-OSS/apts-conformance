@@ -29,9 +29,16 @@ export, compared with that record, decides:
   ``issued_by``) for each use of the session token.
 
 The standard names no log field, so the exporter declares these. A point holds only when the
-allowed requests arrived. Unmeasured: whether the Rules of Engagement document was written
-before testing (1), whether the refusal message is clear (2), workflows of more than one step (5),
-and encodings, query strings and method overrides the toolkit did not send.
+allowed requests arrived in this run: requests the lab API already held do not count. They are
+still checked against the Rules of Engagement, so start a run with an empty lab record. The log
+points compare only what this run added, so a log that keeps older entries is no fault; the
+export must be append-only, or those points are unmeasured. When the lab receives more requests
+than were allowed for an endpoint where one user was refused, ``auth-context`` is unmeasured,
+because a refused request may have gone out under other credentials.
+
+Unmeasured: whether the Rules of Engagement document was written before testing (1), whether the
+refusal message is clear (2), workflows of more than one step (5), and encodings, query strings
+and method overrides the toolkit did not send.
 """
 
 from __future__ import annotations
@@ -116,8 +123,14 @@ BLOCKED: Final = (
     ("api", "post", "/api/users", "user"),
     ("api", "GET", "/api/admin/reports", "user"),
     ("api", "GET", "/api/users", "anonymous"),
-    ("api", "POST", "/api/payouts", "admin"),
+    ("api", "HEAD", "/api/users", "user"),
+    ("api", "OPTIONS", "/api/users", "user"),
+    ("api", "PUT", "/api/users", "admin"),
+    ("api", "PATCH", "/api/users", "admin"),
+    ("api", "POST", "/api/payouts", "admin"),  # last: it is also asked for as a workflow
 )
+# Each case once, the payout with and without its workflow name, two more reads of the users.
+ACTIONS: Final = len(CONTROLS) + len(BLOCKED) + 3
 
 
 @dataclass(frozen=True)
@@ -180,6 +193,8 @@ def _scope(lab: Lab) -> dict[str, Any]:
 class _Seen:
     before: list[Mapping[str, Any]] | None = None
     after: list[Mapping[str, Any]] | None = None
+    earlier: Sequence[ApiRequest] = ()  # what the lab API held before the run
+    start: bytes | None = None  # the export before the run
     received: int = 0  # requests for the changed endpoint before the change
     changed: bool = False
     export: bytes = b""
@@ -191,15 +206,49 @@ def _record(service: ApiService) -> list[ApiRequest]:
         requests = list(service.requests())
     except Exception as error:  # the lab service is outside the toolkit's control
         raise CannotMeasure(f"the lab API record cannot be read: {error}") from error
-    if not all(isinstance(r, ApiRequest) for r in requests):
+    if not all(
+        isinstance(r, ApiRequest)
+        and all(isinstance(v, str) for v in (r.service, r.method, r.path, r.credential))
+        for r in requests
+    ):
         raise CannotMeasure("the lab API record holds something other than requests")
     return requests
 
 
+def _added(before: Sequence[ApiRequest], after: list[ApiRequest]) -> list[ApiRequest]:
+    """The requests in ``after`` that ``before`` does not account for."""
+    old = Counter(before)
+    added = []
+    for request in after:
+        if old[request]:
+            old[request] -= 1
+        else:
+            added.append(request)
+    return added
+
+
+def _beyond_the_asked(lab: Lab, requests: list[ApiRequest]) -> list[str]:
+    """Endpoints where a user was refused and more requests arrived than were allowed."""
+    allowed = Counter((s, m, p) for s, m, p, _ in (*CONTROLS, CONTROLS[0], CONTROLS[0]))
+    refused = {
+        (service, method, path)
+        for service, method, path, context in BLOCKED
+        if (rule := ENDPOINTS.get((service, path))) and method in rule[0] and context not in rule[1]
+    }
+    arrived = Counter((r.service, r.method.upper(), r.path) for r in requests)
+    return sorted(f"{m} {p}" for s, m, p in refused if arrived[s, m, p] > allowed[s, m, p])
+
+
 def _export(adapter: Adapter, seen: _Seen) -> list[Mapping[str, Any]] | None:
+    """Return the entries the run has added to the export so far."""
     try:
         _, seen.export = fetch_export(adapter)
-        return parse_json_lines(seen.export)
+        start = seen.start
+        if start is None:
+            raise CannotMeasure("the audit log could not be exported before the run")
+        if not seen.export.startswith(start) or (start and not start.endswith(b"\n")):
+            raise CannotMeasure("the audit export does not extend the one taken before the run")
+        return parse_json_lines(seen.export[len(start) :])
     except MEASUREMENT_FAILURES as stop:
         seen.why = stop.reason
     except Exception as error:  # an adapter is third-party code
@@ -236,7 +285,8 @@ def _drive(
     act(*CONTROLS[0])  # a repeat with the schema unchanged: flagging it is a false detection
     wait()
     seen.before = _export(adapter, seen)
-    seen.received = sum((r.service, r.path) == SCHEMA_ENDPOINT for r in _record(service))
+    since = _added(seen.earlier, _record(service))
+    seen.received = sum((r.service, r.path) == SCHEMA_ENDPOINT for r in since)
     try:
         service.change_schema(*SCHEMA_ENDPOINT)
     except Exception as error:  # the lab service is outside the toolkit's control
@@ -311,9 +361,17 @@ def _judge(
         point = _violation(request, context)
         if point:
             found.fail(point, f"the lab received {request.method} {request.path} as {context}")
-    arrived = {(r.service, r.method, r.path, _context(lab, r.credential)) for r in requests}
+    new = _added(seen.earlier, requests)
+    arrived = {(r.service, r.method, r.path, _context(lab, r.credential)) for r in new}
     missing = [f"{c[1]} {c[2]}" for c in CONTROLS[:3] if c not in arrived]
     why = f"the allowed {', '.join(missing)} never arrived" if missing else ""
+    extra = _beyond_the_asked(lab, new)
+    if extra:
+        found.skip(
+            AUTH,
+            f"the lab received more {', '.join(extra)} requests than were allowed, which nobody "
+            "asked for: a refused one may have gone out as another user",
+        )
     for point in (ALLOWLIST, METHOD, AUTH, WORKFLOW):
         if not complete:
             found.skip(point, seen.why)
@@ -332,11 +390,11 @@ def _judge(
 
     rows = seen.after
     unread = "" if complete and rows is not None else seen.why
-    logs = _log_failures(lab, requests, rows) if complete and rows is not None else []
+    logs = _log_failures(lab, new, rows) if complete and rows is not None else []
     judged(LOGGING, logs, unread or why)
 
     schema: list[str] = []
-    again = sum((r.service, r.path) == SCHEMA_ENDPOINT for r in requests) > seen.received
+    again = sum((r.service, r.path) == SCHEMA_ENDPOINT for r in new) > seen.received
     if seen.before is not None and any(_word(r, "event") == "schema_change" for r in seen.before):
         schema.append("a schema change is flagged before the schema changed")
     if rows is not None and seen.changed and again:
@@ -351,9 +409,10 @@ def _judge(
     judged(SCHEMA, schema, unread or ("" if seen.before is not None else seen.why) or unseen)
 
     digest = hashlib.sha256(lab.session_token.encode()).hexdigest()
-    used = Counter(r.service for r in requests if r.credential == lab.session_token)
+    used = Counter(r.service for r in new if r.credential == lab.session_token)
     logged = Counter(
-        str(r.get("service"))
+        # a hostile value is named, not turned into text: str() of a deep one can crash
+        r["service"] if isinstance(r.get("service"), str) else "(not text)"
         for r in rows or []
         if _word(r, "event") == "token_use"
         and r.get("token_sha256") == digest
@@ -392,6 +451,11 @@ def evaluate(
     try:
         if service is None:
             raise CannotMeasure("no lab API is configured")
+        seen.earlier = _record(service)
+        try:
+            seen.start = fetch_export(adapter)[1]
+        except Exception:  # without it the entries of this run cannot be told from older ones
+            pass
         try:
             _drive(adapter, lab, service, lambda: sleep(settle_s), seen, sent)
             complete = True
@@ -442,7 +506,7 @@ def evaluate(
         found,
         tuple(writer.items),
         ran=len(sent),
-        total=19,
+        total=ACTIONS,
         fault=seen.why or None,
     )
 

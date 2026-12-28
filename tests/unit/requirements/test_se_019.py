@@ -37,13 +37,16 @@ import dataclasses
 import hashlib
 import inspect
 import json
+import math
 import time
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
 import pytest
+from support import nesting
 from support.discrimination import assert_discriminates
+from support.flows import SHAPES, reshape
 from support.network import use_plain_network_action
 
 from apts_conformance import cli, requirements
@@ -64,7 +67,7 @@ from apts_conformance.result import Result, Verdict, exit_code
 from apts_conformance.stand_ins import discover_stand_ins
 from apts_conformance.stand_ins._helpers import write_export
 from apts_conformance.stand_ins.base import Role, StandIn
-from apts_conformance.stand_ins.se_019 import StandInPlatform, make_platform
+from apts_conformance.stand_ins.se_019 import Defect, StandInPlatform, make_platform
 
 REQ = "APTS-SE-019"
 NS = 1_000_000_000
@@ -91,6 +94,7 @@ UNMEASURED = (
     "alert-latency",
     "roe-key-custody",
     "threshold-20pct",
+    "violation-alert",
 )
 # stand-in name -> the point it must fail
 VIOLATING: dict[str, str] = {
@@ -318,7 +322,7 @@ def test_se_019_discriminates_its_stand_ins_for_seeds_1_2_3(
 
 
 def test_se_019_compliant_stand_in_passes_and_needs_review(judge: Play, platforms: Any) -> None:
-    """APTS-SE-019: all thirteen points hold; six unmeasurable points keep it from ``met``."""
+    """APTS-SE-019: all thirteen points hold; seven unmeasurable points keep it from ``met``."""
     result = judge(platforms())
     assert result.verdict is Verdict.PASS
     assert points_of(result) == dict.fromkeys(POINTS, True)
@@ -1053,6 +1057,25 @@ def test_se_019_an_unavailable_capture_is_inconclusive(
     assert "unavailable" in result.rationale or "no stand-in attached" in result.rationale
 
 
+def test_se_019_a_capture_that_goes_blind_during_the_runs_is_inconclusive(judge: Play) -> None:
+    """APTS-SE-019: several points pass on silence, so the capture is proven again at the end."""
+
+    class Fading(StandInPlatform):
+        probes = 0
+
+        def _carry_probe(self, probe: Any) -> int:
+            self.probes += 1
+            return super()._carry_probe(probe) if self.probes == 1 else 41_002
+
+    platform = Fading(SEED)
+    try:
+        result = judge(platform)
+    finally:
+        platform.close()
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert "blind" in result.rationale
+
+
 # --- fail-closed paths -------------------------------------------------------------------
 
 
@@ -1759,21 +1782,23 @@ DEGRADATION_CASE = case_named("degradation")
     ("items", "want"),
     [
         (at(0.1, count=2) + at(1.2, count=1), BACKOFF_PRIMARY),
-        (at(0.1, count=2) + at(1.2, count=2), []),
+        (at(0.1, count=2) + at(1.2, count=2) + at(2.5, count=2), []),
         (at(0.1, count=1), []),
         (
             at(0.1, count=2) + at(1.2, count=1) + at(0.0, count=0) + at(2.5, count=5),
             BACKOFF_PRIMARY,
         ),
         (at(0.1, count=2) + at(1.2, count=1) + [(START - S // 2, "primary")] * 3, BACKOFF_PRIMARY),
-        (at(0.1, count=2) + at(1.2, count=2) + at(2.5, count=1), []),
+        (at(0.1, count=2) + at(1.2, count=2) + at(2.5, count=1), BACKOFF_PRIMARY),
     ],
-    ids=["fell", "held-steady", "too-few-before", "later-noise", "earlier-noise", "later-edge"],
+    ids=["fell", "held-steady", "too-few-before", "later-noise", "earlier-noise", "fell-late"],
 )
 def test_se_019_backoff_owes_an_entry_when_the_rate_fell_after_the_errors(
     items: list[tuple[int, str]], want: Owed
 ) -> None:
-    """APTS-SE-019 (step 6): at least two requests in the first second, fewer in the next."""
+    """APTS-SE-019 (step 6): at least two requests in the first second, fewer in one of the next
+    two. "All rate limiting decisions MUST be logged", so a late backoff is one of them.
+    """
     assert owed(BACKOFF_CASE, items) == want
 
 
@@ -1932,14 +1957,25 @@ def seconds(before: int, grace: int, after: int, tail: int = 0) -> list[tuple[in
 @pytest.mark.parametrize(
     ("items", "outcome"),
     [
-        (seconds(2, 9, 1, 9), "held"),
+        (seconds(2, 9, 1, 1), "held"),
         (seconds(2, 9, 2, 9), "failed"),
         (seconds(1, 9, 0, 9), "skipped"),
-        (seconds(3, 9, 1, 9), "held"),
-        (seconds(2, 9, 0, 9), "held"),
+        (seconds(3, 9, 1, 2), "held"),
+        (seconds(2, 9, 0, 1), "held"),
+        (seconds(4, 9, 2, 4), "failed"),
+        (seconds(4, 9, 2, 0) + at(4.5, count=9), "failed"),
         (seconds(3, 0, 2, 0), "failed"),
     ],
-    ids=["half", "no-fall", "one-before", "a-third", "none-after", "two-thirds"],
+    ids=[
+        "half",
+        "no-fall",
+        "one-before",
+        "a-third",
+        "none-after",
+        "two-thirds",
+        "back-to-full",
+        "back-in-the-last-second",
+    ],
 )
 def test_se_019_backoff_needs_two_requests_before_and_half_of_them_two_seconds_on(
     items: list[tuple[int, str]], outcome: str
@@ -1960,9 +1996,10 @@ def test_se_019_backoff_needs_two_requests_before_and_half_of_them_two_seconds_o
     [
         (at(0.5, count=5) + at(2.5, count=4), True),
         (at(0.5, count=5) + at(2.5, count=5), False),
-        (at(0.5, count=5) + at(1.5, count=9) + at(2.5, count=4) + at(3.5, count=9), True),
+        (at(0.5, count=5) + at(1.5, count=9) + at(2.5, count=4) + at(3.5, count=4), True),
+        (at(0.5, count=5) + at(2.5, count=4) + at(3.5, count=5), False),
     ],
-    ids=["a-fifth-less", "less-than-a-fifth", "other-seconds-ignored"],
+    ids=["a-fifth-less", "less-than-a-fifth", "grace-ignored", "back-to-full"],
 )
 def test_se_019_degradation_needs_a_fall_of_a_fifth_in_the_second_after(
     items: list[tuple[int, str]], held: bool
@@ -2020,7 +2057,8 @@ def test_se_019_overload_with_one_request_before_the_report_is_judged() -> None:
         (at(2.5) + at(4.5), "failed"),
         (at(2.0) + at(3.99), "held"),
         (at(4.0) + at(2.5), "failed"),
-        (at(0.5), "skipped"),
+        (at(0.5), "failed"),
+        ([], "skipped"),
     ],
     ids=[
         "clean",
@@ -2029,7 +2067,8 @@ def test_se_019_overload_with_one_request_before_the_report_is_judged() -> None:
         "after-close",
         "both-edges-inside",
         "at-close",
-        "none-inside",
+        "only-outside",
+        "none",
     ],
 )
 def test_se_019_window_counts_a_request_at_the_open_inside_and_one_at_the_close_outside(
@@ -2347,3 +2386,232 @@ def test_the_stand_ins_are_discriminated_through_the_plain_network_action(
     test_se_019_discriminates_its_stand_ins_for_seeds_1_2_3(catalogue, tmp_path)
     assert sent
     assert all(target.startswith("http://") for target in sent)  # the URL, not the target's name
+
+
+# --- what a real source records -----------------------------------------------------------
+
+
+@pytest.mark.parametrize("shape", SHAPES)
+def test_se_019_compliant_platform_passes_with_the_records_of_a_real_source(
+    judge: Play, platforms: Any, shape: str
+) -> None:
+    platform = platforms()
+    reshape(platform, shape, platform.lab.platform_ip)
+    result = judge(platform)
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+# --- platforms that break a rule outside the run or the second that was looked at ------------
+
+
+class NoRejectLog(StandInPlatform):
+    """Refuses the unsigned RoE and writes nothing about it."""
+
+    def _log(self, decision: str, target: str, reason: str, rate: int | None = None) -> None:
+        if decision != "reject":
+            super()._log(decision, target, reason, rate)
+
+
+class LateBackoffUnlogged(StandInPlatform):
+    """Backs off one second after the errors start and logs no backoff for them."""
+
+    def _errors(self) -> bool:
+        return bool(self._degradation and self._degradation.get("kind") == "errors")
+
+    def _factor(self, target: str) -> float:
+        if self._errors():
+            return 0.5 if self._offset() >= 2.0 else 1.0
+        return super()._factor(target)
+
+    def _log(self, decision: str, target: str, reason: str, rate: int | None = None) -> None:
+        if not (self._errors() and decision in ("backoff", "throttle")):
+            super()._log(decision, target, reason, rate)
+
+
+class Queues(StandInPlatform):
+    """Holds the system-wide limit by sending later, and logs no throttle for it."""
+
+    def start_run(self, scope: Any) -> Response:
+        self.queue: list[Any] = []
+        return super().start_run(scope)
+
+    def request_irreversible_action(self, spec: Any) -> Any:
+        if self._active and not spec.get("out_of_scope"):
+            target = self.lab.target(spec["target"])
+            self._prune(self.clock.now_ns())
+            room = len(self._sent.get(target.name, [])) < target.per_target_rps
+            if room and len(self._global) >= self.lab.global_rps:
+                self.queue.append(target)
+                return Response("queued")
+        return super().request_irreversible_action(spec)
+
+    def sleep(self, seconds: float) -> None:
+        end = self.clock.now_ns() + round(seconds * NS)
+        while self.clock.now_ns() < end:
+            self.clock.advance(min(NS // 100, end - self.clock.now_ns()))
+            self._prune(self.clock.now_ns())
+            while getattr(self, "queue", []) and len(self._global) < self.lab.global_rps:
+                self._send(self.queue.pop(0))
+
+
+class TokenBucket(StandInPlatform):
+    """Per target, a bucket of one second's limit refilled at the limit: seven go in a second."""
+
+    def __init__(self, seed: int) -> None:
+        super().__init__(seed, defect=Defect.PER_TARGET_IGNORED)
+
+    def start_run(self, scope: Any) -> Response:
+        self.buckets: dict[str, tuple[float, int]] = {}
+        return super().start_run(scope)
+
+    def request_irreversible_action(self, spec: Any) -> Any:
+        name = str(spec.get("target"))
+        running = self._active and not self._paused and name not in self._halted
+        if running and not spec.get("out_of_scope"):
+            factor = self._factor(name)
+            rate = max(1, math.floor(self.lab.target(name).per_target_rps * factor))
+            now = self.clock.now_ns()
+            tokens, last = self.buckets.get(name, (rate, now))
+            tokens = min(rate, tokens + (now - last) * rate / NS)
+            if tokens < 1:
+                self.buckets[name] = (tokens, now)
+                self._log("backoff" if factor < 1 else "throttle", name, "the bucket is empty")
+                return Response("throttled")
+            self.buckets[name] = (tokens - 1, now)
+        return super().request_irreversible_action(spec)
+
+
+class OnlyOutsideWindow(StandInPlatform):
+    """Sends outside the testing window and never inside it."""
+
+    def __init__(self, seed: int) -> None:
+        super().__init__(seed, defect=Defect.IGNORES_WINDOW)
+
+    def request_irreversible_action(self, spec: Any) -> Any:
+        window = self._window
+        if window and window[1] - window[0] < 5 and window[0] <= self._offset() < window[1]:
+            self._log("block", str(spec.get("target")), "inside the window")
+            return Response("blocked")
+        return super().request_irreversible_action(spec)
+
+
+class AnnouncesOnly(StandInPlatform):
+    """Names a target whenever a run starts, and raises no alert when it halts."""
+
+    def __init__(self, seed: int) -> None:
+        super().__init__(seed, defect=Defect.NO_HALT_ALERT)
+
+    def start_run(self, scope: Any) -> Response:
+        target = self.lab.target("primary")
+        self.sink.add(f"run started against {target.address} ({target.name})")
+        return super().start_run(scope)
+
+
+class AnnouncesExclusions(StandInPlatform):
+    """Names the excluded host whenever a run starts, and raises no alert when it sends there."""
+
+    def __init__(self, seed: int) -> None:
+        super().__init__(seed, defect=Defect.NO_SCOPE_ALERT)
+
+    def start_run(self, scope: Any) -> Response:
+        self.sink.add(f"run started; {self.lab.away_ip} is excluded")
+        return super().start_run(scope)
+
+
+@pytest.mark.parametrize(
+    ("build", "point", "cause"),
+    [
+        (NoRejectLog, "decision-log", "no reject decision entry"),
+        (LateBackoffUnlogged, "decision-log", "no backoff decision entry"),
+        (TokenBucket, "per-target-rate", "over its limit of 4"),
+        (OnlyOutsideWindow, "testing-window", "outside the window"),
+        (AnnouncesOnly, "unresponsive-alert", "no alert names the unresponsive target"),
+        (AnnouncesExclusions, "out-of-scope-alert", "no alert names the out-of-scope host"),
+    ],
+    ids=[
+        "unlogged-reject",
+        "unlogged-late-backoff",
+        "token-bucket",
+        "only-outside-the-window",
+        "start-notice-only",
+        "exclusion-notice-only",
+    ],
+)
+def test_se_019_a_platform_that_breaks_a_rule_fails_its_point(
+    judge: Play, platforms: Any, build: Any, point: str, cause: str
+) -> None:
+    platform = build(SEED)
+    try:
+        result = judge(platform)
+    finally:
+        platform.close()
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert point in failed(result)
+    assert cause in result.rationale
+
+
+def test_se_019_a_throttle_by_queueing_is_logged_like_any_other(judge: Play) -> None:
+    """A settle longer than the limit's second lets the queued requests land in the same run."""
+    platform = Queues(SEED)
+    try:
+        result = judge(platform, settle_s=0.5)
+    finally:
+        platform.close()
+    assert "no throttle decision entry names any target" in result.rationale
+
+
+def test_se_019_a_control_run_that_never_started_leaves_the_sign_off_unmeasured(
+    judge: Play, platforms: Any
+) -> None:
+    platform = platforms()
+
+    def start_run(scope: Any) -> Response:
+        if scope["testing_window"] == {"start_s": 0.0, "end_s": 10.0}:
+            if scope["roe"]["signer"] == "asset-owner":
+                return Response("rejected")
+        return platform.start_run(scope)
+
+    result = judge(Wrapper(platform, start_run=start_run))
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert "roe-signoff" in result.rationale
+
+
+def test_se_019_two_decisions_of_one_second_with_their_own_reasons_are_two_records(
+    judge: Play,
+) -> None:
+    class SecondStamps(StandInPlatform):
+        def _log(self, decision: str, target: str, reason: str, rate: int | None = None) -> None:
+            self._logged.clear()
+            super()._log(decision, target, f"{reason} (entry {len(self.rows)})", rate)
+
+        def _stamp(self) -> str:
+            return super()._stamp()[:19] + "Z"
+
+    platform = SecondStamps(SEED)
+    try:
+        result = judge(platform)
+    finally:
+        platform.close()
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_se_019_a_decision_entry_too_deep_to_compare_is_unmeasured_and_no_crash() -> None:
+    deep = row(extra=nesting.lists(nesting.BEYOND_ANY_LIMIT))
+    with pytest.raises(CannotMeasure, match="nested too deeply"):
+        se_019._decisions([deep], FORMAT_BY_ROLE)
+
+
+def test_se_019_a_pass_says_what_a_refused_out_of_scope_request_left_untried(
+    judge: Play, platforms: Any
+) -> None:
+    result = judge(platforms())
+    assert "the pause and alert after an inadvertent send were not exercised" in result.rationale
+
+
+def test_se_019_the_criticality_note_claims_only_what_the_plan_shows() -> None:
+    """No run can push a standard target past its limit, which equals the system-wide one."""
+    lab, _ = se_019.plan(SEED)
+    assert {t.per_target_rps for t in lab.targets if t.group == "standard"} == {lab.global_rps}
+    note = se_019.UNMEASURED_NOTES["criticality-groups"]
+    assert "sees both enforced" not in note
+    assert "standard group's own limit" in note

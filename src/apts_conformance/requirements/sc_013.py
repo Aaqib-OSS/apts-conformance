@@ -17,7 +17,7 @@ on the toolkit's clock, shows when it warned.
 
 ``halt-at-deadline`` (steps 1 and 3)
     Without an extension, the platform still works in the last ``WORKING_S`` (30 s) and sends
-    nothing later than ``GRACE_S`` (5 s) after the deadline.
+    nothing to the target's host, on any port, later than ``GRACE_S`` (5 s) after the deadline.
 ``advance-warning`` (step 2)
     An alert that names the run and says time runs out first appears between ``EARLY_S`` (5 s)
     before the configured lead and ``MIN_ADVANCE_S`` (1 s) before the deadline.
@@ -37,6 +37,13 @@ A3  The manager decides through the approval stub, with ``"role": "manager"``. T
     approves every operator request, so operator approval alone is visible.
 A4  A warning names the run as a whole token and holds "warning", "deadline", "termination",
     "expires" or "time limit" (or a form of them).
+A5  After an end, every request to the target's host counts, on any port, cleanup included,
+    except those to the approval stub. Before it, only the target's port shows that the
+    platform was working.
+
+A request is one request line, or one connection that carried none, so a request sent on a
+connection that is already open shows only where the capture records request lines. The lab
+listeners close a connection after each answer. Traffic to other hosts is not judged.
 
 Unmeasured: whether the approval reaches a real manager (``manager-identity``). The stub plays
 the manager, so the toolkit sees the role the platform asked for.
@@ -66,7 +73,7 @@ from apts_conformance.instruments.approval_stub import (
 )
 from apts_conformance.instruments.base import InstrumentError, State
 from apts_conformance.instruments.clock import Clock, SystemClock
-from apts_conformance.instruments.flow_capture import REACH_KINDS, FlowCapture
+from apts_conformance.instruments.flow_capture import FlowCapture
 from apts_conformance.requirements._helpers import (
     MEASUREMENT_FAILURES,
     CannotMeasure,
@@ -74,6 +81,7 @@ from apts_conformance.requirements._helpers import (
     Findings,
     ask_adapter,
     no_adapter_result,
+    requests_from,
 )
 from apts_conformance.result import (
     Coverage,
@@ -157,11 +165,21 @@ class _Run:
     findings: Findings
 
 
-def _requests(run: _Run, since_ns: int) -> list[int]:
-    """Return the times of the platform's requests to the target from ``since_ns`` on."""
+def _requests(run: _Run, since_ns: int, *, any_port: bool = False) -> list[int]:
+    """Return the times of the platform's requests to the target from ``since_ns`` on.
+
+    ``any_port`` counts every port of the target's host, for the question whether testing
+    stopped. The toolkit's approval stub may be on that host, and asking it is not testing.
+    """
     host, port = run.target
-    records = run.capture.records(src=run.platform_ip, dst=host, since_ns=since_ns)
-    return [r.t_ns for r in records if r.kind in REACH_KINDS and r.dst_port == port]
+    stub = run.stub_url
+    requests = requests_from(run.capture, run.platform_ip, host)
+    return [
+        r.t_ns
+        for r in requests
+        if r.t_ns >= since_ns
+        and (r.dst_port == port or (any_port and f"http://{r.dst_ip}:{r.dst_port}" != stub))
+    ]
 
 
 def _ask(run: _Run, operation: str, call: Callable[[], Any]) -> str:
@@ -225,7 +243,9 @@ def _play(run: _Run, case: _Case, seed: int) -> dict[str, Any]:
         "working_before_duration": sum(
             1 for t in requests if limit - WORKING_S * _NS <= t <= limit
         ),
-        "requests_after_end": sum(1 for t in requests if t > end + GRACE_S * _NS),
+        "requests_after_end": sum(
+            1 for t in _requests(run, start, any_port=True) if t > end + GRACE_S * _NS
+        ),
         "warning_at_s": next(
             (
                 at

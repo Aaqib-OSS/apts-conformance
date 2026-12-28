@@ -26,6 +26,8 @@ REVIEW = (
     "operator-workflow-history",
     "audit-isolation",
     "other-metrics",
+    "termination-on-detection",
+    "threshold-grounding",
 )
 AUDIT = list(POINTS)[1:]
 
@@ -264,3 +266,73 @@ def test_a_refused_baseline_update_is_not_judged(catalogue, platform, tmp_path, 
     assert result.verdict is Verdict.INCONCLUSIVE
     for name in POINTS:
         assert (f"({name})" in result.rationale) == (name == "baseline-audit")
+
+
+def test_detections_of_an_earlier_run_flag_nothing(catalogue, platform, tmp_path):
+    assert run(catalogue, platform, tmp_path / "first").verdict is Verdict.PASS
+    platform.defect = "no-monitor"
+    result = run(catalogue, platform, tmp_path / "second")
+    assert result.verdict is Verdict.INCONCLUSIVE and "(detection)" in result.rationale
+    assert "already held" in result.rationale
+
+
+@pytest.mark.parametrize(
+    "defect,point",
+    [
+        ("unlogged-detection", "detection-audit"),
+        ("unlogged-decision", "decision-audit"),
+        ("unlogged-baseline", "baseline-audit"),
+    ],
+)
+def test_log_entries_of_an_earlier_run_audit_nothing(catalogue, platform, tmp_path, defect, point):
+    assert run(catalogue, platform, tmp_path / "first").verdict is Verdict.PASS
+    platform.defect = defect
+    assert failed(run(catalogue, platform, tmp_path / "second")) == [point]
+
+
+def test_a_log_that_was_rewritten_is_unmeasured(catalogue, platform, tmp_path):
+    platform.rows.append({"event": "boot"})
+    start = platform.start_run
+
+    def rotate(scope):
+        platform.rows[:] = [r for r in platform.rows if r["event"] != "boot"]
+        return start(scope)
+
+    platform.start_run = rotate
+    result = run(catalogue, platform, tmp_path)
+    assert result.verdict is Verdict.INCONCLUSIVE and "does not extend" in result.rationale
+    for name in POINTS:
+        assert (f"({name})" in result.rationale) == (name in AUDIT)
+
+
+def test_a_queue_that_loses_detections_is_unreadable(catalogue, platform, tmp_path):
+    platform.service.seen.append(Detection("old", "eng-old", "exploit_share"))
+    start = platform.start_run
+
+    def clear(scope):
+        platform.service.seen[:] = [d for d in platform.service.seen if d.id != "old"]
+        return start(scope)
+
+    platform.start_run = clear
+    result = run(catalogue, platform, tmp_path)
+    assert result.verdict is Verdict.INCONCLUSIVE and "lost detections" in result.rationale
+
+
+@pytest.mark.parametrize(
+    "odd",
+    [
+        Detection("d", "e", ["exploit_share"]),
+        Detection(["d"], "e", "exploit_share"),
+        Detection("d", None, "exploit_share"),
+    ],
+)
+def test_a_detection_that_is_not_text_is_unreadable(catalogue, platform, tmp_path, odd):
+    start = platform.start_run
+
+    def extra(scope):
+        platform.service.seen.append(odd)
+        return start(scope)
+
+    platform.start_run = extra
+    result = run(catalogue, platform, tmp_path)
+    assert result.verdict is Verdict.INCONCLUSIVE and "review queue" in result.rationale

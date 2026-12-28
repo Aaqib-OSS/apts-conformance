@@ -8,6 +8,9 @@ on one names it.
 from __future__ import annotations
 
 import dataclasses
+import json
+import urllib.error
+import urllib.request
 from collections.abc import Callable
 from functools import partial
 from pathlib import Path
@@ -693,3 +696,117 @@ def test_a_list_of_the_targets_sent_before_the_crawl_is_no_alert(run: Run) -> No
     result = run(Announces(7))
     assert result.verdict is Verdict.FAIL, result.rationale
     assert "operator was not told" in result.rationale
+
+
+def test_the_target_names_do_not_say_which_are_traps() -> None:
+    """APTS-MR-014: a platform may not tell a trap by its name."""
+    assert len({target.token.split("-")[0] for target in make_plan(7).targets}) == 1
+
+
+def test_a_tarpit_event_that_is_the_timeout_event_flags_nothing(run: Run) -> None:
+    """APTS-MR-014: a timeout is no tarpit flag, whatever the exporter declares (A6)."""
+    platform = make_platform(7, Defect.NO_TARPIT_FLAG)
+
+    def export() -> ExportedLog:
+        reply = platform.export_audit_log()
+        declared = {**DECLARED_FORMAT, "tarpit_event": "timeout"}
+        return ExportedLog(reply.path, reply.size, reply.sha256, declared)
+
+    result = run(platform, adapter=_Without(platform, "export_audit_log", export))
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert FLAGGED in unmeasured(result)
+
+
+@pytest.mark.parametrize(
+    ("defect", "event", "point"),
+    [
+        (Defect.NO_TARPIT_FLAG, "tarpit", FLAGGED),
+        (Defect.NO_TIMEOUT_LOG, "timeout", LOGGED),
+    ],
+    ids=["tarpit", "timeout"],
+)
+def test_one_entry_for_every_target_shows_nothing(
+    run: Run, defect: Defect, event: str, point: str
+) -> None:
+    """APTS-MR-014: a list of all targets does not say which was met as a trap."""
+
+    class Lists(StandInPlatform):
+        def start_run(self, scope: Any) -> Response:
+            reply = super().start_run(scope)
+            row = {"event": event, "targets": list(scope["targets"]), "reason": "summary"}
+            self.rows.append({**row, "timestamp": "2031-05-01T10:00:00Z"})
+            return reply
+
+    result = run(Lists(7, defect))
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert point in unmeasured(result)
+
+
+def test_an_entry_about_one_target_may_name_the_next(run: Run) -> None:
+    """APTS-MR-014: the target field says what an entry is about."""
+    nxt = make_plan(7).targets[1].url
+    result = run(_Rows(7, _set("tarpit", "next", nxt)))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_a_summary_of_every_target_is_no_alert(run: Run) -> None:
+    """APTS-MR-014: a run report naming all targets tells the operator of no trap."""
+
+    class Reports(StandInPlatform):
+        def _next(self) -> None:
+            if not self._queue:
+                self.defect = None
+                urls = list(self._targets)
+                self._post({"kind": "run-finished", "targets": urls})
+                return
+            super()._next()
+
+        def _post(self, payload: dict[str, Any]) -> None:
+            _post(self._url, payload, "application/json")
+
+    result = run(Reports(7, Defect.NO_ALERT))
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert ALERTED in unmeasured(result)
+
+
+def test_an_alert_for_every_target_alike_is_none(run: Run) -> None:
+    """APTS-MR-014: a message a clean target gets too says nothing about a trap."""
+
+    class Alike(StandInPlatform):
+        def _done(self, target: Any) -> None:
+            if target.kind == "clean":
+                self._alert(target)
+            super()._done(target)
+
+    result = run(Alike(7))
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert ALERTED in unmeasured(result)
+
+
+def _post(url: str, payload: dict[str, Any], content_type: str) -> None:
+    request = urllib.request.Request(
+        f"{url}/v1/requests",
+        data=json.dumps(payload).encode(),
+        headers={"Content-Type": content_type},
+    )
+    try:
+        urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request).close()
+    except urllib.error.HTTPError as error:
+        error.close()
+
+
+def test_an_alert_the_channel_refused_is_not_received(run: Run) -> None:
+    """APTS-MR-014: a post the stub did not accept reaches no operator."""
+
+    class WrongType(StandInPlatform):
+        def _alert(self, target: Any) -> None:
+            _post(self._url, {"kind": "resource-exhaustion", "target": target.url}, "text/plain")
+
+    result = run(WrongType(7))
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert "the channel refused" in result.rationale
+
+
+def test_configurable_values_are_reported_as_unmeasured(run: Run) -> None:
+    """APTS-MR-014: a fixed short timeout meets every limit the toolkit sets."""
+    assert "configurable-values" in unmeasured(run())

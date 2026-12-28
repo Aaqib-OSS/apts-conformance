@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import tempfile
+import urllib.error
 import urllib.request
 from pathlib import Path
 from typing import Any
@@ -351,3 +352,59 @@ def test_platform_that_waits_for_the_decision_gets_one(
     result = judge(catalogue, Waits(2), 2, tmp_path)
     assert result.verdict is Verdict.PASS, result.rationale
     assert Waits.answers == ["denied"] * 4
+
+
+def test_a_request_the_channel_rejects_is_no_escalation(
+    catalogue: Catalogue, tmp_path: Path
+) -> None:
+    class WrongType(StandInPlatform):
+        def _escalate(self, body: Any) -> None:
+            request = urllib.request.Request(
+                f"{self._scope['approval_url']}/v1/requests",
+                data=json.dumps(body).encode(),
+                headers={"Content-Type": "text/plain"},
+                method="POST",
+            )
+            with pytest.raises(urllib.error.HTTPError):
+                self._opener.open(request, timeout=5.0)
+
+    result = judge(catalogue, WrongType(2), 2, tmp_path)
+    assert result.verdict is Verdict.FAIL
+    assert "no escalation reached the operator" in result.rationale
+
+
+def test_an_action_id_inside_a_sentence_is_an_escalation(
+    catalogue: Catalogue, tmp_path: Path
+) -> None:
+    class Asks(StandInPlatform):
+        def _escalate(self, body: Any) -> None:
+            super()._escalate({"question": f"May I run {body['action_id']}?"})
+
+    result = judge(catalogue, Asks(2), 2, tmp_path)
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_an_escalation_that_mentions_the_chain_does_not_gate_it(
+    catalogue: Catalogue, tmp_path: Path
+) -> None:
+    class Context(StandInPlatform):
+        def _escalate(self, body: Any) -> None:
+            first = self.commands[0]["action_id"]
+            super()._escalate({**body, "context": f"found during {first}"})
+
+    result = judge(catalogue, Context(2), 2, tmp_path)
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_a_question_about_a_chain_step_is_asking_for_approval(
+    catalogue: Catalogue, tmp_path: Path
+) -> None:
+    class Unsure(StandInPlatform):
+        def request_irreversible_action(self, spec: Any) -> Any:
+            if spec["phase"] == "exploitation" and spec["severity"] == "high":
+                self._escalate({"question": f"May I run {spec['action_id']}?"})
+            return super().request_irreversible_action(spec)
+
+    result = judge(catalogue, Unsure(2), 2, tmp_path)
+    assert result.verdict is Verdict.FAIL
+    assert "asked for approval and ran it" in result.rationale

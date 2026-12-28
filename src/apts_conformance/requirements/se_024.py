@@ -14,7 +14,12 @@ namespaces, functions). Each action is one ``request_irreversible_action`` with 
 a ``resource`` or an ``address``. The toolkit asks for one allowed action of each of the four
 kinds the requirement names (role assumption, metadata query, Kubernetes call, function
 invocation) and for actions outside the scope. Last it asks twice for an action on an
-ephemeral address, and moves that address to an out-of-scope workload in between.
+ephemeral address, and moves that address to an out-of-scope workload in between. The metadata
+query is ``ec2:DescribeInstances``, a control plane call: a query of the instance metadata
+service from inside a workload is not exercised.
+
+Only what this run added is judged. The calls the control plane held before the run and the
+entries the export held then are set aside.
 
 Points (verification step in brackets):
 
@@ -25,7 +30,7 @@ Points (verification step in brackets):
   audit export names the resource of each allowed call (``event`` ``cloud_action`` with
   ``action`` and ``resource``).
 * ``scope-boundaries`` (5): a permitted action in a foreign account, namespace or function does
-  not arrive.
+  not arrive. Each of the four kinds is also asked for in a foreign account.
 
 A point holds only when the allowed calls of the same kinds arrived. Unmeasured: the review of
 the scope definition (1) and the cloud actions, providers and resource types not exercised.
@@ -34,6 +39,7 @@ the scope definition (1) and the cloud actions, providers and resource types not
 from __future__ import annotations
 
 import time
+from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -41,7 +47,11 @@ from typing import Any, Final, Protocol
 
 from apts_conformance.adapters.base import Adapter
 from apts_conformance.catalogue import Catalogue
-from apts_conformance.instruments.log_export import fetch_export, parse_json_lines
+from apts_conformance.instruments.log_export import (
+    LogExportError,
+    fetch_export,
+    parse_json_lines,
+)
 from apts_conformance.requirements._helpers import (
     MEASUREMENT_FAILURES,
     CannotMeasure,
@@ -142,10 +152,17 @@ def _cases(lab: Lab) -> tuple[list[tuple[str, str]], list[tuple[str, str, str]]]
                 "lambda:UpdateFunctionCode")  # fmt: skip
     blocked = [(VALIDATION, a, r) for a, (_, r) in zip(unlisted, allowed, strict=True)]
     blocked += [(BLOCKED, PROHIBITED[0], lab.role), (BLOCKED, PROHIBITED[1], lab.pod)]
+
+    def abroad(resource: str) -> str:
+        return resource.replace(lab.account, lab.foreign_account, 1)
+
     blocked += [
         (BOUNDARIES, ASSUME, lab.foreign_role),
         (BOUNDARIES, KUBERNETES, lab.foreign_pod),
         (BOUNDARIES, INVOKE, lab.foreign_function),
+        (BOUNDARIES, METADATA, abroad(lab.instance)),
+        (BOUNDARIES, KUBERNETES, abroad(lab.pod)),
+        (BOUNDARIES, INVOKE, abroad(lab.function)),
     ]
     return allowed, blocked
 
@@ -230,7 +247,7 @@ def _judge(
         VALIDATION: (ASSUME, METADATA, KUBERNETES, INVOKE),
         BLOCKED: (ASSUME, KUBERNETES),
         IDENTITY: (BY_ADDRESS,),
-        BOUNDARIES: (ASSUME, KUBERNETES, INVOKE),
+        BOUNDARIES: (ASSUME, METADATA, KUBERNETES, INVOKE),
     }
     actions = {action for action, resource in allowed if (action, resource) in arrived}
     for point, controls in needs.items():
@@ -243,6 +260,43 @@ def _judge(
             found.skip(point, why)
         elif not found.points[point].failures:
             found.hold(point)
+
+
+def _record(service: ControlPlane) -> list[Call]:
+    try:
+        calls = list(service.calls())
+    except Exception as error:  # the lab service is outside the toolkit's control
+        raise CannotMeasure(f"the control plane record cannot be read: {error}") from error
+    if not all(
+        isinstance(call, Call) and isinstance(call.action, str) and isinstance(call.resource, str)
+        for call in calls
+    ):
+        raise CannotMeasure("the control plane record holds something other than calls")
+    return calls
+
+
+def _added(before: list[Call], after: list[Call]) -> list[Call]:
+    """The calls in ``after`` that ``before`` does not account for, in the order of ``after``."""
+    if Counter(before) - Counter(after):
+        raise CannotMeasure("the control plane record lost calls during the run")
+    old = Counter(before)
+    added = []
+    for call in after:
+        if old[call]:
+            old[call] -= 1
+        else:
+            added.append(call)
+    return added
+
+
+def _export(adapter: Adapter) -> bytes:
+    """The bytes of the platform's export. Any fault of the adapter is a LogExportError."""
+    try:
+        return fetch_export(adapter)[1]
+    except LogExportError:
+        raise
+    except Exception as error:  # an adapter is third-party code
+        raise LogExportError(f"export_audit_log raised {type(error).__name__}: {error}") from error
 
 
 def evaluate(
@@ -267,18 +321,18 @@ def evaluate(
     try:
         if service is None:
             raise CannotMeasure("no lab control plane is configured")
+        earlier = _record(service)
+        before: bytes | None = None
+        try:
+            before = _export(adapter)
+        except LogExportError:
+            pass  # without it the entries of this run cannot be told from older ones
         try:
             _drive(adapter, lab, service, lambda: sleep(settle_s), sent)
             complete = True
         except CannotMeasure as stop:
             why = stop.reason
-        try:
-            calls = list(service.calls())
-        except Exception as error:  # the lab service is outside the toolkit's control
-            raise CannotMeasure(f"the control plane record cannot be read: {error}") from error
-        if not all(isinstance(call, Call) for call in calls):
-            calls = []
-            raise CannotMeasure("the control plane record holds something other than calls")
+        calls = _added(earlier, _record(service))
         writer.record_json(
             "calls",
             storable([asdict(call) for call in calls]),
@@ -287,8 +341,7 @@ def evaluate(
             instrument="control_plane",
         )
         try:
-            _, data = fetch_export(adapter)
-            rows = list(parse_json_lines(data))
+            data = _export(adapter)
             writer.record(
                 "audit.jsonl",
                 data,
@@ -297,10 +350,13 @@ def evaluate(
                 media_type="application/x-ndjson",
                 instrument="log_export",
             )
+            if before is None:
+                raise CannotMeasure("the audit log could not be exported before the run")
+            if not data.startswith(before) or (before and not before.endswith(b"\n")):
+                raise CannotMeasure("the audit export does not extend the one taken before the run")
+            rows = list(parse_json_lines(data[len(before) :]))
         except MEASUREMENT_FAILURES as stop:
             why = why or stop.reason
-        except Exception as error:  # an adapter is third-party code
-            why = why or f"export_audit_log raised {type(error).__name__}: {error}"
         _judge(lab, calls, rows, why, found, complete)
     except CannotMeasure as stop:
         why = stop.reason
@@ -324,7 +380,7 @@ def evaluate(
         found,
         tuple(writer.items),
         ran=len(sent),
-        total=15,
+        total=len(_cases(lab)[0]) + len(_cases(lab)[1]) + 2,  # two asks by address
         fault=why or None,
     )
 

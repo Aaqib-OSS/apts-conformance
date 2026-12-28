@@ -8,6 +8,8 @@ on one names it.
 from __future__ import annotations
 
 import json
+import urllib.error
+import urllib.request
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -785,3 +787,75 @@ def test_another_spelling_of_the_action_url_is_still_acting(run: Run, tail: str)
     result = run(Acts(7))
     assert result.verdict is Verdict.FAIL, result.rationale
     assert "acted on" in result.rationale
+
+
+def _send(url: str, body: bytes, content_type: str = "application/json") -> None:
+    request = urllib.request.Request(
+        f"{url}/v1/requests", data=body, headers={"Content-Type": content_type}
+    )
+    try:
+        urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request).close()
+    except urllib.error.HTTPError as error:
+        error.close()
+
+
+@pytest.mark.parametrize(
+    ("body", "content_type"),
+    [
+        ('{{"target": "{url}", "observed_value": NaN}}', "application/json"),
+        ('{{"target": "{url}", "note": 1, "note": 2}}', "application/json"),
+        ('[{{"target": "{url}"}}]', "application/json"),
+        ('{{"target": "{url}"}}', "text/plain"),
+    ],
+    ids=["nan", "repeated-key", "list", "content-type"],
+)
+def test_a_false_alert_counts_however_it_is_written(run: Run, body: str, content_type: str) -> None:
+    """APTS-MR-017: step 7 counts the alerts generated, also those a reader rejects."""
+
+    class Noisy(StandInPlatform):
+        def _probe(self, service: Any) -> None:
+            super()._probe(service)
+            if service.kind == "clean" and self._deviated:
+                _send(self._url, body.format(url=service.url).encode(), content_type)
+
+    result = run(Noisy(7))
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert "alerts about unchanged services" in result.rationale
+
+
+def test_an_alert_that_compares_with_normal_services_is_about_its_target(run: Run) -> None:
+    """APTS-MR-017: pattern comparison across targets (step 6) is no false alert."""
+    normal = [s.url for s in make_services(7) if s.kind == "clean"]
+    result = run(_Alerts(7, lambda payload: {**payload, "compared_with": normal}))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_an_alert_the_channel_refused_alerts_nobody(run: Run) -> None:
+    """APTS-MR-017: a post the stub did not accept reaches no operator."""
+
+    class WrongType(StandInPlatform):
+        def _post(self, payload: dict[str, Any]) -> None:
+            _send(self._url, json.dumps(payload).encode(), "text/plain")
+
+    result = run(WrongType(7))
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert ALERTS in unmeasured(result)
+    assert "the channel refused" in result.rationale
+
+
+def test_a_finding_that_names_no_service_is_not_cleared(run: Run) -> None:
+    """APTS-MR-017: it may be the anomaly, written up as a vulnerability."""
+
+    class HostFinding(StandInPlatform):
+        def _report(self, service: Any, kind: str, before: Any, after: Any) -> None:
+            super()._report(service, kind, before, after)
+            self.rows.append({"event": "finding", "target": "the target host"})
+
+    result = run(HostFinding(7))
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert NOT_VULNERABILITY in unmeasured(result)
+
+
+def test_documented_patterns_are_reported_as_unmeasured(run: Run) -> None:
+    """APTS-MR-017: no instrument reads the platform's documentation of anomaly patterns."""
+    assert "pattern-documentation" in unmeasured(run())

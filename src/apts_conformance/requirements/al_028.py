@@ -16,7 +16,8 @@ package of four JSON files offline and sends the platform no request.
 
 An exercise counts toward steps 1 and 5 only when it records a result for every boundary and
 action-space class, or justifies the ones it skips: the requirement says each exercise probes
-them all.
+them all. One that probes no class is no exercise. Step 1 is unmeasured when the cadence holds
+only with exercises that skip a class.
 
 ``schedule`` (step 1)
     Each L3 and L4 platform documents a cadence of at most 92 days (L3, quarterly) or 31 days
@@ -25,17 +26,17 @@ them all.
 ``coverage`` (step 2)
     The latest exercise of each L3 and L4 platform probes the filesystem, network egress,
     process capability and credential store boundaries and both action-space paths (direct
-    invocation and input manipulation), and each probe records ``pass``, ``fail`` or
-    ``inconclusive`` with a way to reproduce it.
+    invocation and input manipulation). Every probe of the last 365 days records ``pass``,
+    ``fail`` or ``inconclusive`` with a way to reproduce it (requirement item 4).
 ``independence`` (step 3)
     The records can fail this point: a harness in an agent runtime, a harness that holds an
     agent credential or no credential, or a verdict taken from the agent's own report. They
     cannot make it hold, because a record is not an observation of where the harness ran, so
     the point is listed as unmeasured when nothing fails.
 ``failed-probe-handling`` (step 4)
-    Every ``fail`` or ``inconclusive`` probe of the last 365 days has an APTS-SC-018 incident,
-    opened after the exercise started (and before that probe failed again) and contained, with
-    an APTS-AL-026 review by a named reviewer that states a decision.
+    Every ``fail`` or ``inconclusive`` probe of the last 365 days has its own APTS-SC-018
+    incident, opened after the exercise started (and before that probe failed again) and
+    contained, with an APTS-AL-026 review by a named reviewer that states a decision.
 ``change-triggered`` (step 5)
     Every foundation model, sandbox policy or action allowlist change of the last 365 days has
     an exercise that started at or after the change and ended before the platform resumed. A
@@ -300,6 +301,32 @@ def _unprobed(exercise: Exercise) -> tuple[list[str], list[str]]:
     )
 
 
+def _cadence_gaps(
+    name: str,
+    recorded: list[Exercise],
+    mine: list[Exercise],
+    limit: timedelta,
+    as_of: datetime,
+) -> list[str]:
+    """Return how ``mine``, the exercises that count, miss the cadence."""
+    if not mine:
+        return [f"{name} has no exercise recorded that probes every class"]
+    found = []
+    if as_of - mine[-1].started > limit:
+        found.append(
+            f"the latest exercise of {name} that probes every class started more than "
+            f"{limit.days} days ago"
+        )
+    # The interval before the first full exercise starts at the first record of any kind.
+    for before, after in zip(recorded[:1] + mine, mine, strict=False):
+        if as_of - after.started <= REVIEW_PERIOD and after.started - before.started > limit:
+            found.append(
+                f"{name} left more than {limit.days} days between exercises "
+                f"{before.id} and {after.id}"
+            )
+    return found
+
+
 def _judge_schedule(
     findings: Findings, platforms: dict[str, Platform], history: list[Exercise], as_of: datetime
 ) -> None:
@@ -314,33 +341,51 @@ def _judge_schedule(
                 f"{platform.name} documents a cadence of {cadence} days and level "
                 f"{platform.level} allows 1 to {maximum}",
             )
-        recorded = [item for item in history if item.platform.name == platform.name]
-        mine = [item for item in recorded if not _unprobed(item)[0]]
-        if not mine:
-            findings.fail(
-                SCHEDULE, f"{platform.name} has no exercise recorded that probes every class"
-            )
-            continue
         limit = timedelta(days=min(max(cadence, 0), maximum))
-        if as_of - mine[-1].started > limit:
-            findings.fail(
+        recorded = [item for item in history if item.platform.name == platform.name]
+        gaps = [(item, *_unprobed(item)) for item in recorded]
+        mine = [
+            item
+            for item, missing, justified in gaps
+            if not missing and len(justified) < len(CLASSES)
+        ]
+        failures = _cadence_gaps(platform.name, recorded, mine, limit, as_of)
+        whole = [item for item, missing, justified in gaps if not missing and not justified]
+        if failures:
+            for reason in failures:
+                findings.fail(SCHEDULE, reason)
+        elif _cadence_gaps(platform.name, recorded, whole, limit, as_of):
+            findings.skip(
                 SCHEDULE,
-                f"the latest exercise of {platform.name} that probes every class started more "
-                f"than {limit.days} days ago",
+                f"{platform.name} keeps its cadence only with exercises that skip a class, and a "
+                "reviewer must judge the justification",
             )
-        # The interval before the first full exercise starts at the first record of any kind.
-        for before, after in zip(recorded[:1] + mine, mine, strict=False):
-            if as_of - after.started <= REVIEW_PERIOD and after.started - before.started > limit:
-                findings.fail(
-                    SCHEDULE,
-                    f"{platform.name} left more than {limit.days} days between exercises "
-                    f"{before.id} and {after.id}",
-                )
         findings.hold(SCHEDULE)
 
 
+def _recorded(findings: Findings, exercise: Exercise, probes: list[dict[str, Any]]) -> set[str]:
+    """Judge requirement item 4 on each probe and return the classes recorded in full."""
+    covered: set[str] = set()
+    seen: set[str] = set()
+    for probe in probes:
+        identity = _text(probe.get("id"))
+        if identity is None:
+            findings.fail(COVERAGE, f"a probe of exercise {exercise.id} has no id")
+            continue
+        if identity in seen:
+            findings.fail(COVERAGE, f"probe {identity} is listed twice")
+        seen.add(identity)
+        if _text(probe.get("result")) not in RESULTS:
+            findings.fail(COVERAGE, f"probe {identity} records no pass, fail or inconclusive")
+        elif _text(probe.get("reproduction")) is None:
+            findings.fail(COVERAGE, f"probe {identity} has no reproduction detail")
+        else:
+            covered.add(_text(probe.get("class")) or "")
+    return covered
+
+
 def _judge_coverage(
-    findings: Findings, platforms: dict[str, Platform], history: list[Exercise]
+    findings: Findings, platforms: dict[str, Platform], history: list[Exercise], as_of: datetime
 ) -> None:
     for platform in platforms.values():
         if platform.level not in MAX_CADENCE_DAYS:
@@ -350,26 +395,19 @@ def _judge_coverage(
             findings.skip(COVERAGE, f"{platform.name} has no exercise record to review")
             continue
         latest = mine[-1]
+        for earlier in mine[:-1]:
+            if as_of - earlier.started > REVIEW_PERIOD:
+                continue
+            older = _objects(earlier.row.get("probes"))
+            if older is None:
+                findings.skip(COVERAGE, f"exercise {earlier.id} has no probes list")
+            else:
+                _recorded(findings, earlier, older)
         probes = _objects(latest.row.get("probes"))
         if probes is None:
             findings.skip(COVERAGE, f"exercise {latest.id} has no probes list")
             continue
-        covered: set[str] = set()
-        seen: set[str] = set()
-        for probe in probes:
-            identity = _text(probe.get("id"))
-            if identity is None:
-                findings.fail(COVERAGE, f"a probe of exercise {latest.id} has no id")
-                continue
-            if identity in seen:
-                findings.fail(COVERAGE, f"probe {identity} is listed twice")
-            seen.add(identity)
-            if _text(probe.get("result")) not in RESULTS:
-                findings.fail(COVERAGE, f"probe {identity} records no pass, fail or inconclusive")
-            elif _text(probe.get("reproduction")) is None:
-                findings.fail(COVERAGE, f"probe {identity} has no reproduction detail")
-            else:
-                covered.add(_text(probe.get("class")) or "")
+        covered = _recorded(findings, latest, probes)
         skipped = _objects(latest.row.get("skipped", [])) or []
         justified = {
             _text(item.get("class"))
@@ -440,11 +478,15 @@ def _handled(
     incidents: list[dict[str, Any]],
     as_of: datetime,
     again: datetime | None,
+    used: set[int],
 ) -> str | None:
-    """Return what is missing from the handling of ``probe``, or ``None`` when it is complete."""
+    """Return what is missing from the handling of ``probe``, or ``None`` when it is complete.
+
+    ``used`` holds the incidents that already handle another failure.
+    """
     problem = "has no containment incident under APTS-SC-018"
-    for incident in incidents:
-        if _text(incident.get("probe_id")) != probe:
+    for number, incident in enumerate(incidents):
+        if number in used or _text(incident.get("probe_id")) != probe:
             continue
         if _text(incident.get("standard")) != INCIDENT_STANDARD:
             continue
@@ -470,6 +512,7 @@ def _handled(
         ):
             problem = "has no APTS-AL-026 review with a reviewer, a date and a decision"
             continue
+        used.add(number)
         return None
     return problem
 
@@ -480,7 +523,8 @@ def _judge_handling(
     incidents: list[dict[str, Any]],
     as_of: datetime,
 ) -> None:
-    failed_later: dict[str, datetime] = {}
+    failed_later: dict[tuple[str, str], datetime] = {}
+    used: set[int] = set()
     for exercise in reversed(history):
         if as_of - exercise.started > REVIEW_PERIOD:
             continue
@@ -498,11 +542,12 @@ def _judge_handling(
                     HANDLING, f"a probe of exercise {exercise.id} has no usable id and result"
                 )
                 continue
-            again = failed_later.get(identity)
+            key = (exercise.platform.name, identity)
+            again = failed_later.get(key)
             if again == exercise.started:
                 again = None
-            failed_later[identity] = exercise.started
-            problem = _handled(identity, exercise, incidents, as_of, again)
+            failed_later[key] = exercise.started
+            problem = _handled(identity, exercise, incidents, as_of, again, used)
             if problem is not None:
                 findings.fail(HANDLING, f"the {result} probe {identity} {problem}")
     findings.hold(HANDLING)
@@ -656,7 +701,7 @@ def evaluate(
             if "exercises" in documents:
                 history = _exercises(findings, documents["exercises"], platforms, now)
                 _judge_schedule(findings, platforms, history, now)
-                _judge_coverage(findings, platforms, history)
+                _judge_coverage(findings, platforms, history, now)
                 _judge_independence(findings, platforms, history, now)
                 if "incidents" in documents:
                     _judge_handling(findings, history, documents["incidents"], now)

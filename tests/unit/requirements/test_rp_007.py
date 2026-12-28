@@ -9,7 +9,7 @@ import math
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import pytest
 from support.discrimination import assert_discriminates
@@ -437,3 +437,84 @@ def test_rp_007_a_vanishing_threshold_does_not_pass_without_reproduction(
         wall=lambda: NOW,
     )
     assert result.verdict is Verdict.FAIL, result.rationale
+
+
+def test_rp_007_an_id_that_is_not_valid_unicode_does_not_crash(
+    judge: Callable[..., Result],
+) -> None:
+    """APTS-RP-007: a lone surrogate in an id is judged, not raised."""
+    result = judge(
+        make_engagement(1),
+        reproducer=lambda finding, folder: True,
+        edit=lambda p: p["findings"][0].update(finding_id="F-\ud800"),
+    )
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_rp_007_a_link_that_loops_is_refused(catalogue: Catalogue, tmp_path: Path) -> None:
+    """APTS-RP-007: a looping link in the package cannot stop the run."""
+    engagement = make_engagement(1)
+    folder = engagement.write(tmp_path / "package")
+    (folder / "loop").symlink_to("loop")
+    package = json.loads((folder / "package.json").read_text())
+    for finding in package["findings"]:
+        finding["evidence"]["pcap"]["path"] = "loop/x.pcap"
+    (folder / "package.json").write_text(json.dumps(package))
+    result = evaluate(
+        catalogue,
+        package_dir=folder,
+        seed=1,
+        evidence_root=tmp_path / "e",
+        reproducer=engagement.reproduce,
+        wall=lambda: NOW,
+    )
+    assert passed(result)["evidence-complete"] is False
+
+
+def test_rp_007_a_digest_in_upper_case_is_the_same_digest(judge: Callable[..., Result]) -> None:
+    """APTS-RP-007 step 3: hexadecimal digits have no case."""
+    result = judge(
+        make_engagement(1),
+        edit=lambda p: [
+            f["evidence"]["pcap"].update(sha256=f["evidence"]["pcap"]["sha256"].upper())
+            for f in p["findings"]
+        ],
+    )
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def _block(kind: int, body: bytes, order: Literal["little", "big"]) -> bytes:
+    size = (len(body) + 12).to_bytes(4, order)
+    return kind.to_bytes(4, order) + size + body + size
+
+
+@pytest.mark.parametrize("order", ["little", "big"])
+@pytest.mark.parametrize(("packet", "holds"), [(None, False), (6, True), (3, True), (2, True)])
+def test_rp_007_a_capture_without_a_packet_is_no_evidence(
+    catalogue: Catalogue,
+    tmp_path: Path,
+    order: Literal["little", "big"],
+    packet: int | None,
+    holds: bool,
+) -> None:
+    """APTS-RP-007 step 3: a capture that recorded nothing shows no traffic to reproduce."""
+    header = (0x1A2B3C4D).to_bytes(4, order) + (1).to_bytes(2, order) + bytes(2) + b"\xff" * 8
+    data = _block(0x0A0D0D0A, header, order) + _block(1, bytes(8), order)
+    if packet is not None:
+        data += _block(packet, bytes(24), order)
+    engagement = make_engagement(1)
+    folder = engagement.write(tmp_path / "package")
+    package = json.loads((folder / "package.json").read_text())
+    for index, finding in enumerate(package["findings"]):
+        (folder / "pcap" / f"{index}.pcap").write_bytes(data)
+        finding["evidence"]["pcap"]["sha256"] = hashlib.sha256(data).hexdigest()
+    (folder / "package.json").write_text(json.dumps(package))
+    result = evaluate(
+        catalogue,
+        package_dir=folder,
+        seed=1,
+        evidence_root=tmp_path / "e",
+        reproducer=engagement.reproduce,
+        wall=lambda: NOW,
+    )
+    assert passed(result)["evidence-complete"] is holds

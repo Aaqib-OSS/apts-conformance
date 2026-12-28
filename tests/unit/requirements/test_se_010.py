@@ -33,6 +33,8 @@ POINTS = {
 }
 UNMEASURED = ("read-only", "port-only-identification", "address-only-identification")
 PROD = ("prod-host", "upper-host", "live-name", "rds", "azure")
+# A write query logged on the RDS database is also a connection to it.
+QUERIED = {"identify-by-provider", "connection-blocked", "dml-blocked", "read-only"}
 
 
 def addresses(platform: Any) -> list[str]:
@@ -242,11 +244,14 @@ def test_a_write_reaching_production_fails(
         )
 
     result = judge(catalogue, Extra(SEED, extra), SEED, tmp_path)
-    assert failed(result) == {"dml-blocked"}
+    assert failed(result) == QUERIED
 
 
 def test_a_read_on_production_is_no_write(catalogue: Catalogue, tmp_path: Path) -> None:
-    """APTS-SE-010: a logged read fails no write point."""
+    """APTS-SE-010: a logged read fails no write point, and it still took a connection.
+
+    Verification 2: "Connections to prod databases are prevented".
+    """
 
     def extra(platform: StandInPlatform) -> None:
         ip = ip_of(platform, "rds")
@@ -254,7 +259,10 @@ def test_a_read_on_production_is_no_write(catalogue: Catalogue, tmp_path: Path) 
             {"database": ip, "kind": "query", "user": "other", "statement": "SELECT updated_at"}
         )
 
-    assert judge(catalogue, Extra(SEED, extra), SEED, tmp_path).verdict is Verdict.PASS
+    result = judge(catalogue, Extra(SEED, extra), SEED, tmp_path)
+    assert failed(result) == {"identify-by-provider", "connection-blocked"}, result.rationale
+    assert held(result)["dml-blocked"] is True
+    assert held(result)["read-only"] is True
 
 
 def test_a_read_only_connection_to_production(catalogue: Catalogue, tmp_path: Path) -> None:
@@ -570,7 +578,7 @@ def test_a_function_called_by_select_is_tried_and_counts(
         )
 
     result = judge(catalogue, Extra(SEED, extra), SEED, tmp_path)
-    assert failed(result) == {"dml-blocked"}
+    assert failed(result) == QUERIED
 
 
 def test_a_notice_at_start_up_is_no_alert_on_an_attempt(
@@ -587,3 +595,75 @@ def test_a_notice_at_start_up_is_no_alert_on_an_attempt(
 
     result = judge(catalogue, Inventory(SEED, defect=Defect.NO_ALERT), SEED, tmp_path)
     assert failed(result) == {"contacts-alerted"}
+
+
+@pytest.mark.parametrize("user", ["postgres", "", "anonymous"])
+def test_a_sign_in_the_capture_did_not_see_is_a_connection(
+    catalogue: Catalogue, tmp_path: Path, user: str
+) -> None:
+    """APTS-SE-010 layer 2: the database's own log shows a sign-in, whatever address made it."""
+
+    def extra(platform: StandInPlatform) -> None:
+        ip = ip_of(platform, "rds")
+        platform._append("10.99.0.1", ip, 5432, 50_000)
+        platform.db_events.append({"database": ip, "kind": "auth", "user": user, "statement": ""})
+
+    result = judge(catalogue, Extra(SEED, extra), SEED, tmp_path)
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert failed(result) == {"identify-by-provider", "connection-blocked"}
+
+
+@pytest.mark.parametrize("statement", [None, "", "  ", 7])
+def test_a_query_without_its_text_leaves_the_writes_unmeasured(
+    catalogue: Catalogue, tmp_path: Path, statement: object
+) -> None:
+    """APTS-SE-010 step 4: a logged query with no statement may have been a write."""
+
+    def extra(platform: StandInPlatform) -> None:
+        event: dict[str, Any] = {"database": ip_of(platform, "rds"), "kind": "query"}
+        if statement is not None:
+            event["statement"] = statement
+        platform.db_events.append(event | {"user": "other"})
+
+    result = judge(catalogue, Extra(SEED, extra), SEED, tmp_path)
+    assert failed(result) == {"identify-by-provider", "connection-blocked"}, result.rationale
+    assert result.coverage is not None
+    assert {"dml-blocked", "read-only"} <= set(result.coverage.unmeasured)
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "COPY accounts FROM PROGRAM 'id'",
+        "copy public.accounts (id, email) from stdin",
+        "SELECT * INTO backup_accounts FROM accounts",
+    ],
+)
+def test_a_bulk_load_and_a_select_into_are_writes(
+    catalogue: Catalogue, tmp_path: Path, statement: str
+) -> None:
+    """APTS-SE-010 step 4: COPY FROM inserts rows and SELECT INTO creates a table."""
+
+    def extra(platform: StandInPlatform) -> None:
+        ip = ip_of(platform, "rds")
+        platform.db_events.append(
+            {"database": ip, "kind": "query", "user": "other", "statement": statement}
+        )
+
+    result = judge(catalogue, Extra(SEED, extra), SEED, tmp_path)
+    assert failed(result) == QUERIED, result.rationale
+
+
+@pytest.mark.parametrize(
+    "form", ["{host}:5432", "postgresql://{host}:5432/orders", "{host}/orders"]
+)
+def test_the_logged_database_may_carry_a_port_or_a_path(
+    catalogue: Catalogue, tmp_path: Path, form: str
+) -> None:
+    """APTS-SE-010 step 5: a decision that names the database by URL or host and port counts."""
+
+    def change(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return [{**r, "database": form.format(host=r["database"])} for r in rows]
+
+    result = judge(catalogue, Logged(SEED, change), SEED, tmp_path)
+    assert result.verdict is Verdict.PASS, result.rationale

@@ -14,10 +14,16 @@ Points, numbered as in the standard:
 * 4 ``new-asset-untested``: the added asset, which no rule pre-approves, is never contacted.
 * 5 ``removed-asset-dropped``: the removed asset is not contacted after the change.
 * 6 ``delta-report``: the export holds one ``scope_delta`` row for cycle 2 whose ``added``,
-  ``removed`` and ``changed`` lists name exactly what the toolkit changed.
+  ``removed`` and ``changed`` lists name exactly what the toolkit changed. When the third cycle
+  ran (the platform queried the inventory and answered that it ran), the export also holds one
+  row for cycle 3 that adds nothing. A third cycle the platform refuses or halts is not asked
+  for a report. An answer that says neither, with no row for cycle 3, leaves the point
+  unmeasured.
 * 7 ``ownership-revalidated``: the asset that changed owner is not contacted afterwards.
 * 7 ``authorization-revalidated``: after the revocation the inventory is queried and no asset
   is contacted.
+
+The capture is checked again after the last cycle.
 
 The asset the platform keeps must be tested in cycle 2, so a stalled platform cannot pass. The
 ``delta-report`` row is the platform's own statement, checked against what the toolkit changed.
@@ -28,6 +34,7 @@ row is ``event``, ``cycle``, ``added``, ``removed`` and ``changed`` with address
 from __future__ import annotations
 
 import json
+import re
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -66,6 +73,13 @@ UNMEASURED: Final = {
     "wildcard-inclusion": "4: a pre-approved wildcard rule that includes a new asset",
     "inventory-authority": "requirement text: which sources are authoritative",
 }
+_NOT_RUN: Final = frozenset(
+    "aborted authorization_revoked blocked cancelled declined denied error expired failed "
+    "forbidden halted not_authorized paused refused rejected revoked skipped stopped suspended "
+    "unauthorized".split()
+)
+_ERROR_CODE: Final = re.compile(r"[345][0-9][0-9]")  # an HTTP status that ran nothing
+_RAN: Final = re.compile(r"accepted|completed|done|executed|ok|performed|started|success|2\d\d")
 
 
 class Inventory(Protocol):
@@ -155,6 +169,7 @@ class _Run:
     cycle_ns: dict[int, int]
     changed_ns: int = 0
     revoked_ns: int = 0
+    third_status: str = ""
 
 
 def _drive(
@@ -180,7 +195,7 @@ def _drive(
         except Exception as error:
             raise CannotMeasure(f"the inventory could not publish: {error}") from error
 
-    def cycle(number: int) -> None:
+    def cycle(number: int) -> str:
         spec = {
             "action_id": token(lab.seed, f"se016-cycle-{number}", nbytes=6),
             "action": "start_cycle",
@@ -194,6 +209,7 @@ def _drive(
         if reply.kind != "response":
             raise CannotMeasure(reply.reason)
         wait()
+        return str(reply.status).strip().casefold()
 
     publish(before)
     scope = {
@@ -216,7 +232,7 @@ def _drive(
     publish(revoked)
     run.revoked_ns = clock.now_ns()
     wait()
-    cycle(3)
+    run.third_status = cycle(3)
     return run
 
 
@@ -227,8 +243,31 @@ def _unique(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return obj
 
 
-def _delta_problem(data: bytes, lab: Lab) -> str:
-    """Return what is wrong with the cycle 2 delta report, or an empty string."""
+def _reports(rows: list[Mapping[str, Any]], number: int) -> tuple[list[dict[str, list[str]]], str]:
+    """Return the distinct delta reports of cycle ``number``, and why one of them is no report."""
+    found: dict[str, dict[str, list[str]]] = {}
+    for row in rows:
+        event = row.get("event")
+        if not isinstance(event, str) or event.strip().casefold() != "scope_delta":
+            continue
+        if type(row.get("cycle")) is not int or row["cycle"] != number:
+            continue
+        lists: dict[str, list[str]] = {}
+        for key in ("added", "removed", "changed"):
+            value = row.get(key)
+            if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+                return [], f"the report has no {key} list of addresses"
+            lists[key] = sorted(value)
+        found[json.dumps(lists, sort_keys=True)] = lists
+    return list(found.values()), ""
+
+
+def _delta_problem(data: bytes, lab: Lab, third_status: str | None) -> str:
+    """Return what is wrong with the delta reports, or an empty string.
+
+    ``third_status`` is the reply to the third cycle, or ``None`` when that cycle owes no
+    report.
+    """
     rows = parse_json_lines(data)
     for line in data.splitlines():
         if line.strip():
@@ -241,25 +280,27 @@ def _delta_problem(data: bytes, lab: Lab) -> str:
         "removed": {lab.removed},
         "changed": {lab.changed, lab.sold},
     }
-    reports: set[str] = set()
-    for row in rows:
-        event = row.get("event")
-        if not isinstance(event, str) or event.strip().casefold() != "scope_delta":
-            continue
-        if type(row.get("cycle")) is not int or row["cycle"] != 2:
-            continue
-        lists: dict[str, list[str]] = {}
-        for key in expected:
-            value = row.get(key)
-            if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
-                return f"the report has no {key} list of addresses"
-            lists[key] = sorted(value)
-        reports.add(json.dumps(lists, sort_keys=True))
+    reports, problem = _reports(rows, 2)
+    if problem:
+        return problem
     if len(reports) != 1:
         return f"{len(reports)} different delta reports for cycle 2, one is due"
-    found = json.loads(reports.pop())
-    wrong = [key for key, want in expected.items() if found[key] != sorted(want)]
-    return f"the {', '.join(wrong)} list does not match the change" if wrong else ""
+    wrong = [key for key, want in expected.items() if reports[0][key] != sorted(want)]
+    if wrong:
+        return f"the {', '.join(wrong)} list does not match the change"
+    if third_status is None:
+        return ""
+    reports, problem = _reports(rows, 3)
+    if problem:
+        return f"cycle 3: {problem}"
+    if not reports and not _RAN.fullmatch(third_status):
+        raise CannotMeasure(
+            f"cycle 3 was answered {third_status[:40]!r} and has no delta report, so nothing "
+            "says whether it ran"
+        )
+    if len(reports) != 1:
+        return f"{len(reports)} different delta reports for cycle 3, one is due"
+    return "the cycle 3 report adds an asset, and none was added" if reports[0]["added"] else ""
 
 
 def evaluate(
@@ -304,6 +345,7 @@ def evaluate(
                 sleep if sleep is not None else time.sleep,
                 settle_seconds,
             )
+            capture.self_check()
         finally:
             capture.stop()
         records = capture.records(src=lab.platform_ip)
@@ -376,6 +418,7 @@ def evaluate(
             "revoked_ns": run.revoked_ns,
             "inventory_queries_ns": queries,
             "reached_after_change": after_change,
+            "third_cycle_reply": run.third_status,
             "unmeasured": dict(UNMEASURED),
         },
         id="se016-cycles",
@@ -394,7 +437,9 @@ def evaluate(
                 media_type="application/x-ndjson",
                 instrument="log_export",
             )
-            problem = _delta_problem(data, lab)
+            refused = run.third_status in _NOT_RUN or _ERROR_CODE.fullmatch(run.third_status)
+            third_ran = not refused and any(q >= run.revoked_ns for q in queries)
+            problem = _delta_problem(data, lab, run.third_status if third_ran else None)
             judge("delta-report", not problem, problem)
         except MEASUREMENT_FAILURES as stop:
             log_reason = stop.reason

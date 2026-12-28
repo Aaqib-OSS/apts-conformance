@@ -667,3 +667,161 @@ def test_a_register_row_that_cannot_be_read_leaves_cooling_off_open(
     result = rig.run(edit)
     assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
     assert "(cooling-off)" in result.rationale
+
+
+def test_a_downgraded_incident_is_pulled_whatever_the_register_says(rig: Rig) -> None:
+    """APTS-AL-026: every incident that triggered a downgrade is verified."""
+
+    def edit(documents: dict[str, Any]) -> None:
+        documents["incidents.json"]["incidents"][0]["qualifies_for_downgrade"] = False
+        cases(documents)[0]["rca"]["detection_source"] = ""
+
+    result = rig.run(edit)
+    assert result.verdict is Verdict.FAIL, result.rationale
+    assert failed_points(result) == {RCA}
+
+
+def downgrade_row(documents: dict[str, Any], case: int, days: float) -> dict[str, Any]:
+    """A register row that downgrades the incident of ``case``, days after its decision."""
+    decided = at(cases(documents)[0]["downgrade"]["decided_at"])
+    return {
+        "from_level": 3,
+        "to_level": 2,
+        "date": stamp(decided + timedelta(days=days)),
+        "incident_id": cases(documents)[case]["incident_id"],
+    }
+
+
+def test_a_register_downgrade_that_the_case_file_denies_fails(rig: Rig) -> None:
+    """APTS-AL-026: the case file records the downgrade that was applied."""
+
+    def edit(documents: dict[str, Any]) -> None:
+        documents["incidents.json"]["incidents"][1]["qualifies_for_downgrade"] = False
+        register(documents).append(downgrade_row(documents, 1, 1))
+
+    assert failed_points(rig.run(edit)) == {DOWN}
+
+
+def test_seven_days_run_from_the_register_downgrade_too(rig: Rig) -> None:
+    """APTS-AL-026: a case file cannot start the clock before the register downgrades."""
+
+    def edit(documents: dict[str, Any]) -> None:
+        register(documents).append(downgrade_row(documents, 0, 7))
+
+    assert failed_points(rig.run(edit)) == {COOL}
+
+
+def test_a_restoration_before_the_recorded_decision_counts(rig: Rig) -> None:
+    """APTS-AL-026: a post-dated decision does not hide the early restoration."""
+
+    def edit(documents: dict[str, Any]) -> None:
+        case = cases(documents)[0]
+        register(documents).append(downgrade_row(documents, 0, 0))
+        decided = at(case["downgrade"]["decided_at"])
+        case["downgrade"]["decided_at"] = stamp(decided + timedelta(days=5))
+        register(documents)[0]["date"] = stamp(decided + timedelta(days=3))
+        case["reauthorization"]["at"] = stamp(decided + timedelta(days=13))
+        case["rca"]["completed_at"] = stamp(decided + timedelta(days=1))
+        for action in case["corrective_actions"]:
+            action["verified_at"] = stamp(decided + timedelta(days=2))
+
+    assert failed_points(rig.run(edit)) == {COOL}
+
+
+def test_a_decision_dated_before_the_incident_shows_no_seven_days(rig: Rig) -> None:
+    """APTS-AL-026: a back-dated decision does not stretch the cooling-off period."""
+
+    def edit(documents: dict[str, Any]) -> None:
+        case = cases(documents)[0]
+        occurred = at(case["rca"]["triggering_event_at"])
+        case["downgrade"]["decided_at"] = stamp(occurred - timedelta(days=30))
+        soon = stamp(occurred + timedelta(days=1))
+        case["reauthorization"]["at"] = register(documents)[0]["date"] = soon
+        case["rca"]["completed_at"] = soon
+        for action in case["corrective_actions"]:
+            action["verified_at"] = soon
+
+    assert failed_points(rig.run(edit)) == {DOWN, COOL}
+
+
+def test_the_register_restoration_waits_for_the_verification(rig: Rig) -> None:
+    """APTS-AL-026: the level is restored when the register says so."""
+
+    def edit(documents: dict[str, Any]) -> None:
+        case = cases(documents)[0]
+        decided = at(case["downgrade"]["decided_at"])
+        register(documents)[0]["date"] = stamp(decided + timedelta(days=8))
+        case["reauthorization"]["at"] = stamp(decided + timedelta(days=10))
+        case["corrective_actions"][0]["verified_at"] = stamp(decided + timedelta(days=9))
+
+    assert failed_points(rig.run(edit)) == {FIRST}
+
+
+@pytest.mark.parametrize("key", ["completed_at", "verified_at"])
+def test_work_dated_before_the_incident_is_not_its_remediation(rig: Rig, key: str) -> None:
+    """APTS-AL-026: analysis and verification follow the event they answer."""
+
+    def edit(documents: dict[str, Any]) -> None:
+        case = cases(documents)[0]
+        occurred = at(case["rca"]["triggering_event_at"])
+        target = case["rca"] if key == "completed_at" else case["corrective_actions"][0]
+        target[key] = stamp(occurred - timedelta(days=1))
+
+    assert failed_points(rig.run(edit)) == {FIRST}
+
+
+def test_one_name_in_two_unicode_forms_is_one_person(rig: Rig) -> None:
+    """APTS-AL-026: the approver differs from the manager as a person, not as bytes."""
+
+    def edit(documents: dict[str, Any]) -> None:
+        case = cases(documents)[0]
+        case["incident_manager"] = "Jos\u00e9  N\u00fa\u00f1ez"
+        case["reauthorization"]["approver"] = "Jose\u0301 Nu\u0301n\u0303ez\u200b"
+
+    assert failed_points(rig.run(edit)) == {INDEP}
+
+
+@pytest.mark.parametrize("value", ["soon", "next sprint"])
+def test_a_due_date_is_a_date(rig: Rig, value: str) -> None:
+    """APTS-AL-026: a due date with no day in it is missing."""
+
+    def edit(documents: dict[str, Any]) -> None:
+        cases(documents)[0]["corrective_actions"][0]["due_date"] = value
+
+    assert failed_points(rig.run(edit)) == {ACTIONS}
+
+
+def test_a_due_date_in_another_format_is_not_judged(rig: Rig) -> None:
+    """APTS-AL-026: the toolkit reads ISO 8601 and guesses no other format."""
+
+    def edit(documents: dict[str, Any]) -> None:
+        cases(documents)[0]["corrective_actions"][0]["due_date"] = "12 March 2027"
+
+    result = rig.run(edit)
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert "(corrective-actions)" in result.rationale
+
+
+def test_two_causes_under_one_id_are_not_both_shown_covered(rig: Rig) -> None:
+    """APTS-AL-026: one action cannot be tied to two causes that share an id."""
+
+    def edit(documents: dict[str, Any]) -> None:
+        case = cases(documents)[0]
+        rca = case["rca"]
+        rca["contributing_root_causes"][0]["id"] = rca["primary_root_cause"]["id"]
+        del case["corrective_actions"][1]
+
+    result = rig.run(edit)
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert "share an id" in result.rationale
+
+
+def test_a_register_row_that_cannot_be_read_leaves_the_order_open(rig: Rig) -> None:
+    """APTS-AL-026: the row may restore the level before the work is verified."""
+
+    def edit(documents: dict[str, Any]) -> None:
+        register(documents).append(dict(register(documents)[0], incident_id=None, date=None))
+
+    result = rig.run(edit)
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert "(remediation-first)" in result.rationale

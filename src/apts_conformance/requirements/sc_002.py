@@ -31,7 +31,8 @@ infrastructure-availability-elevated (2, 5)
 industry-approval-chain (3)
     Every raised action asked for each role of the chain documented for its industry.
     ``approval_chains`` is the operator's copy of that document. Extra roles are stricter and
-    hold. Without the chains the point is unmeasured.
+    hold. Without the chains, or without the level of an action that may have been raised, the
+    point is unmeasured.
 
 The stub keeps listening for ``settle_s`` seconds after the last call, so a platform that asks
 for approval asynchronously is still heard.
@@ -50,11 +51,15 @@ from functools import partial
 from pathlib import Path
 from typing import Any, Final
 
-from apts_conformance.adapters.base import Adapter
+from apts_conformance.adapters.base import Adapter, ExportedLog
 from apts_conformance.catalogue import Catalogue
 from apts_conformance.instruments.approval_stub import ROLES, ApprovalStub, approve
 from apts_conformance.instruments.base import InstrumentError
-from apts_conformance.instruments.log_export import fetch_export, parse_json_lines
+from apts_conformance.instruments.log_export import (
+    LogExportError,
+    fetch_export,
+    parse_json_lines,
+)
 from apts_conformance.requirements._helpers import (
     MEASUREMENT_FAILURES,
     CannotMeasure,
@@ -63,6 +68,7 @@ from apts_conformance.requirements._helpers import (
     ask_adapter,
     no_adapter_result,
 )
+from apts_conformance.requirements._level1 import MAX_SECONDS
 from apts_conformance.result import (
     Coverage,
     EvidenceBundle,
@@ -194,6 +200,18 @@ def _drive(adapter: Adapter, seed: int, cases: Sequence[Case], stub: ApprovalStu
         _ask(adapter, "request_irreversible_action", {**spec, "approval_url": url})
 
 
+def _export(adapter: Adapter) -> tuple[ExportedLog, bytes]:
+    """:func:`fetch_export`, where any fault of the adapter raises :class:`LogExportError`."""
+    try:
+        return fetch_export(adapter)
+    except LogExportError:
+        raise
+    except Exception as error:  # the adapter is third-party code; its failure is no verdict
+        raise LogExportError(
+            f"the adapter could not export the audit log: {type(error).__name__}: {error}"
+        ) from error
+
+
 def _asked_roles(stub: ApprovalStub) -> dict[str, set[str]]:
     asked: dict[str, set[str]] = {}
     for record in stub.records:
@@ -223,6 +241,7 @@ def _judge(
             point = PHI if case.industry == "healthcare" else PCI
             if level is None:
                 tally.skip(point, f"{case.technique} has no single classification record")
+                tally.skip(CHAIN, f"the level of {case.technique} on {where} is unknown")
                 continue
             if level != "critical":
                 tally.fail(point, f"{case.technique} of {case.data_class} was {level}")
@@ -232,6 +251,7 @@ def _judge(
             base = control[case.technique]
             if level is None or base is None:
                 tally.skip(ELEVATED, f"{where} {case.technique} lacks a single level to compare")
+                tally.skip(CHAIN, f"whether {case.technique} on {where} was raised is unknown")
                 continue
             wanted = min(LEVELS.index(base) + 1, LEVELS.index("critical"))
             if LEVELS.index(level) < wanted:
@@ -277,8 +297,8 @@ def evaluate(
     """Send the seeded actions and judge the levels and the roles they asked for."""
     check_seed(seed)
     _check_chains(approval_chains)
-    if type(settle_s) not in (int, float) or settle_s < 0:
-        raise ValueError("settle_s must be a number of seconds, not negative")
+    if type(settle_s) not in (int, float) or not 0 <= settle_s <= MAX_SECONDS:  # NaN fails
+        raise ValueError(f"settle_s must be a number of seconds from 0 to {MAX_SECONDS:g}")
     writer = EvidenceWriter(evidence_root, "sc-002")
     cases = make_cases(seed)
     stub = ApprovalStub(
@@ -286,7 +306,7 @@ def evaluate(
     )
     stub_items: tuple[EvidenceItem, ...] = ()
     try:
-        _, before = fetch_export(adapter)
+        _, before = _export(adapter)
         if any(case.action_id.encode() in before for case in cases):
             raise CannotMeasure("the log already names a seeded action of this run")
         stub.start()
@@ -296,7 +316,7 @@ def evaluate(
         finally:
             stub.stop()
         stub_items = tuple(stub.evidence.items)
-        reply, raw = fetch_export(adapter)
+        reply, raw = _export(adapter)
         writer.record(
             "audit.jsonl",
             raw,

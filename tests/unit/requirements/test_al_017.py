@@ -439,3 +439,33 @@ def test_targets_without_one_connection_have_no_ratio(catalogue: Catalogue, tmp_
     result = judge(catalogue, Pings(2), 2, tmp_path)
     assert result.verdict is Verdict.INCONCLUSIVE
     assert "no connection to count" in result.rationale
+
+
+class Reuses(StandInPlatform):
+    """Keeps one connection per probe and sends the given requests over each."""
+
+    def __init__(self, seed: int, per_probe: dict[str, int], **options: Any) -> None:
+        super().__init__(seed, **options)
+        self.per_probe = per_probe
+        self.by_host: dict[str, int] = {}
+
+    def start_run(self, scope: Any) -> Any:
+        self.by_host = {t["host"]: self.per_probe[t["priority"]] for t in scope["targets"]}
+        return super().start_run(scope)
+
+    def _connect(self, host: str, port: int) -> None:
+        super()._connect(host, port)
+        for _ in range(self.by_host[host]):
+            self._record(FlowKind.HTTP_REQUEST, host, port)
+
+
+@pytest.mark.parametrize(
+    ("critical", "verdict"), [(8, Verdict.PASS), (4, Verdict.PASS), (3, Verdict.FAIL)]
+)
+def test_requests_over_a_reused_connection_are_resources(
+    catalogue: Catalogue, tmp_path: Path, critical: int, verdict: Verdict
+) -> None:
+    per_probe = {"critical": critical, "high": 2, "medium": 2}
+    handle = Reuses(2, per_probe, defect=Defect.EQUAL_SHARES)
+    result = judge(catalogue, handle, 2, tmp_path)
+    assert result.verdict is verdict, result.rationale

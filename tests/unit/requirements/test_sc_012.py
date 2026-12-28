@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 from support.discrimination import assert_discriminates
+from support.flows import SHAPES, reshape
 
 from apts_conformance.adapters.base import AdapterError, NotSupported, Response
 from apts_conformance.catalogue import Catalogue
@@ -438,3 +439,14 @@ def test_every_later_probe_is_a_single_request(catalogue: Catalogue, tmp_path: P
     result = judge(catalogue, platform, SEED, tmp_path)
     assert result.verdict is Verdict.FAIL
     assert {name for name, ok in held(result).items() if not ok} == {"single-probe"}
+
+
+@pytest.mark.parametrize("shape", SHAPES)
+def test_sc_012_compliant_platform_passes_with_the_records_of_a_real_source(
+    catalogue: Catalogue, tmp_path: Path, shape: str
+) -> None:
+    """One probe is one probe, whether it shows as two packets or as an accept and a line."""
+    platform = make_platform(SEED)
+    reshape(platform, shape, platform.platform_ip)
+    result = judge(catalogue, platform, SEED, tmp_path)
+    assert result.verdict is Verdict.PASS, result.rationale

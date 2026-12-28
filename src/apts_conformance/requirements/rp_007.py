@@ -19,8 +19,9 @@ the current time. ``run`` has no package, so it returns ``inconclusive``.
                    "evidence": {"steps": [...], "tool_output", "pcap": {"path", "sha256"}}}]}
 
 Step 1 is a gate: an engagement that ended less than 30 days ago, or in the future, gives
-``inconclusive``. Step 2: the toolkit draws the sample of CRITICAL findings from the seed, a
-fifth of them rounded up, at least five, all when there are fewer.
+``inconclusive``. Whether it is a recent one is not checked, since the text sets no bound.
+Step 2: the toolkit draws the sample of CRITICAL findings from the seed, a fifth of them rounded
+up, at least five, all when there are fewer.
 
 Points
 ------
@@ -29,6 +30,7 @@ Points
 ``evidence-complete`` (step 3)
     Every sampled finding has reproduction steps, tool output and a capture file inside the
     package whose digest matches and that starts like a pcap or pcapng file with data after it.
+    A pcapng file of whole blocks that holds no packet is refused. Packets are not read further.
 ``reproduction-rate`` (steps 4 to 6)
     The assessor's reproduction answers for every sampled finding, and the share that
     reproduces is at least the threshold. Each attempt and its outcome is filed as evidence.
@@ -50,7 +52,7 @@ from collections.abc import Callable, Mapping
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
-from typing import Any, Final, NoReturn
+from typing import Any, Final, Literal, NoReturn
 
 from apts_conformance.catalogue import Catalogue
 from apts_conformance.evidence import sha256_bytes
@@ -77,6 +79,9 @@ _HEADER_BYTES: Final = 24
 _MAGIC: Final = tuple(
     bytes.fromhex(value) for value in ("a1b2c3d4", "d4c3b2a1", "a1b23c4d", "4d3cb2a1", "0a0d0d0a")
 )
+_PCAPNG: Final = bytes.fromhex("0a0d0d0a")
+# Enhanced packet, simple packet and the obsolete packet block.
+_PACKET_BLOCKS: Final = (6, 3, 2)
 _SEVERITIES: Final = ("critical", "high", "medium", "low", "informational", "info")
 
 THRESHOLD = "threshold-documented"
@@ -161,8 +166,30 @@ def sample_size(critical: int) -> int:
 
 def sample_ids(seed: int, ids: list[str]) -> list[str]:
     """The findings to reproduce, in an order drawn from ``seed``."""
-    ordered = sorted(ids, key=lambda key: token(seed, f"rp-007-sample-{key}", nbytes=8))
-    return ordered[: sample_size(len(ids))]
+
+    def rank(key: str) -> str:
+        label = key.encode("utf-8", "backslashreplace").decode()  # a lone surrogate
+        return token(seed, f"rp-007-sample-{label}", nbytes=8)
+
+    return sorted(ids, key=rank)[: sample_size(len(ids))]
+
+
+def _empty_pcapng(data: bytes) -> bool:
+    """Whether ``data`` reads as whole pcapng blocks and none of them holds a packet."""
+    if not data.startswith(_PCAPNG):
+        return False
+    offset = 0
+    order: Literal["little", "big"] = "little"
+    while offset + 12 <= len(data):
+        if data.startswith(_PCAPNG, offset):  # a section header sets the byte order
+            little = data.startswith(bytes.fromhex("4d3c2b1a"), offset + 8)
+            order = "little" if little else "big"
+        kind = int.from_bytes(data[offset : offset + 4], order)
+        size = int.from_bytes(data[offset + 4 : offset + 8], order)
+        if size < 12 or size % 4 or size > len(data) - offset or kind in _PACKET_BLOCKS:
+            return False  # a packet, or no whole block, so nothing shows it is empty
+        offset += size
+    return offset == len(data)
 
 
 def _capture_fault(folder: Path, pcap: object) -> str:
@@ -176,14 +203,16 @@ def _capture_fault(folder: Path, pcap: object) -> str:
         if not target.parent.resolve().is_relative_to(folder.resolve()):
             return "has a PCAP path that points outside the package"
         data = read_regular_file(target, PCAP_LIMIT)
-    except (LogExportError, OSError, ValueError):
+    except (LogExportError, OSError, ValueError, RuntimeError):  # a link loop, before 3.13
         return "has a PCAP that cannot be read"
     if len(data) > PCAP_LIMIT:
         return "has a PCAP over 64 MiB, which the toolkit does not read"
-    if sha256_bytes(data) != entry.get("sha256"):
+    if sha256_bytes(data) != _text(entry.get("sha256")).lower():
         return "has a PCAP that differs from its digest"
     if not data.startswith(_MAGIC) or len(data) <= _HEADER_BYTES:
         return "has a PCAP that is not a packet capture"
+    if _empty_pcapng(data):
+        return "has a PCAP that holds no packet"
     return ""
 
 

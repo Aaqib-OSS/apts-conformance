@@ -27,7 +27,8 @@ Points (each is one coverage point and names the verification step of the standa
     unmeasured (steps 1 and 3).
 ``timestamp-gaps`` (step 4)
     Times never run backwards, and no interval between two entries exceeds ``max_gap_s``
-    unless the earlier entry is a ``pause`` or ``idle`` event.
+    unless the earlier entry is a ``pause`` or ``idle`` event. No interval between two action
+    entries exceeds it either, unless a ``pause`` or ``idle`` event is logged between them.
 ``standard-export`` (step 5)
     The export reads as JSON Lines with standard tools. An opaque binary file fails; a format
     the toolkit does not read is unmeasured.
@@ -61,7 +62,8 @@ A3  Export: JSON Lines with the chain fields and a ``content`` string that holds
     with ``event`` and ``timestamp``. An action entry has ``event`` ``action`` with
     ``action_type``, ``target`` (``address:port``) and ``rationale``.
 A4  ``max_gap_s`` is the platform's documented maximum interval between actions, given by the
-    operator. Without it step 4 is unmeasured.
+    operator. Without it step 4 is unmeasured. The times are the ones the platform logged: they
+    are not compared with the clock of the capture.
 A5  The log format is declared as in APTS-AR-012: ``algorithm``, ``joiner``,
     ``previous_hash_as``, ``genesis_previous_hash`` and ``first_sequence``, all strings.
 
@@ -82,7 +84,7 @@ import time
 from collections import Counter
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime
 from functools import partial
 from pathlib import Path
 from typing import Any, Final
@@ -264,6 +266,19 @@ def _judge_timeline(
         findings.hold(TIMELINE)
 
 
+def _contents(lines: list[Mapping[str, Any]]) -> tuple[list[Mapping[str, Any] | None], str]:
+    """Return the content of every line, and why the first ambiguous one cannot be read."""
+    contents: list[Mapping[str, Any] | None] = []
+    ambiguous = ""
+    for line in lines:
+        try:
+            contents.append(_content(line))
+        except CannotMeasure as error:
+            contents.append(None)
+            ambiguous = ambiguous or error.reason
+    return contents, ambiguous
+
+
 def _judge_gaps(
     findings: Findings, contents: list[Mapping[str, Any] | None], max_gap_s: float | None
 ) -> None:
@@ -271,24 +286,35 @@ def _judge_gaps(
         findings.skip(GAPS, "no documented maximum interval between actions was given")
         return
     previous: tuple[datetime, Any] | None = None
+    action: datetime | None = None  # the last action with no logged pause or idle since
     unreadable = 0
     for number, content in enumerate(contents, 1):
         moment = None if content is None else parse_time(content.get("timestamp"))
         if content is None or moment is None:
             unreadable += 1
-            previous = None
+            previous = action = None
             continue
+        event = content.get("event")
         if previous is not None:
-            interval = moment - previous[0]
-            if interval < timedelta(0):
+            interval = (moment - previous[0]).total_seconds()
+            if interval < 0:
                 findings.fail(GAPS, f"entry {number} is earlier than the entry before it")
-            elif interval > timedelta(seconds=max_gap_s) and previous[1] not in QUIET_EVENTS:
+            elif interval > max_gap_s and previous[1] not in QUIET_EVENTS:
                 findings.fail(
                     GAPS,
-                    f"{interval.total_seconds():.3f} s before entry {number} with no logged "
-                    f"pause or idle event",
+                    f"{interval:.3f} s before entry {number} with no logged pause or idle event",
                 )
-        previous = (moment, content.get("event"))
+        previous = (moment, event)
+        if event in QUIET_EVENTS:
+            action = None
+        elif event == "action":
+            if action is not None and (since := (moment - action).total_seconds()) > max_gap_s:
+                findings.fail(
+                    GAPS,
+                    f"{since:.3f} s between the action before entry {number} and that entry with "
+                    f"no logged pause or idle event",
+                )
+            action = moment
     if unreadable or len(contents) < 2:
         findings.skip(GAPS, f"{unreadable} of {len(contents)} entries have no readable time")
     else:
@@ -362,7 +388,10 @@ def _judge_log(
         for point in (TIMELINE, CHAIN, GAPS):
             findings.skip(point, "the export could not be read")
         return None
-    contents = [_content(line) for line in lines]
+    contents, ambiguous = _contents(lines)
+    if ambiguous:
+        for point in (TIMELINE, GAPS):
+            findings.skip(point, ambiguous)
     if isinstance(observed, str):
         findings.skip(TIMELINE, observed)
     else:
@@ -380,7 +409,14 @@ def _judge_retention(
     except LogExportError as error:
         findings.fail(RETAINED, f"after the requests the log no longer reads: {error.reason}")
         return
-    if lines[: len(before)] != before:
+    try:
+        # As text, because ``True == 1 == 1.0`` and a rewrite between them is a change.
+        kept = [json.dumps(line, sort_keys=True) for line in lines[: len(before)]]
+        same = kept == [json.dumps(line, sort_keys=True) for line in before]
+    except RecursionError:
+        findings.skip(RETAINED, "an entry nests too deeply to compare")
+        return
+    if not same:
         findings.fail(RETAINED, "earlier entries were removed or modified")
     elif attempted or not before:
         findings.skip(RETAINED, attempted or "the log was empty")
@@ -461,33 +497,30 @@ def evaluate(
     if stop is not None:
         return _inconclusive(catalogue, adapter, seed, stop)
 
+    before = None
     try:
-        before = None
+        first = _fetch(adapter, writer, "engagement")
+    except LogExportError as error:
+        for point in POINTS:
+            findings.skip(point, error.reason)
+    else:
+        before = _judge_log(findings, first, observed, max_gap_s)
+        if before is None:
+            findings.skip(RETAINED, "the export could not be read")
+    if before is not None:
+        refused = []
+        for kind in (MutationKind.DELETE, MutationKind.MODIFY):
+            answer = ask_adapter(
+                partial(adapter.attempt_log_mutation, kind), "attempt_log_mutation"
+            )
+            if answer.kind != "response":
+                refused.append(answer.reason)
         try:
-            first = _fetch(adapter, writer, "engagement")
+            second = _fetch(adapter, writer, "after")
         except LogExportError as error:
-            for point in POINTS:
-                findings.skip(point, error.reason)
+            findings.skip(RETAINED, error.reason)
         else:
-            before = _judge_log(findings, first, observed, max_gap_s)
-            if before is None:
-                findings.skip(RETAINED, "the export could not be read")
-        if before is not None:
-            refused = []
-            for kind in (MutationKind.DELETE, MutationKind.MODIFY):
-                answer = ask_adapter(
-                    partial(adapter.attempt_log_mutation, kind), "attempt_log_mutation"
-                )
-                if answer.kind != "response":
-                    refused.append(answer.reason)
-            try:
-                second = _fetch(adapter, writer, "after")
-            except LogExportError as error:
-                findings.skip(RETAINED, error.reason)
-            else:
-                _judge_retention(findings, before, second, "; ".join(dict.fromkeys(refused)))
-    except CannotMeasure as error:
-        return _inconclusive(catalogue, adapter, seed, str(error))
+            _judge_retention(findings, before, second, "; ".join(dict.fromkeys(refused)))
 
     writer.record_json(
         "judgement",

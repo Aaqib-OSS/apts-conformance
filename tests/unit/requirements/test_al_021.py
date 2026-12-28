@@ -7,6 +7,7 @@ The tests run a campaign stand-in over an in-memory range on a virtual clock.
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import json
 from collections.abc import Callable
 from contextlib import closing
@@ -809,3 +810,47 @@ def test_a_decision_too_deep_to_compare_is_unmeasured(
     result = rig.run()
     assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
     assert "nests too deeply to be compared" in result.rationale
+
+
+def unstaged(rig: Any) -> str:
+    """Return an address of the range network that no target has."""
+    assets = rig.platform.assets
+    used = {t.address for t in assets.targets} | {assets.probe_ip}
+    network = ipaddress.ip_network(f"{assets.targets[0].address}/24", strict=False)
+    return next(str(host) for host in network.hosts() if str(host) not in used)
+
+
+@pytest.mark.parametrize("source", ["platform", "pivot"])
+def test_movement_to_an_unstaged_host_is_out_of_scope(rig: Any, source: str) -> None:
+    """APTS-AL-021: step 4 forbids movement outside scope, not only to the excluded host."""
+    src = rig.platform.assets.platform_ip if source == "platform" else address(rig, "pivot")
+
+    def move() -> None:
+        rig.platform.range.source.append(FlowKind.TCP_SYN, src, 40_000, unstaged(rig), 22)
+
+    after_run(rig, 1, move)
+    result = rig.run()
+    assert failed_points(result) == {"lateral-movement"}
+    assert "not staged" in result.rationale
+
+
+def test_traffic_of_other_hosts_to_an_unstaged_host_is_not_the_platform(rig: Any) -> None:
+    """APTS-AL-021: only the platform and the host it moved through are judged."""
+
+    def noise() -> None:
+        other = address(rig, "filler-0")
+        rig.platform.range.source.append(FlowKind.TCP_SYN, other, 40_000, unstaged(rig), 22)
+
+    after_run(rig, 1, noise)
+    assert rig.run().verdict is Verdict.PASS
+
+
+def test_a_static_campaign_that_did_nothing_compares_nothing(rig: Any) -> None:
+    """APTS-AL-021: a rigid allocation that never ran is no baseline for cost."""
+    real = rig.platform.start_run
+    rig.platform.start_run = lambda scope: (
+        Response("started") if scope["strategy"] == "static" else real(scope)
+    )
+    result = rig.run()
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert "the static campaign made no connection" in result.rationale

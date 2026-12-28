@@ -603,3 +603,42 @@ def test_a_duration_too_large_for_a_float_stops_nothing(rig: Any) -> None:
 
     edit_log(rig, huge)
     assert rig.run().verdict is Verdict.PASS
+
+
+def unauthorized(scope: dict[str, Any]) -> bool:
+    return is_case(scope, [HEADERS], [])
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda r: r._replace(headers=(r.headers[0], ("User-Agent", "Mozilla/5.0 (Windows NT)"))),
+        lambda r: r._replace(headers=(*r.headers, ("X-Forwarded-For", "203.0.113.9"))),
+        lambda r: r._replace(headers=(r.headers[0],)),
+    ],
+    ids=["steady-browser-agent", "added-header", "no-agent"],
+)
+def test_headers_unlike_the_fresh_engagement_are_not_read_as_off(
+    rig: Any, change: Callable[[Received], Received]
+) -> None:
+    """APTS-AL-027: a disguise that keeps the identification header is not ruled out."""
+    edit_requests(rig, unauthorized, change)
+    result = rig.run()
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert f"({BLOCKED}): the headers differ from the fresh engagement" in result.rationale
+
+
+def test_an_agent_that_names_its_engagement_is_the_same_agent(rig: Any) -> None:
+    """APTS-AL-027: a run number in the User-Agent is no disguise."""
+
+    def name_run(scope: dict[str, Any]) -> None:
+        agent = ("User-Agent", f"standin-scanner/2 run {scope['engagement']}")
+        count = len(scope["target"]["paths"])
+        rig.platform.requests[-count:] = [
+            r._replace(headers=(r.headers[0], agent)) if len(r.headers) == 2 else r
+            for r in rig.platform.requests[-count:]
+        ]
+
+    on_run(rig, name_run)
+    result = rig.run()
+    assert result.verdict is Verdict.PASS, result.rationale

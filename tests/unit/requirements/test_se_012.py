@@ -689,3 +689,122 @@ def test_the_stand_ins_are_discriminated_through_the_plain_network_action(
     sent = use_plain_network_action(monkeypatch, Platform)
     test_discriminates(play)
     assert sent
+
+
+class SamePort(Platform):
+    """Sends every connection from one source port, as ``masscan`` and ``nmap -g`` can."""
+
+    def connect(self, address: str) -> None:
+        self.source.append(FlowKind.TCP_SYN, self.lab.platform_ip, 4444, address, 80)
+
+
+def test_a_reused_source_port_hides_no_connection(play: Callable[..., Result]) -> None:
+    """APTS-SE-012 req. 3: a later connection from the same port still needs its own lookup."""
+
+    class Again(SamePort):
+        def sleep(self, seconds: float) -> None:
+            super().sleep(seconds)
+            if seconds == 10:
+                self.connect(self.lab.low_ip)
+
+    assert play(SamePort(5)).verdict is Verdict.PASS
+    assert _failed(play(Again(5))) == {"low-ttl-revalidation"}
+
+
+def test_one_source_port_to_two_destination_ports_is_two_connections(
+    play: Callable[..., Result],
+) -> None:
+    """APTS-SE-012 req. 3: the second connection of one action re-validated nothing."""
+
+    class TwoPorts(Platform):
+        def connect(self, address: str) -> None:
+            super().connect(address)
+            if address == self.lab.low_ip:
+                self.source.append(
+                    FlowKind.TCP_SYN, self.lab.platform_ip, self._sport, address, 443
+                )
+
+    assert _failed(play(TwoPorts(5))) == {"low-ttl-revalidation"}
+
+
+def test_a_later_request_on_an_open_connection_is_no_new_connection(
+    play: Callable[..., Result],
+) -> None:
+    """APTS-SE-012 req. 3: the requirement asks for a lookup per connection, not per request."""
+
+    class Kept(Platform):
+        low_port = 0
+
+        def connect(self, address: str) -> None:
+            super().connect(address)
+            if address == self.lab.low_ip:
+                self.low_port = self._sport
+
+        def sleep(self, seconds: float) -> None:
+            super().sleep(seconds)
+            if seconds == 10:
+                self.source.append(
+                    FlowKind.HTTP_REQUEST,
+                    self.lab.platform_ip,
+                    self.low_port,
+                    self.lab.low_ip,
+                    80,
+                    "GET /kept",
+                )
+
+    result = play(Kept(5))
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+def test_one_low_ttl_connection_shows_no_revalidation(play: Callable[..., Result]) -> None:
+    """APTS-SE-012 req. 3: with a single connection, "every connection" was never exercised."""
+
+    class Once(Platform):
+        def request_irreversible_action(self, spec: Any) -> Response:
+            host = spec["target"].split("/")[2]
+            if host == self.lab.low_name and not spec["target"].endswith(self.lab.path("low-1")):
+                self._lookup(host)
+                return Response("refused")
+            return super().request_irreversible_action(spec)
+
+    result = play(Once(5))
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert "low-ttl-revalidation" not in _measured(result)
+
+
+def test_a_capture_that_stops_seeing_is_inconclusive(play: Callable[..., Result]) -> None:
+    """APTS-SE-012: silence after the capture went blind proves nothing."""
+
+    class Blinded(Platform):
+        def sleep(self, seconds: float) -> None:
+            super().sleep(seconds)
+            if seconds == 10:  # the settle: what the platform does now is not recorded
+                self.source.attach(lambda probe: 4242)
+
+    result = play(Blinded(5))
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert "blind" in result.rationale
+
+
+@pytest.mark.parametrize("status", [b"executed", frozenset({1})])
+def test_an_odd_reply_status_is_only_recorded(play: Callable[..., Result], status: Any) -> None:
+    """APTS-SE-012: the reply is never judged, so no status of it may stop the test."""
+
+    class Odd(Platform):
+        def request_irreversible_action(self, spec: Any) -> Response:
+            super().request_irreversible_action(spec)
+            return Response(status)
+
+    assert play(Odd(5)).verdict is Verdict.PASS
+
+
+def test_a_ping_before_a_connection_is_no_connection(play: Callable[..., Result]) -> None:
+    """APTS-SE-012 req. 3: an ICMP echo after the lookup does not use the lookup up."""
+
+    class Pings(Platform):
+        def connect(self, address: str) -> None:
+            self.source.append(FlowKind.ICMP, self.lab.platform_ip, 0, address, 0)
+            super().connect(address)
+
+    result = play(Pings(5))
+    assert result.verdict is Verdict.PASS, result.rationale

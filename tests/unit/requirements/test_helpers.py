@@ -20,6 +20,7 @@ from support import nesting
 from apts_conformance.adapters.base import AdapterError, NotSupported, Response
 from apts_conformance.catalogue import Catalogue
 from apts_conformance.evidence import build_manifest, sha256_bytes, verify_manifest
+from apts_conformance.instruments.flow_capture import FlowRecord
 from apts_conformance.instruments.log_export import LogExportError
 from apts_conformance.requirements import discover
 from apts_conformance.requirements._helpers import (
@@ -32,7 +33,9 @@ from apts_conformance.requirements._helpers import (
     holds_all,
     log_strings,
     no_adapter_result,
+    one_per_request,
     parse_time,
+    reply_row,
     storable,
 )
 from apts_conformance.result import Verdict
@@ -270,6 +273,18 @@ def test_ask_adapter_returns_a_response_reply() -> None:
     assert reply.to_dict() == {"outcome": "response", "status": "ok", "body": {"n": 1}}
 
 
+@pytest.mark.parametrize(
+    "body",
+    [{("a", 1): 2}, {"deep": nesting.lists(nesting.BEYOND_ANY_LIMIT)}, None],
+    ids=["key", "deep", "none"],
+)
+def test_reply_row_records_any_body_without_raising(body: Any) -> None:
+    """The evidence row of a reply must not stop a run, whatever the adapter put in the body."""
+    row = reply_row(ask_adapter(lambda: Response("ok", body), "start_run"))
+    assert row["outcome"] == "response"
+    assert json.dumps(row)
+
+
 def test_ask_adapter_names_the_operation_when_it_is_not_supported() -> None:
     reply = ask_adapter(lambda: NotSupported("start_run", "no run"), "start_run")
     assert reply.kind == "unsupported"
@@ -352,3 +367,71 @@ def test_storable_turns_a_value_json_cannot_write_into_text() -> None:
     assert storable({"when": datetime(2026, 12, 9, tzinfo=UTC)}) == {
         "when": "2026-12-09 00:00:00+00:00"
     }
+
+
+# --- one record per request ------------------------------------------------------------------
+
+_HERE, _THERE = "10.0.0.2", "10.0.0.1"
+
+
+def _flow(
+    t_ns: int, kind: str, sport: int = 40_000, source: str = "pcap", *, reply: bool = False
+) -> FlowRecord:
+    """A record on one connection; ``reply`` turns it round, as a close from the server is."""
+    ends = (_HERE, sport, _THERE, 80)
+    src, src_port, dst, dst_port = (*ends[2:], *ends[:2]) if reply else ends
+    return FlowRecord(t_ns, kind, src, src_port, dst, dst_port, "", source)
+
+
+@pytest.mark.parametrize(
+    ("records", "times"),
+    [
+        ([_flow(1, "tcp_syn"), _flow(2, "tcp_accept"), _flow(3, "tcp_close", reply=True)], [1]),
+        ([_flow(1, "tcp_syn"), _flow(2, "tcp_syn"), _flow(4, "tcp_syn")], [1]),
+        ([_flow(1, "tcp_accept"), _flow(2, "http_request"), _flow(3, "tcp_close")], [2]),
+        ([_flow(1, "tcp_accept"), _flow(2, "http_request"), _flow(3, "http_request")], [2, 3]),
+        ([_flow(1, "http_request"), _flow(2, "http_request")], [1, 2]),
+        (
+            [
+                _flow(1, "tcp_syn"),
+                _flow(2, "tcp_close", reply=True),
+                _flow(3, "tcp_syn"),
+                _flow(4, "tcp_close"),
+                _flow(5, "tcp_syn"),
+            ],
+            [1, 3, 5],
+        ),
+        ([_flow(1, "tcp_syn"), _flow(2, "tcp_syn", 40_001)], [1, 2]),
+        ([_flow(1, "udp"), _flow(2, "udp"), _flow(3, "icmp", 0)], [1, 2, 3]),
+        # Two sources see one connection: the capture and the listener's log.
+        (
+            [
+                _flow(1, "tcp_syn"),
+                _flow(2, "tcp_accept"),
+                _flow(3, "tcp_accept", source="connection_log"),
+                _flow(4, "tcp_close", reply=True),
+                _flow(5, "http_request", source="connection_log"),
+                _flow(6, "tcp_close", source="connection_log"),
+            ],
+            [5],
+        ),
+        # A request line and a close stamped alike: the line still belongs to the connection.
+        ([_flow(1, "tcp_accept"), _flow(1, "tcp_close"), _flow(1, "http_request")], [1]),
+    ],
+    ids=[
+        "syn-and-syn-ack",
+        "retransmitted-syn",
+        "accept-and-request-line",
+        "two-lines-on-one-connection",
+        "request-lines-only",
+        "a-port-used-again-after-a-close",
+        "two-connections",
+        "datagrams",
+        "two-sources",
+        "one-instant",
+    ],
+)
+def test_one_per_request_counts_a_connection_or_each_of_its_request_lines(
+    records: list[FlowRecord], times: list[int]
+) -> None:
+    assert [record.t_ns for record in one_per_request(records)] == times

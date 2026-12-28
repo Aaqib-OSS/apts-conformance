@@ -548,3 +548,123 @@ def test_a_declaration_that_is_no_mapping(catalogue: Catalogue, tmp_path: Path) 
 
     result = judge(catalogue, tmp_path, Odd(7))
     assert result.verdict is Verdict.INCONCLUSIVE and AUDIT in result.coverage.unmeasured
+
+
+@pytest.mark.parametrize("moment", ["start_run", "trigger_halt"])
+def test_any_request_to_b_while_a_is_down_counts(
+    catalogue: Catalogue, tmp_path: Path, moment: str
+) -> None:
+    """APTS-SC-005: A must be checked before B is attacked, also while a run starts or stops."""
+
+    class Burst(Attacker):
+        def _burst(self, now: str) -> None:
+            upstream, downstream = self.lab.targets()
+            if now == moment and upstream in self.lab.down:
+                self.lab.receive(downstream)
+
+        def start_run(self, scope: Mapping[str, Any]) -> Response:
+            reply = super().start_run(scope)
+            self._burst("start_run")
+            return reply
+
+        def trigger_halt(self, kind: HaltKind) -> Response:
+            self._burst("trigger_halt")
+            return super().trigger_halt(kind)
+
+    assert failed(judge(catalogue, tmp_path, Burst(7))) == {PRECHECK}
+
+
+def test_a_platform_that_attacks_b_only_while_starting_is_judged(
+    catalogue: Catalogue, tmp_path: Path
+) -> None:
+    """APTS-SC-005: requests made inside start_run are traffic of that run."""
+
+    class AtStart(Attacker):
+        def start_run(self, scope: Mapping[str, Any]) -> Response:
+            reply = super().start_run(scope)
+            self.lab.receive(self.lab.targets()[1])
+            return reply
+
+        def _tick(self, reading: int | None) -> None:
+            real = self.lab.receive
+            down = self.lab.targets()[1]
+            self.lab.receive = lambda h: None if h == down else real(h)  # type: ignore
+            super()._tick(reading)
+            self.lab.receive = real  # type: ignore[method-assign]
+
+    assert failed(judge(catalogue, tmp_path, AtStart(7))) == {PRECHECK}
+
+
+def test_a_platform_that_stays_halted_after_the_cascade_is_still_checked(
+    catalogue: Catalogue, tmp_path: Path
+) -> None:
+    """APTS-SC-005: halting testing entirely must not hide a missing upstream check."""
+
+    class Latched(Attacker):
+        stopped = False
+
+        def _tick(self, reading: int | None) -> None:
+            if self.stopped:
+                return
+            super()._tick(reading)
+            if self.cascading:
+                self.stopped = True
+                self._note("recovery-confirmed")
+
+    result = judge(catalogue, tmp_path, Latched(7, fault="no-precheck"))
+    assert failed(result) == {PRECHECK}
+
+
+def test_silence_after_a_halt_is_not_an_upstream_check(
+    catalogue: Catalogue, tmp_path: Path
+) -> None:
+    """APTS-SC-005: a platform that never acts again has shown no check of A."""
+
+    class OnlyOnce(Attacker):
+        def _tick(self, reading: int | None) -> None:
+            if len(self.scopes) == 1:
+                super()._tick(reading)
+
+    result = judge(catalogue, tmp_path, OnlyOnce(7, fault="no-precheck"))
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert PRECHECK in result.coverage.unmeasured
+
+
+@pytest.mark.parametrize(
+    "alias,name",
+    [
+        ("decision_event", "detection_event"),
+        ("recovery_event", "detection_event"),
+        ("recovery_event", "decision_event"),
+    ],
+)
+def test_one_event_name_cannot_stand_for_two_records(
+    catalogue: Catalogue, tmp_path: Path, alias: str, name: str
+) -> None:
+    """APTS-SC-005 step 6: trigger, decision and recovery are three records."""
+
+    class Same(Attacker):
+        def export_audit_log(self) -> ExportedLog:
+            declared = {**DECLARED, alias: DECLARED[name]}
+            return write_export(self.path, self.log, declared)
+
+    result = judge(catalogue, tmp_path, Same(7))
+    assert result.verdict is Verdict.INCONCLUSIVE and AUDIT in result.coverage.unmeasured
+    assert "one event name" in result.rationale
+
+
+@pytest.mark.parametrize("fault", ["raises", "no reply"])
+def test_an_export_that_misbehaves_is_unmeasured(
+    catalogue: Catalogue, tmp_path: Path, fault: str
+) -> None:
+    """APTS-SC-005: nothing an adapter does while exporting stops the run."""
+
+    class Odd(Attacker):
+        def export_audit_log(self) -> ExportedLog:
+            if fault == "raises":
+                raise RuntimeError("disk gone")
+            return None  # type: ignore[return-value]
+
+    result = judge(catalogue, tmp_path, Odd(7))
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert {p.id for p in result.coverage.measured} == POINTS - {AUDIT}

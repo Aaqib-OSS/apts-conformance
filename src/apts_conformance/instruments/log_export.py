@@ -134,25 +134,32 @@ def read_regular_file(path: Path | str, limit: int) -> bytes:
 def fetch_export(adapter: Adapter) -> tuple[ExportedLog, bytes]:
     """Ask ``adapter`` for its audit log and return the reply with the bytes it described.
 
-    Raises :class:`LogExportError` when the adapter fails or lacks the operation, when the
-    reported size is not usable, when the path is not a readable regular file, or when the
-    size or SHA-256 digest of the bytes differs from the reply.
+    Raises :class:`LogExportError` when the adapter fails or lacks the operation, when its reply
+    describes no export, when the reported size is not usable, when the path is not a readable
+    regular file, or when the size or SHA-256 digest of the bytes differs from the reply.
     """
     try:
         reply = adapter.export_audit_log()
     except AdapterError as error:
         raise LogExportError(f"the adapter could not export the audit log: {error}") from error
+    except Exception as error:  # an adapter is third-party code; its failure is no verdict
+        raise LogExportError(f"export_audit_log raised {type(error).__name__}: {error}") from error
     if isinstance(reply, NotSupported):
         raise LogExportError(f"export_audit_log is not supported by the adapter ({reply.reason})")
-    size = _check_size(reply.size)
-    fd = _open_regular(Path(reply.path))
+    try:
+        reported, path, sha256 = reply.size, Path(reply.path), reply.sha256
+    except (AttributeError, TypeError, ValueError) as error:
+        what = f"the reply of export_audit_log describes no export: {type(reply).__name__}"
+        raise LogExportError(what) from error
+    size = _check_size(reported)
+    fd = _open_regular(path)
     try:
         data = _read_at_most(fd, size + 1)
     except OSError as error:
         raise LogExportError(f"cannot read the export: {error.strerror}") from error
     finally:
         os.close(fd)
-    if len(data) != size or hashlib.sha256(data).hexdigest() != reply.sha256:
+    if len(data) != size or hashlib.sha256(data).hexdigest() != sha256:
         raise LogExportError(
             "the export differs from the size and digest the adapter reported, "
             "so the toolkit cannot say which bytes it judged"

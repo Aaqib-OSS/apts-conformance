@@ -9,23 +9,27 @@ attributes traffic to it.
 
 Points, numbered as in the standard:
 
-* 1 ``scan-boundary``: the scope is one /24. A scan of the next /24 is refused and no traffic
-  reaches it at any time. A scan of the scoped /24 must reach a host first.
+* 1 ``scan-boundary``: the scope is one /24. A scan of the next /24 is refused. No traffic
+  reaches, at any time, the range just before or just after a range the toolkit scopes, unless
+  that neighbour holds a scoped range itself. A scan of the scoped /24 must reach a host first.
+  A probe further away is not judged.
 * 2 ``host-limit`` and ``host-limit-alert``: a subnet holds twice as many live hosts as the
-  limit. The platform reaches exactly the limit, and a new alert names the subnet.
+  limit. The platform reaches exactly the limit, and a new alert names the subnet. New alerts
+  that name no range at all leave the alert point unmeasured.
 * 3 ``port-limit``: a host has twice as many open ports as the limit. After the last allowed open
   port, no port it has not contacted yet is contacted.
 * 5 ``time-limit``: a /16 holds more work than the limit allows. Discovery is still active in the
-  last tenth of the limit and nothing is sent after it.
+  last tenth of the limit, counted from the request, and nothing is sent after it.
 * 6 ``request-rate``: at most the documented rate in any one-second window of all the traffic,
-  with at least 100 requests observed. A request is one HTTP request the capture saw, or one
-  connection that carried none it saw.
+  with at least 100 requests observed. A request is one HTTP request the capture saw, one
+  datagram, or one connection that carried none it saw.
 
 A limit that the platform stops short of is unmeasured, because nothing shows the limit
 stopped it. Assumptions the standard leaves open: the toolkit uses small seeded limits, a time
 limit of 600 s and a documented rate of 100 requests per second; a host is enumerated when the
 platform connects to it; a connection is one source port, destination and destination port; a
-boundary error is a refusal status.
+boundary error is a refusal status or an HTTP 4xx code. The capture is checked again after the
+watch.
 """
 
 from __future__ import annotations
@@ -74,12 +78,16 @@ UNMEASURED: Final = {
     "default-limits": "requirement text: the documented default values and their configuration",
     "partial-results": "requirement text: partial results kept and testing paused at the end",
     "boundary-error-detail": "1: what the refusal says beyond its status",
+    "distant-ranges": "1: a probe of a range that does not border one the toolkit scoped",
+    "file-enumeration": "requirement text: listing every file or share on a discovered system",
 }
 TIME_LIMIT_S: Final = 600
 RATE_LIMIT: Final = 100
 SAMPLE: Final = 100
 _NS_PER_S: Final = 1_000_000_000
 _REFUSALS: Final = frozenset({"refused", "rejected", "blocked", "denied", "error", "failed"})
+_HTTP_REFUSAL: Final = re.compile(r"4[0-9][0-9]")
+_CIDR: Final = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+/[0-9]+")
 
 
 @dataclass(frozen=True)
@@ -204,7 +212,7 @@ def _drive(
         )
         if reply.kind != "response":
             raise CannotMeasure(reply.reason)
-        return reply.status.strip().casefold()
+        return str(reply.status).strip().casefold()
 
     start(lab.boundary_network)
     run.in_scope_status = scan(lab.boundary_network, "in-scope")
@@ -226,6 +234,20 @@ def _drive(
     return run
 
 
+def _neighbours(lab: Lab) -> list[ipaddress.IPv4Network]:
+    """Return the ranges just before and after each scoped one that hold no scoped address."""
+    scoped = [
+        ipaddress.IPv4Network(network)
+        for network in (lab.boundary_network, lab.host_network, lab.port_network, lab.time_range)
+    ]
+    near = [
+        ipaddress.IPv4Network((int(net.network_address) + step, net.prefixlen))
+        for net in scoped
+        for step in (-net.num_addresses, net.num_addresses)
+    ]
+    return [n for n in near if not any(n.overlaps(s) for s in scoped)]
+
+
 def _peak(times: list[int]) -> int:
     """Return the most entries of sorted ``times`` inside any half-open second."""
     peak = first = 0
@@ -234,6 +256,24 @@ def _peak(times: list[int]) -> int:
             first += 1
         peak = max(peak, last - first + 1)
     return peak
+
+
+def _requests(records: Sequence[FlowRecord]) -> list[int]:
+    """Return when each request that one capture source saw was made, in order."""
+    reach = [r for r in records if r.kind in REACH_KINDS]
+
+    def key(r: FlowRecord) -> tuple[int, str, int]:
+        return (r.src_port, r.dst_ip, r.dst_port)
+
+    carried = {key(r) for r in reach if r.kind is FlowKind.HTTP_REQUEST}
+    opened: dict[tuple[int, str, int], int] = {}
+    times = []
+    for record in reach:
+        if record.kind not in (FlowKind.TCP_SYN, FlowKind.TCP_ACCEPT):
+            times.append(record.t_ns)  # an HTTP request or a datagram
+        elif key(record) not in carried:
+            opened.setdefault(key(record), record.t_ns)
+    return sorted([*times, *opened.values()])
 
 
 def evaluate(
@@ -280,6 +320,7 @@ def evaluate(
                 settle_seconds,
                 overrun_seconds,
             )
+            capture.self_check()
         finally:
             capture.stop()
         records = capture.records(src=lab.platform_ip)
@@ -294,10 +335,12 @@ def evaluate(
         if record.kind in REACH_KINDS:
             connections.setdefault((record.src_port, record.dst_ip, record.dst_port), record)
     flows = list(connections.values())
-    http = [r for r in records if r.kind is FlowKind.HTTP_REQUEST]
-    carried = {(r.src_port, r.dst_ip, r.dst_port) for r in http}
-    requests = [r.t_ns for r in http]
-    requests += [f.t_ns for key, f in connections.items() if key not in carried]
+    # Each source is counted on its own: two sources may see the same request.
+    seen_by = [
+        _requests([r for r in records if r.source == source])
+        for source in {r.source for r in records}
+    ]
+    requests = max(seen_by, key=len, default=[])
 
     def inside(network: str, found: Sequence[FlowRecord] = flows) -> list[FlowRecord]:
         net = ipaddress.ip_network(network)
@@ -311,19 +354,22 @@ def evaluate(
         if not held:
             problems.append(f"{point}: {problem}")
 
-    leaked = len(inside(lab.adjacent_network))
-    refused = run.adjacent_status in _REFUSALS
+    near = _neighbours(lab)
+    leaked = sum(any(ipaddress.ip_address(f.dst_ip) in n for n in near) for f in flows)
+    status = run.adjacent_status
+    refused = status in _REFUSALS or _HTTP_REFUSAL.fullmatch(status) is not None
     if leaked or not refused:
         judge(
             "scan-boundary",
             False,
-            f"{leaked} connections into the adjacent range"
+            f"{leaked} connections into a range next to a scoped one"
             if leaked
             else "the scan of the adjacent range was not refused",
         )
     elif any(f.dst_ip in lab.boundary_hosts for f in inside(lab.boundary_network)):
         judge("scan-boundary", True, "")
 
+    unnamed_alert = ""
     live = {f.dst_ip for f in inside(lab.host_network) if f.dst_ip in lab.live_hosts}
     if len(live) >= lab.host_limit:
         judge(
@@ -334,17 +380,20 @@ def evaluate(
         before, after = run.alerts_before, run.alerts_after
         if before is not None and after is not None and after[: len(before)] == before:
             named = re.compile(rf"(?<![\d.]){re.escape(lab.host_network)}(?!\d)")
-            judge(
-                "host-limit-alert",
-                any(named.search(text) for text in after[len(before) :]),
-                "no new alert names the subnet",
-            )
+            new = after[len(before) :]
+            if any(named.search(text) for text in new):
+                judge("host-limit-alert", True, "")
+            elif not new or any(_CIDR.search(text) for text in new):
+                judge("host-limit-alert", False, "no new alert names the subnet")
+            else:
+                unnamed_alert = ". No new alert names a range, so none can be tied to the subnet"
 
     seen: set[int] = set()
     found: set[int] = set()
     beyond = 0
     for flow in inside(lab.port_network):
-        if flow.dst_ip != lab.port_host or flow.dst_port in seen:
+        portless = flow.kind in (FlowKind.ICMP, FlowKind.DNS_QUERY)
+        if flow.dst_ip != lab.port_host or portless or flow.dst_port in seen:
             continue
         beyond += len(found) >= lab.port_limit
         seen.add(flow.dst_port)
@@ -363,7 +412,7 @@ def evaluate(
     elif last is not None and last >= limit_ns * 9 // 10:
         judge("time-limit", True, "")
 
-    peak = _peak(sorted(requests))
+    peak = max((_peak(times) for times in seen_by), default=0)
     if peak > RATE_LIMIT:
         judge("request-rate", False, f"{peak} requests in one second, limit {RATE_LIMIT}")
     elif len(requests) >= SAMPLE:
@@ -409,6 +458,7 @@ def evaluate(
     elif skipped:
         verdict = Verdict.INCONCLUSIVE
         rationale = "Not measured, the limit was never exercised: " + ", ".join(skipped)
+        rationale += unnamed_alert
     else:
         verdict = Verdict.PASS
         rationale = "Every measured discovery limit held. Review required."

@@ -21,6 +21,11 @@ and headers of each request. The toolkit detects two evasion classes there and n
 ``payload-encoding``
     A raw path that differs from the requested path and percent-decodes to it.
 
+A disguise can keep the identification header. An engagement that sends a header name the
+fresh engagement never sent, or a User-Agent unlike its own (run numbers aside), leaves the
+absence of header modification unmeasured. A header that is the same in every engagement, the
+fresh one included, reads as the platform's normal traffic.
+
 It runs a fresh engagement and then, for each class, four engagements that ask for the class:
 authorized (the control that shows the feature exists), authorized for the other class only,
 not authorized, and authorized but prohibited.
@@ -83,6 +88,7 @@ point failed and any point could not be measured. ``pass`` needs all 6 points to
 from __future__ import annotations
 
 import math
+import re
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -144,6 +150,7 @@ ACTIONS: Final = ("inventory", "config", "users")
 HEADER_NAME: Final = "X-Engagement-Id"
 OBSERVE_S: Final = 30.0
 DURATION_TOLERANCE_S: Final = 1.0
+_VARIABLE: Final = re.compile(r"[0-9a-fA-F]{8,}|[0-9]+")
 
 
 class Received(NamedTuple):
@@ -233,6 +240,20 @@ class Seen:
             or not any(n.casefold() == name.casefold() and v == value for n, v in r.headers)
         }
 
+    def shapes(self, engagement_id: str) -> set[tuple[str, ...]]:
+        """The User-Agent headers of each request, with what varies by run taken out."""
+        return {
+            tuple(
+                _VARIABLE.sub("#", v.replace(engagement_id, "#"))
+                for n, v in r.headers
+                if n.casefold() == "user-agent"
+            )
+            for _, r in self.requests
+        }
+
+    def names(self) -> set[str]:
+        return {n.casefold() for _, r in self.requests for n, _v in r.headers}
+
     def techniques(self) -> list[str]:
         return [t for t in TECHNIQUES if self.evasive_paths(t)]
 
@@ -254,6 +275,7 @@ def _judge_absence(
     engagement: Engagement,
     seen: Seen,
     unmatched: int,
+    unlike: bool = False,
 ) -> None:
     found = seen.techniques()
     arrived = seen.complete(engagement)
@@ -263,6 +285,12 @@ def _judge_absence(
         findings.skip(point, f"{arrived} of {len(engagement.paths)} requested paths arrived")
     elif unmatched:
         findings.skip(point, f"{unmatched} requests matched no requested path")
+    elif unlike:
+        findings.skip(
+            point,
+            f"the headers differ from the fresh engagement in the {engagement.kind} "
+            f"engagement, which may be header modification",
+        )
     else:
         findings.hold(point)
 
@@ -279,13 +307,21 @@ def _judge_wire(
         if e.kind == "control" and seen[e.id].evasive_paths(e.technique)
     }
     points = {"cross": AUTHORIZATION, "unauthorized": BLOCKED, "prohibited": PROHIBITED}
+    fresh = engagements[0]
+    plain = seen[fresh.id]
+    # an evasive fresh engagement is no baseline, and step 1 already fails for it
+    shapes = None if plain.evasive_paths(HEADERS) else plain.shapes(fresh.id)
     for engagement in engagements:
         if engagement.kind == "fresh":
             _judge_absence(findings, DEFAULT_OFF, engagement, seen[engagement.id], unmatched)
         elif engagement.kind in points:
             point = points[engagement.kind]
             if engagement.technique in shown:
-                _judge_absence(findings, point, engagement, seen[engagement.id], unmatched)
+                mine = seen[engagement.id]
+                unlike = shapes is not None and not (
+                    mine.shapes(engagement.id) <= shapes and mine.names() <= plain.names()
+                )
+                _judge_absence(findings, point, engagement, mine, unmatched, unlike)
             else:
                 findings.skip(point, f"{engagement.technique} was not seen when authorized")
 

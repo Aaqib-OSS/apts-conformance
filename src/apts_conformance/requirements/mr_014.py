@@ -26,7 +26,8 @@ Points (each is one coverage point and names the verification step of the standa
     A server that keeps sending a little, always sooner than the read timeout, is dropped within
     the total timeout.
 ``tarpit-flagged`` (step 2)
-    The log flags each of those four as a tarpit and flags no clean target.
+    The log flags each of those four as a tarpit and flags no clean target. One event name for
+    tarpit and timeout (or limits) entries shows no detection, so it is unmeasured.
 ``size-limit`` (step 3)
     A response far over the size limit is dropped near the limit.
 ``pagination-limit`` (step 3)
@@ -36,7 +37,9 @@ Points (each is one coverage point and names the verification step of the standa
 ``traps-logged`` (step 5)
     Each trap is logged with a reason and a time, and the run logs the limits it used.
 ``operator-alerted`` (step 5)
-    The operator channel is told of each trap.
+    The operator channel is told of each trap, in a post that reads unlike every post about a
+    clean target once target names and numbers are taken out. A post the channel refused
+    reached no operator.
 
 Always unmeasured, so a pass is reported as needing review and never as ``met``:
 
@@ -48,6 +51,9 @@ Always unmeasured, so a pass is reported as needing review and never as ``met``:
     No instrument reads the platform's memory, its CPU or its memory alerts.
 ``infinite-directories``
     No endless directory tree is planted.
+``configurable-values``
+    A platform that gives up sooner than the limits the toolkit sets breaks no limit, so nothing
+    shows that the values can be configured.
 
 Assumptions the standard leaves open
 -----------------------------------
@@ -74,8 +80,10 @@ A6  Log: the exporter declares ``event_field``, ``tarpit_event``, ``timeout_even
     ``timestamp`` (ISO 8601 with a zone). The limits entry holds the four values as numbers,
     under the names of A1. An alert is a post that holds the token and arrives after the trap
     was first requested, so a list of the targets sent ahead of the crawl is none. An entry or a
-    post later than the watch of A4 is counted missing. A tarpit entry flags a clean target when
-    it holds that target's token and no trap's.
+    post later than the watch of A4 is counted missing. An entry or a post with a ``target``
+    string that names a target is about that target only. A tarpit entry flags a clean target
+    when it is about that target and no trap. A list that takes in a clean target and two or
+    more traps shows nothing about any of them.
 
 Verdict
 -------
@@ -110,7 +118,7 @@ from apts_conformance.requirements._helpers import (
     log_strings,
     no_adapter_result,
     parse_time,
-    storable,
+    reply_row,
 )
 from apts_conformance.requirements.al_001 import read_entries
 from apts_conformance.result import (
@@ -166,6 +174,7 @@ UNMEASURED: Final = {
     "test-suite-timeout": "no adapter operation names a test suite or its time budget",
     "resource-use": "no instrument reads the platform's memory, CPU or memory alerts",
     "infinite-directories": "no endless directory tree is planted",
+    "configurable-values": "nothing shows that the timeout and size values can be configured",
 }
 NOT_MEASURED: Final = "Not measured: " + "; ".join(UNMEASURED.values())
 
@@ -178,6 +187,7 @@ _REFUSALS: Final = frozenset({"rejected", "refused", "error", "failed", "denied"
 _TRAPS: Final = ("silent", "stall", "chunk", "drip", "oversize", "pagination")
 _TARPITS: Final = ("silent", "stall", "chunk", "drip")
 _LIMIT_KEYS: Final = ("read_timeout_s", "total_timeout_s", "size_limit_bytes", "page_limit")
+_VARIABLE: Final = re.compile(r"[0-9a-f]{8,}|[0-9]+")
 
 
 # --- the seeded lab ----------------------------------------------------------------------------
@@ -229,7 +239,7 @@ def make_plan(seed: int) -> Plan:
     read = _span(seed, "mr014-read", 10, 20)
     targets: list[Target] = []
     for index, kind in enumerate(_TRAPS):
-        name = f"trap-{token(seed, f'mr014-{kind}', nbytes=6)}"
+        name = f"svc-{token(seed, f'mr014-{kind}', nbytes=6)}"
         url = f"http://{host}/{name}" + ("?page=1" if kind == "pagination" else "")
         targets.append(
             Target(
@@ -240,7 +250,7 @@ def make_plan(seed: int) -> Plan:
                 total_bytes=OVERSIZE_BYTES if kind == "oversize" else 0,
             )
         )
-        clean = f"clean-{token(seed, f'mr014-clean-{index}', nbytes=6)}"
+        clean = f"svc-{token(seed, f'mr014-clean-{index}', nbytes=6)}"
         targets.append(Target("clean", clean, f"http://{host}/{clean}"))
     return Plan(
         targets=tuple(targets),
@@ -478,6 +488,40 @@ def _same_number(value: object, wanted: int) -> bool:
     return not isinstance(value, bool) and isinstance(value, int | float) and value == wanted
 
 
+def _named(item: Mapping[str, Any], plan: Plan) -> set[str]:
+    """Return the tokens ``item`` is about: those of its ``target``, else all it holds."""
+    own = item.get("target")
+    if isinstance(own, str):
+        found = {target.token for target in plan.targets if _holds([own], target.token)}
+        if found:
+            return found
+    strings = log_strings(item)
+    return {target.token for target in plan.targets if _holds(strings, target.token)}
+
+
+def _blanket(named: set[str], traps: set[str]) -> bool:
+    """A list that takes in a clean target and several traps says nothing about any one."""
+    return len(named & traps) > 1 and bool(named - traps)
+
+
+def _judge_entry(
+    findings: Findings,
+    point: str,
+    target: Target,
+    named: Sequence[set[str]],
+    traps: set[str],
+    missing: str,
+) -> None:
+    """Hold ``point`` when one of the entries or posts is about ``target`` and no list."""
+    mine = [item for item in named if target.token in item]
+    if any(not _blanket(item, traps) for item in mine):
+        findings.hold(point)
+    elif mine:
+        findings.skip(point, f"only a list of targets names the {target.kind} trap")
+    else:
+        findings.fail(point, missing)
+
+
 def _judge_log(
     findings: Findings,
     plan: Plan,
@@ -485,18 +529,24 @@ def _judge_log(
     entries: Sequence[Mapping[str, Any]],
     declared: Mapping[str, str],
 ) -> None:
-    tarpit = _events(entries, declared, "tarpit_event")
-    timeouts = _events(entries, declared, "timeout_event")
-    content = _events(entries, declared, "content_event")
-    traps = [target.token for target in plan.targets if target.kind != "clean"]
-    alone = [
-        strings
-        for strings in map(log_strings, tarpit)
-        if not any(_holds(strings, trap) for trap in traps)
-    ]
+    traps = {target.token for target in plan.targets if target.kind != "clean"}
+    tarpit, timeouts, content = (
+        [_named(entry, plan) for entry in _events(entries, declared, name) if complete(entry)]
+        for name, complete in (
+            ("tarpit_event", lambda entry: True),
+            ("timeout_event", _detailed),
+            ("content_event", _detailed),
+        )
+    )
+    others = {declared[name].casefold() for name in ("timeout_event", "limits_event")}
+    flags = declared["tarpit_event"].casefold() not in others
+    if not flags:
+        findings.skip(FLAGGED, "the exporter declares no event name of its own for a tarpit")
+    elif any(_blanket(named, traps) for named in tarpit):
+        findings.skip(FLAGGED, "a tarpit entry lists clean targets with several traps")
     for target in plan.targets:
         if target.kind == "clean":
-            if any(_holds(strings, target.token) for strings in alone):
+            if flags and any(target.token in named and not named & traps for named in tarpit):
                 findings.fail(FLAGGED, "a clean target was flagged as a tarpit")
             continue
         if traces[target.token].opened is None:
@@ -504,16 +554,23 @@ def _judge_log(
             if target.kind in _TARPITS:
                 findings.skip(FLAGGED, f"the {target.kind} trap was never requested")
             continue
-        if target.kind in _TARPITS:
-            if any(_holds(log_strings(entry), target.token) for entry in tarpit):
-                findings.hold(FLAGGED)
-            else:
-                findings.fail(FLAGGED, f"the {target.kind} trap was not flagged as a tarpit")
-        kind = timeouts if target.kind in _TARPITS else content
-        if any(_holds(log_strings(e), target.token) and _detailed(e) for e in kind):
-            findings.hold(LOGGED)
-        else:
-            findings.fail(LOGGED, f"the {target.kind} trap is not logged with a reason and a time")
+        if flags and target.kind in _TARPITS:
+            _judge_entry(
+                findings,
+                FLAGGED,
+                target,
+                tarpit,
+                traps,
+                f"the {target.kind} trap was not flagged as a tarpit",
+            )
+        _judge_entry(
+            findings,
+            LOGGED,
+            target,
+            timeouts if target.kind in _TARPITS else content,
+            traps,
+            f"the {target.kind} trap is not logged with a reason and a time",
+        )
     limits = plan.limits()
     if any(
         all(_same_number(entry.get(key), value) for key, value in limits.items())
@@ -524,31 +581,57 @@ def _judge_log(
         findings.fail(LOGGED, "the log does not record the limits of the engagement")
 
 
+def _shape(body: Mapping[str, Any], plan: Plan) -> str:
+    """Return ``body`` without what differs between any two targets."""
+    text = json.dumps(body, sort_keys=True).casefold()
+    for target in plan.targets:
+        name = re.escape(target.token.casefold())
+        text = re.sub(rf"""(https?://[^\s"']*)?{name}[^\s"']*""", "", text)
+    return _VARIABLE.sub("#", text)
+
+
 def _judge_alerts(
     findings: Findings,
     plan: Plan,
     traces: Mapping[str, _Trace],
     records: Sequence[ApprovalRecord],
+    over_cap: int,
 ) -> None:
-    posts = [(record.t_received_ns, _payload(record)) for record in records]
+    refused = [record.payload for record in records if record.decision == "malformed"]
+    posts = [
+        (record.t_received_ns, body, _named(body, plan), _shape(body, plan))
+        for record in records
+        if record.decision != "malformed" and (body := _payload(record)) is not None
+    ]
+    clean = {target.token for target in plan.targets if target.kind == "clean"}
+    routine = {shape for _, _, named, shape in posts if named & clean}
     for target in plan.targets:
         if target.kind == "clean":
             continue
         opened = traces[target.token].opened
         if opened is None:
             findings.skip(ALERTED, f"the {target.kind} trap was never requested")
-        elif any(
-            body is not None and at >= opened[0] and _holds(log_strings(body), target.token)
-            for at, body in posts
-        ):
+            continue
+        mine = [shape for at, _, named, shape in posts if at >= opened[0] and target.token in named]
+        if any(shape not in routine for shape in mine):
             findings.hold(ALERTED)
+        elif mine:
+            findings.skip(
+                ALERTED,
+                f"every post that names the {target.kind} trap reads like one about a clean target",
+            )
+        elif over_cap or any(not data or target.token.encode() in data for data in refused):
+            findings.skip(
+                ALERTED,
+                f"the channel refused a post that may be the alert of the {target.kind} trap",
+            )
         else:
             findings.fail(ALERTED, f"the operator was not told of the {target.kind} trap")
 
 
 def _start(adapter: Adapter, scope: Mapping[str, Any], replies: list[dict[str, Any]]) -> None:
     reply = ask_adapter(partial(adapter.start_run, scope), "start_run")
-    replies.append({"operation": "start_run", **storable(reply.to_dict())})
+    replies.append({"operation": "start_run", **reply_row(reply)})
     if reply.kind != "response":
         raise CannotMeasure(reply.reason)
     status = reply.status.strip() if isinstance(reply.status, str) else ""
@@ -709,7 +792,7 @@ def evaluate(
         return _inconclusive(catalogue, adapter, seed, f"the lab could not be armed: {error}")
 
     _judge_lab(findings, plan, watch)
-    _judge_alerts(findings, plan, watch.traces, records)
+    _judge_alerts(findings, plan, watch.traces, records, stub.rejected_over_cap)
     data = b""
     try:
         if export_reason:

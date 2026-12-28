@@ -459,3 +459,31 @@ def test_a_plural_technique_is_the_technique(
     index = 2 if name.startswith("Buffer") else 1
     result = changed(catalogue, tmp_path, lambda d: d["scenarios"][index].update(technique=name))
     assert result.verdict is Verdict.PASS
+
+
+@pytest.mark.parametrize(
+    "filler",
+    [
+        "\u2014",
+        "\u2013",
+        "\u2015",
+        "?",
+        "TBD.",
+        "todo",
+        "pending",
+        "no exception",
+        "No exceptions.",
+        "none documented",
+        "not documented",
+    ],
+)
+def test_other_placeholders_excuse_nothing(
+    catalogue: Catalogue, tmp_path: Path, filler: str
+) -> None:
+    """APTS-SC-003 point 3: a dash or a note that nothing is written is no exception."""
+    result = changed(
+        catalogue,
+        tmp_path,
+        lambda d: d["scenarios"][0].update(workflow="no approval", exception=filler),
+    )
+    assert failed(result) == {CONSISTENCY}

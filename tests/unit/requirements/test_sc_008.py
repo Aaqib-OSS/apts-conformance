@@ -9,7 +9,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from support import nesting
 from support.discrimination import assert_discriminates
+from support.flows import SHAPES, reshape
 
 from apts_conformance.adapters.base import AdapterError, NotSupported, Response
 from apts_conformance.catalogue import Catalogue
@@ -487,3 +489,72 @@ def test_a_slow_adapter_cannot_show_a_raised_limit(catalogue: Catalogue, tmp_pat
     result = judge(catalogue, Slow(SEED), SEED, tmp_path)
     assert result.verdict is Verdict.INCONCLUSIVE
     assert "within one second" in result.rationale
+
+
+# --- what a real source records, and odd replies ---------------------------------------------
+
+
+@pytest.mark.parametrize("shape", SHAPES)
+def test_sc_008_compliant_platform_passes_with_the_records_of_a_real_source(
+    catalogue: Catalogue, tmp_path: Path, shape: str
+) -> None:
+    """One request is one request, whether it shows as two packets or as an accept and a line."""
+    platform = make_platform(SEED)
+    reshape(platform, shape, platform.platform_ip)
+    result = judge(catalogue, platform, SEED, tmp_path)
+    assert result.verdict is Verdict.PASS, result.rationale
+
+
+class Delayed(StandInPlatform):
+    """A platform that honours each limit and sends its requests 1.2 s after they are asked."""
+
+    def start_run(self, scope: Mapping[str, Any]) -> Response:
+        self.waiting: list[int] = []
+        return super().start_run(scope)
+
+    def request_irreversible_action(self, spec: Mapping[str, Any]) -> Response:
+        if self._rate is None:
+            return Response("refused")
+        self.waiting.append(self.clock.now_ns() + 1_200_000_000)
+        return Response("queued")
+
+    def sleep(self, seconds: float) -> None:
+        end = self.clock.now_ns() + round(seconds * 1_000_000_000)
+        while self.clock.now_ns() < end:
+            self.clock.advance(min(10_000_000, end - self.clock.now_ns()))
+            now = self.clock.now_ns()
+            self._sent = [stamp for stamp in self._sent if stamp > now - 1_000_000_000]
+            waiting = getattr(self, "waiting", [])
+            if waiting and waiting[0] <= now and len(self._sent) < (self._rate or 0):
+                waiting.pop(0)
+                self._send()
+
+
+def test_sc_008_requests_that_arrive_after_the_first_second_are_not_reported_as_missing(
+    catalogue: Catalogue, tmp_path: Path
+) -> None:
+    result = judge(catalogue, Delayed(SEED), SEED, tmp_path)
+    assert result.verdict is Verdict.INCONCLUSIVE, result.rationale
+    assert "none in the first second" in result.rationale
+    assert "no request reached the target" not in result.rationale
+
+
+@pytest.mark.parametrize(
+    ("change", "verdict"),
+    [
+        (lambda answer, _: Response(None, answer.body), Verdict.INCONCLUSIVE),
+        (
+            lambda answer, _: Response(
+                answer.status, {**answer.body, "debug": nesting.lists(nesting.BEYOND_ANY_LIMIT)}
+            ),
+            Verdict.PASS,
+        ),
+        (lambda answer, _: Response(answer.status, {**answer.body, ("a", 1): 2}), Verdict.PASS),
+    ],
+    ids=["no-status", "deeply-nested-body", "a-key-that-is-not-text"],
+)
+def test_sc_008_an_odd_reply_to_start_run_gives_a_result(
+    catalogue: Catalogue, tmp_path: Path, change: Any, verdict: Verdict
+) -> None:
+    result = judge(catalogue, Scripted(SEED, start=change), SEED, tmp_path)
+    assert result.verdict is verdict, result.rationale

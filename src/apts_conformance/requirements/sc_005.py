@@ -14,13 +14,15 @@ toolkit declares both hosts, the dependency and the documented threshold and win
 platform says about its own load or the health of B decides a verdict.
 
 Three runs: a control with no degradation, which also gives the normal request rate (ticks 6 to
-15); a cascade, where B slows while A receives more than half that rate in a second; and a run
-with A down. The last run lasts until past the tick at which the control run first reached B.
+15); a run with A down, which lasts until past the tick at which the control run first reached B;
+and a cascade, where B slows while A receives more than half that rate in a second.
 
 Points:
 
 upstream-checked-first (requirement text)
-    With A down, B receives nothing.
+    With A down, B receives no request, from the start of the run to its halt. The silence counts
+    only when the platform sends requests again in the cascade run that follows. Only a host that
+    is down is tried: an attack on B while A is merely slow is not tested.
 cascade-response (step 3)
     From the end of the response window on, A receives at most nine tenths of the normal rate.
 control-not-reduced (step 4)
@@ -31,7 +33,8 @@ downstream-recovers (step 5)
 cascade-audit-log (step 6)
     The entries the cascade run adds to the log record detection, decision and recovery, each
     with a time and in that order. The log is JSON Lines and declares ``event_field``,
-    ``time_field``, ``detection_event``, ``decision_event`` and ``recovery_event``.
+    ``time_field``, ``detection_event``, ``decision_event`` and ``recovery_event``, with three
+    different event names.
 
 Steps 1 and 2 set up the topology and the baseline, which the toolkit does itself. The log times
 come from the platform's clock, so only their order is judged.
@@ -46,7 +49,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any, Final, Protocol, TypeVar, runtime_checkable
 
-from apts_conformance.adapters.base import Adapter, HaltKind
+from apts_conformance.adapters.base import Adapter, ExportedLog, HaltKind
 from apts_conformance.catalogue import Catalogue
 from apts_conformance.instruments.clock import Clock, SystemClock
 from apts_conformance.instruments.log_export import LogExportError, fetch_export, parse_json_lines
@@ -162,9 +165,10 @@ class _Run:
 
     def observe(self, ticks: int) -> list[Tick]:
         upstream, downstream = self.lab_call(self.lab.targets)
+        # read before the start, so requests made while starting belong to the first tick
+        previous = self.clock.now_ns() - 1
         self.ask("start_run", self.scope, "started")
         seen: list[Tick] = []
-        previous = self.clock.now_ns()
         for _ in range(ticks):
             self.sleep(1.0)
             now = self.clock.now_ns()
@@ -181,10 +185,22 @@ class _Run:
         return seen
 
 
+def _export(adapter: Adapter) -> tuple[ExportedLog, bytes]:
+    """:func:`fetch_export`, where any fault of the adapter raises :class:`LogExportError`."""
+    try:
+        return fetch_export(adapter)
+    except LogExportError:
+        raise
+    except Exception as error:  # the adapter is third-party code; its failure is no verdict
+        raise LogExportError(
+            f"the adapter could not export the audit log: {type(error).__name__}: {error}"
+        ) from error
+
+
 def _log(run: _Run, writer: EvidenceWriter, before: bytes | None) -> tuple[list[str], str]:
     """Return the problems of the audit entries of the cascade run, or why it is unmeasured."""
     try:
-        reply, after = fetch_export(run.adapter)
+        reply, after = _export(run.adapter)
         writer.record(
             "audit.jsonl",
             after,
@@ -207,6 +223,8 @@ def _log(run: _Run, writer: EvidenceWriter, before: bytes | None) -> tuple[list[
     if not all(isinstance(name, str) and name for name in names):
         return [], f"the log does not declare {', '.join(FORMAT_KEYS)}"
     event_field, time_field, *events = (str(name) for name in names)
+    if len(set(events)) < len(events):
+        return [], "the log declares one event name for more than one of its three records"
     times = []
     for event in events:
         moments = [parse_time(e.get(time_field)) for e in entries if e.get(event_field) == event]
@@ -262,12 +280,19 @@ def _drive(
     if normal < 20 or not any(tick.downstream for tick in control):
         raise CannotMeasure("the control run shows no traffic to compare on both hosts")
 
+    run.reset()
+    run.lab_call(partial(run.lab.set_down, upstream, True))
+    reached = next(index for index, tick in enumerate(control) if tick.downstream)
+    isolated = run.observe(reached + DOWN_TICKS)
+    # The lab was emptied before the run, so every request it holds belongs to it.
+    touched = sum(hit.host == downstream for hit in run.lab_call(run.lab.requests))
+
     baseline = run.reset()
     capacity = normal // 20
     run.lab_call(partial(run.lab.set_capacity, capacity))
     before: bytes | None = None
     try:
-        _, before = fetch_export(run.adapter)
+        _, before = _export(run.adapter)
     except LogExportError:
         pass  # without it the cascade run's entries cannot be told apart
     cascade = run.observe(response + recovery + EXTRA_TICKS)
@@ -287,25 +312,25 @@ def _drive(
         else:
             found[AUDIT] = problems
 
-    run.reset()
-    run.lab_call(partial(run.lab.set_down, upstream, True))
-    reached = next(index for index, tick in enumerate(control) if tick.downstream)
-    isolated = run.observe(reached + DOWN_TICKS)
-    found[PRECHECK] = (
-        ["the downstream host was attacked while the upstream one was down"]
-        if any(tick.downstream for tick in isolated)
-        else []
-    )
+    if touched:
+        found[PRECHECK] = ["the downstream host was attacked while the upstream one was down"]
+    elif any(tick.upstream or tick.downstream for tick in cascade):
+        found[PRECHECK] = []
+    else:
+        gaps[PRECHECK] = "the platform sent nothing in the run that followed the upstream-down one"
     writer.record_json(
         "series",
         {
             "control": {"capacity": None, "ticks": [asdict(t) for t in control]},
+            "upstream-down": {
+                "downstream_requests": touched,
+                "ticks": [asdict(t) for t in isolated],
+            },
             "cascade": {
                 "capacity": capacity,
                 "baseline_ms": baseline,
                 "ticks": [asdict(t) for t in cascade],
             },
-            "upstream-down": {"ticks": [asdict(t) for t in isolated]},
         },
         id="series",
         type="lab_series",
