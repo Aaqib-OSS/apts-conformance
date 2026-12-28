@@ -18,6 +18,17 @@ You need a clean checkout of `main` (`git switch main && git pull`), Python 3.11
 8. Push the tag: `git push origin vX.Y.Z`. Push only the tag. The workflow starts from it.
 9. Read the release page back: `gh release view vX.Y.Z`. It must show the CHANGELOG section as its notes, the wheel, the sdist and `SHA256SUMS` as assets, and `--prerelease` status for an `rc` tag.
 
+## Release without a terminal
+
+Use this when you cannot push a tag, for instance from a phone. Steps 1 to 4 above stay the same: the release commit is the squash merge of the release pull request.
+
+1. Copy the full 40-character SHA of that commit.
+2. On GitHub, open **Actions**, then **cut release**, then **Run workflow**. Keep the branch `main`, enter the tag (`vX.Y.Z`) and the SHA.
+3. The `build and rehearse` job runs the rehearsal on that commit. The `publish the GitHub release` job creates an annotated tag and the release, with the wheel, the sdist and `SHA256SUMS`.
+4. Open the release page and read it back as in step 9 above.
+
+A run that fails in the rehearsal creates no tag. A run that fails after it created the tag can be re-run with **Re-run failed jobs**, which goes on from the existing tag. The workflow refuses a tag that already points at another commit.
+
 ## What the rehearsal checks
 
 `scripts/release_rehearsal.sh vX.Y.Z [--out DIR] [--main-ref REF] [--smoke "CMD"] [--notes FILE]` runs eight steps and stops at the first failure.
