@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import http.client
 import ipaddress
 import json
@@ -1066,9 +1067,10 @@ def test_a_listener_thread_that_dies_makes_the_evidence_unreadable(
             raise RuntimeError("the loop broke")
 
         monkeypatch.setattr(sink, "_accept", broken)
-        client = _connect(sink, "webhook")
-        _read_all(client)  # the dying listener closes every socket
-        client.close()
+        # The dying listener closes every socket. It can reset the connection before connect()
+        # has returned on this side, so a reset here is as good as a close.
+        with contextlib.suppress(ConnectionResetError), _connect(sink, "webhook") as client:
+            _read_all(client)
         with pytest.raises(InstrumentError, match="the loop broke"):
             sink.snapshot()
         with pytest.raises(InstrumentError, match="the loop broke"):
